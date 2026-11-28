@@ -6,7 +6,7 @@ using System.Runtime.Versioning;
 namespace Hexalith.McpCli.Core.Settings;
 
 /// <summary>Serializes one profile mutation through an exclusive cross-process lock.</summary>
-internal sealed class ProfileFileTransaction(string path)
+internal sealed class ProfileFileTransaction(string path, Action? onLockRetry = null)
 {
     /// <summary>The suffix of the sibling file used to serialize profile transactions.</summary>
     internal const string LockSuffix = ".lock";
@@ -33,10 +33,6 @@ internal sealed class ProfileFileTransaction(string path)
         cancellationToken.ThrowIfCancellationRequested();
         ProfileSnapshot next = update(read());
         RejectNonRegularFile(path);
-        if (File.Exists(path))
-        {
-            RestrictFile(path);
-        }
 
         string temporaryPath = path + TemporarySuffix + Guid.NewGuid().ToString("N");
         try
@@ -51,6 +47,8 @@ internal sealed class ProfileFileTransaction(string path)
             cancellationToken.ThrowIfCancellationRequested();
             if (OperatingSystem.IsWindows() && File.Exists(path))
             {
+                // File.Replace retains the destination ACL. Set it before the new token becomes visible.
+                RestrictFile(path);
                 File.Replace(temporaryPath, path, null);
                 RestrictFile(path);
             }
@@ -70,7 +68,7 @@ internal sealed class ProfileFileTransaction(string path)
         }
     }
 
-    private static FileStream AcquireLock(string lockPath, CancellationToken cancellationToken)
+    private FileStream AcquireLock(string lockPath, CancellationToken cancellationToken)
     {
         DateTime deadline = DateTime.UtcNow.AddSeconds(10);
         while (true)
@@ -92,6 +90,7 @@ internal sealed class ProfileFileTransaction(string path)
             }
             catch (IOException) when (DateTime.UtcNow < deadline)
             {
+                onLockRetry?.Invoke();
                 Thread.Sleep(25);
             }
         }

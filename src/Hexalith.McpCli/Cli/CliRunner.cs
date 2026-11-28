@@ -578,17 +578,18 @@ internal sealed class CliRunner
 
         Argument<string?> addName = new("name") { Description = "Case-sensitive profile name (1-64 ASCII letters, digits, underscores or hyphens). For a leading hyphen, put options first and the name after --.", Arity = ArgumentArity.ZeroOrOne };
         Option<string?> addTokenInput = CreateTokenInputOption();
-        Command add = new("add", "Add or replace a connection profile from --url, --token, and --format; set operator fields with config set. Pass --url explicitly. Only supplied connection flags are stored.");
+        Command add = new("add", "Add or replace a connection profile from --url, --token or --token-input, and --format. Set operator fields with config set. Pass --url explicitly. Only supplied connection flags are stored.");
         add.Arguments.Add(addName);
         add.Options.Add(addTokenInput);
         add.SetAction((parsed, token) =>
         {
             // Operator settings are edited only through config set; an explicit flag here is refused, never dropped.
-            OperationError? operatorFlag = RejectOperatorFlags(_globals.Read(parsed));
-            return operatorFlag is not null
-                ? CliOutput.WriteErrorAsync(operatorFlag, token)
+            string? mode = parsed.GetValue(addTokenInput);
+            OperationError? error = RejectOperatorFlags(_globals.Read(parsed), "add") ?? ValidateTokenInputMode(mode);
+            return error is not null
+                ? CliOutput.WriteErrorAsync(error, token)
                 : RunManagementAsync(parsed,
-                    (_, settings, cancellationToken) => AddProfileAsync(parsed, addName, addTokenInput, settings, cancellationToken), token);
+                    (_, settings, cancellationToken) => AddProfileAsync(parsed, addName, mode, settings, cancellationToken), token);
         });
 
         Argument<string?> rotateName = new("name") { Description = "Existing case-sensitive profile name.", Arity = ArgumentArity.ZeroOrOne };
@@ -596,25 +597,43 @@ internal sealed class CliRunner
         Command rotate = new("rotate-token", "Replace a profile token while preserving the other stored settings.");
         rotate.Arguments.Add(rotateName);
         rotate.Options.Add(rotateTokenInput);
-        rotate.SetAction((parsed, token) => RunManagementAsync(parsed, async (_, settings, cancellationToken) =>
+        rotate.SetAction((parsed, token) =>
         {
-            string? name = parsed.GetValue(rotateName);
-            string? mode = parsed.GetValue(rotateTokenInput);
-            if (name is null || mode is null || _globals.Read(parsed).Token is not null)
+            SettingsInput input = _globals.Read(parsed);
+            OperationError? flagError = input.Url is not null
+                ? Invalid("url", "config profile rotate-token does not accept --url; use config profile add to change the Gateway URL")
+                : RejectOperatorFlags(input, "rotate-token");
+            if (flagError is not null)
             {
-                return await CliOutput.WriteErrorAsync(
-                    Invalid("token", "provide a profile name and --token-input for rotation without --token"),
-                    cancellationToken).ConfigureAwait(false);
+                return CliOutput.WriteErrorAsync(flagError, token);
             }
 
-            string? gatewayUrl = _profileStore.ValidateRotation(name);
-            CliOutput.Preflight(settings.Output, _profileStore.ProfilePath);
-            string credential = await ProfileTokenInput.ReadAsync(mode, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            ProfileSnapshot snapshot = _profileStore.RotateToken(name, gatewayUrl, credential, cancellationToken);
-            return await WriteResultAsync(new { name, activeProfile = snapshot.ActiveProfile }, null, settings,
-                cancellationToken, tableHeader: "FIELD\tVALUE").ConfigureAwait(false);
-        }, token));
+            string? name = parsed.GetValue(rotateName);
+            if (name is null)
+            {
+                return CliOutput.WriteErrorAsync(Invalid("name", "profile name is required"), token);
+            }
+
+            string? mode = parsed.GetValue(rotateTokenInput);
+            if (mode is null || input.Token is not null)
+            {
+                return CliOutput.WriteErrorAsync(Invalid("token", "provide --token-input for rotation without --token"), token);
+            }
+
+            OperationError? modeError = ValidateTokenInputMode(mode);
+            return modeError is not null
+                ? CliOutput.WriteErrorAsync(modeError, token)
+                : RunManagementAsync(parsed, async (_, settings, cancellationToken) =>
+                {
+                    string? gatewayUrl = _profileStore.ValidateRotation(name);
+                    CliOutput.Preflight(settings.Output, _profileStore.ProfilePath);
+                    string credential = await ProfileTokenInput.ReadAsync(mode, cancellationToken).ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    ProfileSnapshot snapshot = _profileStore.RotateToken(name, gatewayUrl, credential, cancellationToken);
+                    return await WriteResultAsync(new { name, activeProfile = snapshot.ActiveProfile }, null, settings,
+                        cancellationToken, tableHeader: "FIELD\tVALUE").ConfigureAwait(false);
+                }, token);
+        });
 
         Argument<string?> removeName = new("name") { Description = "Name of the profile to remove. Removing the active profile clears the selection.", Arity = ArgumentArity.ZeroOrOne };
         Command remove = new("remove", "Remove a connection profile");
@@ -643,8 +662,11 @@ internal sealed class CliRunner
     private static Option<string?> CreateTokenInputOption()
         => new("--token-input") { Description = "Read the token from a non-echoing terminal prompt (prompt) or from redirected standard input (stdin). Use without --token." };
 
+    private static OperationError? ValidateTokenInputMode(string? mode)
+        => mode is null or "prompt" or "stdin" ? null : Invalid("tokenInput", "Token input must be prompt or stdin.");
+
     private async Task<int> AddProfileAsync(ParseResult parsed, Argument<string?> addName,
-        Option<string?> tokenInput, ResolvedSettings settings, CancellationToken cancellationToken)
+        string? mode, ResolvedSettings settings, CancellationToken cancellationToken)
     {
         string? name = parsed.GetValue(addName);
         SettingsInput input = _globals.Read(parsed);
@@ -658,7 +680,6 @@ internal sealed class CliRunner
             return await CliOutput.WriteErrorAsync(Invalid("url", "--url is required for profile add"), cancellationToken).ConfigureAwait(false);
         }
 
-        string? mode = parsed.GetValue(tokenInput);
         if (mode is not null && input.Token is not null)
         {
             return await CliOutput.WriteErrorAsync(Invalid("token", "provide --token or --token-input"),
@@ -681,14 +702,14 @@ internal sealed class CliRunner
             cancellationToken, tableHeader: "FIELD\tVALUE").ConfigureAwait(false);
     }
 
-    private static OperationError? RejectOperatorFlags(SettingsInput input)
-        => input.Tenant is not null ? OperatorFlag("tenant", "--tenant")
-            : input.Actor is not null ? OperatorFlag("actor", "--actor")
-            : input.AllowTenantOverride is not null ? OperatorFlag("allowTenantOverride", "--allow-tenant-override")
+    private static OperationError? RejectOperatorFlags(SettingsInput input, string verb)
+        => input.Tenant is not null ? OperatorFlag(verb, "tenant", "--tenant")
+            : input.Actor is not null ? OperatorFlag(verb, "actor", "--actor")
+            : input.AllowTenantOverride is not null ? OperatorFlag(verb, "allowTenantOverride", "--allow-tenant-override")
             : null;
 
-    private static OperationError OperatorFlag(string field, string flag)
-        => Invalid(field, $"config profile add does not accept {flag} and wrote nothing; rerun it without {flag}, then run config set PROFILE {field} VALUE");
+    private static OperationError OperatorFlag(string verb, string field, string flag)
+        => Invalid(field, $"config profile {verb} does not accept {flag} and wrote nothing; rerun it without {flag}, then run config set PROFILE {field} VALUE");
 
     private Command CreateConfigUse()
     {

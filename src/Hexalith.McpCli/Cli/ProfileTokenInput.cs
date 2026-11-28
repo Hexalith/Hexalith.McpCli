@@ -6,24 +6,16 @@ namespace Hexalith.McpCli.Cli;
 internal static class ProfileTokenInput
 {
     private const int MaximumLength = 16_384;
+    private const string InvalidToken = "Token input must contain one nonempty line of visible ASCII characters.";
 
-    /// <summary>Reads a nonblank token using the explicitly chosen input mode.</summary>
-    internal static async Task<string> ReadAsync(string mode, CancellationToken cancellationToken)
-    {
-        string value = mode switch
+    /// <summary>Reads a token using the explicitly chosen input mode.</summary>
+    internal static Task<string> ReadAsync(string mode, CancellationToken cancellationToken)
+        => mode switch
         {
-            "prompt" => await ReadTerminalAsync(cancellationToken).ConfigureAwait(false),
-            "stdin" => await ReadRedirectedAsync(cancellationToken).ConfigureAwait(false),
-            _ => throw new InvalidDataException("Token input must be prompt or stdin."),
+            "prompt" => ReadTerminalAsync(cancellationToken),
+            "stdin" => ReadRedirectedAsync(cancellationToken),
+            _ => throw new ArgumentOutOfRangeException(nameof(mode)),
         };
-
-        if (string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl))
-        {
-            throw new InvalidDataException("Token input must contain one nonblank line without control characters.");
-        }
-
-        return value;
-    }
 
     private static async Task<string> ReadRedirectedAsync(CancellationToken cancellationToken)
     {
@@ -45,13 +37,23 @@ internal static class ProfileTokenInput
                     if (await reader.ReadAsync(character.AsMemory(), cancellationToken).ConfigureAwait(false) == 0
                         || character[0] != '\n')
                     {
-                        throw new InvalidDataException("Token input must contain one nonblank line without control characters.");
+                        throw new InvalidDataException(InvalidToken);
                     }
                 }
 
                 if (character[0] == '\n')
                 {
+                    if (await reader.ReadAsync(character.AsMemory(), cancellationToken).ConfigureAwait(false) != 0)
+                    {
+                        throw new InvalidDataException(InvalidToken);
+                    }
+
                     break;
+                }
+
+                if (!IsVisibleAscii(character[0]))
+                {
+                    throw new InvalidDataException(InvalidToken);
                 }
 
                 Append(value, character[0]);
@@ -62,7 +64,7 @@ internal static class ProfileTokenInput
             throw new InvalidDataException("Stdin token input must use UTF-8.");
         }
 
-        return value.ToString();
+        return value.Length > 0 ? value.ToString() : throw new InvalidDataException(InvalidToken);
     }
 
     private static async Task<string> ReadTerminalAsync(CancellationToken cancellationToken)
@@ -72,40 +74,13 @@ internal static class ProfileTokenInput
             throw new InvalidDataException("A token prompt requires an interactive terminal.");
         }
 
-        var value = new StringBuilder();
         bool previous = Console.TreatControlCAsInput;
         Console.TreatControlCAsInput = true;
         try
         {
             await Console.Error.WriteAsync("Token: ").ConfigureAwait(false);
-            while (true)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (!Console.KeyAvailable)
-                {
-                    await Task.Delay(25, cancellationToken).ConfigureAwait(false);
-                    continue;
-                }
-
-                ConsoleKeyInfo key = Console.ReadKey(intercept: true);
-                switch (key.KeyChar)
-                {
-                    case '\r' or '\n':
-                        return value.ToString();
-                    case '\u0003' or '\u0004' or '\u001b':
-                        throw new InvalidDataException("Token input was cancelled.");
-                    case '\b':
-                        if (value.Length > 0)
-                        {
-                            value.Length--;
-                        }
-
-                        break;
-                    case not '\0':
-                        Append(value, key.KeyChar);
-                        break;
-                }
-            }
+            return await ReadKeysAsync(() => Console.KeyAvailable ? Console.ReadKey(intercept: true) : null,
+                cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -113,6 +88,53 @@ internal static class ProfileTokenInput
             await Console.Error.WriteLineAsync().ConfigureAwait(false);
         }
     }
+
+    /// <summary>Reads hidden prompt input from a nonblocking key source.</summary>
+    internal static async Task<string> ReadKeysAsync(Func<ConsoleKeyInfo?> readKey, CancellationToken cancellationToken)
+    {
+        var value = new StringBuilder();
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (readKey() is not ConsoleKeyInfo key)
+            {
+                await Task.Delay(25, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+
+            switch (key.KeyChar)
+            {
+                case '\r' or '\n':
+                    return Validate(value);
+                case '\u0003' or '\u0004' or '\u001b':
+                    throw new InvalidDataException("Token input was cancelled.");
+                case '\b' or '\u007f':
+                    if (value.Length > 0)
+                    {
+                        value.Length--;
+                    }
+
+                    break;
+                // Unmodified navigation and function keys carry no character. A NUL
+                // character can also come from a control chord, such as Ctrl+@.
+                case '\0' when key.Key != 0 && key.Modifiers == 0:
+                    break;
+                default:
+                    Append(value, key.KeyChar);
+                    break;
+            }
+        }
+    }
+
+    private static string Validate(StringBuilder value)
+    {
+        string token = value.ToString();
+        return token.Length == 0 || token.Any(character => !IsVisibleAscii(character))
+            ? throw new InvalidDataException(InvalidToken)
+            : token;
+    }
+
+    private static bool IsVisibleAscii(char character) => character is >= '!' and <= '~';
 
     private static void Append(StringBuilder value, char character)
     {

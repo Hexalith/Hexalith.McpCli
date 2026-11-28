@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using Hexalith.McpCli.Cli;
 using Hexalith.McpCli.Core.Execution;
@@ -296,7 +297,7 @@ public sealed class ConfigCommandTests
             (exit, output, error) = await RunExecutableWithInputAsync(directory, environment,
                 "\n", "config", "profile", "rotate-token", "dev", "--token-input", "stdin");
             (exit, output, error).ShouldBe((2, McpCliJson.SerializeText(new { error = new OperationError("configuration_invalid",
-                    Message: "Token input must contain one nonblank line without control characters.") }) + "\n", ""));
+                    Message: "Token input must contain one nonempty line of visible ASCII characters.") }) + "\n", ""));
             File.ReadAllBytes(store.ProfilePath).ShouldBe(original);
             if (!OperatingSystem.IsWindows())
             {
@@ -349,6 +350,121 @@ public sealed class ConfigCommandTests
         }
     }
 
+    /// <summary>Invalid stdin data cannot be stored or disclosed by a failed rotation.</summary>
+    [Theory]
+    [InlineData("first\nsecond")]
+    [InlineData("first\r\nsecond")]
+    [InlineData("first\n\n")]
+    [InlineData("synthetic\r")]
+    [InlineData("synthetic\tvalue\n")]
+    [InlineData("synthetic\0value\n")]
+    [InlineData("synthetic value\n")]
+    [InlineData("synthetic\u00e9\n")]
+    [InlineData("\ufeffsynthetic\n")]
+    [InlineData("over-limit", "Token input exceeds 16384 characters.")]
+    [InlineData("invalid-utf8", "Stdin token input must use UTF-8.")]
+    public async Task InvalidStdinTokenDoesNotChangeProfileAsync(string input, string? message = null)
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            var store = new ProfileStore(Path.Combine(directory, ".eventstore", "mcpcli.json"));
+            store.Add("dev", new ConnectionProfile("https://gateway.example/", SuppliedToken));
+            byte[] original = File.ReadAllBytes(store.ProfilePath);
+            byte[] inputBytes = input switch
+            {
+                "over-limit" => Encoding.UTF8.GetBytes(new string('t', 16_385)),
+                "invalid-utf8" => [0xff, 0x0a],
+                _ => Encoding.UTF8.GetBytes(input),
+            };
+            string failure = McpCliJson.SerializeText(new { error = new OperationError("configuration_invalid",
+                Message: message ?? "Token input must contain one nonempty line of visible ASCII characters.") }) + "\n";
+
+            (await RunExecutableWithBytesAsync(directory, new Dictionary<string, string>(), inputBytes,
+                "config", "profile", "rotate-token", "dev", "--token-input", "stdin")).ShouldBe((2, failure, ""));
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(original);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Rotation reports invalid arguments before consuming input or updating the stored profile.</summary>
+    [Theory]
+    [InlineData("name", "profile name is required", "--token-input", "stdin")]
+    [InlineData("token", "provide --token-input for rotation without --token", "dev")]
+    [InlineData("token", "provide --token-input for rotation without --token", "dev", "--token-input", "stdin", "--token", SuppliedToken)]
+    [InlineData("tokenInput", "Token input must be prompt or stdin.", "missing", "--token-input", "unknown")]
+    [InlineData("url", "config profile rotate-token does not accept --url; use config profile add to change the Gateway URL", "dev", "--token-input", "stdin", "--url", "https://other.example/")]
+    [InlineData("tenant", "config profile rotate-token does not accept --tenant and wrote nothing; rerun it without --tenant, then run config set PROFILE tenant VALUE", "dev", "--token-input", "stdin", "--tenant", "acme")]
+    [InlineData("actor", "config profile rotate-token does not accept --actor and wrote nothing; rerun it without --actor, then run config set PROFILE actor VALUE", "dev", "--token-input", "stdin", "--actor", "operator")]
+    [InlineData("allowTenantOverride", "config profile rotate-token does not accept --allow-tenant-override and wrote nothing; rerun it without --allow-tenant-override, then run config set PROFILE allowTenantOverride VALUE", "dev", "--token-input", "stdin", "--allow-tenant-override=false")]
+    public async Task InvalidRotationArgumentsDoNotChangeProfileAsync(string argument, string message, params string[] args)
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            var store = new ProfileStore(Path.Combine(directory, ".eventstore", "mcpcli.json"));
+            store.Add("dev", new ConnectionProfile("https://gateway.example/", SuppliedToken));
+            byte[] original = File.ReadAllBytes(store.ProfilePath);
+            string failure = McpCliJson.SerializeText(new { error = new OperationError("invalid_arguments",
+                Argument: argument, Message: message) }) + "\n";
+
+            (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "new-token",
+                ["config", "profile", "rotate-token", .. args])).ShouldBe((2, failure, ""));
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(original);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Invalid mode takes precedence over an invalid profile name and output destination on add.</summary>
+    [Fact]
+    public async Task AddRejectsUnknownTokenModeBeforePreflightAsync()
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            string failure = McpCliJson.SerializeText(new { error = new OperationError("invalid_arguments", Argument: "tokenInput",
+                Message: "Token input must be prompt or stdin.") }) + "\n";
+            (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "",
+                "config", "profile", "add", "invalid name", "--url", "https://gateway.example/", "--token-input", "unknown",
+                "--output", Path.Combine(directory, "missing", "result.json"))).ShouldBe((2, failure, ""));
+            Directory.EnumerateFileSystemEntries(directory).ShouldBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Rotation refuses an unwritable result destination before opening the prompt.</summary>
+    [Fact]
+    public async Task RotationPreflightsOutputBeforeReadingInputAsync()
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            var store = new ProfileStore(Path.Combine(directory, ".eventstore", "mcpcli.json"));
+            store.Add("dev", new ConnectionProfile("https://gateway.example/", SuppliedToken));
+            byte[] original = File.ReadAllBytes(store.ProfilePath);
+            string failure = McpCliJson.SerializeText(new { error = new OperationError("internal_error",
+                Message: "The result destination cannot be written; no request was sent.") }) + "\n";
+
+            (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "",
+                "config", "profile", "rotate-token", "dev", "--token-input", "prompt",
+                "--output", Path.Combine(directory, "missing", "result.json"))).ShouldBe((2, failure, ""));
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(original);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     /// <summary>Remote HTTP credentials are refused on profile mutation and before either head starts.</summary>
     [Theory]
     [InlineData("http://gateway.example/")]
@@ -375,6 +491,117 @@ public sealed class ConfigCommandTests
             (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "",
                 "config", "profile", "rotate-token", "dev", "--token-input", "stdin")).ShouldBe((2, failure, ""));
             File.ReadAllBytes(store.ProfilePath).ShouldBe(original);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Both private input modes validate remote HTTP before trying to read a credential.</summary>
+    [Theory]
+    [InlineData("stdin")]
+    [InlineData("prompt")]
+    public async Task AddRejectsRemoteHttpBeforeReadingPrivateInputAsync(string mode)
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            string failure = McpCliJson.SerializeText(new { error = new OperationError("configuration_invalid",
+                Message: "A gateway URL with a token must use HTTPS or a loopback IP address.") }) + "\n";
+
+            (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "",
+                "config", "profile", "add", "dev", "--url", "http://gateway.example/", "--token-input", mode))
+                .ShouldBe((2, failure, ""));
+            Directory.EnumerateFileSystemEntries(directory).ShouldBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>A legacy profile cannot retain unsafe credentials through config set and can be re-added securely.</summary>
+    [Theory]
+    [InlineData("http://gateway.example/", "https://gateway.example/")]
+    [InlineData("http://localhost:18170/", "http://127.0.0.1:18170/")]
+    public async Task LegacyProfileCanBeReplacedAndReconfiguredAsync(string oldUrl, string newUrl)
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            var store = new ProfileStore(Path.Combine(directory, ".eventstore", "mcpcli.json"));
+            Directory.CreateDirectory(Path.GetDirectoryName(store.ProfilePath)!);
+            File.WriteAllText(store.ProfilePath, $$"""
+                {"version":1,"activeProfile":"dev","profiles":{"dev":{"url":"{{oldUrl}}","token":"old-token","tenant":"acme","actor":"operator"} } }
+                """);
+            byte[] original = File.ReadAllBytes(store.ProfilePath);
+            string failure = McpCliJson.SerializeText(new { error = new OperationError("configuration_invalid",
+                Message: "A gateway URL with a token must use HTTPS or a loopback IP address.") }) + "\n";
+
+            (await RunExecutableAsync(directory, "config", "current")).ShouldBe((2, failure, ""));
+            (await RunExecutableAsync(directory, "config", "set", "dev", "tenant", "another")).ShouldBe((2, failure, ""));
+            (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "new-token",
+                "config", "profile", "rotate-token", "dev", "--token-input", "stdin")).ShouldBe((2, failure, ""));
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(original);
+
+            (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "new-token",
+                "config", "profile", "add", "dev", "--url", newUrl, "--token-input", "stdin"))
+                .ShouldBe((0, McpCliJson.SerializeText(new { name = "dev", activeProfile = "dev" }) + "\n", ""));
+            store.Read().Profiles["dev"].ShouldBe(new ConnectionProfile(newUrl, "new-token"));
+            foreach ((string field, string value) in new[] { ("tenant", "acme"), ("actor", "operator") })
+            {
+                (await RunExecutableAsync(directory, "config", "set", "dev", field, value))
+                    .ShouldBe((0, McpCliJson.SerializeText(new { profile = "dev", field }) + "\n", ""));
+            }
+
+            store.Read().Profiles["dev"].ShouldBe(new ConnectionProfile(newUrl, "new-token", Tenant: "acme", Actor: "operator"));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>A numeric IPv6 loopback URL can be saved and resolved with a credential.</summary>
+    [Fact]
+    public async Task CredentialedIpv6LoopbackIsAllowedAsync()
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            const string url = "http://[::1]:18170/";
+            string success = McpCliJson.SerializeText(new { name = "dev", activeProfile = (string?)null }) + "\n";
+            (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "ipv6-token\n",
+                "config", "profile", "add", "dev", "--url", url, "--token-input", "stdin")).ShouldBe((0, success, ""));
+            (int exit, string output, string error) = await RunExecutableAsync(directory, "config", "current", "--profile", "dev");
+            (exit, error).ShouldBe((0, ""));
+            using var current = JsonDocument.Parse(output);
+            current.RootElement.GetProperty("url").GetString().ShouldBe(url);
+            current.RootElement.GetProperty("token").GetString().ShouldBe("ipv6***");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Refused localhost credentials produce no requests even when a real Gateway can accept them.</summary>
+    [Fact]
+    public async Task RefusedLocalhostCredentialsSendNoGatewayRequestsAsync()
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            await using var gateway = new ScriptedGateway(ScriptedGateway.AcceptCommand);
+            string url = new UriBuilder(gateway.Url) { Host = "localhost" }.Uri.ToString();
+            string failure = McpCliJson.SerializeText(new { error = new OperationError("configuration_invalid",
+                Message: "A gateway URL with a token must use HTTPS or a loopback IP address.") }) + "\n";
+            const string payload = """{"PartyId":"private-forward","Type":"Person","PersonDetails":{"FirstName":"Private","LastName":"Forward"}}""";
+
+            (await RunExecutableAsync(directory, "send", "parties.create-party", "--tenant", "tenant-a", "--payload", payload,
+                "--url", url, "--token", SuppliedToken)).ShouldBe((2, failure, ""));
+            gateway.Requests.ShouldBeEmpty();
         }
         finally
         {
@@ -2348,7 +2575,7 @@ public sealed class ConfigCommandTests
             error.ShouldBeEmpty();
             string normalizedOutput = string.Join(' ', output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
             normalizedOutput.ShouldContain(
-                "Add or replace a connection profile from --url, --token, and --format; set operator fields with config set");
+                "Add or replace a connection profile from --url, --token or --token-input, and --format. Set operator fields with config set");
         }
         finally
         {
@@ -3048,16 +3275,24 @@ public sealed class ConfigCommandTests
         params string[] args)
         => RunExecutableWithInputAsync(home, environment, null, args);
 
-    private static async Task<(int Exit, string Output, string Error)> RunExecutableWithInputAsync(
+    private static Task<(int Exit, string Output, string Error)> RunExecutableWithInputAsync(
         string home,
         IReadOnlyDictionary<string, string> environment,
         string? input,
+        params string[] args)
+        => RunExecutableWithBytesAsync(home, environment, input is null ? null : Encoding.UTF8.GetBytes(input), args);
+
+    private static async Task<(int Exit, string Output, string Error)> RunExecutableWithBytesAsync(
+        string home,
+        IReadOnlyDictionary<string, string> environment,
+        byte[]? input,
         params string[] args)
     {
         var startInfo = new ProcessStartInfo
         {
             FileName = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet",
             RedirectStandardInput = input is not null,
+            StandardInputEncoding = input is null ? null : new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
             RedirectStandardError = true,
             RedirectStandardOutput = true,
             UseShellExecute = false,
@@ -3087,7 +3322,7 @@ public sealed class ConfigCommandTests
         Task<string> error = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
         if (input is not null)
         {
-            await process.StandardInput.WriteAsync(input);
+            await process.StandardInput.BaseStream.WriteAsync(input, TestContext.Current.CancellationToken);
             process.StandardInput.Close();
         }
 

@@ -33,9 +33,59 @@ public sealed class ProfileStoreTests
         }
     }
 
-    /// <summary>Cancellation while a second process holds the lock leaves the first profile intact.</summary>
+    /// <summary>Store mutations refuse a credentialed remote HTTP profile even when no settings resolver is involved.</summary>
     [Fact]
-    public async Task TokenRotationCanCancelWhileWaitingForLockAsync()
+    public void RemoteHttpCredentialsCannotBeAddedOrRetainedOnUpdate()
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            const string failure = "A gateway URL with a token must use HTTPS or a loopback IP address.";
+            Directory.CreateDirectory(directory);
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            File.WriteAllText(store.ProfilePath, """
+                {"version":1,"activeProfile":"dev","profiles":{"dev":{"url":"http://gateway.example/","token":"old-token"}}}
+                """);
+            byte[] before = File.ReadAllBytes(store.ProfilePath);
+
+            Should.Throw<InvalidDataException>(() => store.Add("new", new ConnectionProfile("http://localhost:18170/", "new-token")))
+                .Message.ShouldBe(failure);
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(before);
+            Should.Throw<InvalidDataException>(() => store.Set("dev", "actor", "new-actor")).Message.ShouldBe(failure);
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(before);
+            TemporaryFiles(store).ShouldBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Cancellation after a competing handle forces a lock retry preserves the stored profile.</summary>
+    [Fact]
+    public void TokenRotationCanCancelWhileWaitingForLock()
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            using var cancellation = new CancellationTokenSource();
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"), cancellation.Cancel);
+            store.Add("dev", new ConnectionProfile("https://gateway.example/", "original-token"));
+            byte[] before = File.ReadAllBytes(store.ProfilePath);
+            using FileStream mutex = File.Open(store.ProfilePath + ".lock", FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            Should.Throw<OperationCanceledException>(() => store.RotateToken("dev", "https://gateway.example/", "pending-token", cancellation.Token));
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(before);
+            TemporaryFiles(store).ShouldBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Cancellation during serialization preserves the target and removes the temporary file.</summary>
+    [Fact]
+    public void ProfileTransactionCanCancelBeforeReplacement()
     {
         string directory = TemporaryDirectory();
         try
@@ -43,18 +93,23 @@ public sealed class ProfileStoreTests
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             store.Add("dev", new ConnectionProfile("https://gateway.example/", "original-token"));
             byte[] before = File.ReadAllBytes(store.ProfilePath);
-            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-            using FileStream mutex = File.Open(store.ProfilePath + ".lock", FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-            using var started = new ManualResetEventSlim();
-            Task<ProfileSnapshot> rotation = Task.Run(() =>
+            if (!OperatingSystem.IsWindows())
             {
-                started.Set();
-                return store.RotateToken("dev", "https://gateway.example/", "pending-token", cancellation.Token);
-            }, TestContext.Current.CancellationToken);
-            started.Wait(TestContext.Current.CancellationToken);
-            cancellation.Cancel();
-            await Should.ThrowAsync<OperationCanceledException>(() => rotation);
+                File.SetUnixFileMode(store.ProfilePath, UnixFileMode.UserRead);
+            }
+
+            using var cancellation = new CancellationTokenSource();
+            JsonSerializerOptions options = ConnectionProfileProbeConverter.Options(_ => cancellation.Cancel());
+
+            Should.Throw<OperationCanceledException>(() => new ProfileFileTransaction(store.ProfilePath).Apply(
+                store.Read, snapshot => snapshot with { ActiveProfile = "dev" }, options, cancellation.Token));
             File.ReadAllBytes(store.ProfilePath).ShouldBe(before);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.GetUnixFileMode(store.ProfilePath).ShouldBe(UnixFileMode.UserRead);
+            }
+
+            TemporaryFiles(store).ShouldBeEmpty();
         }
         finally
         {

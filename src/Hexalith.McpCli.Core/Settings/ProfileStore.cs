@@ -19,6 +19,7 @@ public sealed partial class ProfileStore
     };
 
     private readonly Lazy<string> _path;
+    private readonly Action? _onLockRetry;
 
     /// <summary>Initializes the store at an explicit path, MCPCLI_HOME, or the user profile.</summary>
     /// <param name="path">The optional exact profile file path.</param>
@@ -27,6 +28,11 @@ public sealed partial class ProfileStore
         string? home = path is null ? Environment.GetEnvironmentVariable("MCPCLI_HOME") : null;
         _path = new Lazy<string>(() => ResolvePath(path, home, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
     }
+
+    /// <summary>Initializes a store with a callback when its file lock must be retried.</summary>
+    internal ProfileStore(string path, Action onLockRetry)
+        : this(path)
+        => _onLockRetry = onLockRetry;
 
     /// <summary>Gets the path owned by this tool.</summary>
     public string ProfilePath => _path.Value;
@@ -332,7 +338,7 @@ public sealed partial class ProfileStore
     }
 
     private ProfileSnapshot Mutate(Func<ProfileSnapshot, ProfileSnapshot> update, CancellationToken cancellationToken = default)
-        => new ProfileFileTransaction(ProfilePath).Apply(Read, update, JsonOptions, cancellationToken);
+        => new ProfileFileTransaction(ProfilePath, _onLockRetry).Apply(Read, update, JsonOptions, cancellationToken);
 
     private static ProfileSnapshot? Parse(string json)
     {
