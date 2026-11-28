@@ -201,13 +201,16 @@ for line in sys.stdin:
         for name in (f'Hexalith.McpCli.Abstractions.{version}.nupkg', f'Hexalith.McpCli.{version}.nupkg'):
             (staging / name).write_bytes(b'fake-nupkg-' + name.encode('utf-8'))
         from product_packages import packages as package_digests
+        digests = package_digests(staging, version)
+        if mode == 'unbound-preparation':
+            digests[f'Hexalith.McpCli.{version}.nupkg'] = '0' * 64
         prepared_path = case_root / 'prepared.json'
         prepared_path.write_text(json.dumps({
             'schema': 'mcpcli-product-packages/v1',
             'source_sha': sha,
             'version': version,
             'tool_version': version,
-            'packages': package_digests(staging, version),
+            'packages': digests,
         }), encoding='utf-8')
         bin_dir = case_root / 'bin'
         bin_dir.mkdir()
@@ -368,34 +371,28 @@ raise SystemExit(1)
         fake_tool.chmod(0o700)
         fake_dotnet_py = case_root / 'fake_dotnet.py'
         fake_dotnet_py.write_text(f'''#!{sys.executable}
-import os, pathlib, shutil, sys
+import pathlib, shutil, sys
 args = sys.argv[1:]
 if args[:3] == ['tool', 'install', 'Hexalith.McpCli']:
+    if {mode!r} == 'install-failure':
+        print('Install refused.', file=sys.stderr)
+        raise SystemExit(4)
     tool_dir = pathlib.Path(args[args.index('--tool-path') + 1])
     tool_dir.mkdir(parents=True, exist_ok=True)
-    if os.name == 'nt':
-        cmd = tool_dir / 'hexalith.cmd'
-        cmd.write_text(f'@echo off\\r\\n"{sys.executable}" "{str(fake_tool)}" %*\\r\\n', encoding='utf-8')
-        shutil.copyfile(cmd, tool_dir / 'hexalith.exe')
-    else:
-        dest = tool_dir / 'hexalith'
-        shutil.copyfile({str(fake_tool)!r}, dest)
-        dest.chmod(0o700)
+    dest = tool_dir / 'hexalith'
+    shutil.copyfile({str(fake_tool)!r}, dest)
+    dest.chmod(0o700)
     raise SystemExit(0)
 raise SystemExit(1)
 ''', encoding='utf-8')
         fake_dotnet_py.chmod(0o700)
-        if os.name == 'nt':
-            (bin_dir / 'dotnet.cmd').write_text(
-                f'@echo off\r\n"{sys.executable}" "{fake_dotnet_py}" %*\r\n', encoding='utf-8'
-            )
-        else:
-            fake_dotnet = bin_dir / 'dotnet'
-            shutil.copyfile(fake_dotnet_py, fake_dotnet)
-            fake_dotnet.chmod(0o700)
+        fake_dotnet = bin_dir / 'dotnet'
+        shutil.copyfile(fake_dotnet_py, fake_dotnet)
+        fake_dotnet.chmod(0o700)
         output = case_root / 'smoke-out'
         return staging, prepared_path, output, str(bin_dir) + os.pathsep + os.environ.get('PATH', '')
 
+    @unittest.skipIf(os.name == 'nt', 'Fake tool executables use POSIX shebangs.')
     def test_smoke_succeeds_and_derives_checks_dynamically(self):
         staging, prepared_path, output, path_env = self._smoke_fixture('passed')
         with patch.dict(os.environ, {'PATH': path_env}):
@@ -412,8 +409,11 @@ raise SystemExit(1)
             with self.assertRaisesRegex(ValueError, 'already exists'):
                 self.smoke.smoke(staging, prepared_path, output)
 
+    @unittest.skipIf(os.name == 'nt', 'Fake tool executables use POSIX shebangs.')
     def test_smoke_refuses_every_contract_violation_without_writing_receipt(self):
         cases = [
+            ('unbound-preparation', 'Preparation receipt does not bind these package bytes and source'),
+            ('install-failure', 'install returned 4'),
             ('bad-version', 'version/channel mismatch'),
             ('version-stderr', 'version/channel mismatch'),
             ('discovery-stderr', 'wrote unexpected diagnostics'),
@@ -450,6 +450,12 @@ raise SystemExit(1)
                     with self.assertRaisesRegex(ValueError, pattern):
                         self.smoke.smoke(staging, prepared_path, output)
                 self.assertFalse((output / 'smoke.json').exists())
+                if mode == 'unbound-preparation':
+                    self.assertFalse(output.exists())
+                if mode == 'install-failure':
+                    self.assertEqual((output / 'install.stdout.txt').read_bytes(), b'')
+                    self.assertEqual((output / 'install.stderr.txt').read_bytes(), b'Install refused.\n')
+                    self.assertFalse((output / 'version.command.json').exists())
 
 
 if __name__ == '__main__':

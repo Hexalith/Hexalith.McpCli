@@ -9,6 +9,8 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -17,6 +19,7 @@ from unittest.mock import patch
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import product_packages
 from product_packages import ROOT, digest
 
 VERIFIER = importlib.import_module('verify-central-release')
@@ -24,6 +27,13 @@ SHA = 'a' * 40
 OTHER_SHA = 'b' * 40
 VERSION = '3.0.1'
 TIMING_FILE = ROOT / 'docs/release/operator-setup-timing-exception.json'
+PROJECT_PACKAGING = {
+    f'src/{package}/{package}.csproj': {
+        'IsPackable': 'true', 'PackageId': package,
+        'HexalithVerifyPublishedPackage': 'true', 'IsTestProject': 'false',
+    }
+    for package in product_packages.PAIR
+}
 
 
 def make_nupkg(
@@ -36,6 +46,8 @@ def make_nupkg(
     *,
     repo_type: str = 'git',
     repo_url: str = 'https://github.com/Hexalith/Hexalith.McpCli',
+    extra_members: tuple[tuple[str | zipfile.ZipInfo, bytes], ...] = (),
+    compression: int = zipfile.ZIP_STORED,
 ) -> str:
     nuspec = (
         '<?xml version="1.0" encoding="utf-8"?>'
@@ -46,11 +58,13 @@ def make_nupkg(
         f'<repository type="{repo_type}" url="{repo_url}" commit="{commit}" />'
         '</metadata></package>'
     ).encode('utf-8')
-    with zipfile.ZipFile(path, 'w') as archive:
+    with zipfile.ZipFile(path, 'w', compression=compression) as archive:
         archive.writestr(f'{package_id}.nuspec', nuspec)
         if readme is not None:
             archive.writestr('README.md', readme)
         archive.writestr('content/marker.bin', extra_payload)
+        for name, content in extra_members:
+            archive.writestr(name, content)
     return digest(path)
 
 
@@ -63,7 +77,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         self.ci_completed = self.now - timedelta(minutes=15)
         self.decided_at = self.now - timedelta(minutes=5)
 
-    def build_valid_fixture(self, name: str = 'valid'):
+    def build_valid_fixture(self, name: str = 'valid', *, source_sha: str = SHA):
         base = self.root / name
         packages_dir = base / 'release/packages'
         packages_dir.mkdir(parents=True)
@@ -77,13 +91,13 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         ci_packages = {}
         for pkg_id in ('Hexalith.McpCli.Abstractions', 'Hexalith.McpCli'):
             fname = f'{pkg_id}.{VERSION}.nupkg'
-            final_packages[fname] = make_nupkg(packages_dir / fname, pkg_id, VERSION, SHA, readme_bytes, b'final-ci-build')
+            final_packages[fname] = make_nupkg(packages_dir / fname, pkg_id, VERSION, source_sha, readme_bytes, b'final-ci-build')
             ci_fname = f'{pkg_id}.3.0.0.nupkg'
-            ci_packages[ci_fname] = make_nupkg(ci_dir / ci_fname, pkg_id, '3.0.0', SHA, readme_bytes, b'ci-fixture-only')
+            ci_packages[ci_fname] = make_nupkg(ci_dir / ci_fname, pkg_id, '3.0.0', source_sha, readme_bytes, b'ci-fixture-only')
 
         manifest_path = base / 'release/release-manifest.json'
         manifest_path.write_text(json.dumps({
-            'sha': SHA,
+            'sha': source_sha,
             'version': VERSION,
             'packages': [
                 {'id': 'Hexalith.McpCli', 'path': f'packages/Hexalith.McpCli.{VERSION}.nupkg', 'verifyPublishedPackage': True},
@@ -95,7 +109,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         ci_prepared = base / 'ci/prepared.json'
         ci_prepared.write_text(json.dumps({
             'schema': 'mcpcli-product-packages/v1',
-            'source_sha': SHA,
+            'source_sha': source_sha,
             'version': '3.0.0',
             'tool_version': '3.0.0',
             'packages': ci_packages,
@@ -105,7 +119,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         ci_receipt.write_text(json.dumps({
             'schema': 'mcpcli-central-ci-receipt/v1',
             'repository': 'Hexalith/Hexalith.McpCli',
-            'source_sha': SHA,
+            'source_sha': source_sha,
             'ci_run_id': 46068136287,
             'status': 'completed',
             'conclusion': 'success',
@@ -121,7 +135,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         validation = base / 'validation.json'
         validation.write_text(json.dumps({
             'phase': 'paired',
-            'source_sha': SHA,
+            'source_sha': source_sha,
             'version': VERSION,
             'packages': final_packages,
         }), encoding='utf-8')
@@ -131,7 +145,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             'schema': 'mcpcli-paired-smoke/v1',
             'status': 'passed',
             'os': 'Linux',
-            'source_sha': SHA,
+            'source_sha': source_sha,
             'version': VERSION,
             'packages': final_packages,
             'preparation_sha256': '4' * 64,
@@ -147,7 +161,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         consumer.write_text(json.dumps({
             'schema': 'mcpcli-central-consumer/v1',
             'status': 'passed',
-            'source_sha': SHA,
+            'source_sha': source_sha,
             'version': VERSION,
             'packages': final_packages,
             'exit_code': 0,
@@ -161,7 +175,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             'schema': 'mcpcli-central-release-acceptance/v1',
             'decision': 'approved',
             'version': VERSION,
-            'source_sha': SHA,
+            'source_sha': source_sha,
             'final_packages': final_packages,
             'ci_receipt_sha256': digest(ci_receipt),
             'approved_by': 'jpiquot',
@@ -202,6 +216,19 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             target.write_text('{}', encoding='utf-8')
         return repo
 
+    def run_git(self, repo: Path, *args: str) -> str:
+        return subprocess.run(
+            ['git', *args], cwd=repo, capture_output=True, text=True, check=True,
+        ).stdout.strip()
+
+    def init_git(self, repo: Path) -> None:
+        repo.mkdir(parents=True, exist_ok=True)
+        self.run_git(repo, 'init', '-q')
+        self.run_git(repo, 'config', 'core.autocrlf', 'false')
+        self.run_git(repo, 'config', 'user.name', 'Release Test')
+        self.run_git(repo, 'config', 'user.email', 'release@example.test')
+        self.run_git(repo, 'config', 'commit.gpgsign', 'false')
+
     def run_verify(self, fx, output: Path, **overrides):
         kwargs = dict(
             packages_dir=fx['packages_dir'],
@@ -220,6 +247,22 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         )
         kwargs.update(overrides)
         return VERIFIER.verify_candidate(**kwargs)
+
+    def candidate_command(self, fx, output: Path):
+        return [
+            'verify-candidate',
+            '--packages-dir', str(fx['packages_dir']),
+            '--version', VERSION,
+            '--source-sha', SHA,
+            '--validation', str(fx['validation']),
+            '--smoke', str(fx['smoke']),
+            '--consumer', str(fx['consumer']),
+            '--ci-receipt', str(fx['ci_receipt']),
+            '--acceptance', str(fx['acceptance']),
+            '--release-manifest', str(fx['manifest']),
+            '--ci-prepared', str(fx['ci_prepared']),
+            '--output', str(output),
+        ]
 
     def test_valid_rehearsal_emits_separate_ci_fixture_and_final_hashes(self):
         fx = self.build_valid_fixture()
@@ -326,6 +369,120 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'manifest pair and no other files'):
             self.run_verify(fx_sep, fx_sep['base'] / 'out.json', packages_dir=separate_pkgs)
 
+    def test_candidate_refuses_invalid_nuspec_and_zip_members(self):
+        package_id = 'Hexalith.McpCli'
+        link = zipfile.ZipInfo('content/link')
+        link.create_system = 3
+        link.external_attr = (stat.S_IFLNK | 0o777) << 16
+        for label, nuspec_id, nuspec_version, extra_members, message in (
+            ('wrong-id', 'Hexalith.Other', VERSION, (), r'\.nuspec id mismatch'),
+            ('wrong-version', package_id, '9.9.9', (), r'\.nuspec version mismatch'),
+            ('two-nuspecs', package_id, VERSION, (('other.nuspec', b''),), r'exactly one root \.nuspec'),
+            ('unsafe-member', package_id, VERSION, (('../outside', b''),), 'unsafe or duplicate member'),
+            ('duplicate-member', package_id, VERSION, (('content/MARKER.bin', b''),), 'unsafe or duplicate member'),
+            ('symlink-member', package_id, VERSION, ((link, b'target'),), 'non-regular or encrypted member'),
+        ):
+            with self.subTest(label=label):
+                fx = self.build_valid_fixture(label)
+                archive = fx['packages_dir'] / f'{package_id}.{VERSION}.nupkg'
+                package_sha = make_nupkg(
+                    archive, nuspec_id, nuspec_version, SHA, fx['readme'].read_bytes(), extra_members=extra_members,
+                )
+                # Rebind the receipts to the malformed archive so a digest refusal cannot hide a removed guard.
+                for receipt_type in ('validation', 'smoke', 'consumer', 'acceptance'):
+                    doc = json.loads(fx[receipt_type].read_text(encoding='utf-8'))
+                    field = 'final_packages' if receipt_type == 'acceptance' else 'packages'
+                    doc[field][archive.name] = package_sha
+                    fx[receipt_type].write_text(json.dumps(doc), encoding='utf-8')
+                output = fx['base'] / 'verified.json'
+                with self.assertRaisesRegex(ValueError, message):
+                    self.run_verify(fx, output)
+                self.assertFalse(output.exists())
+
+    def test_archive_payload_rejects_oversized_and_corrupt_zip_members(self):
+        package_id = 'Hexalith.McpCli'
+        archive = self.root / 'archive.nupkg'
+        make_nupkg(
+            archive, package_id, VERSION, SHA, None, b'a' * 768,
+            extra_members=(('content/second.bin', b'b' * 768),), compression=zipfile.ZIP_DEFLATED,
+        )
+        with patch.object(VERIFIER, 'MAX_ARCHIVE_BYTES', archive.stat().st_size - 1):
+            with self.assertRaisesRegex(ValueError, 'Package archive exceeds size limit'):
+                VERIFIER.payload_map_from_nupkg(archive)
+
+        self.assertLess(archive.stat().st_size, 1024)
+        with patch.object(VERIFIER, 'MAX_ARCHIVE_BYTES', 1024):
+            with self.assertRaisesRegex(ValueError, 'payload exceeds size limit'):
+                VERIFIER.payload_map_from_nupkg(archive)
+
+        with zipfile.ZipFile(archive) as package:
+            member = package.getinfo('content/marker.bin')
+        raw = bytearray(archive.read_bytes())
+        name_size, extra_size = struct.unpack_from('<HH', raw, member.header_offset + 26)
+        data_offset = member.header_offset + 30 + name_size + extra_size
+        raw[data_offset] = 0x07  # A DEFLATE block with a reserved block type.
+        archive.write_bytes(raw)
+        with self.assertRaisesRegex(ValueError, r'Invalid package archive archive\.nupkg: .*invalid block type'):
+            VERIFIER.payload_map_from_nupkg(archive)
+        with patch.object(zipfile.ZipFile, 'open', side_effect=EOFError('truncated member')):
+            with self.assertRaisesRegex(ValueError, r'Invalid package archive archive\.nupkg: truncated member'):
+                VERIFIER.payload_map_from_nupkg(archive)
+
+    def test_final_archive_size_limit_precedes_digest_and_keeps_other_callers(self):
+        fx = self.build_valid_fixture('archive-cap-before-digest')
+        with patch.object(VERIFIER, 'MAX_ARCHIVE_BYTES', 1), patch.object(product_packages, 'digest') as hasher:
+            with self.assertRaisesRegex(ValueError, 'Package archive exceeds size limit'):
+                VERIFIER.inspect_final_archives(fx['packages_dir'], VERSION, SHA)
+            hasher.assert_not_called()
+        self.assertEqual(product_packages.packages(fx['packages_dir'], VERSION), fx['final_packages'])
+
+    def test_archive_and_member_digests_use_bounded_reads(self):
+        fx = self.build_valid_fixture('streaming-archive')
+        filename = f'Hexalith.McpCli.{VERSION}.nupkg'
+        archive = fx['packages_dir'] / filename
+        with patch.object(Path, 'read_bytes', side_effect=AssertionError('Archive read in full')), patch.object(
+            zipfile.ZipFile, 'read', side_effect=AssertionError('Member read in full'),
+        ):
+            self.assertEqual(digest(archive), fx['final_packages'][filename])
+            payload = VERIFIER.payload_map_from_nupkg(archive)
+        self.assertEqual(payload['content/marker.bin'], hashlib.sha256(b'final-ci-build').hexdigest())
+
+    def test_archive_rejects_nul_name_and_file_ancestor_collisions_in_both_orders(self):
+        archive_path = self.root / 'unsafe-members.nupkg'
+        with zipfile.ZipFile(archive_path, 'w') as archive:
+            archive.writestr('content/marker.bin', b'payload')
+        raw = archive_path.read_bytes()
+        self.assertEqual(raw.count(b'content/marker.bin'), 2)
+        archive_path.write_bytes(raw.replace(b'content/marker.bin', b'content/marker\x00bin'))
+        with self.assertRaisesRegex(ValueError, r'unsafe or duplicate member .*\\x00'):
+            VERIFIER.payload_map_from_nupkg(archive_path)
+
+        for paths in (('content/file', 'content/File/child'), ('content/File/child', 'content/file')):
+            with self.subTest(paths=paths):
+                with zipfile.ZipFile(archive_path, 'w') as archive:
+                    for name in paths:
+                        archive.writestr(name, b'payload')
+                with self.assertRaisesRegex(ValueError, 'file/ancestor collision'):
+                    VERIFIER.payload_map_from_nupkg(archive_path)
+
+    def test_release_manifest_refuses_single_field_mismatches(self):
+        fx = self.build_valid_fixture('manifest-fields')
+        original = json.loads(fx['manifest'].read_text(encoding='utf-8'))
+        package, other = original['packages']
+        for field, value, message in (
+            ('version', '9.9.9', 'Version mismatch in release-manifest'),
+            ('containers', [{'id': 'unexpected'}], 'empty containers list'),
+            ('packages', [{**package, 'path': f'./{package["path"]}'}, other], 'path mismatch'),
+            ('unexpected', True, 'must declare exactly sha, version, packages and containers'),
+            ('packages', [{**package, 'unexpected': True}, other], 'package entry .* has unexpected fields'),
+        ):
+            with self.subTest(field=field):
+                fx['manifest'].write_text(json.dumps({**original, field: value}), encoding='utf-8')
+                output = fx['base'] / 'verified.json'
+                with self.assertRaisesRegex(ValueError, message):
+                    self.run_verify(fx, output)
+                self.assertFalse(output.exists())
+
     def test_fixture_hash_substituted_for_final_is_rejected(self):
         fx = self.build_valid_fixture('fixture-in-acceptance')
         acc = json.loads(fx['acceptance'].read_text())
@@ -348,8 +505,10 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         acc2 = json.loads(fx2['acceptance'].read_text())
         acc2['ci_receipt_sha256'] = digest(fx2['ci_receipt'])
         fx2['acceptance'].write_text(json.dumps(acc2), encoding='utf-8')
-        with self.assertRaisesRegex(ValueError, 'Fixture hash rejected'):
-            self.run_verify(fx2, fx2['base'] / 'out.json')
+        output = fx2['base'] / 'out.json'
+        with self.assertRaisesRegex(ValueError, 'final archive hash .* matches CI fixture'):
+            self.run_verify(fx2, output)
+        self.assertFalse(output.exists())
 
     def test_invalid_or_missing_acceptance_and_bypass_attempts_are_rejected(self):
         fx = self.build_valid_fixture('missing-acc')
@@ -434,6 +593,25 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'smoke receipt checks'):
             self.run_verify(fx, fx['base'] / 'out.json')
 
+    def test_acceptance_refuses_single_field_mismatches(self):
+        fx = self.build_valid_fixture('acceptance-fields')
+        original = json.loads(fx['acceptance'].read_text(encoding='utf-8'))
+        for field, value, message in (
+            ('decision', 'rejected', "decision must be 'approved'"),
+            ('schema', 'mcpcli-central-release-acceptance/v2', 'invalid schema'),
+            ('unexpected', True, 'unexpected fields'),
+            ('ci_receipt_sha256', 'c' * 64, 'does not bind the exact 3-OS CI receipt'),
+            ('release_run_id', True, 'release_run_id must be a positive integer'),
+            ('release_run_id', 0, 'release_run_id must be a positive integer'),
+            ('artifact_digest', 'sha256:deadbeef', 'artifact_digest must match'),
+        ):
+            with self.subTest(field=field, value=value):
+                fx['acceptance'].write_text(json.dumps({**original, field: value}), encoding='utf-8')
+                output = fx['base'] / 'verified.json'
+                with self.assertRaisesRegex(ValueError, message):
+                    self.run_verify(fx, output)
+                self.assertFalse(output.exists())
+
     def test_validate_timing_exception_covers_accepted_and_fresh_measurement_branches(self):
         repo = self.root / 'timing-repo'
         (repo / 'docs/release').mkdir(parents=True)
@@ -450,22 +628,28 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         }
         self.assertEqual(VERIFIER.validate_timing_exception(valid_accepted, root=repo), valid_accepted)
 
-        # Reject float 685.0, int 0 (for False), extra keys, and tampered tracked file.
         for label, bad in (
             ('float-elapsed', {**valid_accepted, 'elapsed_seconds': 685.0}),
             ('int-zero-first', {**valid_accepted, 'first_time_operator': 0}),
             ('int-zero-unassisted', {**valid_accepted, 'unassisted_success': 0}),
             ('extra-key', {**valid_accepted, 'extra': True}),
+            ('wrong-hash', {**valid_accepted, 'sha256': '0' * 64}),
+            ('wrong-reference', {**valid_accepted, 'reference': 'docs/release/other.json'}),
             ('bmad-ref', {**valid_accepted, 'reference': '_bmad-output/implementation-artifacts/evidence/story-4-17/timing-attempts.json'}),
         ):
             with self.subTest(label=label), self.assertRaises(ValueError):
                 VERIFIER.validate_timing_exception(bad, root=repo)
 
-        tampered_doc = json.loads(tracked.read_text(encoding='utf-8'))
-        tampered_doc['attempts'][0]['elapsedSeconds'] = 685.0
-        tracked.write_text(json.dumps(tampered_doc), encoding='utf-8')
-        with self.assertRaisesRegex(ValueError, 'accepted 685 s'):
-            VERIFIER.validate_timing_exception({**valid_accepted, 'sha256': digest(tracked)}, root=repo)
+        for field, value in (
+            ('elapsedSeconds', 685.0), ('firstTimeOperator', True),
+            ('unassistedSuccess', True), ('assistance', []),
+        ):
+            with self.subTest(tracked_field=field):
+                tampered_doc = json.loads(TIMING_FILE.read_text(encoding='utf-8'))
+                tampered_doc['attempts'][0][field] = value
+                tracked.write_text(json.dumps(tampered_doc), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'accepted 685 s'):
+                    VERIFIER.validate_timing_exception({**valid_accepted, 'sha256': digest(tracked)}, root=repo)
 
         # Valid superseded-by-fresh-measurement (flat and attempts formats).
         fresh_flat = repo / 'docs/release/fresh-flat.json'
@@ -481,6 +665,25 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             'unassisted_success': True,
         }
         self.assertEqual(VERIFIER.validate_timing_exception(fresh_timing, root=repo), fresh_timing)
+
+        with self.assertRaisesRegex(ValueError, 'sha256 does not match the referenced file'):
+            VERIFIER.validate_timing_exception({**fresh_timing, 'sha256': '0' * 64}, root=repo)
+
+        fresh_record = json.loads(fresh_flat.read_text(encoding='utf-8'))
+        for field, value in (('first_time_operator', False), ('unassisted_success', False)):
+            with self.subTest(claim_field=field), self.assertRaisesRegex(ValueError, 'first-time unassisted run'):
+                VERIFIER.validate_timing_exception({**fresh_timing, field: value}, root=repo)
+            fresh_flat.write_text(json.dumps({**fresh_record, field: value}), encoding='utf-8')
+            with self.subTest(record_field=field), self.assertRaisesRegex(ValueError, 'do not match'):
+                VERIFIER.validate_timing_exception({**fresh_timing, 'sha256': digest(fresh_flat)}, root=repo)
+            fresh_flat.write_text(json.dumps(fresh_record), encoding='utf-8')
+
+        fresh_flat.write_text(json.dumps({**fresh_record, 'elapsed_seconds': 901}), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'within 900 seconds'):
+            VERIFIER.validate_timing_exception({
+                **fresh_timing, 'elapsed_seconds': 901, 'sha256': digest(fresh_flat),
+            }, root=repo)
+        fresh_flat.write_text(json.dumps(fresh_record), encoding='utf-8')
 
         fresh_attempts = repo / 'docs/release/fresh-attempts.json'
         fresh_attempts.write_text(json.dumps({
@@ -522,6 +725,11 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         bmad_target.write_text(json.dumps({
             'elapsed_seconds': 420, 'first_time_operator': True, 'unassisted_success': True,
         }), encoding='utf-8')
+        for reference in ('_bmad-output/secret-timing.json', '_BMAD-OUTPUT/secret-timing.json'):
+            with self.subTest(reference=reference), self.assertRaisesRegex(ValueError, 'must not reference _bmad-output'):
+                VERIFIER.validate_timing_exception({
+                    **fresh_timing, 'reference': reference, 'sha256': digest(bmad_target),
+                }, root=repo)
         leaf_link = repo / 'docs/release/linked-timing.json'
         leaf_link.symlink_to(bmad_target)
         with self.assertRaisesRegex(ValueError, 'must not traverse symlinks'):
@@ -535,7 +743,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                 **fresh_timing, 'reference': 'docs/linked-dir/secret-timing.json', 'sha256': digest(bmad_target),
             }, root=repo)
 
-    def test_smoke_ci_prepared_and_ci_receipt_strict_schema_and_types(self):
+    def test_smoke_receipt_requires_exact_checks_and_valid_platform(self):
         # Duplicate smoke checks, unhashable check item, bad os, bad preparation_sha256.
         for label, mutate, pattern in (
             ('dup-checks', lambda d: d['checks'].append('errors'), 'without duplicates'),
@@ -549,6 +757,54 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             fx['smoke'].write_text(json.dumps(sm), encoding='utf-8')
             with self.subTest(label=label), self.assertRaisesRegex(ValueError, pattern):
                 self.run_verify(fx, fx['base'] / 'out.json')
+
+    def test_archive_check_receipts_require_all_emitted_hashes(self):
+        fx = self.build_valid_fixture('missing-archive-check-hash')
+        output = fx['base'] / 'verified.json'
+        for receipt_type, field in (
+            ('smoke', 'preparation_sha256'), ('consumer', 'compiler_sha256'), ('consumer', 'command_sha256'),
+        ):
+            with self.subTest(receipt=receipt_type, field=field):
+                path = fx[receipt_type]
+                original = path.read_bytes()
+                doc = json.loads(original)
+                del doc[field]
+                path.write_text(json.dumps(doc), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, field):
+                    self.run_verify(fx, output)
+                self.assertFalse(output.exists())
+                path.write_bytes(original)
+
+    def test_ci_prepared_and_receipt_refuse_single_field_mismatches(self):
+        fx = self.build_valid_fixture('ci-fields')
+        prepared = json.loads(fx['ci_prepared'].read_text(encoding='utf-8'))
+        for field, value, message in (
+            ('schema', 'mcpcli-product-packages/v2', 'must use schema'),
+            ('source_sha', OTHER_SHA, 'Source SHA mismatch in CI fixture prepared'),
+            ('version', None, 'missing version'),
+            ('version', 'invalid', 'version'),
+            ('packages', {'wrong.nupkg': 'a' * 64}, 'exact manifest pair'),
+        ):
+            with self.subTest(prepared_field=field, value=value):
+                fx['ci_prepared'].write_text(json.dumps({**prepared, field: value}), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, message):
+                    VERIFIER.validate_ci_fixture_prepared(fx['ci_prepared'], SHA)
+
+        receipt = json.loads(fx['ci_receipt'].read_text(encoding='utf-8'))
+        not_passed = {**receipt['platforms'], 'Windows': {'status': 'failed'}}
+        for field, value, message in (
+            ('schema', 'mcpcli-central-ci-receipt/v2', 'must use schema'),
+            ('source_sha', OTHER_SHA, 'Source SHA mismatch in 3-OS CI receipt'),
+            ('ci_run_id', True, 'positive integer ci_run_id'),
+            ('ci_run_id', 0, 'positive integer ci_run_id'),
+            ('status', 'in_progress', 'status=completed'),
+            ('conclusion', 'failure', 'conclusion=success'),
+            ('platforms', not_passed, 'platform Windows did not pass'),
+        ):
+            with self.subTest(ci_receipt_field=field, value=value):
+                fx['ci_receipt'].write_text(json.dumps({**receipt, field: value}), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, message):
+                    VERIFIER.validate_ci_receipt(fx['ci_receipt'], SHA, fx['ci_packages'], now=self.now)
 
         # CI fixture prepared.json extra key and invalid tool_version.
         for label, mutate, pattern in (
@@ -576,10 +832,44 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             with self.subTest(label=label), self.assertRaisesRegex(ValueError, pattern):
                 self.run_verify(fx, fx['base'] / 'out.json')
 
+    def test_archive_check_receipts_refuse_single_field_mismatches(self):
+        fx = self.build_valid_fixture('archive-receipt-fields')
+        for receipt_type, checks in (
+            ('validation', [('phase', 'bootstrap', 'phase=paired')]),
+            ('smoke', [
+                ('schema', 'mcpcli-paired-smoke/v2', 'passing mcpcli-paired-smoke/v1'),
+                ('status', 'failed', 'passing mcpcli-paired-smoke/v1'),
+            ]),
+            ('consumer', [
+                ('schema', 'mcpcli-paired-consumer/v1', 'passing mcpcli-central-consumer/v1'),
+                ('status', 'failed', 'passing mcpcli-central-consumer/v1'),
+            ]),
+        ):
+            path = fx[receipt_type]
+            original = path.read_bytes()
+            doc = json.loads(original)
+            checks += [
+                ('source_sha', OTHER_SHA, 'Source SHA mismatch'),
+                ('version', '9.9.9', 'version mismatch'),
+                ('packages', {**fx['final_packages'], f'Hexalith.McpCli.{VERSION}.nupkg': '0' * 64}, 'final package digest mismatch'),
+            ]
+            if receipt_type == 'smoke':
+                for discovery_name in doc['discovery']:
+                    missing_discovery = {name: sha for name, sha in doc['discovery'].items() if name != discovery_name}
+                    checks.append(('discovery', missing_discovery, 'discovery hashes are incomplete'))
+            for field, value, message in checks:
+                with self.subTest(receipt=receipt_type, field=field, value=value):
+                    path.write_text(json.dumps({**doc, field: value}), encoding='utf-8')
+                    output = fx['base'] / 'verified.json'
+                    with self.assertRaisesRegex(ValueError, message):
+                        self.run_verify(fx, output)
+                    self.assertFalse(output.exists())
+            path.write_bytes(original)
+
     def test_readme_parity_and_missing_readme_path_and_manifest_none_and_recursion(self):
         # acceptance with readme_sha256 fails closed when readme_path is omitted.
         fx = self.build_valid_fixture('readme-omitted')
-        with self.assertRaisesRegex(ValueError, 'requires --readme'):
+        with self.assertRaisesRegex(ValueError, 'requires the source README'):
             self.run_verify(fx, fx['base'] / 'out.json', readme_path=None)
 
         # Packed README mismatch and missing packed README.
@@ -638,7 +928,8 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         acceptance.update(release_run_id=99999, artifact_digest='sha256:' + 'd' * 64)
         fx['acceptance'].write_text(json.dumps(acceptance), encoding='utf-8')
         cand_out = fx['base'] / 'candidate.json'
-        self.run_verify(fx, cand_out)
+        with patch.object(VERIFIER, 'check_project_packaging', return_value=PROJECT_PACKAGING):
+            self.run_verify(fx, cand_out, check_projects=True)
 
         pub_doc = {
             'schema': 'hexalith.package-publication.v1',
@@ -700,40 +991,68 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                 version=VERSION, output=fx['base'] / 'pub-bad-sig.json', candidate_receipt_path=cand_out,
             )
 
-        # Reject signed archiveSha256 equal to unsigned final_packages or CI fixture hash.
+        # Reject any overlap between hash layers or between signed packages.
         for label, bad_sha, pattern in (
-            ('equals-final', fx['final_packages'][f'Hexalith.McpCli.{VERSION}.nupkg'], 'equals the unsigned final archive hash'),
+            ('equals-final', fx['final_packages'][f'Hexalith.McpCli.{VERSION}.nupkg'], 'equals an unsigned final archive hash'),
+            ('equals-other-final', fx['final_packages'][f'Hexalith.McpCli.Abstractions.{VERSION}.nupkg'], 'equals an unsigned final archive hash'),
             ('equals-fixture', fx['ci_packages']['Hexalith.McpCli.3.0.0.nupkg'], 'matches a CI fixture hash'),
+            ('equals-other-signed', pub_doc['packages'][1]['archiveSha256'], 'reuses a signed archive hash'),
         ):
             inv = json.loads(json.dumps(pub_doc))
             inv['packages'][0]['archiveSha256'] = bad_sha
             pub_path.write_text(json.dumps(inv), encoding='utf-8')
+            refused = fx['base'] / f'pub-{label}.json'
             with self.subTest(label=label), self.assertRaisesRegex(ValueError, pattern):
                 VERIFIER.verify_published(
                     publication_path=pub_path, packages_dir=fx['packages_dir'], source_sha=SHA,
-                    version=VERSION, output=fx['base'] / f'pub-{label}.json', candidate_receipt_path=cand_out,
+                    version=VERSION, output=refused, candidate_receipt_path=cand_out,
                 )
+            self.assertFalse(refused.exists())
 
         # Candidate receipt guards: non_publishing, signed_public_packages, ci_fixture_packages, release_run_id=True.
         cand_orig = json.loads(cand_out.read_text(encoding='utf-8'))
         pub_path.write_text(json.dumps(pub_doc), encoding='utf-8')
-        for label, mutate_cand, pub_override, pattern in (
+        candidate_mutations = [
+            ('wrong-schema', lambda c: c.__setitem__('schema', 'mcpcli-central-release-verification/v2'), {}, 'must be a passing'),
+            ('wrong-source', lambda c: c.__setitem__('source_sha', OTHER_SHA), {}, 'Source SHA mismatch in candidate receipt'),
+            ('wrong-version', lambda c: c.__setitem__('version', '9.9.9'), {}, 'Version mismatch in candidate receipt'),
+            ('missing-approver', lambda c: c.pop('approved_by'), {}, 'approved_by must be a non-empty human actor'),
+            ('missing-decision-time', lambda c: c.pop('decided_at_utc'), {}, 'candidate receipt decided_at_utc'),
+            ('missing-timing-decision', lambda c: c.pop('timing_exception'), {}, 'requires a recognized timing_exception decision'),
+            ('other-final-bytes', lambda c: c['final_packages'].__setitem__(f'Hexalith.McpCli.{VERSION}.nupkg', '0' * 64), {}, 'candidate receipt: final package digest mismatch'),
             ('non-publishing-false', lambda c: c.__setitem__('non_publishing', False), {}, 'non_publishing=true'),
             ('non-empty-signed', lambda c: c.__setitem__('signed_public_packages', {'a': '1' * 64}), {}, 'empty signed_public_packages'),
             ('missing-ci-fixtures', lambda c: c.pop('ci_fixture_packages'), {}, 'non-empty ci_fixture_packages'),
+            ('missing-second-fixture', lambda c: c['ci_fixture_packages'].pop('Hexalith.McpCli.3.0.0.nupkg'), {}, 'exact manifest pair'),
+            ('wrong-second-fixture', lambda c: c['ci_fixture_packages'].__setitem__('other.3.0.0.nupkg', c['ci_fixture_packages'].pop('Hexalith.McpCli.3.0.0.nupkg')), {}, 'exact manifest pair'),
+            ('different-fixture-version', lambda c: c['ci_fixture_packages'].__setitem__('Hexalith.McpCli.3.0.1.nupkg', c['ci_fixture_packages'].pop('Hexalith.McpCli.3.0.0.nupkg')), {}, 'exact manifest pair'),
+            ('invalid-shared-fixture-version', lambda c: c.update(ci_fixture_packages={name.replace('3.0.0', '03.0.0'): sha for name, sha in c['ci_fixture_packages'].items()}), {}, 'common valid version'),
             ('overlapping-ci-fixtures', lambda c: c['ci_fixture_packages'].__setitem__('Hexalith.McpCli.3.0.0.nupkg', fx['final_packages'][f'Hexalith.McpCli.{VERSION}.nupkg']), {}, 'overlaps final_packages'),
+            ('missing-project-evidence', lambda c: c.pop('project_packaging'), {}, 'requires project_packaging'),
+            ('incomplete-project-pair', lambda c: c['project_packaging'].pop(next(iter(PROJECT_PACKAGING))), {}, 'approve exactly the manifest package pair'),
+            ('missing-signature-verification', lambda c: c['project_packaging'][next(iter(PROJECT_PACKAGING))].update(HexalithVerifyPublishedPackage='false'), {}, 'invalid release properties'),
+            ('missing-receipts', lambda c: c.pop('receipts'), {}, 'requires receipt hashes'),
+            ('malformed-acceptance-hash', lambda c: c['receipts'].update(acceptance_sha256='invalid'), {}, 'acceptance_sha256.*64-character'),
             ('bool-release-run-id', lambda c: c.__setitem__('release_run_id', True), {'artifactRun': 1}, 'artifactRun differs'),
-        ):
+        ]
+        candidate_mutations.extend(
+            (f'missing-{field}', lambda c, field=field: c['receipts'].pop(field), {}, 'requires receipt hashes')
+            for field in ('acceptance_sha256', 'validation_sha256', 'smoke_sha256', 'consumer_sha256',
+                          'ci_prepared_sha256', 'ci_receipt_sha256', 'release_manifest_sha256')
+        )
+        for label, mutate_cand, pub_override, pattern in candidate_mutations:
             bad_cand = fx['base'] / f'cand-{label}.json'
             c = json.loads(json.dumps(cand_orig))
             mutate_cand(c)
             bad_cand.write_text(json.dumps(c), encoding='utf-8')
             pub_path.write_text(json.dumps({**pub_doc, **pub_override}), encoding='utf-8')
+            refused = fx['base'] / f'pub-cand-{label}.json'
             with self.subTest(label=label), self.assertRaisesRegex(ValueError, pattern):
                 VERIFIER.verify_published(
                     publication_path=pub_path, packages_dir=fx['packages_dir'], source_sha=SHA,
-                    version=VERSION, output=fx['base'] / f'pub-cand-{label}.json', candidate_receipt_path=bad_cand,
+                    version=VERSION, output=refused, candidate_receipt_path=bad_cand,
                 )
+            self.assertFalse(refused.exists())
 
         # Inventory identity/metadata mismatches.
         pub_path.write_text(json.dumps(pub_doc), encoding='utf-8')
@@ -752,6 +1071,39 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                     version=VERSION, output=bad_out, candidate_receipt_path=cand_out,
                 )
             self.assertFalse(bad_out.exists())
+
+        for label, change, message in (
+            ('single-package', lambda d: d['packages'].pop(), 'exact sorted pair'),
+            ('extra-inventory-field', lambda d: d.update(extra=True), 'must match schema'),
+            ('missing-inventory-field', lambda d: d.pop('artifactId'), 'must match schema'),
+            ('extra-entry-field', lambda d: d['packages'][0].update(extra=True), 'has invalid keys'),
+            ('missing-entry-field', lambda d: d['packages'][0].pop('archiveSha256'), 'has invalid keys'),
+            ('zero-artifact-id', lambda d: d.update(artifactId=0), 'invalid artifactRun or artifactId'),
+            ('malformed-artifact-digest', lambda d: d.update(artifactDigest='sha256:deadbeef'), 'invalid artifactDigest'),
+            ('malformed-archive-digest', lambda d: d['packages'][0].update(archiveSha256='deadbeef'), 'archiveSha256.*64-character'),
+        ):
+            inv = json.loads(json.dumps(pub_doc))
+            change(inv)
+            pub_path.write_text(json.dumps(inv), encoding='utf-8')
+            bad_out = fx['base'] / f'pub-bad-{label}.json'
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, message):
+                VERIFIER.verify_published(
+                    publication_path=pub_path, packages_dir=fx['packages_dir'], source_sha=SHA,
+                    version=VERSION, output=bad_out, candidate_receipt_path=cand_out,
+                )
+            self.assertFalse(bad_out.exists())
+
+        pub_path.write_text(json.dumps(pub_doc), encoding='utf-8')
+        different_readme = fx['base'] / 'different-readme.md'
+        different_readme.write_bytes(b'Different README\n')
+        bad_out = fx['base'] / 'pub-bad-readme.json'
+        with self.assertRaisesRegex(ValueError, 'packed README.md differs from source README'):
+            VERIFIER.verify_published(
+                publication_path=pub_path, packages_dir=fx['packages_dir'], source_sha=SHA,
+                version=VERSION, output=bad_out, candidate_receipt_path=cand_out,
+                readme_path=different_readme,
+            )
+        self.assertFalse(bad_out.exists())
 
         # Mutating any nonsignature file digest in publication inventory must fail.
         pub_mut = json.loads(json.dumps(pub_doc))
@@ -788,68 +1140,28 @@ class CentralReleaseVerifierTests(unittest.TestCase):
     def test_cli_dispatches_all_subcommands_and_refuses_credentials(self):
         fx = self.build_valid_fixture('cli')
         out_ok = fx['base'] / 'cli-ok.json'
-        code = VERIFIER.main([
-            'verify-candidate',
-            '--packages-dir', str(fx['packages_dir']),
-            '--version', VERSION,
-            '--source-sha', SHA,
-            '--validation', str(fx['validation']),
-            '--smoke', str(fx['smoke']),
-            '--consumer', str(fx['consumer']),
-            '--ci-receipt', str(fx['ci_receipt']),
-            '--acceptance', str(fx['acceptance']),
-            '--release-manifest', str(fx['manifest']),
-            '--ci-prepared', str(fx['ci_prepared']),
-            '--readme', str(fx['readme']),
-            '--output', str(out_ok),
-        ])
-        self.assertEqual(code, 0)
-        self.assertTrue(out_ok.is_file())
-
-        # verify-candidate with --require-clean-git and --check-projects flags.
-        out_flags = fx['base'] / 'cli-flags.json'
-        with patch.object(VERIFIER, 'git_source_sha', return_value=SHA), \
-                patch.object(VERIFIER, 'source_changes', return_value=''), \
-                patch.object(VERIFIER, 'check_project_packaging', return_value={'p': {'IsPackable': 'true'}}):
-            code_flags = VERIFIER.main([
-                'verify-candidate',
-                '--packages-dir', str(fx['packages_dir']),
-                '--version', VERSION,
-                '--source-sha', SHA,
-                '--validation', str(fx['validation']),
-                '--smoke', str(fx['smoke']),
-                '--consumer', str(fx['consumer']),
-                '--ci-receipt', str(fx['ci_receipt']),
-                '--acceptance', str(fx['acceptance']),
-                '--release-manifest', str(fx['manifest']),
-                '--ci-prepared', str(fx['ci_prepared']),
-                '--readme', str(fx['readme']),
-                '--require-clean-git',
-                '--check-projects',
-                '--output', str(out_flags),
-            ])
-        self.assertEqual(code_flags, 0)
-        self.assertIn('project_packaging', json.loads(out_flags.read_text(encoding='utf-8')))
-
-        # verify-candidate failure path.
-        out_bad = fx['base'] / 'cli-bad.json'
-        with contextlib.redirect_stderr(io.StringIO()):
-            code_bad = VERIFIER.main([
-                'verify-candidate',
-                '--packages-dir', str(fx['packages_dir']),
-                '--version', VERSION,
-                '--source-sha', OTHER_SHA,
-                '--validation', str(fx['validation']),
-                '--smoke', str(fx['smoke']),
-                '--consumer', str(fx['consumer']),
-                '--ci-receipt', str(fx['ci_receipt']),
-                '--acceptance', str(fx['acceptance']),
-                '--release-manifest', str(fx['manifest']),
-                '--ci-prepared', str(fx['ci_prepared']),
-                '--output', str(out_bad),
-            ])
-        self.assertEqual(code_bad, 1)
-        self.assertFalse(out_bad.exists())
+        repo = self._prepare_fake_repo(fx['base'], fx['readme'].read_bytes())
+        timing = repo / VERIFIER.TIMING_PATH
+        timing.parent.mkdir(parents=True)
+        shutil.copyfile(TIMING_FILE, timing)
+        command = self.candidate_command(fx, out_ok)
+        packaging = PROJECT_PACKAGING
+        with patch.object(VERIFIER, 'ROOT', repo), patch.object(
+            VERIFIER, 'git_source_sha', return_value=SHA,
+        ), patch.object(VERIFIER, 'source_changes', return_value=''), patch.object(
+            VERIFIER, 'check_project_packaging', return_value=packaging,
+        ), patch.object(
+            VERIFIER, 'require_clean_builds',
+        ) as require_builds, patch.object(
+            VERIFIER, 'verify_candidate', wraps=VERIFIER.verify_candidate,
+        ) as verify:
+            self.assertEqual(VERIFIER.main([*command, '--expected-actor', 'jpiquot']), 0)
+        require_builds.assert_called_once_with(repo, SHA)
+        self.assertEqual(json.loads(out_ok.read_text(encoding='utf-8'))['project_packaging'], packaging)
+        self.assertIs(verify.call_args.kwargs['require_clean_git'], True)
+        self.assertIs(verify.call_args.kwargs['check_projects'], True)
+        self.assertEqual(verify.call_args.kwargs['readme_path'], repo / 'README.md')
+        self.assertEqual(verify.call_args.kwargs['expected_actor'], 'jpiquot')
 
         # verify-published CLI pass and fail.
         pub_doc = {
@@ -898,12 +1210,19 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         self.assertEqual(json.loads(new_proj_out.read_text(encoding='utf-8'))['status'], 'passed')
 
         # check-archives CLI dispatch.
+        archive_command = [
+            'check-archives', '--packages-dir', str(fx['packages_dir']), '--version', VERSION,
+            '--source-sha', SHA, '--release-manifest', str(fx['manifest']), '--output', str(fx['base'] / 'ca-out'),
+        ]
         with patch.object(VERIFIER, 'check_archives') as mock_check_archives:
-            self.assertEqual(VERIFIER.main([
-                'check-archives', '--packages-dir', str(fx['packages_dir']), '--version', VERSION,
-                '--source-sha', SHA, '--release-manifest', str(fx['manifest']), '--output', str(fx['base'] / 'ca-out'),
-            ]), 0)
+            self.assertEqual(VERIFIER.main(archive_command), 0)
             mock_check_archives.assert_called_once()
+        with patch.object(VERIFIER, 'check_archives', side_effect=RuntimeError('Process cleanup failed')), \
+                contextlib.redirect_stderr(io.StringIO()) as error, contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(VERIFIER.main(archive_command), 1)
+        self.assertEqual(error.getvalue(), 'Central release verification failed: Process cleanup failed\n')
+        self.assertEqual(out.getvalue(), '')
+        self.assertFalse((fx['base'] / 'ca-out').exists())
 
         # Credential inside JSON refused; short ambient credential refused without echoing token.
         leaked = fx['base'] / 'leaked.json'
@@ -917,6 +1236,135 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         self.assertIn('at least eight characters', err.getvalue())
         self.assertNotIn('abc1234', err.getvalue())
         self.assertFalse(short_out.exists())
+
+    def test_candidate_cli_requires_actor_and_refuses_dirty_source(self):
+        fx = self.build_valid_fixture('strict-cli')
+        output = fx['base'] / 'verified.json'
+        command = self.candidate_command(fx, output)
+        with contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit) as exit_error:
+            VERIFIER.main(command)
+        self.assertEqual(exit_error.exception.code, 2)
+        self.assertIn('the following arguments are required: --expected-actor', error.getvalue())
+        self.assertFalse(output.exists())
+
+        with patch.object(VERIFIER, 'git_source_sha', return_value=SHA), patch.object(
+            VERIFIER, 'source_changes', return_value=' M README.md',
+        ), contextlib.redirect_stderr(io.StringIO()) as error, contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(VERIFIER.main([*command, '--expected-actor', 'jpiquot']), 1)
+        self.assertIn('Working tree has uncommitted changes', error.getvalue())
+        self.assertEqual(out.getvalue(), '')
+        self.assertFalse(output.exists())
+
+    def test_candidate_clean_git_refuses_different_head_and_dirty_tree(self):
+        fx = self.build_valid_fixture('strict-source')
+        output = fx['base'] / 'verified.json'
+        for head, changes, message in (
+            (OTHER_SHA, '', 'Source SHA mismatch: git HEAD'),
+            (SHA, '?? untracked.txt', 'Working tree has uncommitted changes'),
+        ):
+            with self.subTest(head=head, changes=changes), patch.object(
+                VERIFIER, 'git_source_sha', return_value=head,
+            ), patch.object(VERIFIER, 'source_changes', return_value=changes):
+                with self.assertRaisesRegex(ValueError, message):
+                    self.run_verify(fx, output, require_clean_git=True)
+                self.assertFalse(output.exists())
+
+    def test_strict_candidate_binds_fresh_timing_to_its_committed_blob(self):
+        repo = self.root / 'timing-source'
+        self.init_git(repo)
+        (repo / '.gitignore').write_text('ignored/\n', encoding='utf-8')
+        fresh = {'elapsed_seconds': 420, 'first_time_operator': True, 'unassisted_success': True}
+        tracked = repo / 'fresh.json'
+        tracked.write_text(json.dumps({**fresh, 'assistance': []}), encoding='utf-8')
+        assisted = repo / 'assisted.json'
+        assisted.write_text(json.dumps({**fresh, 'assistance': ['Observer suggested a command.']}), encoding='utf-8')
+        self.run_git(repo, 'add', '.gitignore', 'fresh.json', 'assisted.json')
+        self.run_git(repo, 'commit', '-qm', 'test: capture the release timing fixture')
+        head = self.run_git(repo, 'rev-parse', 'HEAD')
+        fx = self.build_valid_fixture('strict-fresh', source_sha=head)
+        acceptance = json.loads(fx['acceptance'].read_bytes())
+        ignored = repo / 'ignored/fresh.json'
+        ignored.parent.mkdir()
+        shutil.copyfile(tracked, ignored)
+
+        def verify(reference: Path, output: Path):
+            acceptance['timing_exception'] = {
+                'status': 'superseded-by-fresh-measurement',
+                'reference': reference.relative_to(repo).as_posix(),
+                'sha256': digest(reference),
+                **fresh,
+            }
+            fx['acceptance'].write_text(json.dumps(acceptance), encoding='utf-8')
+            return self.run_verify(fx, output, source_sha=head, require_clean_git=True, root=repo)
+
+        passed = verify(tracked, fx['base'] / 'commit-verified.json')
+        self.assertEqual(passed['timing_exception']['sha256'], digest(tracked))
+        for reference, message in (
+            (ignored, 'must reference a regular file in the verified Git commit'),
+            (assisted, 'records assistance'),
+        ):
+            with self.subTest(reference=reference):
+                output = fx['base'] / 'refused.json'
+                with self.assertRaisesRegex(ValueError, message):
+                    verify(reference, output)
+                self.assertFalse(output.exists())
+
+        self.run_git(repo, 'update-index', '--assume-unchanged', 'fresh.json')
+        tracked.write_text(json.dumps(fresh, indent=2), encoding='utf-8')
+        self.assertEqual(self.run_git(repo, 'status', '--porcelain'), '')
+        output = fx['base'] / 'changed-blob.json'
+        with self.assertRaisesRegex(ValueError, 'sha256 does not match the blob in the verified Git commit'):
+            verify(tracked, output)
+        self.assertFalse(output.exists())
+
+    def test_strict_candidate_requires_clean_builds_at_verified_gitlink_before_evaluation(self):
+        repo = self.root / 'strict-builds-repo'
+        self.init_git(repo)
+        checkout = repo / VERIFIER.BUILDS_PATH
+        self.init_git(checkout)
+        props = checkout / 'Build.props'
+        props.write_text('<Project />\n', encoding='utf-8')
+        self.run_git(checkout, 'add', props.name)
+        self.run_git(checkout, 'commit', '-qm', 'test: capture fixture build properties')
+        pin = self.run_git(checkout, 'rev-parse', 'HEAD')
+        props.write_text('<Project><PropertyGroup /></Project>\n', encoding='utf-8')
+        self.run_git(checkout, 'commit', '-qam', 'test: change fixture build properties')
+
+        timing = repo / VERIFIER.TIMING_PATH
+        timing.parent.mkdir(parents=True)
+        shutil.copyfile(TIMING_FILE, timing)
+        self.run_git(repo, 'add', VERIFIER.TIMING_PATH.as_posix())
+        self.run_git(repo, 'update-index', '--add', '--cacheinfo', f'160000,{pin},{VERIFIER.BUILDS_PATH.as_posix()}')
+        self.run_git(repo, 'commit', '-qm', 'test: pin the direct fixture build checkout')
+        head = self.run_git(repo, 'rev-parse', 'HEAD')
+        fx = self.build_valid_fixture('strict-builds', source_sha=head)
+        output = fx['base'] / 'verified.json'
+        options = dict(source_sha=head, root=repo, require_clean_git=True, check_projects=True)
+
+        with patch.object(VERIFIER, 'check_project_packaging', return_value=PROJECT_PACKAGING) as evaluate:
+            with self.assertRaisesRegex(ValueError, 'Hexalith.Builds HEAD .* does not match verified gitlink'):
+                self.run_verify(fx, output, **options)
+            evaluate.assert_not_called()
+            self.assertFalse(output.exists())
+
+            self.run_git(checkout, 'checkout', '--quiet', '--detach', pin)
+            props.write_text('<Project><PropertyGroup /></Project>\n', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'Hexalith.Builds working tree has uncommitted changes'):
+                self.run_verify(fx, output, **options)
+            evaluate.assert_not_called()
+            self.assertFalse(output.exists())
+
+            self.run_git(checkout, 'update-index', '--assume-unchanged', props.name)
+            with self.assertRaisesRegex(ValueError, 'Hexalith.Builds checkout has assume-unchanged'):
+                self.run_verify(fx, output, **options)
+            evaluate.assert_not_called()
+            self.assertFalse(output.exists())
+
+            props.write_text('<Project />\n', encoding='utf-8')
+            self.run_git(checkout, 'update-index', '--no-assume-unchanged', props.name)
+            receipt = self.run_verify(fx, output, **options)
+            self.assertEqual(receipt['project_packaging'], PROJECT_PACKAGING)
+            evaluate.assert_called_once_with(root=repo)
 
     def test_candidate_requires_the_manifest_and_its_package_paths(self):
         fx = self.build_valid_fixture('missing-manifest')
@@ -963,7 +1411,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                 self.run_verify(fx, output)
             self.assertFalse(output.exists())
 
-    def test_consumer_receipt_supports_central_and_paired_schemas(self):
+    def test_consumer_receipt_requires_central_compiler_evidence(self):
         for index, (field, value, message) in enumerate((
             ('exit_code', None, 'exit_code=0'),
             ('exit_code', False, 'exit_code=0'),
@@ -979,26 +1427,6 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, message):
                 self.run_verify(fx, output)
             self.assertFalse(output.exists())
-
-        # Valid mcpcli-paired-consumer/v1 schema and missing hash refusals.
-        fx = self.build_valid_fixture('paired-consumer')
-        paired_doc = {
-            'schema': 'mcpcli-paired-consumer/v1',
-            'status': 'passed',
-            'source_sha': SHA,
-            'version': VERSION,
-            'packages': fx['final_packages'],
-            'compiler_sha256': 'a' * 64,
-            'command_sha256': 'b' * 64,
-        }
-        fx['consumer'].write_text(json.dumps(paired_doc), encoding='utf-8')
-        self.run_verify(fx, fx['base'] / 'paired-ok.json')
-
-        for missing_key in ('compiler_sha256', 'command_sha256'):
-            bad = {k: v for k, v in paired_doc.items() if k != missing_key}
-            fx['consumer'].write_text(json.dumps(bad), encoding='utf-8')
-            with self.subTest(missing_key=missing_key), self.assertRaisesRegex(ValueError, missing_key):
-                self.run_verify(fx, fx['base'] / f'paired-bad-{missing_key}.json')
 
     def test_acceptance_requires_the_current_version_and_both_archives(self):
         fx = self.build_valid_fixture('wrong-acceptance-pair')
@@ -1073,6 +1501,10 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             VERIFIER.check_archives(**options)
         self.assertEqual([call.args[0][1].name for call in run.call_args_list],
                          ['validate-release-packages.py', 'smoke-paired-tool.py', 'smoke_bootstrap_consumer.py'])
+        self.assertEqual(run.call_args_list[0].args[0], [
+            sys.executable, repo / 'scripts/validate-release-packages.py', fx['packages_dir'], VERSION, 'paired',
+            '--source-sha', SHA, '--output', output / 'validation.json',
+        ])
         for call in run.call_args_list:
             self.assertIn(fx['packages_dir'], call.args[0])
         consumer = json.loads((output / 'consumer.json').read_text())
@@ -1140,6 +1572,36 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                 VERIFIER, 'run_owned', side_effect=(None, None, failure)):
             with self.assertRaises(subprocess.CalledProcessError):
                 VERIFIER.check_archives(**options)
+        self.assertFalse((output / 'consumer.json').exists())
+
+    def test_check_archives_refuses_source_dirtied_by_smoke(self):
+        fx = self.build_valid_fixture('smoke-dirties-source')
+        repo = self._prepare_fake_repo(fx['base'], fx['readme'].read_bytes())
+        output = fx['base'] / 'archive-checks'
+        dirtied = repo / 'leftover.txt'
+
+        def run_check(command, **kwargs):
+            if command[1].name == 'smoke-paired-tool.py':
+                dirtied.write_text('smoke residue', encoding='utf-8')
+            if command[1].name == 'smoke_bootstrap_consumer.py':
+                consumer_dir = Path(command[4])
+                consumer_dir.mkdir()
+                (consumer_dir / 'build.log').write_text('warning MCPCLI001\n', encoding='utf-8')
+                Path(kwargs['output']).with_suffix('.command.json').write_text('{"exitCode":0}', encoding='utf-8')
+
+        def changes(*, cwd):
+            self.assertEqual(cwd, repo)
+            return '?? leftover.txt' if dirtied.exists() else ''
+
+        with patch.object(VERIFIER, 'git_source_sha', return_value=SHA), patch.object(
+            VERIFIER, 'source_changes', side_effect=changes,
+        ), patch.object(VERIFIER, 'run_owned', side_effect=run_check):
+            with self.assertRaisesRegex(ValueError, 'Working tree has uncommitted changes'):
+                VERIFIER.check_archives(
+                    packages_dir=fx['packages_dir'], version=VERSION, source_sha=SHA,
+                    release_manifest_path=fx['manifest'], output=output, root=repo,
+                )
+        self.assertTrue(dirtied.exists())
         self.assertFalse((output / 'consumer.json').exists())
 
     def test_check_project_packaging_enforces_flags_booleans_cross_targeting_and_manifest(self):

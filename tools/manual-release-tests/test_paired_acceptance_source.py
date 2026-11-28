@@ -254,7 +254,7 @@ class LegacyBypassAndTimingGuardsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'duplicate JSON keys'):
                 PUBLICATION.operator_acceptance(dup, prepared201, accepted201, origin201, 'jpiquot')
 
-    def test_operator_acceptance_validates_docs_timing_exception_and_rejects_bmad_or_tampered_file(self):
+    def test_operator_acceptance_validates_docs_timing_exception_and_rejects_bmad(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             prepared, accepted_path, origin, bindings, decided = self._acceptance_context(root, '3.0.1', SHA)
@@ -328,32 +328,3 @@ class LegacyBypassAndTimingGuardsTests(unittest.TestCase):
             }), encoding='utf-8')
             with self.assertRaisesRegex(ValueError, '685-second timing exception'):
                 PUBLICATION.operator_acceptance(stale, prepared, accepted_path, origin, 'jpiquot')
-
-            # Reject tampered tracked timing file (e.g. elapsedSeconds != 685)
-            fake_root = root / 'fake-repo'
-            (fake_root / 'docs/release').mkdir(parents=True)
-            (fake_root / 'README.md').write_bytes((ROOT / 'README.md').read_bytes())
-            tampered_timing = fake_root / PUBLICATION.TIMING
-            tampered_doc = json.loads((ROOT / PUBLICATION.TIMING).read_text(encoding='utf-8'))
-            tampered_doc['attempts'][0]['elapsedSeconds'] = 999
-            tampered_timing.write_text(json.dumps(tampered_doc), encoding='utf-8')
-            packet = root / 'tampered-timing-packet.json'
-            packet.write_text(json.dumps({
-                'schema': 'mcpcli-paired-operator-acceptance/v1',
-                'decision': 'approved',
-                'approved_by': 'jpiquot',
-                'decided_at_utc': decided,
-                **bindings,
-                'timing_exception': {
-                    'reference': PUBLICATION.TIMING,
-                    'sha256': digest(tampered_timing),
-                    'elapsed_seconds': 685,
-                    'first_time_operator': False,
-                    'unassisted_success': False,
-                    'decision': 'accepted-existing-exception',
-                },
-                'sessions': [],
-            }), encoding='utf-8')
-            with patch.object(PUBLICATION, 'ROOT', fake_root):
-                with self.assertRaisesRegex(ValueError, '685-second timing exception'):
-                    PUBLICATION.operator_acceptance(packet, prepared, accepted_path, origin, 'jpiquot')

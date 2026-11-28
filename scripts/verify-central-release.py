@@ -8,6 +8,7 @@ archive hashes (release-manifest.json), and signed nuget.org archive hashes
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_left
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -17,13 +18,15 @@ import subprocess
 import sys
 from xml.etree import ElementTree
 import zipfile
+import zlib
 
 from evidence_redaction import ShortEvidenceCredentialError, require_evidence_credentials, sanitized, sanitized_values
-from product_packages import PAIR, ROOT, digest, failure_detail, packages, source_changes, source_sha as git_source_sha, validate_version, write_new
+from product_packages import PAIR, ROOT, digest, digest_stream, failure_detail, git, packages, source_changes, source_sha as git_source_sha, validate_version, write_new
 from product_process import run as run_owned
 
 MANIFEST_PATH = Path('tools/release-packages.json')
 TIMING_PATH = Path('docs/release/operator-setup-timing-exception.json')
+BUILDS_PATH = Path('references/Hexalith.Builds')
 SORTED_PAIR = sorted(PAIR)
 SHA40_RE = re.compile(r'[0-9a-f]{40}\Z')
 SHA64_RE = re.compile(r'[0-9a-f]{64}\Z')
@@ -51,6 +54,11 @@ ACCEPTANCE_REQUIRED_KEYS = {
     'ci_receipt_sha256', 'approved_by', 'decided_at_utc', 'timing_exception',
 }
 ACCEPTANCE_OPTIONAL_KEYS = {'readme_sha256', 'release_run_id', 'artifact_digest'}
+CANDIDATE_RECEIPT_HASH_KEYS = {
+    'ci_prepared_sha256', 'ci_receipt_sha256', 'release_manifest_sha256', 'validation_sha256',
+    'smoke_sha256', 'consumer_sha256', 'acceptance_sha256',
+}
+PACKAGING_PROPERTIES = {'IsPackable', 'PackageId', 'HexalithVerifyPublishedPackage', 'IsTestProject'}
 BUILD_PREREQUISITE_PATHS = (
     Path('src/Hexalith.McpCli/obj/Release/net11.0/ModuleAssemblyManifest.g.cs'),
     Path('src/Hexalith.McpCli/obj/project.assets.json'),
@@ -157,23 +165,35 @@ def payload_map_from_nupkg(path: Path) -> dict[str, str]:
     try:
         with zipfile.ZipFile(path) as archive:
             seen: set[str] = set()
+            file_paths: set[str] = set()
             result: dict[str, str] = {}
             total = 0
             for entry in archive.infolist():
-                name = entry.filename.removesuffix('/') if entry.is_dir() else entry.filename
-                if not safe_archive_path(name) or name.casefold() in seen:
-                    raise ValueError(f'Package archive {path.name} has unsafe or duplicate member {entry.filename!r}.')
-                seen.add(name.casefold())
+                is_dir = entry.is_dir()
+                name = entry.filename.removesuffix('/') if is_dir else entry.filename
+                key = name.casefold()
+                if '\0' in entry.orig_filename or not safe_archive_path(name) or key in seen:
+                    raise ValueError(f'Package archive {path.name} has unsafe or duplicate member {entry.orig_filename!r}.')
+                seen.add(key)
+                if not is_dir:
+                    file_paths.add(key)
                 mode = (entry.external_attr >> 16) & 0o170000
-                if mode not in (0, 0o040000 if entry.is_dir() else 0o100000) or entry.flag_bits & 1:
+                if mode not in (0, 0o040000 if is_dir else 0o100000) or entry.flag_bits & 1:
                     raise ValueError(f'Package archive {path.name} has non-regular or encrypted member {entry.filename!r}.')
                 total += entry.file_size
                 if entry.file_size > MAX_ARCHIVE_BYTES or total > MAX_ARCHIVE_BYTES:
                     raise ValueError(f'Package archive {path.name} payload exceeds size limit.')
-                if not entry.is_dir() and name.casefold() != '.signature.p7s':
-                    result[name] = hashlib.sha256(archive.read(entry)).hexdigest()
+                if not is_dir and key != '.signature.p7s':
+                    with archive.open(entry) as member:
+                        result[name] = digest_stream(member)
+            sorted_paths = sorted(seen)
+            for filename in sorted(file_paths):
+                prefix = f'{filename}/'
+                index = bisect_left(sorted_paths, prefix)
+                if index < len(sorted_paths) and sorted_paths[index].startswith(prefix):
+                    raise ValueError(f'Package archive {path.name} has a file/ancestor collision at {filename!r}.')
             return dict(sorted(result.items()))
-    except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError) as error:
+    except (zipfile.BadZipFile, zlib.error, EOFError, OSError, RuntimeError, NotImplementedError) as error:
         raise ValueError(f'Invalid package archive {path.name}: {error}') from error
 
 
@@ -197,18 +217,18 @@ def inspect_final_archives(
     validate_version(version)
     validate_sha40(source_sha, 'source_sha')
     packages_dir = Path(packages_dir)
-    actual_digests = packages(packages_dir, version)
+    actual_digests = packages(packages_dir, version, max_archive_bytes=MAX_ARCHIVE_BYTES)
     expected_readme = None
     if readme_path is not None:
         readme = Path(readme_path)
         if readme.is_symlink() or not readme.is_file():
             raise ValueError(f'Source README must be a regular file: {readme}')
-        expected_readme = readme.read_bytes()
+        expected_readme = digest(readme)
 
     for package_id in PAIR:
         filename = f'{package_id}.{version}.nupkg'
         archive_path = packages_dir / filename
-        payload_map_from_nupkg(archive_path)
+        payload = payload_map_from_nupkg(archive_path)
         with zipfile.ZipFile(archive_path) as archive:
             if any(name.casefold() == '.signature.p7s' for name in archive.namelist()):
                 raise ValueError(f'Expected the original unsigned final archive for {filename}.')
@@ -216,7 +236,8 @@ def inspect_final_archives(
             if len(nuspecs) != 1:
                 raise ValueError(f'{filename} must contain exactly one root .nuspec.')
             try:
-                tree = ElementTree.fromstring(archive.read(nuspecs[0]))
+                with archive.open(nuspecs[0]) as nuspec:
+                    tree = ElementTree.parse(nuspec).getroot()
             except ElementTree.ParseError as error:
                 raise ValueError(f'{filename} has malformed .nuspec XML: {error}') from error
             metadata = tree.find('{*}metadata')
@@ -239,16 +260,16 @@ def inspect_final_archives(
                     f'{filename} .nuspec repository metadata must declare type=git and url={EXPECTED_REPOSITORY_URL}.'
                 )
             if expected_readme is not None:
-                try:
-                    packed_readme = archive.read('README.md')
-                except KeyError as error:
-                    raise ValueError(f'{filename} is missing packed README.md.') from error
-                if packed_readme != expected_readme:
+                if 'README.md' not in payload:
+                    raise ValueError(f'{filename} is missing packed README.md.')
+                if payload['README.md'] != expected_readme:
                     raise ValueError(f'{filename} packed README.md differs from source README.')
 
     manifest_summary = None
     if release_manifest_path is not None:
         manifest, manifest_sha = read_strict_json(release_manifest_path, 'release-manifest.json')
+        if set(manifest) != {'sha', 'version', 'packages', 'containers'}:
+            raise ValueError('release-manifest.json must declare exactly sha, version, packages and containers.')
         if manifest.get('sha') != source_sha:
             raise ValueError(
                 f"Source SHA mismatch in release-manifest.json: expected {source_sha}, found {manifest.get('sha')!r}."
@@ -271,20 +292,13 @@ def inspect_final_archives(
                 raise ValueError(f'release-manifest.json path mismatch for {pkg_id}: expected {expected_rel!r}.')
             if item.get('verifyPublishedPackage') is not True:
                 raise ValueError(f'release-manifest.json must set verifyPublishedPackage=true for {pkg_id}.')
+            if set(item) != {'id', 'path', 'verifyPublishedPackage'}:
+                raise ValueError(f'release-manifest.json package entry for {pkg_id} has unexpected fields.')
             manifest_file = Path(release_manifest_path).parent / expected_rel
             if manifest_file.parent.is_symlink() or manifest_file.is_symlink() or not manifest_file.is_file():
                 raise ValueError(f'release-manifest.json must reference an existing regular package file: {manifest_file}.')
-            file_digest = digest(manifest_file)
-            expected_digest = actual_digests[f'{pkg_id}.{version}.nupkg']
-            if file_digest != expected_digest:
-                raise ValueError(
-                    f'Final package digest mismatch for {pkg_id}.{version}.nupkg: '
-                    f'manifest path has {file_digest}, staged dir has {expected_digest}.'
-                )
-        if packages(manifest_packages_dir, version) != actual_digests:
-            raise ValueError(
-                f'release-manifest.json packages directory {manifest_packages_dir} differs from verified final pair.'
-            )
+        manifest_digests = packages(manifest_packages_dir, version, max_archive_bytes=MAX_ARCHIVE_BYTES)
+        _check_package_map(actual_digests, manifest_digests, 'release-manifest.json packages directory')
         manifest_summary = {'path': str(Path(release_manifest_path)), 'sha256': manifest_sha}
 
     return actual_digests, manifest_summary
@@ -301,11 +315,20 @@ def _extract_timing_field(record: dict, camel: str, snake: str, label: str):
     return record[camel] if has_camel else record[snake]
 
 
-def validate_timing_exception(timing: object, root: Path = ROOT) -> dict:
+def _git_tree_entry(root: Path, source_sha: str, reference: str) -> tuple[str, str, str] | None:
+    entry = git('--literal-pathspecs', 'ls-tree', '-z', source_sha, '--', reference, cwd=root)
+    metadata, _, name = entry.removesuffix('\0').partition('\t')
+    if name != reference:
+        return None
+    mode, kind, oid = metadata.split()
+    return mode, kind, oid
+
+
+def validate_timing_exception(timing: object, root: Path = ROOT, *, source_sha: str | None = None) -> dict:
     if not isinstance(timing, dict):
         raise ValueError('Central acceptance timing_exception must be a JSON object.')
     reference = timing.get('reference')
-    if isinstance(reference, str) and (reference == '_bmad-output' or reference.startswith('_bmad-output/')):
+    if isinstance(reference, str) and reference.split('/', 1)[0].casefold() == '_bmad-output':
         raise ValueError('Central acceptance timing_exception must not reference _bmad-output/.')
     status = timing.get('status')
     if status == 'accepted-existing-exception':
@@ -335,8 +358,7 @@ def validate_timing_exception(timing: object, root: Path = ROOT) -> dict:
     if status == 'superseded-by-fresh-measurement':
         if set(timing) != TIMING_KEYS:
             raise ValueError(f'Fresh timing_exception must declare exact keys {sorted(TIMING_KEYS)}.')
-        if (not isinstance(reference, str) or not safe_archive_path(reference)
-                or reference == '_bmad-output' or reference.startswith('_bmad-output/')):
+        if not safe_archive_path(reference):
             raise ValueError('Fresh timing_exception reference must be a safe tracked path outside _bmad-output/.')
         expected_sha = validate_sha64(timing.get('sha256'), 'timing_exception.sha256')
         root_path = Path(root)
@@ -349,12 +371,20 @@ def validate_timing_exception(timing: object, root: Path = ROOT) -> dict:
         ref_path = current.resolve()
         if not ref_path.is_relative_to(root_resolved) or not ref_path.is_file():
             raise ValueError('Fresh timing_exception reference file is missing or outside repository root.')
-        rel_resolved = ref_path.relative_to(root_resolved).as_posix()
-        if rel_resolved == '_bmad-output' or rel_resolved.startswith('_bmad-output/'):
+        if ref_path.relative_to(root_resolved).parts[0].casefold() == '_bmad-output':
             raise ValueError('Fresh timing_exception reference must not resolve inside _bmad-output/.')
         ref_doc, ref_sha = read_strict_json(ref_path, 'fresh timing exception record')
         if ref_sha != expected_sha:
             raise ValueError('Fresh timing_exception sha256 does not match the referenced file.')
+        if source_sha is not None:
+            entry = _git_tree_entry(root_path, source_sha, reference)
+            if entry is None or entry[0] not in ('100644', '100755') or entry[1] != 'blob':
+                raise ValueError('Fresh timing_exception must reference a regular file in the verified Git commit.')
+            blob = subprocess.run(
+                ['git', 'cat-file', 'blob', entry[2]], cwd=root_path, check=True, capture_output=True, timeout=30,
+            ).stdout
+            if hashlib.sha256(blob).hexdigest() != expected_sha:
+                raise ValueError('Fresh timing_exception sha256 does not match the blob in the verified Git commit.')
         elapsed = timing.get('elapsed_seconds')
         if (type(elapsed) is not int or not 1 <= elapsed <= 900
                 or timing.get('first_time_operator') is not True
@@ -366,6 +396,8 @@ def validate_timing_exception(timing: object, root: Path = ROOT) -> dict:
             record = ref_doc['attempts'][-1]
         else:
             raise ValueError('Fresh timing_exception reference file is missing timing measurement fields.')
+        if record.get('assistance', []) != []:
+            raise ValueError('Fresh timing_exception records assistance for the claimed unassisted measurement.')
         rec_elapsed = _extract_timing_field(record, 'elapsedSeconds', 'elapsed_seconds', 'fresh timing exception record')
         rec_first = _extract_timing_field(record, 'firstTimeOperator', 'first_time_operator', 'fresh timing exception record')
         rec_unassisted = _extract_timing_field(record, 'unassistedSuccess', 'unassisted_success', 'fresh timing exception record')
@@ -374,6 +406,13 @@ def validate_timing_exception(timing: object, root: Path = ROOT) -> dict:
             raise ValueError('Fresh timing_exception reference file fields do not match the claimed measurement.')
         return dict(timing)
     raise ValueError(f'Central acceptance has unsupported timing_exception status {status!r}.')
+
+
+def validate_ci_fixture_package_map(package_map: object, version: str, label: str) -> dict[str, str]:
+    expected_names = {f'{pkg}.{version}.nupkg' for pkg in PAIR}
+    if not isinstance(package_map, dict) or set(package_map) != expected_names:
+        raise ValueError(f'{label} must contain hashes for the exact manifest pair at version {version}.')
+    return {name: validate_sha64(sha, f'{label} {name}') for name, sha in sorted(package_map.items())}
 
 
 def validate_ci_fixture_prepared(ci_prepared_path: Path, source_sha: str) -> tuple[dict[str, str], str]:
@@ -394,11 +433,7 @@ def validate_ci_fixture_prepared(ci_prepared_path: Path, source_sha: str) -> tup
     if (not isinstance(tool_version, str) or not tool_version.strip() or tool_version != tool_version.strip()
             or re.search(r'[\x00-\x1f\x7f]', tool_version) is not None):
         raise ValueError('CI fixture prepared.json requires a non-empty tool_version string.')
-    pkgs = doc.get('packages')
-    expected_names = {f'{pkg}.{ci_version}.nupkg' for pkg in PAIR}
-    if not isinstance(pkgs, dict) or set(pkgs) != expected_names:
-        raise ValueError('CI fixture prepared.json must contain hashes for the exact manifest pair.')
-    validated = {name: validate_sha64(sha, f'CI fixture {name}') for name, sha in sorted(pkgs.items())}
+    validated = validate_ci_fixture_package_map(doc.get('packages'), ci_version, 'CI fixture prepared.json')
     return validated, doc_sha
 
 
@@ -481,8 +516,7 @@ def validate_smoke_receipt(
         )
     if doc.get('version') != version:
         raise ValueError(f"Tool smoke receipt version mismatch: expected {version}, found {doc.get('version')!r}.")
-    if 'preparation_sha256' in doc:
-        validate_sha64(doc['preparation_sha256'], 'tool smoke receipt preparation_sha256')
+    validate_sha64(doc.get('preparation_sha256'), 'tool smoke receipt preparation_sha256')
     _check_package_map(final_packages, doc.get('packages'), 'tool smoke receipt')
     checks = doc.get('checks')
     if (not isinstance(checks, list)
@@ -504,8 +538,8 @@ def validate_consumer_receipt(
     path: Path, source_sha: str, version: str, final_packages: dict[str, str]
 ) -> tuple[dict, str]:
     doc, doc_sha = read_strict_json(path, 'consumer smoke receipt')
-    if doc.get('schema') not in ('mcpcli-central-consumer/v1', 'mcpcli-paired-consumer/v1') or doc.get('status') != 'passed':
-        raise ValueError('Consumer smoke receipt must be a passing consumer verification document.')
+    if doc.get('schema') != 'mcpcli-central-consumer/v1' or doc.get('status') != 'passed':
+        raise ValueError('Consumer smoke receipt must be a passing mcpcli-central-consumer/v1 document.')
     if doc.get('source_sha') != source_sha:
         raise ValueError(
             f"Source SHA mismatch in consumer smoke receipt: expected {source_sha}, found {doc.get('source_sha')!r}."
@@ -513,18 +547,12 @@ def validate_consumer_receipt(
     if doc.get('version') != version:
         raise ValueError(f"Consumer smoke receipt version mismatch: expected {version}, found {doc.get('version')!r}.")
     _check_package_map(final_packages, doc.get('packages'), 'consumer smoke receipt')
-    if doc['schema'] == 'mcpcli-paired-consumer/v1':
-        validate_sha64(doc.get('compiler_sha256'), 'Consumer smoke receipt compiler_sha256')
-        validate_sha64(doc.get('command_sha256'), 'Consumer smoke receipt command_sha256')
-    else:
-        if type(doc.get('exit_code')) is not int or doc['exit_code'] != 0:
-            raise ValueError('Consumer smoke receipt must record exit_code=0.')
-        if doc.get('warning_code') != 'MCPCLI001':
-            raise ValueError('Consumer smoke receipt must record MCPCLI001.')
-        if 'compiler_sha256' in doc:
-            validate_sha64(doc['compiler_sha256'], 'Consumer smoke receipt compiler_sha256')
-        if 'command_sha256' in doc:
-            validate_sha64(doc['command_sha256'], 'Consumer smoke receipt command_sha256')
+    if type(doc.get('exit_code')) is not int or doc['exit_code'] != 0:
+        raise ValueError('Consumer smoke receipt must record exit_code=0.')
+    if doc.get('warning_code') != 'MCPCLI001':
+        raise ValueError('Consumer smoke receipt must record MCPCLI001.')
+    validate_sha64(doc.get('compiler_sha256'), 'Consumer smoke receipt compiler_sha256')
+    validate_sha64(doc.get('command_sha256'), 'Consumer smoke receipt command_sha256')
     return doc, doc_sha
 
 
@@ -541,6 +569,7 @@ def validate_central_acceptance(
     readme_path: Path | None = None,
     root: Path = ROOT,
     now: datetime | None = None,
+    require_clean_git: bool = False,
 ) -> tuple[dict, str]:
     doc, doc_sha = read_strict_json(acceptance_path, 'central acceptance')
     # Reject any human-validation bypass attempt before other schema checks.
@@ -587,6 +616,12 @@ def validate_central_acceptance(
         raise ValueError(
             f'Central acceptance error: final_packages must bind exact pair {sorted(final_packages)}.'
         )
+    for name, actual_digest in final_packages.items():
+        if actual_digest in ci_fixture_digests:
+            raise ValueError(
+                f'Fixture hash rejected for {name}: final archive hash {actual_digest} matches CI fixture prepared.json; '
+                'CI fixture packages cannot substitute for ContinuousIntegrationBuild=true release archives.'
+            )
     for name, expected_digest in final_packages.items():
         claimed_digest = validate_sha64(claimed.get(name), f'central acceptance final_packages[{name}]')
         if claimed_digest in ci_fixture_digests:
@@ -599,17 +634,10 @@ def validate_central_acceptance(
                 f'Final package digest mismatch for {name}: acceptance has {claimed_digest}, '
                 f'actual archive has {expected_digest}.'
             )
-    for name, actual_digest in final_packages.items():
-        if actual_digest in ci_fixture_digests:
-            raise ValueError(
-                f'Fixture hash rejected for {name}: final archive hash {actual_digest} matches CI fixture prepared.json; '
-                'CI fixture packages cannot substitute for ContinuousIntegrationBuild=true release archives.'
-            )
-
     if 'readme_sha256' in doc:
         claimed_readme = validate_sha64(doc['readme_sha256'], 'central acceptance readme_sha256')
         if readme_path is None:
-            raise ValueError('Central acceptance error: readme_sha256 requires --readme to verify source README.')
+            raise ValueError('Central acceptance error: readme_sha256 requires the source README.')
         if digest(readme_path) != claimed_readme:
             raise ValueError('Central acceptance error: readme_sha256 does not match source README.')
     if 'release_run_id' in doc and (type(doc['release_run_id']) is not int or doc['release_run_id'] < 1):
@@ -619,7 +647,7 @@ def validate_central_acceptance(
     ):
         raise ValueError('Central acceptance error: artifact_digest must match sha256:<64-hex>.')
 
-    validate_timing_exception(doc['timing_exception'], root=root)
+    validate_timing_exception(doc['timing_exception'], root=root, source_sha=source_sha if require_clean_git else None)
     return doc, doc_sha
 
 
@@ -729,6 +757,27 @@ def require_clean_source(root: Path, source_sha: str) -> None:
         raise ValueError('Working tree has uncommitted changes; clean release source is required.')
 
 
+def require_clean_builds(root: Path, source_sha: str) -> None:
+    reference = BUILDS_PATH.as_posix()
+    entry = _git_tree_entry(root, source_sha, reference)
+    if entry is None or entry[:2] != ('160000', 'commit'):
+        raise ValueError(f'Verified Git commit must declare the direct {reference} gitlink.')
+    checkout = Path(root).resolve() / BUILDS_PATH
+    if not checkout.is_dir() or checkout.resolve() != checkout:
+        raise ValueError(f'{reference} must be an initialized direct checkout.')
+    top = git('rev-parse', '--show-toplevel', cwd=checkout)
+    if Path(top).resolve() != checkout:
+        raise ValueError(f'{reference} must be an initialized direct checkout.')
+    head = git_source_sha(cwd=checkout)
+    if head != entry[2]:
+        raise ValueError(f'{reference} HEAD {head} does not match verified gitlink {entry[2]}.')
+    if source_changes(cwd=checkout):
+        raise ValueError(f'{reference} working tree has uncommitted changes.')
+    entries = git('ls-files', '-v', '-z', cwd=checkout).split('\0')
+    if any(entry[:1] == 'S' or entry[:1].islower() for entry in entries):
+        raise ValueError(f'{reference} checkout has assume-unchanged or skip-worktree paths.')
+
+
 def check_archives(
     *,
     packages_dir: Path,
@@ -779,7 +828,7 @@ def check_archives(
         cwd=root, output=output / 'consumer-check', timeout=300,
     )
     require_clean_source(root, source_sha)
-    _check_package_map(final_packages, packages(packages_dir, version), 'archive checks')
+    _check_package_map(final_packages, packages(packages_dir, version, max_archive_bytes=MAX_ARCHIVE_BYTES), 'archive checks')
     consumer_log = output / 'consumer/build.log'
     if consumer_log.is_symlink() or not consumer_log.is_file():
         raise ValueError(f'Consumer smoke build log is missing: {consumer_log}')
@@ -826,6 +875,8 @@ def verify_candidate(
 
     if require_clean_git:
         require_clean_source(root, source_sha)
+        if check_projects:
+            require_clean_builds(root, source_sha)
 
     packaging = check_project_packaging(root=root) if check_projects else None
 
@@ -857,6 +908,7 @@ def verify_candidate(
         readme_path=readme_path,
         root=root,
         now=now,
+        require_clean_git=require_clean_git,
     )
 
     receipt = {
@@ -886,10 +938,31 @@ def verify_candidate(
             receipt[key] = acceptance[key]
     if packaging is not None:
         receipt['project_packaging'] = packaging
-    _check_package_map(final_packages, packages(packages_dir, version), 'candidate archives')
+    _check_package_map(final_packages, packages(packages_dir, version, max_archive_bytes=MAX_ARCHIVE_BYTES), 'candidate archives')
     output.parent.mkdir(parents=True, exist_ok=True)
     write_new(output, receipt)
     return receipt
+
+
+def validate_candidate_project_packaging(projects: object) -> None:
+    if not isinstance(projects, dict) or not projects:
+        raise ValueError('Candidate verification receipt requires project_packaging evidence.')
+    packable_ids = []
+    for path, properties in projects.items():
+        if (not safe_archive_path(path) or not path.endswith('.csproj')
+                or not isinstance(properties, dict) or set(properties) != PACKAGING_PROPERTIES
+                or not isinstance(properties['PackageId'], str)
+                or any(properties[key] not in ('true', 'false') for key in PACKAGING_PROPERTIES - {'PackageId'})):
+            raise ValueError(f'Candidate project_packaging has invalid properties for {path!r}.')
+        packable = properties['IsPackable'] == 'true'
+        if properties['HexalithVerifyPublishedPackage'] != properties['IsPackable'] or (
+            packable and properties['IsTestProject'] != 'false'
+        ):
+            raise ValueError(f'Candidate project_packaging has invalid release properties for {path!r}.')
+        if packable:
+            packable_ids.append(properties['PackageId'])
+    if sorted(packable_ids) != SORTED_PAIR:
+        raise ValueError('Candidate project_packaging must approve exactly the manifest package pair.')
 
 
 def verify_published(
@@ -926,16 +999,33 @@ def verify_published(
             f"Version mismatch in candidate receipt: expected {version}, found {candidate.get('version')!r}."
         )
     _check_package_map(final_packages, candidate.get('final_packages'), 'candidate receipt')
+    receipt_hashes = candidate.get('receipts')
+    if not isinstance(receipt_hashes, dict) or set(receipt_hashes) != CANDIDATE_RECEIPT_HASH_KEYS:
+        raise ValueError(f'Candidate verification receipt requires receipt hashes {sorted(CANDIDATE_RECEIPT_HASH_KEYS)}.')
+    for name, sha in receipt_hashes.items():
+        validate_sha64(sha, f'Candidate verification receipt {name}')
+    validate_human_actor(candidate.get('approved_by'))
+    parse_utc_timestamp(candidate.get('decided_at_utc'), 'candidate receipt decided_at_utc')
+    timing = candidate.get('timing_exception')
+    if (not isinstance(timing, dict) or set(timing) != TIMING_KEYS
+            or timing.get('status') not in ('accepted-existing-exception', 'superseded-by-fresh-measurement')):
+        raise ValueError('Candidate verification receipt requires a recognized timing_exception decision.')
+    validate_candidate_project_packaging(candidate.get('project_packaging'))
+
     raw_ci_fixtures = candidate.get('ci_fixture_packages')
     if not isinstance(raw_ci_fixtures, dict) or not raw_ci_fixtures:
         raise ValueError('Candidate verification receipt must include a non-empty ci_fixture_packages map.')
-    ci_fixture_packages = {}
-    for name, sha in raw_ci_fixtures.items():
-        if not isinstance(name, str) or not name.strip():
-            raise ValueError('Candidate verification receipt ci_fixture_packages has invalid package name.')
-        ci_fixture_packages[name] = validate_sha64(sha, f'candidate ci_fixture_packages[{name}]')
+    prefix = f'{PAIR[0]}.'
+    ci_name = next((name for name in raw_ci_fixtures if name.startswith(prefix) and name.endswith('.nupkg')), '')
+    ci_version = ci_name.removeprefix(prefix).removesuffix('.nupkg')
+    try:
+        validate_version(ci_version)
+    except ValueError as error:
+        raise ValueError('Candidate ci_fixture_packages must name the exact manifest pair at a common valid version.') from error
+    ci_fixture_packages = validate_ci_fixture_package_map(raw_ci_fixtures, ci_version, 'Candidate ci_fixture_packages')
     ci_fixture_digests = set(ci_fixture_packages.values())
-    if not ci_fixture_digests.isdisjoint(set(final_packages.values())):
+    final_digests = set(final_packages.values())
+    if not ci_fixture_digests.isdisjoint(final_digests):
         raise ValueError('Candidate verification receipt ci_fixture_packages overlaps final_packages hashes.')
 
     pub, pub_sha = read_strict_json(publication_path, 'hexalith-package-publication.v1.json')
@@ -978,15 +1068,17 @@ def verify_published(
         pkg_id = entry['id']
         filename = f'{pkg_id}.{version}.nupkg'
         signed_sha = validate_sha64(entry['archiveSha256'], f'published {filename} archiveSha256')
-        if signed_sha == final_packages[filename]:
+        if signed_sha in final_digests:
             raise ValueError(
-                f'Post-publish archiveSha256 for {filename} equals the unsigned final archive hash; '
+                f'Post-publish archiveSha256 for {filename} equals an unsigned final archive hash; '
                 'signed nuget.org archive hash must be distinct.'
             )
         if signed_sha in ci_fixture_digests:
             raise ValueError(
                 f'Post-publish archiveSha256 for {filename} matches a CI fixture hash and is rejected.'
             )
+        if signed_sha in signed_public_packages.values():
+            raise ValueError(f'Post-publish inventory reuses a signed archive hash for {filename}.')
         claimed_files = entry['files']
         if not isinstance(claimed_files, dict) or not claimed_files:
             raise ValueError(f'Post-publish inventory files map is empty for {pkg_id}.')
@@ -1003,7 +1095,9 @@ def verify_published(
             )
         signed_public_packages[filename] = signed_sha
 
-    _check_package_map(final_packages, packages(packages_dir, version), 'published verification archives')
+    _check_package_map(
+        final_packages, packages(packages_dir, version, max_archive_bytes=MAX_ARCHIVE_BYTES), 'published verification archives',
+    )
 
     receipt = {
         'schema': 'mcpcli-central-publication-verification/v1',
@@ -1048,10 +1142,7 @@ def build_parser() -> argparse.ArgumentParser:
     cand.add_argument('--output', type=Path, required=True)
     cand.add_argument('--release-manifest', type=Path, required=True)
     cand.add_argument('--ci-prepared', type=Path, required=True)
-    cand.add_argument('--readme', type=Path)
-    cand.add_argument('--expected-actor')
-    cand.add_argument('--require-clean-git', action='store_true')
-    cand.add_argument('--check-projects', action='store_true')
+    cand.add_argument('--expected-actor', required=True, help='Independently confirmed approver GitHub login.')
 
     pub = subparsers.add_parser('verify-published', help='Verify hexalith-package-publication.v1.json against final archives.')
     pub.add_argument('--publication', type=Path, required=True)
@@ -1093,10 +1184,11 @@ def main(argv: list[str] | None = None) -> int:
                 output=args.output,
                 release_manifest_path=args.release_manifest,
                 ci_prepared_path=args.ci_prepared,
-                readme_path=args.readme,
+                readme_path=ROOT / 'README.md',
                 expected_actor=args.expected_actor,
-                require_clean_git=args.require_clean_git,
-                check_projects=args.check_projects,
+                require_clean_git=True,
+                check_projects=True,
+                root=ROOT,
             )
         elif args.command == 'verify-published':
             verify_published(
@@ -1119,7 +1211,8 @@ def main(argv: list[str] | None = None) -> int:
     except ShortEvidenceCredentialError as error:
         print(sanitized(f'Central release verification failed: {error}'), file=sys.stderr)
         return 1
-    except (ValueError, KeyError, TypeError, OSError, zipfile.BadZipFile, ElementTree.ParseError, subprocess.SubprocessError) as error:
+    except (ValueError, KeyError, TypeError, OSError, RuntimeError, zipfile.BadZipFile, ElementTree.ParseError,
+            subprocess.SubprocessError) as error:
         print(f'Central release verification failed: {failure_detail(error)}', file=sys.stderr)
         return 1
 

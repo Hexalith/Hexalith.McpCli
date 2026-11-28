@@ -27,8 +27,16 @@ def source_changes(*, cwd=None):
             or git('diff', '--cached', '--name-only', '--ignore-submodules=none', '--', cwd=cwd))
 
 
+def digest_stream(stream):
+    hasher = hashlib.sha256()
+    while chunk := stream.read(1024 * 1024):
+        hasher.update(chunk)
+    return hasher.hexdigest()
+
+
 def digest(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    with Path(path).open('rb') as stream:
+        return digest_stream(stream)
 
 
 def canonical_digest(payload: dict) -> str:
@@ -59,7 +67,7 @@ def write_new(path, value):
         output.write('\n')
 
 
-def packages(staging, version):
+def packages(staging, version, *, max_archive_bytes=None):
     validate_version(version)
     staging = Path(staging)
     expected = {f'{package}.{version}.nupkg' for package in PAIR}
@@ -68,6 +76,8 @@ def packages(staging, version):
     for path in staging.iterdir():
         if path.is_symlink() or not path.is_file():
             raise ValueError('Staged packages must be regular files.')
+        if max_archive_bytes is not None and path.stat().st_size > max_archive_bytes:
+            raise ValueError(f'Package archive exceeds size limit: {path}')
     return {name: digest(staging / name) for name in sorted(expected)}
 
 

@@ -1770,3 +1770,23 @@ failure found during verification adds one open entry, for a total of 53.
   summary: Restore bounded CI execution of `tools/live-topology` Python unit tests omitted from `linux_conformance`.
   evidence: Surfaced during Story 5.15 code review (BH-13, VG-2, EC-19) from independent commit `8b81ee03` (`scripts/product_ci.py:183-187`, `scripts/tests/test_product_ci.py:225-232,465-474`); no workflow or script in CI invokes `tools/live-topology/test_*.py`. Not caused by Story 5.15; tracked under Story 5.26 (`_bmad-output/implementation-artifacts/sprint-status.yaml:107,119`).
   status: open.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
+  summary: Propose the upstream Hexalith.CiCd follow-ups for the central release route. The final `ContinuousIntegrationBuild=true` archives get no post-`build` Windows/macOS run, and no workflow gate requires a passing `verified.json` before `hexalith-release` approval.
+  evidence: Story 5.15 pass-2 code review (`blind-hunter`). `README.md:139` records the 3-OS hook as "an upstream `Hexalith.CiCd` follow-up", and the README step 3 approval gate (`README.md:101`) is procedural only. The ledger had no entry for either. McpCli cannot edit `.github/workflows/**`.
+  status: open. Owner: Hexalith.CiCd.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
+  summary: Confirm who bumps the Builds catalog `HexalithMcpCliVersion`/Abstractions pin after a central McpCli release. Restore the post-release README step if no central automation does it.
+  evidence: Story 5.15 pass-2 code review (`edge-case-hunter`, maybe-false, medium if true). The Story 5.15 diff removed "Update the verified published version in `HexalithMcpCliVersion` and the Abstractions entry in the owning Hexalith.Builds catalog…" from `README.md`. `README.md:151` still says consumers take the version from that catalog (`references/Hexalith.Builds/Props/Directory.Packages.props`), and no Builds release script updates it. To settle, check the Hexalith.CiCd nightly process for an automated catalog bump.
+  status: open.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
+  summary: Check the Windows profile transaction commit boundary in Story 5.16.
+  evidence: `src/Hexalith.McpCli.Core/Settings/ProfileFileTransaction.cs:47` restricts the destination ACL before replacement and repeats the fallible ACL operation after replacement. If that second operation fails, the caller sees a failed update after the token has changed. Add a Windows regression when correcting the owning story.
+  status: open. Owner: Story 5.16.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
+  summary: Include the real-terminal no-echo regression in normal Linux CLI verification for Story 5.16.
+  evidence: `tests/Hexalith.McpCli.Cli.Tests/profile-token-terminal.py:27` asserts that the credential is absent from a PTY transcript. Routine suite discovery exercises injected key input and redirected stdin, which cannot catch an echo regression in `src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:83`.
+  status: open. Owner: Story 5.16.

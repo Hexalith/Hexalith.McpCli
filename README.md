@@ -98,36 +98,51 @@ The central `Hexalith.CiCd` nightly orchestrator dispatches `.github/workflows/r
 
 1. Require a successful `.github/workflows/ci.yml` run on the exact release commit. Linux validates the build, unit tests, live Aspire topology, census, conformance vectors and CI package fixtures. The Windows and macOS product jobs verify those same fixtures. Retain `prepared.json` from that run's `mcpcli-product-packages` artifact.
 2. Use the nightly dispatch or dispatch `Release` with `delivered-sha`. Hexalith.Builds resolves the source, selects the version, builds on `ubuntu-latest` with `ContinuousIntegrationBuild=true` and creates the draft. The original `release` artifact contains `release-manifest.json` beside `packages/`, with the final unsigned `Hexalith.McpCli.Abstractions` and `Hexalith.McpCli` archives at the same version. Both opt in to `IsPackable` and `HexalithVerifyPublishedPackage`.
-3. Before `hexalith-release` approval, extract the original artifact into `RELEASE_DIR` and verify it from a clean checkout of `SOURCE_SHA` using the draft's exact `VERSION`. Set `EVIDENCE_DIR` outside the checkout. Restore and build the Release solution first (so `validate-release-packages.py` can check the generated `ModuleAssemblyManifest.g.cs` and `project.assets.json`), then run `check-projects` and `check-archives`, prepare `ci-receipt.json`, and obtain the human-authored `acceptance.json`. Set `APPROVED_BY` to the independently confirmed approver's GitHub login, then run `verify-candidate`. Follow the [operator checklist](https://github.com/Hexalith/Hexalith.McpCli/blob/main/docs/release/operator-setup-checklist.md).
+3. Before `hexalith-release` approval, set `RELEASE_RUN_ID` to the run that built the draft's original `release` artifact, and set `CI_RUN_ID` to the successful exact-commit CI run from step 1. Set `RELEASE_DIR` and `EVIDENCE_DIR` to new absolute directories outside the checkout. Download the original release artifact and the CI fixture receipt.
 
-```sh
-dotnet restore Hexalith.McpCli.slnx && dotnet build Hexalith.McpCli.slnx --no-restore --configuration Release -warnaserror
-python3 scripts/verify-central-release.py check-projects
-python3 scripts/verify-central-release.py check-archives \
-  --packages-dir "$RELEASE_DIR/packages" --version "$VERSION" --source-sha "$SOURCE_SHA" \
-  --release-manifest "$RELEASE_DIR/release-manifest.json" --output "$EVIDENCE_DIR/final-checks"
-python3 scripts/verify-central-release.py verify-candidate \
-  --packages-dir "$RELEASE_DIR/packages" --version "$VERSION" --source-sha "$SOURCE_SHA" \
-  --release-manifest "$RELEASE_DIR/release-manifest.json" \
-  --validation "$EVIDENCE_DIR/final-checks/validation.json" \
-  --smoke "$EVIDENCE_DIR/final-checks/smoke/smoke.json" \
-  --consumer "$EVIDENCE_DIR/final-checks/consumer.json" \
-  --ci-receipt "$EVIDENCE_DIR/ci-receipt.json" --ci-prepared "$EVIDENCE_DIR/ci-prepared.json" \
-  --acceptance "$EVIDENCE_DIR/acceptance.json" --expected-actor "$APPROVED_BY" \
-  --readme README.md --require-clean-git --check-projects \
-  --output "$EVIDENCE_DIR/verified.json"
-```
+   ```sh
+   gh run download "$RELEASE_RUN_ID" --repo Hexalith/Hexalith.McpCli --name release --dir "$RELEASE_DIR"
+   gh run download "$CI_RUN_ID" --repo Hexalith/Hexalith.McpCli --name mcpcli-product-packages --dir "$EVIDENCE_DIR/ci-fixtures"
+   cp "$EVIDENCE_DIR/ci-fixtures/prepared.json" "$EVIDENCE_DIR/ci-prepared.json"
+   VERSION=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])' "$RELEASE_DIR/release-manifest.json")
+   SOURCE_SHA=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["sha"])' "$RELEASE_DIR/release-manifest.json")
+   ```
+
+   Verify the archives from a clean checkout of `SOURCE_SHA` with `references/Hexalith.Builds` at the commit's recorded pin. Restore and build the Release solution so the archive validator can check the generated `ModuleAssemblyManifest.g.cs` and `project.assets.json`.
+
+   ```sh
+   dotnet restore Hexalith.McpCli.slnx && dotnet build Hexalith.McpCli.slnx --no-restore --configuration Release -warnaserror
+   python3 scripts/verify-central-release.py check-archives \
+     --packages-dir "$RELEASE_DIR/packages" --version "$VERSION" --source-sha "$SOURCE_SHA" \
+     --release-manifest "$RELEASE_DIR/release-manifest.json" --output "$EVIDENCE_DIR/final-checks"
+   ```
+
+   Use the [operator checklist](https://github.com/Hexalith/Hexalith.McpCli/blob/main/docs/release/operator-setup-checklist.md) to prepare `ci-receipt.json` and obtain the human-authored `acceptance.json` in `EVIDENCE_DIR`. Set `APPROVED_BY` to the independently confirmed approver's GitHub login. Candidate verification checks the clean source, project packaging, packed README bytes and approver.
+
+   ```sh
+   python3 scripts/verify-central-release.py verify-candidate \
+     --packages-dir "$RELEASE_DIR/packages" --version "$VERSION" --source-sha "$SOURCE_SHA" \
+     --release-manifest "$RELEASE_DIR/release-manifest.json" \
+     --validation "$EVIDENCE_DIR/final-checks/validation.json" \
+     --smoke "$EVIDENCE_DIR/final-checks/smoke/smoke.json" \
+     --consumer "$EVIDENCE_DIR/final-checks/consumer.json" \
+     --ci-receipt "$EVIDENCE_DIR/ci-receipt.json" --ci-prepared "$EVIDENCE_DIR/ci-prepared.json" \
+     --acceptance "$EVIDENCE_DIR/acceptance.json" --expected-actor "$APPROVED_BY" \
+     --output "$EVIDENCE_DIR/verified.json"
+   ```
 
 4. After candidate verification passes and the AD-17 / Platform AD-11 hold is lifted for the target track, approve the `hexalith-release` environment. The Hexalith.Builds publisher pushes the authenticated original archives to nuget.org, verifies their public signatures and payloads, and attaches `hexalith-package-publication.v1.json` to the GitHub release.
 5. Download that inventory into `EVIDENCE_DIR` and verify it against the candidate receipt and the original archives.
 
-```sh
-python3 scripts/verify-central-release.py verify-published \
-  --publication "$EVIDENCE_DIR/hexalith-package-publication.v1.json" \
-  --packages-dir "$RELEASE_DIR/packages" --version "$VERSION" --source-sha "$SOURCE_SHA" \
-  --candidate-receipt "$EVIDENCE_DIR/verified.json" --readme README.md \
-  --output "$EVIDENCE_DIR/published.json"
-```
+   ```sh
+   gh release download "v$VERSION" --repo Hexalith/Hexalith.McpCli \
+     --pattern hexalith-package-publication.v1.json --dir "$EVIDENCE_DIR"
+   python3 scripts/verify-central-release.py verify-published \
+     --publication "$EVIDENCE_DIR/hexalith-package-publication.v1.json" \
+     --packages-dir "$RELEASE_DIR/packages" --version "$VERSION" --source-sha "$SOURCE_SHA" \
+     --candidate-receipt "$EVIDENCE_DIR/verified.json" --readme README.md \
+     --output "$EVIDENCE_DIR/published.json"
+   ```
 
    Verification keeps all three archive-hash layers strictly separate:
    - **CI fixture hashes** (`prepared.json` from `scripts/product_ci.py`),
@@ -167,7 +182,7 @@ The central release workflow replaced the `bootstrap`, `stage-paired`, and `pair
 - **Closed Abstractions bootstrap (`1.0.0`, `1.1.0`, `2.0.0`):** Independent Abstractions-only publication is permanently closed because `Hexalith.McpCli` is public on nuget.org. [scripts/bootstrap-history.json](https://github.com/Hexalith/Hexalith.McpCli/blob/main/scripts/bootstrap-history.json) and [docs/release/bootstrap-history.md](https://github.com/Hexalith/Hexalith.McpCli/blob/main/docs/release/bootstrap-history.md) preserve the fixed historical identities and owner decisions for the `1.1.0` and `2.0.0` AD-17 deviations.
 - **Historical `stage-paired` / `paired` scripts:** `scripts/prepare-paired-release.py`, `scripts/compare-paired-evidence.py`, `scripts/verify-paired-publication.py`, and `scripts/publish-paired-release.py` document the pre-central release flow used for `2.0.1`. Historical sessions and [operator setup history](https://github.com/Hexalith/Hexalith.McpCli/blob/main/docs/release/operator-setup-history.md) remain bound only to their archived sources and never qualify new candidates.
 
-## Operator setup with an accepted staged tool
+## Operator setup with a verified release candidate
 
 First-time operators follow the quick start. The rest of this section is for the environment owner, for other clients and for troubleshooting.
 
@@ -175,7 +190,7 @@ First-time operators follow the quick start. The rest of this section is for the
 
 Claude Code installs and registers the tool from one prompt. You only type your token yourself.
 
-Before you start, your environment owner gives you the accepted version (`VERSION`) and:
+Before you start, your environment owner gives you the accepted package version (`VERSION`), the full expected tool version (`VERSION+SOURCE_SHA`), and:
 
 - the absolute path of a **handoff folder** with the tool packages and a `NuGet.Config` (the owner has already checked them); use a path beginning with `/`, without `~`;
 - the **Gateway URL**, your **tenant** and your **actor**; the URL is local to this machine and works only while the owner's private port-forward is running here;
@@ -192,12 +207,12 @@ mkdir -m 700 ~/hexalith-operator && mkdir ~/hexalith-operator/project && cd ~/he
 
 If the root folder already exists, stop and inspect it. Use step 5 only after confirming that it contains solely an earlier Hexalith setup; never delete an unrelated existing folder.
 
-**2.** Copy this prompt and paste it into Claude Code as it is. Claude Code first asks for your handoff folder, accepted version, tenant and actor. Answer, then approve the commands it runs:
+**2.** Copy this prompt and paste it into Claude Code as it is. Claude Code first asks for your handoff folder, accepted package version, expected tool version, tenant and actor. Answer, then approve the commands it runs:
 
 ```text
-Set up the Hexalith MCP server for me. Before running anything, ask me for my handoff folder, accepted version, tenant and actor. Replace each whole HANDOFF, VERSION, TENANT or ACTOR argument below with a shell-quoted literal value, never insert an answer inside existing quotes. For --configfile, replace the entire "HANDOFF/NuGet.Config" argument with the shell-quoted absolute path to NuGet.Config in my handoff folder. Preserve spaces, dollar signs and command-substitution text as literal characters; use Bash single-quoted literals and escape any embedded single quote. Never run a command that still contains one of those four placeholder words. Otherwise run each command below with Bash, exactly as written, one at a time. Stop at the first error and show it to me. Never ask for, read or print my token.
+Set up the Hexalith MCP server for me. Before running anything, ask me for my handoff folder, accepted package version, full expected tool version, tenant and actor. Use the accepted package version for the VERSION argument. Replace each whole HANDOFF, VERSION, TENANT or ACTOR argument below with a shell-quoted literal value, never insert an answer inside existing quotes. For --configfile, replace the entire "HANDOFF/NuGet.Config" argument with the shell-quoted absolute path to NuGet.Config in my handoff folder. Preserve spaces, dollar signs and command-substitution text as literal characters; use Bash single-quoted literals and escape any embedded single quote. Never run a command that still contains one of those four placeholder words. Otherwise run each command below with Bash, exactly as written, one at a time. Stop at the first error and show it to me. Never ask for, read or print my token.
 1. export DOTNET_ROOT="$(dirname "$(readlink -f "$(command -v dotnet)")")" NUGET_PACKAGES="$HOME/hexalith-operator/packages" && dotnet tool install Hexalith.McpCli --version VERSION --tool-path "$HOME/hexalith-operator/tools" --configfile "HANDOFF/NuGet.Config" --no-cache && "$HOME/hexalith-operator/tools/hexalith" --version
-   The last line must match the accepted version supplied by the owner.
+   The last line must match the full expected tool version supplied by the owner, including the plus sign and 40-character source commit.
 2. Ask me to run the token command from step 3 of the README in another terminal, with the token my environment owner gave me, and wait until I say it is done.
 3. export DOTNET_ROOT="$(dirname "$(readlink -f "$(command -v dotnet)")")" MCPCLI_HOME="$HOME/hexalith-operator/home" && "$HOME/hexalith-operator/tools/hexalith" config set operator tenant TENANT && "$HOME/hexalith-operator/tools/hexalith" config set operator actor ACTOR && "$HOME/hexalith-operator/tools/hexalith" config current --profile operator
    Show me url, tenant and actor. The token must stay masked.
@@ -265,11 +280,10 @@ EOF
 
 ### Install into an isolated directory
 
-Use a new absolute task directory outside the repository. On Linux/macOS, replace `/absolute/path/accepted-packages` with the supplied local package directory:
+Use a new absolute task directory outside the repository. On Linux/macOS, create the isolated profile and package cache paths:
 
 ```sh
 operator_root="$HOME/hexalith-operator"
-staged_packages="/absolute/path/accepted-packages"
 mkdir -m 700 "$operator_root"
 export MCPCLI_HOME="$operator_root/home"
 export DOTNET_CLI_HOME="$operator_root/dotnet-home"
@@ -282,7 +296,6 @@ On Windows PowerShell, use native Windows paths and `python` instead of `python3
 
 ```powershell
 $operator_root = Join-Path $env:USERPROFILE 'hexalith-operator'
-$staged_packages = 'C:\absolute\path\accepted-packages'
 New-Item -ItemType Directory -Path $operator_root -ErrorAction Stop | Out-Null
 $env:MCPCLI_HOME = Join-Path $operator_root 'home'
 $env:DOTNET_CLI_HOME = Join-Path $operator_root 'dotnet-home'
@@ -291,7 +304,7 @@ $env:NUGET_HTTP_CACHE_PATH = Join-Path $operator_root 'http-cache'
 $env:NUGET_PLUGINS_CACHE_PATH = Join-Path $operator_root 'plugin-cache'
 ```
 
-Verify the supplied archive and receipt hashes with `sha256sum` (Linux), `shasum -a 256` (macOS), or `Get-FileHash -Algorithm SHA256` (PowerShell). Confirm `release-manifest.json` and the `mcpcli-central-release-verification/v1` receipt name the accepted `version` and full `source_sha`, set `verifyPublishedPackage: true` on both packages, keep `final_packages` distinct from `ci_fixture_packages`, and bind the exact-commit 3-OS CI receipt and human acceptance record. Stop on any mismatch.
+Verify the supplied archive and receipt hashes with `sha256sum` (Linux), `shasum -a 256` (macOS), or `Get-FileHash -Algorithm SHA256` (PowerShell). In `release-manifest.json`, confirm the accepted `version` and full commit in `sha`, and check that both package entries set `verifyPublishedPackage: true`. In `verified.json`, confirm the same `version` and commit in `source_sha`, check that `final_packages` matches both archives and is distinct from `ci_fixture_packages`, and confirm the exact-commit 3-OS CI receipt and human acceptance hashes. Stop on any mismatch.
 
 Create `NuGet.Config` in the task directory with the **absolute local package path**, escaping XML characters such as `&` as `&amp;`. This clears inherited sources and fallback folders:
 
@@ -313,7 +326,7 @@ dotnet tool install Hexalith.McpCli --version VERSION --tool-path "$operator_roo
 "$operator_root/tools/hexalith" modules --strict
 ```
 
-Require the accepted version and modules `parties` (7 operations), `projects` (4), and `tenants` (15). Do not put the tool on a shared PATH. These package and protocol checks do not establish a live client session.
+Require `--version` to report `VERSION+SOURCE_SHA`, using the accepted package version and the full commit recorded in `verified.json`. Require modules `parties` (7 operations), `projects` (4), and `tenants` (15). Do not put the tool on a shared PATH. These package and protocol checks do not establish a live client session.
 
 ### Configure the private operator profile
 

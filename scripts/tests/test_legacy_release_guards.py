@@ -52,7 +52,11 @@ class LegacyReleaseGuardsTests(unittest.TestCase):
         timing_file = ROOT / PUBLICATION.TIMING
         self.assertTrue(timing_file.is_file())
         doc = json.loads(timing_file.read_text(encoding='utf-8'))
-        self.assertTrue((ROOT / doc['attempts'][0]['sessionEvidence']).is_file())
+        historical = ROOT / doc['historicalSource']
+        self.assertEqual(digest(historical), doc['historicalSourceSha256'])
+        original_attempts = json.loads(historical.read_text(encoding='utf-8'))['attempts']
+        self.assertEqual(doc['attempts'], original_attempts)
+        self.assertTrue((historical.parent / doc['attempts'][0]['sessionEvidence']).is_file())
 
     def test_f5_bypass_pinned_to_historical_201_and_refuses_asymmetric_or_non_string(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -140,6 +144,22 @@ class LegacyReleaseGuardsTests(unittest.TestCase):
                 }), encoding='utf-8')
                 with self.subTest(label=label), self.assertRaisesRegex(ValueError, '685-second timing exception'):
                     PUBLICATION.operator_acceptance(bad, prepared, accepted, origin, 'jpiquot')
+
+            fake_repo = root / 'repo'
+            timing_path = fake_repo / PUBLICATION.TIMING
+            timing_path.parent.mkdir(parents=True)
+            (fake_repo / 'README.md').write_bytes((ROOT / 'README.md').read_bytes())
+            timing_record = json.loads((ROOT / PUBLICATION.TIMING).read_text(encoding='utf-8'))
+            timing_record['attempts'][0]['elapsedSeconds'] = 999
+            timing_path.write_text(json.dumps(timing_record), encoding='utf-8')
+
+            # Bind the tampered bytes so this exercises the elapsed measurement guard.
+            packet = json.loads(valid_path.read_text(encoding='utf-8'))
+            packet['timing_exception']['sha256'] = digest(timing_path)
+            valid_path.write_text(json.dumps(packet), encoding='utf-8')
+            with patch.object(PUBLICATION, 'ROOT', fake_repo):
+                with self.assertRaisesRegex(ValueError, '685-second timing exception'):
+                    PUBLICATION.operator_acceptance(valid_path, prepared, accepted, origin, 'jpiquot')
 
     def test_f14_compare_paired_evidence_emits_no_stale_story_417_418_text(self):
         with tempfile.TemporaryDirectory() as directory:
