@@ -113,6 +113,51 @@ context:
 | Verification 2. No both-head legacy profile execution regression | medium | patch | Normalizing a profile value before `Select` would evade the store-only and flag-only tests. Add the selected-profile case. Grouped with Blind 5. |
 | Verification 3. Profile add can replace a record with a Unicode-blank environment tenant | medium | patch | The shared presentation resolver allowed a write that previously failed during settings resolution. Grouped with Blind 1. |
 | Verification 4. Profile add and set can produce different messages for U+00A0 | low | reject | The exact document parity applies to the Kelvin regression. Whitespace-only profile writes still use the existing blank-field message. Both paths use `configuration_invalid`. |
+| Follow-up Blind 1. Baseline diff contains Story 5.15 | low | reject | The baseline predates the independent release commit `d8f36fe9`. The workflow uses the full baseline diff, and the release changes fall outside the tenant story's intent. |
+| Follow-up Blind 2. Sprint still says in-progress | low | patch | Review began while the sprint entry still showed implementation in progress. Update the sprint entry as review advances. |
+| Follow-up Blind 3. Archive checks omit the Builds pin | medium | reject | `check_archives` checks the root before creating evidence and does not check Builds. This is already open in Story 5.15. |
+| Follow-up Blind 4. Release source check misses index flags | medium | reject | The root check uses Git status while the Builds check explicitly inspects index flags. This is already open in Story 5.15. |
+| Follow-up Blind 5. Fresh timing hashes differ in CRLF checkouts | medium | reject | Release timing validation checks both working-tree and Git blob hashes. The verification reviewer reproduced mismatches on the independent Story 5.15 release surface. |
+| Follow-up Blind 6. Historical timing test hashes checkout bytes | low | reject | The release test hashes its historical source file, whose line endings are unspecified by Git attributes. This concerns Story 5.15. |
+| Follow-up Blind 7. Publication timing fields are insufficiently checked | medium | reject | The publication verifier checks the field names and status, which permits malformed field values. This concerns Story 5.15. |
+| Follow-up Blind 8. Publication packaging map admits arbitrary project paths | medium | reject | The release receipt check validates project path syntax and package IDs without comparing solution membership. This concerns Story 5.15. |
+| Follow-up Blind 9. Release checklist omits the fresh measurement schema | low | reject | The checklist shows the historical decision, while the release verifier accepts fresh measurements. This is already open in Story 5.15. |
+| Follow-up Blind 10. Release evidence has no documented durable destination | low | reject | The release procedure leaves the location of the external evidence directory to the operator. This concerns Story 5.15. |
+| Follow-up Edge 1. Earlier errors can win over tenant refusal | low | reject | Availability and initial payload validation precede `ResolveTenant`, as AD-9 and the README specify. The proposed change concerns acceptance wording in the spec. |
+| Follow-up Edge 2. Sprint shows in-progress during review | low | patch | The same tracking gap as Follow-up Blind 2. |
+| Follow-up Edge 3. ZIP member backslashes can be normalized on Windows | medium | reject | The release verifier checks `ZipInfo.filename`, which the Python ZIP reader normalizes on Windows. This concerns Story 5.15. |
+| Follow-up Edge 4. Release source check accepts index-hidden changes | medium | reject | The root release check misses index flags. This is already open in Story 5.15. |
+| Follow-up Edge 5. Publication accepts invalid timing field values | medium | reject | The release verifier checks the timing key set and status. This concerns Story 5.15. |
+| Follow-up Verification 1. Bounded-read tests allow unbounded stream reads | medium | reject | The release suite passed a mutation that reads the entire stream. This concerns Story 5.15. |
+| Follow-up Verification 2. Release tests miss CRLF checkout parity | medium | reject | A disposable checkout reproduced CRLF after deleting the two release attributes. This concerns Story 5.15. |
+| Follow-up Verification 3. Archive tests miss the Builds pin | medium | reject | The archive entry point can run with a mismatched Builds revision. This is already open in Story 5.15. |
+| Follow-up Verification 4. Fresh timing validation needs identical checkout and blob bytes | medium | reject | A clean CRLF checkout refused both hashes. This concerns Story 5.15. |
+| Follow-up Verification 5. Root release source check trusts index-hidden paths | medium | reject | The release verifier reads working-tree bytes after a status-only root check. This is already open in Story 5.15. |
+
+## Review Findings
+
+### Code review, 2026-11-28
+
+Scope: code-only `6738d4a4` (`src/`, `tests/`, `README.md`; 11 files, 920 lines). All four layers returned. Locations refer to HEAD `d8f36fe9`, whose only other commit is non-story Story 5.15 work.
+
+- [x] [Review][Patch] Test that an ASCII-blank tenant (`" "`, `""`) from `--tenant` and `EVENTSTORE_TENANT` still fails CLI `send`/`query` and MCP stdio startup with the full `configuration_invalid` "Invalid tenant from …; the value cannot be blank." document, exit 2 and zero Gateway requests. Today, removing `|| Ascii.IsValid(value)` turns it into `validation_failed` at `/tenant` and lets MCP serve, and no test fails [`src/Hexalith.McpCli.Core/Settings/SettingsResolver.cs:229`]
+- [x] [Review][Patch] Document that MCP stdio defers a non-ASCII whitespace-only session tenant (for example U+00A0) to `/tenant`. The server starts and discovery works, while CLI `modules`, `operations` and `describe` refuse the same setting at startup. This qualifies "Before serving, invalid settings … exit 2" [`README.md:650`]
+- [x] [Review][Patch] Replace "Existing profiles that were readable before this change" with a lasting rule: stored tenants are not revalidated on read or on unrelated `config set` edits, and `config set PROFILE tenant VALUE` replaces them [`README.md:631`]
+- [x] [Review][Patch] Name the code point in the legacy-tenant example. The README holds a literal U+212A that renders as valid ASCII `Kelvin`; write `\u212Aelvin` (U+212A KELVIN SIGN) [`README.md:631`]
+
+Rejected:
+
+- Profile tenant message says "lowercased" for a Kelvin input (`blind-hunter`): `low`. The spec requires keeping the existing `InvalidDataException` message stable, and `ProfileCommandsRejectInvalidTenantWithoutWritingAsync` pins it.
+- Non-ASCII `config profile add --tenant` loses the "rerun without --tenant" guidance (`blind-hunter`): `false`. The approved Code Map specifies `configuration_invalid` there, and the in-spec triage rejected the same finding (Blind 2).
+- U+00A0 session tenant is ignored for declared-scope operations while an ASCII blank still fails settings resolution (`blind-hunter`, `edge-case-hunter`, `verification-gap`): `low`. Users rarely meet it, and either fix changes existing blank-setting behavior or needs scope knowledge in `SettingsResolver`.
+- Deferred U+00A0 tenant changes which invalid setting is reported first (`edge-case-hunter`): `false`. The later error is a genuine `configuration_invalid` for an invalid setting, and the README says an earlier configuration error can take precedence (`README.md:574`).
+- `rotate-token --tenant <non-ASCII>` returns `invalid_arguments` while `add` returns `configuration_invalid` (`edge-case-hunter`): `low`. The flag is refused either way, the spec scopes the split to `add`, and the fix adds a branch.
+- Pinned Gateway 5.6.0 still lowercases U+212A (`blind-hunter`): `false`. McpCli refuses non-ASCII public tenants before any Gateway call, so the pinned Gateway path is unreachable from McpCli. The recorded upstream SHA is required by AC1.
+- `deferNonAsciiTenantValidation` overstates its effect (`blind-hunter`): `false`. Its doc comment says execution validates non-ASCII tenant text, which is accurate, and the finding names no concrete harm.
+- Declared-scope parity test always enables override (`blind-hunter`): `false`. The declared branches return before `AllowTenantOverride` is read (`OperationExecutor.cs:325-343`). The CLI half (no override, Kelvin session) and `PlatformScopeConflictIsRefusedAsync` fail if the ASCII check moves first.
+- Core non-ASCII theory covers only queries and has no U+00A0 row (`blind-hunter`): `false`. Commands and queries share the single `ResolveTenant` call at `OperationExecutor.cs:121`, and the CLI parity tests cover commands and U+00A0.
+- `config set` Gateway assertion is trivially true (`blind-hunter`): `false`. The test still asserts the full error document, both channels and unchanged bytes. The extra assertion is harmless and the finding names no harm.
+- README hides that declared scopes ignore a non-ASCII session tenant (`acceptance-auditor`): `false`. `README.md:576` states that a declared scope or fixed tenant wins over the session value, and it limits the non-ASCII rule to variable-scope operations.
 
 ## Verification
 
@@ -132,3 +177,10 @@ context:
 - All 36 focused parity tests and 10 focused configuration tests passed. Together with `PlatformScopeTests` and `ProfileStoreTests`, these cover every matrix row. Both heads reject environment and selected legacy profile tenants with zero Gateway calls. After CLI repair, both heads route to the lowercase ASCII tenant. The built CLI and stdio MCP also verified the Kelvin refusal, ASCII blank error handling, Unicode whitespace routing, and existing payload error precedence.
 - Sample validation passed 207 tests and validated all three sample vectors.
 - Sample loopback passed all three vectors and the packaged process fixture, including combined-catalog replay and rejection diagnostics. The post-loopback solution restore passed.
+
+**Review follow-up (2026-11-28):**
+
+- The four new regression rows passed. Removing the ASCII check in a disposable copy made all four fail. The built CLI also passed all 12 combinations of empty or single-space values, flag or environment input, and CLI `send`, CLI `query`, or MCP stdio startup.
+- With U+00A0 from the flag or environment, the built CLI refused `modules`, `operations`, and `describe`. MCP stdio initialized and returned module discovery before a variable-scope query failed at `/tenant`. The CLI also preserved a legacy U+212A tenant during an actor edit and replaced it on an explicit tenant edit.
+- The Release build passed with zero compiler warnings. `python3 references/Hexalith.Builds/check.py` passed in a disposable committed snapshot of the product changes, with 2,314 tests passed and 15 existing platform or opt-in skips. The checker reported the existing README length advisory.
+- Sample validation passed 207 tests and all three vectors. Sample loopback passed both-head replay, the packaged process fixture, combined-catalog replay, and rejection diagnostics. The final solution restore passed.

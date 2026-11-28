@@ -203,6 +203,45 @@ public sealed class PartiesRetirementSafetyTests
         });
     }
 
+    /// <summary>CLI execution and MCP startup reject blank ASCII session tenants during settings resolution.</summary>
+    /// <param name="tenant">The blank tenant text.</param>
+    /// <param name="fromEnvironment">Whether to supply the tenant through the environment.</param>
+    [Theory]
+    [InlineData("", false)]
+    [InlineData(" ", false)]
+    [InlineData("", true)]
+    [InlineData(" ", true)]
+    public async Task AsciiBlankSessionTenantFailsSettingsResolutionAsync(string tenant, bool fromEnvironment)
+    {
+        await WithStoreAsync(async (store, gateway) =>
+        {
+            const string environmentVariable = "EVENTSTORE_TENANT";
+            IReadOnlyDictionary<string, string?> environment = fromEnvironment
+                ? new Dictionary<string, string?> { [environmentVariable] = tenant }
+                : EmptyEnvironment;
+            string[] globals = fromEnvironment ? ["--url", gateway.Url] : ["--url", gateway.Url, "--tenant", tenant];
+            string source = fromEnvironment ? environmentVariable : "flag";
+            string expected = McpCliJson.SerializeText(new
+            {
+                error = new OperationError("configuration_invalid", Message: $"Invalid tenant from {source}; the value cannot be blank."),
+            }) + "\n";
+
+            foreach (bool command in new[] { false, true })
+            {
+                HeadResult cli = await BothHeads.InvokeCliAsync(store, Manifest, environment,
+                    [command ? "send" : "query", Operation(command), "--payload", Payload, .. globals]);
+                (cli.Exit, cli.Output, cli.Error).ShouldBe((2, expected, string.Empty));
+            }
+
+            bool served = false;
+            HeadResult mcp = await BothHeads.InvokeMcpAsync(store, Manifest, environment, globals,
+                tool: null, inspect: _ => served = true);
+            (mcp.Exit, mcp.Output, mcp.Error).ShouldBe((2, string.Empty, expected));
+            served.ShouldBeFalse();
+            gateway.Requests.ShouldBeEmpty();
+        });
+    }
+
     /// <summary>A selected legacy profile cannot route its Kelvin alias and works after an ASCII tenant repair.</summary>
     [Theory]
     [InlineData(false)]
