@@ -2,7 +2,7 @@
   "aspire": true,
   "browsers": false,
   "buildProjects": [],
-  "buildsTag": "v6.9.2",
+  "buildsTag": "v6.11.0",
   "ciTimeoutMinutes": 360,
   "codeql": [
     "csharp"
@@ -24,6 +24,7 @@
     }
   },
   "moduleManifest": null,
+  "nativeBuildReuse": false,
   "npmWorkspaces": [],
   "publishedBuilds": null,
   "registry": false,
