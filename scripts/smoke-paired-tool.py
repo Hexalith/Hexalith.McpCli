@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install only the staged tool into a private environment and retain raw offline checks."""
+"""Install only the staged tool into a private environment and retain offline checks."""
 
 import argparse
 import json
@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+from evidence_redaction import is_credential_variable, sanitized
 from product_packages import failure_detail, check_prepared, digest, packages, write_new
 
 
@@ -20,8 +21,22 @@ def require(condition, message):
 
 
 def json_document(raw):
-    require(raw.endswith(b'\n') and b'\r' not in raw and not raw.startswith(b'\xef\xbb\xbf'), 'JSON output must use UTF-8 with LF internally and at its terminator.')
-    return json.loads(raw.decode('utf-8'))
+    require(raw.endswith(b'\n') and not raw[:-1].rstrip(b' \t').endswith(b'\n')
+            and b'\r' not in raw and not raw.startswith(b'\xef\xbb\xbf'),
+            'JSON output must use UTF-8 with LF internally and exactly one LF at its terminator.')
+
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, 'JSON output contains a duplicate key.')
+            result[key] = value
+        return result
+
+    return json.loads(raw.decode('utf-8'), object_pairs_hook=unique_object)
+
+
+def table_cell(value):
+    return value.replace('\\', '\\\\').replace('\t', '\\t').replace('\r', '\\r').replace('\n', '\\n')
 
 
 def smoke(staging, prepared_path, output):
@@ -34,7 +49,8 @@ def smoke(staging, prepared_path, output):
     captures.mkdir()
     private = output / 'private'
     private.mkdir()
-    env = {key: value for key, value in os.environ.items() if not key.startswith(('EVENTSTORE_', 'MCPCLI_', 'NUGET_'))}
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith(('EVENTSTORE_', 'MCPCLI_', 'NUGET_')) and not is_credential_variable(key)}
     env.update({'MCPCLI_HOME': str(private / 'home'), 'DOTNET_CLI_HOME': str(private / 'dotnet-home'),
                 'NUGET_PACKAGES': str(private / 'packages'), 'NUGET_HTTP_CACHE_PATH': str(private / 'http-cache'),
                 'NUGET_PLUGINS_CACHE_PATH': str(private / 'plugin-cache'), 'DOTNET_SKIP_FIRST_TIME_EXPERIENCE': '1',
@@ -90,7 +106,11 @@ def smoke(staging, prepared_path, output):
             and target.read_bytes() == (captures / 'modules.json').read_bytes(), 'Output-file bytes/channels differ from discovery.')
     record_check('output-file')
     result = execute('table', [tool, 'modules', '--format', 'table'])
-    require(result.stdout.startswith(b'NAME\tOPERATIONS\tDESCRIPTION') and not result.stderr, 'Table output/channel mismatch.')
+    rows = ['NAME\tOPERATIONS\tDESCRIPTION']
+    rows.extend(f"{table_cell(item['name'])}\t{item['operationCount']}\t{table_cell(item['description'])}"
+                for item in modules['modules'])
+    expected_table = (os.linesep.join(rows) + os.linesep).encode('utf-8')
+    require(result.stdout == expected_table and not result.stderr, 'Table output/channel mismatch.')
     record_check('table')
     result = execute('invalid-home', [tool, 'config', 'current'], 2, {**env, 'MCPCLI_HOME': 'relative-secret-home'})
     expected_error = {'error': {'code': 'configuration_invalid', 'message': 'Invalid mcpcli profile file: MCPCLI_HOME must be an absolute directory path.'}}
@@ -258,7 +278,8 @@ def mcp_smoke(tool, env, private, output, captures, modules):
         for stream in (child.stdin, child.stdout, child.stderr):
             stream.close()
         (output / 'mcp.stdout.jsonl').write_bytes(transcript)
-        (output / 'mcp.stderr.txt').write_bytes(errors)
+        safe_errors = sanitized(errors.decode('utf-8', errors='surrogateescape'))
+        (output / 'mcp.stderr.txt').write_bytes(safe_errors.encode('utf-8', errors='surrogateescape'))
     for line in transcript.splitlines():
         protocol_document(line)
 

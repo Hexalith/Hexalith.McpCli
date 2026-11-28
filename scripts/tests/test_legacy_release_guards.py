@@ -150,15 +150,23 @@ class LegacyReleaseGuardsTests(unittest.TestCase):
             timing_path.parent.mkdir(parents=True)
             (fake_repo / 'README.md').write_bytes((ROOT / 'README.md').read_bytes())
             timing_record = json.loads((ROOT / PUBLICATION.TIMING).read_text(encoding='utf-8'))
-            timing_record['attempts'][0]['elapsedSeconds'] = 999
-            timing_path.write_text(json.dumps(timing_record), encoding='utf-8')
-
-            # Bind the tampered bytes so this exercises the elapsed measurement guard.
+            first_attempt = timing_record['attempts'][0]
             packet = json.loads(valid_path.read_text(encoding='utf-8'))
-            packet['timing_exception']['sha256'] = digest(timing_path)
-            valid_path.write_text(json.dumps(packet), encoding='utf-8')
-            with patch.object(PUBLICATION, 'ROOT', fake_repo):
-                with self.assertRaisesRegex(ValueError, '685-second timing exception'):
+            for label, attempts in (
+                ('wrong-recorded-duration', [{**first_attempt, 'elapsedSeconds': 999}]),
+                ('float-recorded-duration', [{**first_attempt, 'elapsedSeconds': 685.0}]),
+                ('missing-attempts', None),
+                ('empty-attempts', []),
+            ):
+                recorded = {key: value for key, value in timing_record.items() if key != 'attempts'}
+                if attempts is not None:
+                    recorded['attempts'] = attempts
+                timing_path.write_text(json.dumps(recorded), encoding='utf-8')
+                # Bind the changed file so refusal comes from its measurements.
+                packet['timing_exception']['sha256'] = digest(timing_path)
+                valid_path.write_text(json.dumps(packet), encoding='utf-8')
+                with self.subTest(label=label), patch.object(PUBLICATION, 'ROOT', fake_repo), \
+                        self.assertRaisesRegex(ValueError, '685-second timing exception'):
                     PUBLICATION.operator_acceptance(valid_path, prepared, accepted, origin, 'jpiquot')
 
     def test_f14_compare_paired_evidence_emits_no_stale_story_417_418_text(self):

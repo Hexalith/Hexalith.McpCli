@@ -47,11 +47,16 @@ def private_key(key):
     return isinstance(key, str) and _PRIVATE.search(key) is not None
 
 
+def is_credential_variable(name: str) -> bool:
+    """Identify environment variables whose values are treated as credentials."""
+    return _ENVIRONMENT.search(name) is not None
+
+
 def known_credentials(environment=None):
     """Return known credential values; an explicit empty mapping disables ambient input."""
     environment = os.environ if environment is None else environment
     return {value for key, value in environment.items() if isinstance(value, str) and value.strip()
-            and _ENVIRONMENT.search(key)}
+            and is_credential_variable(key)}
 
 
 def require_evidence_credentials(environment=None):

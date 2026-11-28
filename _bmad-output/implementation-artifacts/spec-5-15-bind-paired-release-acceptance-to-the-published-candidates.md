@@ -2,7 +2,7 @@
 title: 'Bind paired release acceptance to the published candidates'
 type: 'feature'
 created: '2026-11-28'
-status: 'in-progress'
+status: 'in-review'
 route: 'dispatch'
 baseline_commit: 'd51aa81c069b779a29c99b558ebd1cf3e8e3563c'
 review_loop_iteration: 0
@@ -340,14 +340,14 @@ The three review layers inspected the baseline diff. It includes independent edi
 
 Scope: Story 5.15's 33 code/doc files from `d51aa81c..HEAD` (`bdb1e2ae`), excluding `_bmad-output/`, `.github/`, `references/`, `tools/proprietary-surfaces/`, and unrelated story commits (5,250 diff lines). All four review layers returned (`blind-hunter`, `edge-case-hunter`, `verification-gap`, `acceptance-auditor`).
 
-- [ ] [Review][Patch] Add clear historical labels to `docs/release/canonical-scope-upgrade.md` marking the 2.0.1 paired workflow and automated human-validation bypass as superseded by the central release procedure and forbidden for future candidates [`docs/release/canonical-scope-upgrade.md:5`]
-- [ ] [Review][Patch] Constrain `solution` inside `root` without symlink traversal in `check_project_packaging` (`--solution`), read `tools/release-packages.json` via `read_strict_json`, and add removal-sensitive refusal tests [`scripts/verify-central-release.py:715`]
-- [ ] [Review][Patch] Add removal-sensitive negative tests in `scripts/tests/test_product_packages.py` verifying `validate-release-packages.py` rejects `IsPackable != 'true'` and `HexalithVerifyPublishedPackage != 'true'` [`scripts/tests/test_product_packages.py:68`]
-- [ ] [Review][Patch] Add invalid/bot `approved_by` and non-UTC/malformed `decided_at_utc` candidate-receipt mutations to `verify_published` tests in `scripts/tests/test_central_release.py` [`scripts/verify-central-release.py:1091`]
-- [ ] [Review][Patch] Extend `verify_published` candidate-receipt tests with empty `project_packaging`, unsafe/non-`.csproj` path, invalid property value, and packable `IsTestProject='true'` mutations [`scripts/verify-central-release.py:1028`]
-- [ ] [Review][Patch] Add `NaN`, `Infinity`, and `-Infinity` refusal tests for `read_strict_json` (`_reject_json_constant`) in `scripts/tests/test_central_release.py` [`scripts/verify-central-release.py:95`]
-- [ ] [Review][Patch] Assert exact forwarded keyword arguments on `mock_check_archives` in `test_cli_dispatches_all_subcommands_and_refuses_credentials` instead of bare `assert_called_once()` [`scripts/tests/test_central_release.py:1387`]
-- [ ] [Review][Patch] Add `elapsedSeconds: 685.0` and missing/empty `attempts` refusal tests for legacy `operator_acceptance` in `scripts/tests/test_legacy_release_guards.py` [`scripts/verify-paired-publication.py:215`]
+- [x] [Review][Patch] Add clear historical labels to `docs/release/canonical-scope-upgrade.md` marking the 2.0.1 paired workflow and automated human-validation bypass as superseded by the central release procedure and forbidden for future candidates [`docs/release/canonical-scope-upgrade.md:5`]
+- [x] [Review][Patch] Constrain `solution` inside `root` without symlink traversal in `check_project_packaging` (`--solution`), read `tools/release-packages.json` via `read_strict_json`, and add removal-sensitive refusal tests [`scripts/verify-central-release.py:715`]
+- [x] [Review][Patch] Add removal-sensitive negative tests in `scripts/tests/test_product_packages.py` verifying `validate-release-packages.py` rejects `IsPackable != 'true'` and `HexalithVerifyPublishedPackage != 'true'` [`scripts/tests/test_product_packages.py:68`]
+- [x] [Review][Patch] Add invalid/bot `approved_by` and non-UTC/malformed `decided_at_utc` candidate-receipt mutations to `verify_published` tests in `scripts/tests/test_central_release.py` [`scripts/verify-central-release.py:1091`]
+- [x] [Review][Patch] Extend `verify_published` candidate-receipt tests with empty `project_packaging`, unsafe/non-`.csproj` path, invalid property value, and packable `IsTestProject='true'` mutations [`scripts/verify-central-release.py:1028`]
+- [x] [Review][Patch] Add `NaN`, `Infinity`, and `-Infinity` refusal tests for `read_strict_json` (`_reject_json_constant`) in `scripts/tests/test_central_release.py` [`scripts/verify-central-release.py:95`]
+- [x] [Review][Patch] Assert exact forwarded keyword arguments on `mock_check_archives` in `test_cli_dispatches_all_subcommands_and_refuses_credentials` instead of bare `assert_called_once()` [`scripts/tests/test_central_release.py:1387`]
+- [x] [Review][Patch] Add `elapsedSeconds: 685.0` and missing/empty `attempts` refusal tests for legacy `operator_acceptance` in `scripts/tests/test_legacy_release_guards.py` [`scripts/verify-paired-publication.py:215`]
 
 Rejected:
 
@@ -364,6 +364,30 @@ Rejected:
 - Timing-file root-vs-`attempts` precedence, `accepted-existing-exception` extra fields, and legacy `prepared` / `ROOT / TIMING` checks (`blind-hunter`) — `low`: committed timing files are SHA-256-bound and human-reviewed (extra schema checks rejected in Passes 2 and 4); legacy `validate()` checks `prepared` against CLI string `version`/`sha`, and `ROOT / TIMING` is a tracked SHA-256-bound repo file.
 - MCP stdout `json-lf`, `+SOURCE_SHA` in `test_paired_smoke.py`, and unconditional `.symlink_to` in `test_central_release.py` (`blind-hunter`) — `low` / `false`: MCP `json-lf` was disproved in Pass 6 (`CliOutput.cs:176` is CLI-only); `tool_version` equality is already tested in `test_paired_smoke.py` and `+SOURCE_SHA` in `test_central_release.py`; `scripts/tests/` runs on Linux in CI and already calls `.symlink_to` unconditionally across suites.
 - `3.0.0` consumer example, missing `scan-evidence-secrets.py` / `test_central_release.py` commands in `README.md`, and narrow `.gitattributes` LF rule (`blind-hunter`) — `low` / `false`: `Hexalith.McpCli.Abstractions 3.0.0` is published (`v3.0.0` tag, `README.md:551`, predates Story 5.15); `scan-evidence-secrets.py` was rejected in Pass 6 because all 13 retained files pass `evidence_redaction`; alternative measurement-file LF handling is explicitly documented in `operator-setup-checklist.md:61`.
+
+### Pass 9 (2026-11-28)
+
+| ID | Layer | Location | Verdict | Route | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| BH9-1 | blind-hunter | `README.md:505` | medium | patch | The setup guide still presents historical approval options as current even though release acceptance requires a human-authored central record. |
+| BH9-2 | blind-hunter | `README.md:281` | medium | patch | The first-time measurement includes profile configuration. The setup guide also tells operators to start exercises with a prepared profile. Distinguish the timed exercise. |
+| BH9-3 | blind-hunter | `README.md:101` | medium | patch | Builds retains the original run ID, artifact ID and digest in the marked draft. A resumed run can have a different run ID. Use the draft trailers to identify the original download. |
+| BH9-4 | blind-hunter | `scripts/smoke-paired-tool.py:92` | medium | patch | The fake installed tool emits a header-only TSV and receives a passing receipt despite advertising a nonempty catalog. |
+| BH9-5 | blind-hunter | `scripts/smoke-paired-tool.py:22` | medium | patch | A fake installed tool appends a second LF to a description and the smoke passes. The documented CLI format requires one LF terminator. |
+| BH9-6 | blind-hunter | `scripts/smoke-paired-tool.py:24` | medium | patch | The JSON decoder discards an earlier conflicting property in fake description output before checking discovery parity. |
+| BH9-7 | blind-hunter | `scripts/smoke-paired-tool.py:37` | high | patch | The documented operator runs the offline checks after authenticating with GitHub. A synthetic ambient credential reached the fake candidate and appeared in the retained MCP stderr. |
+| BH9-8 | blind-hunter | `scripts/verify-central-release.py:434` | medium | patch | A synthetic CI fixture map uses one digest for both package filenames and passes. Distinct package IDs require different bytes. |
+| BH9-9 | blind-hunter | `scripts/verify-central-release.py:1032` | medium | patch | A caller can supply a separate copy of the archives. Adding a file to the manifest-owned package directory after initial inspection passed when only the supplied folder was rechecked. |
+| BH9-10 | blind-hunter | `scripts/smoke-paired-tool.py:142` | medium | defer | The installed configuration smoke exercises the legacy input flag. Coverage for the new private entry and rotation commands belongs with Story 5.16. |
+| EC9-1 | edge-case-hunter | `scripts/verify-central-release.py:986` | low | reject | Carried from EC7-1. The operator inspects the supporting artifacts. Adding their paths as required verifier inputs would change the supported acceptance procedure. |
+| EC9-2 | edge-case-hunter | `scripts/verify-central-release.py:696` | low | reject | Carried from BH7-4 and EC7-3. The current repository declares no packaging conditions on these release properties. |
+| EC9-3 | edge-case-hunter | `scripts/verify-central-release.py:731` | medium | patch | A manifest with two package IDs pointing to the same project collapses to one entry before solution verification. |
+| EC9-4 | edge-case-hunter | `scripts/verify-central-release.py:455` | low | reject | Carried from Passes 4, 6 and 8. The fixture tool version is not used as evidence of the final archive bytes. |
+| EC9-5 | edge-case-hunter | `scripts/product_ci.py:186` | medium | defer | Carried from BH-13 and EC7-5. The independent Story 5.26 change is already tracked in the deferred-work ledger. |
+| EC9-6 | edge-case-hunter | `scripts/tests/test_paired_smoke.py:416` | medium | patch | Helper tests exercise profile state and operation parity. Direct smoke coverage omitted failure in persisted configuration or MCP module parity before writing the receipt. |
+| VG9-1 | verification-gap | `scripts/tests/test_central_release.py:1155` | medium | patch | Removing the candidate status guard passed the suite and allowed a failed receipt to reach publication verification. |
+| VG9-2 | verification-gap | `scripts/tests/test_central_release.py:1224` | medium | patch | Removing the inventory schema-value guard passed the suite and accepted a publication inventory in an unsupported format. |
+| VG9-3 | verification-gap | `scripts/tests/test_central_release.py:1099` | medium | patch | Swapping signed hashes between package filenames passed the suite. Assert the exact mapping in the serialized receipt. |
 
 ## Verification
 
@@ -414,3 +438,17 @@ Rejected:
 - `run-with-temp python3 -m unittest discover -s scripts/tests -p 'test_*.py'` passed 134/134. The manual release suite passed 24/24. A focused mutation run detected removal of the publication output guard, either archive check receipt guard, and the duplicate solution membership guard.
 - The Release solution build with `-warnaserror` succeeded in the clean disposable source checkout. Manifest.Tests passed 435/435. The final non-publishing rehearsal passed archive, candidate and publication verification using real fixture and final archives from `2c92bc4261a55da461b2b929bb6920a8511ab562` with synthetic CI, acceptance and publication records. All 12 negative cases exited 1 without writing a success receipt.
 - The shared Builds checker exited 1 at its clean-checkout prerequisite. The local verifier changes and story evidence remain uncommitted under the build boundary.
+
+**Verification results after Pass 8 (2026-11-28)**
+
+- `run-with-temp python3 -m unittest discover -s scripts/tests -p 'test_*.py'` passed 138/138. The manual release suite passed 24/24. Focused mutation checks detected all 17 changes to the covered guards and CLI argument forwarding.
+- The Release solution build with `-warnaserror` passed with zero warnings and errors. Manifest.Tests passed 435/435.
+- The non-publishing Linux rehearsal used real CI fixture packages and final version `3.0.1` archives packed with the pinned Builds release flags from clean source `744464f75a20c8acded74f69bc7109e9d2a0e1a5`. The working-tree verifier ran the archive validator, installed CLI/MCP smoke, Abstractions consumer smoke, candidate verification and publication inventory verification. The CI receipt, human acceptance and signed publication inventory were synthetic. All six archive hashes were distinct. All ten negative cases exited 1 without a verification receipt.
+- `run-with-temp python3 references/Hexalith.Builds/check.py` exited 1 at the clean-checkout requirement with `module: commit all staged, modified and untracked inputs before checking`. The build preserves the story's uncommitted handoff.
+
+**Verification results after Pass 9 (2026-11-28)**
+
+- The script suite passed 143/143 and the manual release suite passed 24/24. The focused mutation run detected all 14 changes to the new guards and receipt checks. The four README procedure shell blocks passed `bash -n`.
+- The Release solution build with `-warnaserror` passed with zero warnings and errors. Manifest.Tests passed 435/435.
+- The non-publishing Linux rehearsal reran on freshly packed real archives from `744464f75a20c8acded74f69bc7109e9d2a0e1a5` with the pinned Builds release flags and the working-tree verifier and smoke script. Archive checks, candidate verification and publication inventory verification passed with six distinct archive hashes, using synthetic CI, approval and signed-public evidence. All 11 negative cases exited 1 without a success receipt.
+- `run-with-temp python3 references/Hexalith.Builds/check.py` exited 1 at the clean-checkout requirement. The patch remains uncommitted. Retro item 6 remains complete.

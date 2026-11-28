@@ -435,7 +435,10 @@ def validate_ci_fixture_package_map(package_map: object, version: str, label: st
     expected_names = {f'{pkg}.{version}.nupkg' for pkg in PAIR}
     if not isinstance(package_map, dict) or set(package_map) != expected_names:
         raise ValueError(f'{label} must contain hashes for the exact manifest pair at version {version}.')
-    return {name: validate_sha64(sha, f'{label} {name}') for name, sha in sorted(package_map.items())}
+    validated = {name: validate_sha64(sha, f'{label} {name}') for name, sha in sorted(package_map.items())}
+    if len(set(validated.values())) != len(validated):
+        raise ValueError(f'{label} must bind a distinct archive digest to each package.')
+    return validated
 
 
 def validate_ci_fixture_prepared(ci_prepared_path: Path, source_sha: str) -> tuple[dict[str, str], str]:
@@ -711,15 +714,27 @@ def _evaluate_msbuild_properties(
 
 
 def check_project_packaging(root: Path = ROOT, solution: str = 'Hexalith.McpCli.slnx') -> dict[str, dict[str, str]]:
-    root = Path(root)
-    manifest_file = root / MANIFEST_PATH
-    manifest = json.loads(manifest_file.read_text(encoding='utf-8'))['packages']
+    root = Path(root).absolute()
+    resolved_root = root.resolve()
+    solution_path = root / solution
+    if not solution_path.is_relative_to(root):
+        raise ValueError(f'Solution {solution} is outside repository root.')
+    current = root
+    for part in solution_path.relative_to(root).parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError(f'Solution {solution} must not traverse symlinks.')
+    if not solution_path.resolve().is_relative_to(resolved_root):
+        raise ValueError(f'Solution {solution} is outside repository root.')
+
+    manifest_doc, _ = read_strict_json(root / MANIFEST_PATH, MANIFEST_PATH.as_posix())
+    manifest = manifest_doc['packages']
     if [item['id'] for item in manifest] != list(PAIR):
         raise ValueError(f'Manifest {MANIFEST_PATH} must declare exact pair {list(PAIR)}.')
     manifest_by_path = {Path(item['project']).as_posix(): item['id'] for item in manifest}
-    solution_path = root / solution
+    if len(manifest_by_path) != len(manifest):
+        raise ValueError(f'Manifest {MANIFEST_PATH} must declare a distinct project for each package.')
     slnx = ElementTree.parse(solution_path).getroot()
-    resolved_root = root.resolve()
     project_paths: set[Path] = set()
     for node in slnx.findall('.//Project[@Path]'):
         project_ref = node.attrib['Path'].replace('\\', '/')
@@ -840,6 +855,22 @@ def _require_output_outside_packages(
             raise ValueError(f'Release evidence output must be outside release-manifest packages directory: {output}')
 
 
+def _recheck_release_inputs(
+    packages_dir: Path, version: str, final_packages: dict[str, str],
+    manifest_path: Path, manifest_sha: str, label: str,
+) -> None:
+    _check_package_map(final_packages, packages(packages_dir, version, max_archive_bytes=MAX_ARCHIVE_BYTES), label)
+    manifest_packages = Path(manifest_path).parent / 'packages'
+    if manifest_packages.absolute() != Path(packages_dir).absolute():
+        _check_package_map(
+            final_packages, packages(manifest_packages, version, max_archive_bytes=MAX_ARCHIVE_BYTES),
+            'release-manifest.json packages directory',
+        )
+    _, current_manifest_sha = read_strict_json(manifest_path, 'release-manifest.json')
+    if current_manifest_sha != manifest_sha:
+        raise ValueError(f'release-manifest.json bytes changed during {label}.')
+
+
 def check_archives(
     *,
     packages_dir: Path,
@@ -866,7 +897,7 @@ def check_archives(
             'run `dotnet restore Hexalith.McpCli.slnx && dotnet build Hexalith.McpCli.slnx '
             '--no-restore --configuration Release -warnaserror` before check-archives.'
         )
-    final_packages, _ = inspect_final_archives(
+    final_packages, manifest_summary = inspect_final_archives(
         packages_dir, version, source_sha,
         readme_path=root / 'README.md', release_manifest_path=release_manifest_path,
     )
@@ -895,7 +926,9 @@ def check_archives(
     )
     require_clean_source(root, source_sha)
     require_clean_builds(root, source_sha)
-    _check_package_map(final_packages, packages(packages_dir, version, max_archive_bytes=MAX_ARCHIVE_BYTES), 'archive checks')
+    _recheck_release_inputs(
+        packages_dir, version, final_packages, release_manifest_path, manifest_summary['sha256'], 'archive checks',
+    )
     validate_validation_receipt(validation_path, source_sha, version, final_packages)
     validate_smoke_receipt(smoke_output / 'smoke.json', source_sha, version, final_packages)
     consumer_log = output / 'consumer/build.log'
@@ -1019,7 +1052,9 @@ def verify_candidate(
             receipt[key] = acceptance[key]
     if packaging is not None:
         receipt['project_packaging'] = packaging
-    _check_package_map(final_packages, packages(packages_dir, version, max_archive_bytes=MAX_ARCHIVE_BYTES), 'candidate archives')
+    _recheck_release_inputs(
+        packages_dir, version, final_packages, release_manifest_path, manifest_summary['sha256'], 'candidate archives',
+    )
     output.parent.mkdir(parents=True, exist_ok=True)
     write_new(output, receipt)
     return receipt

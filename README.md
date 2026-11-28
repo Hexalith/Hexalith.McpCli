@@ -98,7 +98,7 @@ The central `Hexalith.CiCd` nightly orchestrator dispatches `.github/workflows/r
 
 1. Require a successful `.github/workflows/ci.yml` run on the exact release commit. Linux validates the build, unit tests, live Aspire topology, census, conformance vectors and CI package fixtures. The Windows and macOS product jobs verify those same fixtures. Retain `prepared.json` from that run's `mcpcli-product-packages` artifact.
 2. Use the nightly dispatch or dispatch `Release` with `delivered-sha`. Hexalith.Builds resolves the source, selects the version, builds on `ubuntu-latest` with `ContinuousIntegrationBuild=true` and creates the draft. The original `release` artifact contains `release-manifest.json` beside `packages/`, with the final unsigned `Hexalith.McpCli.Abstractions` and `Hexalith.McpCli` archives at the same version. Both opt in to `IsPackable` and `HexalithVerifyPublishedPackage`.
-3. Before `hexalith-release` approval, set `RELEASE_RUN_ID` to the run that built the draft's original `release` artifact, and set `CI_RUN_ID` to the successful exact-commit CI run from step 1. Set `RELEASE_DIR` and `EVIDENCE_DIR` to new absolute directories outside the checkout. Download the original release artifact and the CI fixture receipt.
+3. Before `hexalith-release` approval, read Builds' trailers in the draft release notes. Set `RELEASE_RUN_ID` from `hexalith-release-run`. Confirm that the `release` artifact in that run matches the artifact ID and SHA-256 digest in `hexalith-release-artifact`. A resumed draft still uses that original run and artifact. Set `CI_RUN_ID` to the successful exact-commit CI run from step 1 and set `RELEASE_DIR` and `EVIDENCE_DIR` to new absolute directories outside the checkout. Download the original release artifact and the CI fixture receipt.
 
    ```sh
    gh run download "$RELEASE_RUN_ID" --repo Hexalith/Hexalith.McpCli --name release --dir "$RELEASE_DIR"
@@ -276,11 +276,11 @@ cd ~ && rm -rf ~/hexalith-operator
 
 Use a fresh **verified candidate** pair at the shared version built by the central `Release` workflow. Obtain both final `ContinuousIntegrationBuild=true` `.nupkg` archives, `release-manifest.json`, and the `mcpcli-central-release-verification/v1` receipt with its bound 3-OS CI receipt and human acceptance. Use the owner's accepted version as `VERSION` and record the original release run ID and exact per-archive SHA-256 values before installation.
 
-Before starting, have .NET SDK **11.0.100** or later installed (`dotnet --info` and `dotnet --list-runtimes` must show .NET 11), and an installed, signed-in MCP client. The framework-dependent executable also needs the .NET 11 runtime in the environment that launches it. Record exact client, extension/harness, OS and runtime versions; the registration formats below were checked against official documentation on 2026-10-30. Client execution still requires the [operator checklist](https://github.com/Hexalith/Hexalith.McpCli/blob/main/docs/release/operator-setup-checklist.md).
+Before starting, have .NET SDK **11.0.100** or later installed (`dotnet --info` and `dotnet --list-runtimes` must show .NET 11), and an installed, signed-in MCP client. The framework-dependent executable also needs the .NET 11 runtime in the environment that launches it. Record exact client, extension/harness, OS and runtime versions. The registration formats below were checked against official documentation on 2026-10-30.
 
 The environment owner must supply an approved, ready task environment on the approved Platform target, a private local Gateway port-forward, the selected test tenant, a short-lived operator token, actor, expiry and permission to create one synthetic Party per session. The identity must read Tenants and read/write Parties in the selected tenant. Current Tenants commands and cross-tenant reads require the cataloged `platform:tenants` scope and its permissions; a single-tenant read uses the selected canonical tenant and matching aggregate identity. A discovery result alone cannot establish those permissions. Temporary Platform preparation and its concrete deployment review are separate prerequisites; an isolated secrets-test endpoint is not this environment. Keep bootstrap administrator credentials and signing keys with the environment owner. For the independent README-only attempt, an observer starts timing immediately before the operator pastes the quick-start setup prompt (manual path: immediately before `dotnet tool install`) and stops at the first successful MCP `send_command` with the correct tenant and Party ID; include installation, configuration, registration, all failures and assistance. The target is 900 seconds.
 
-For an operator exercise, use an owner-approved ready environment for that candidate and a prepared private profile. Bind each attempt to its README, package and receipt hashes, and environment approval. Keep a record of failed attempts and assistance. The [historical sessions](https://github.com/Hexalith/Hexalith.McpCli/blob/main/docs/release/operator-setup-history.md) remain bound to their original archives and environment.
+For the first-time timed exercise, start with a fresh profile home and have the operator create the profile and register the client during the timed run. Bind each optional attempt to its README, package and receipt hashes, and environment approval. Keep a record of failed attempts and assistance. Use the central acceptance record for release approval. [Central acceptance procedure](#central-package-release) · [Historical sessions](https://github.com/Hexalith/Hexalith.McpCli/blob/main/docs/release/operator-setup-history.md)
 
 Replace `VERSION` in installation commands and both archive filenames with the accepted shared version supplied by the owner.
 
@@ -451,13 +451,13 @@ Call `run_query` with the following MCP argument object. Replace every `APPROVED
 {"operation":"tenants.get-tenant","tenant":"APPROVED-TENANT","aggregateId":"APPROVED-TENANT","payload":"{\"TenantId\":\"APPROVED-TENANT\"}"}
 ```
 
-Require `isError: false`, matching JSON text and `structuredContent`, result `tenant` equal to the selected tenant, and `document.tenantId` equal to that tenant with `document.status: "Active"`. This is current invocation guidance; the automated artifact approval and scripted replay do not establish a new actual operator-client session. Continue with the cross-module task below for actual-session acceptance.
+Require `isError: false`, matching JSON text and `structuredContent`, result `tenant` equal to the selected tenant, and `document.tenantId` equal to that tenant with `document.status: "Active"`. For the optional operator exercise, continue with the cross-module task below.
 
 <a id="complete-the-approved-cross-module-task"></a>
 
 ### Complete the approved cross-module task
 
-The [historical sessions](https://github.com/Hexalith/Hexalith.McpCli/blob/main/docs/release/operator-setup-history.md) used Tenants 5.10.0 and its `system` scope. The current cohort uses Contracts 8.1.0 and the selected canonical tenant as shown below; the [Gateway boundary](#gateway-boundary) describes its explicit scopes. Automated approval and scripted replay make no actual operator-client acceptance claim.
+The [historical sessions](https://github.com/Hexalith/Hexalith.McpCli/blob/main/docs/release/operator-setup-history.md) used Tenants 5.10.0 and its `system` scope. Use the selected canonical tenant with Tenants Contracts 8.1.0 for this exercise. See the [Gateway boundary](#gateway-boundary) for its explicit scopes.
 
 In each actual client, request the tools from server **hexalith** explicitly. First call `list_modules` with `{}`, then `list_operations` with `{"module":"tenants"}` and `{"module":"parties"}`, and `describe_operation` for `tenants.get-tenant`, `parties.create-party` and `parties.get-party`. Confirm the five tools `list_modules`, `list_operations`, `describe_operation`, `send_command`, `run_query`, all enrolled modules and `submittable: true` for the selected operations.
 
@@ -473,7 +473,7 @@ Call `run_query` with those arguments. Require result `tenant` and `document.ten
 {"operation":"parties.create-party","payload":"{\"PartyId\":\"party-CLIENT-ATTEMPT\",\"Type\":\"Person\",\"PersonDetails\":{\"FirstName\":\"Operator\",\"LastName\":\"Setup\"},\"ContactChannels\":[{\"PartyId\":\"party-CLIENT-ATTEMPT\",\"ContactChannelId\":\"email-CLIENT-ATTEMPT\",\"Type\":\"Email\",\"Value\":\"operator@example.test\",\"IsPreferred\":true}],\"Identifiers\":[{\"PartyId\":\"party-CLIENT-ATTEMPT\",\"IdentifierId\":\"external-CLIENT-ATTEMPT\",\"Type\":\"Other\",\"Value\":\"operator-setup\"}]}"}
 ```
 
-A successful command has `isError: false`, matching JSON text/`structuredContent`, `status: "accepted"`, the selected Parties tenant and your fresh Party ID. This is the timer's stop point. Keep the message/correlation IDs. Acceptance still requires a persisted query; call `run_query` with:
+A successful command has `isError: false`, matching JSON text/`structuredContent`, `status: "accepted"`, the selected Parties tenant and your fresh Party ID. This is the timer's stop point. Keep the message/correlation IDs. Complete the exercise by checking the persisted result with `run_query`:
 
 ```json
 {"operation":"parties.get-party","payload":"{\"PartyId\":\"party-CLIENT-ATTEMPT\"}","entityId":"party-CLIENT-ATTEMPT"}
@@ -500,9 +500,9 @@ Require the selected result tenant, `document.id` equal to your Party ID, `isAct
 | Setup run again reports `already installed` or `already exists` | Inspect `~/hexalith-operator` first, as in quick-start step 1. Only if it contains solely an earlier Hexalith setup, run step 5 to remove it, then start again from step 1. |
 | `claude mcp add` reports `Invalid environment variable format` | Put the server name right after `add`; `--env` takes several values and otherwise reads the name as one. |
 | Client keeps waiting for `initialize` (WSL bridge) | Add `--cd` with a small Linux directory before `--exec`, then restart the server. Without it the server starts in the client's Windows directory under `/mnt/c/...`, which earlier releases watched and could stall scanning. Keep the stalled server log. |
-| Command outcome uncertain / persisted result missing | Preserve message IDs and errors, stop writes, request owner investigation; acceptance remains incomplete. |
+| Command outcome uncertain / persisted result missing | Preserve message IDs and errors, stop writes and request owner investigation. Record the exercise as incomplete. |
 
-Record every attempted session, failure, assistance and elapsed time in the [session checklist](https://github.com/Hexalith/Hexalith.McpCli/blob/main/docs/release/operator-setup-checklist.md). An assisted, interrupted, unexecuted or over-900-second attempt remains visible and cannot be reported as unassisted success. The historical 685-second timing exception was assisted and used an experienced operator; it is neither first-time nor unassisted success. If using the actual-session acceptance path, repeat all three client sessions for the fresh candidate. The explicitly authorized automated path records no client-session result.
+Record every attempted session, failure, assistance and elapsed time. An assisted, interrupted, unexecuted or over-900-second attempt remains visible and cannot be reported as unassisted success. The historical 685-second exception records an assisted run by an experienced operator. Follow the timing evidence instructions for a later candidate to reference a fresh measurement. [Central operator checklist](https://github.com/Hexalith/Hexalith.McpCli/blob/main/docs/release/operator-setup-checklist.md)
 
 ## Gateway boundary
 

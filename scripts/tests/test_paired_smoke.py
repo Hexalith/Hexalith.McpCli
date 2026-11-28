@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+MCP_DIAGNOSTIC_CREDENTIAL = 'synthetic-opaque-mcp-credential'
 
 
 class PairedSmokeTests(unittest.TestCase):
@@ -186,9 +187,12 @@ for line in sys.stdin:
 
     def test_json_document_requires_utf8_lf_without_cr_or_bom(self):
         self.assertEqual(self.smoke.json_document(b'{"ok":true}\n'), {'ok': True})
-        for bad in (b'{"ok":true}', b'{"ok":true}\r\n', b'{"ok":\rtrue}\n', b'\xef\xbb\xbf{"ok":true}\n'):
+        for bad in (b'{"ok":true}', b'{"ok":true}\r\n', b'{"ok":\rtrue}\n', b'\xef\xbb\xbf{"ok":true}\n',
+                    b'{"ok":true}\n\n', b'{"ok":true}\n \t\n'):
             with self.subTest(raw=bad), self.assertRaisesRegex(ValueError, 'LF internally'):
                 self.smoke.json_document(bad)
+        with self.assertRaisesRegex(ValueError, 'duplicate key'):
+            self.smoke.json_document(b'{"outer":[{"ok":false,"ok":true}]}\n')
         with self.assertRaises(ValueError):
             self.smoke.json_document('{"ok":true}\n'.encode('utf-16-be'))
 
@@ -215,13 +219,15 @@ for line in sys.stdin:
         bin_dir = case_root / 'bin'
         bin_dir.mkdir()
         fake_tool = case_root / 'fake_hexalith.py'
+        description = 'Sample\tdescription\r\nwith a \\ separator'
+        table_description = r'Sample\tdescription\r\nwith a \\ separator'
         fake_tool.write_text(f'''#!{sys.executable}
 import json, os, pathlib, sys
 mode = {mode!r}
 version = {version!r}
 staging = pathlib.Path({str(staging)!r})
 args = sys.argv[1:]
-modules = {{'modules': [{{'name': 'alpha'}}]}}
+modules = {{'modules': [{{'name': 'alpha', 'operationCount': 1, 'description': {description!r}}}]}}
 ops = {{'operations': [{{'name': 'alpha.one'}}]}}
 desc = {{'name': 'alpha.one', 'kind': 'query'}}
 expected_err = {{'error': {{'code': 'configuration_invalid', 'message': 'Invalid mcpcli profile file: MCPCLI_HOME must be an absolute directory path.'}}}}
@@ -238,6 +244,9 @@ def emit(doc, stream=sys.stdout.buffer, crlf=False, bom=False, no_lf=False):
     stream.flush()
 
 if args == ['--version']:
+    if mode == 'credential-environment':
+        if 'GH_TOKEN' in os.environ or 'AZURE_CLIENT_SECRET' in os.environ or os.environ.get('SMOKE_OFFLINE_CONTEXT') != 'kept':
+            sys.exit(5)
     if mode == 'bad-version':
         sys.stdout.write('9.9.9\\n')
     else:
@@ -259,12 +268,17 @@ if args[:2] == ['operations', 'alpha']:
     if mode == 'operations-stderr':
         sys.stderr.write('operations diag\\n')
     emit({{'operations': []}} if mode == 'empty-operations' else ops)
+    if mode == 'discovery-extra-lf':
+        sys.stdout.buffer.write(b'\\n')
     raise SystemExit(0)
 
 if args[:2] == ['describe', 'alpha.one']:
     if mode == 'describe-stderr':
         sys.stderr.write('describe diag\\n')
-    emit(desc)
+    if mode == 'discovery-duplicate-key':
+        sys.stdout.buffer.write(b'{{"name":"different","name":"alpha.one","kind":"query"}}\\n')
+    else:
+        emit(desc)
     raise SystemExit(0)
 
 if args[:2] == ['modules', '--output']:
@@ -284,7 +298,10 @@ if args == ['modules', '--format', 'table']:
     if mode == 'table-header-mismatch':
         sys.stdout.write('WRONG\\tHEADER\\n')
     else:
-        sys.stdout.write('NAME\\tOPERATIONS\\tDESCRIPTION\\nalpha\\t1\\tSample\\n')
+        sys.stdout.write('NAME\\tOPERATIONS\\tDESCRIPTION\\n')
+        if mode != 'table-header-only':
+            count = 2 if mode == 'table-wrong-count' else 1
+            sys.stdout.write(f'alpha\\t{{count}}\\t' + {table_description!r} + '\\n')
     if mode == 'table-stderr':
         sys.stderr.write('table diag\\n')
     raise SystemExit(0)
@@ -323,7 +340,8 @@ if args and args[0] == 'config':
         emit({{'activeProfile': None}})
     elif args[1] == 'use':
         state['activeProfile'] = args[2]
-        store.write_text(json.dumps(state))
+        if mode != 'config-not-persisted':
+            store.write_text(json.dumps(state))
         emit({{'activeProfile': args[2]}})
     elif args[1] == 'current':
         sources = {{k: 'default' for k in ('tenant', 'actor', 'format', 'allowTenantOverride', 'readOnly', 'strict', 'output', 'allowedExtensions')}}
@@ -338,6 +356,10 @@ if args and args[0] == 'config':
     raise SystemExit(0)
 
 if args == ['mcp', '--transport', 'stdio']:
+    if mode in ('clean-mcp-stderr', 'credential-mcp-stderr'):
+        os.write(2, b'clean diagnostic\\r\\nnon-UTF-8 \\xff\\n')
+        if mode == 'credential-mcp-stderr':
+            os.write(2, b'known ' + {MCP_DIAGNOSTIC_CREDENTIAL.encode()!r} + b'; Bearer synthetic-bearer-diagnostic\\n')
     if mode == 'post-smoke-mutation':
         target_pkg = staging / f'Hexalith.McpCli.{{version}}.nupkg'
         target_pkg.write_bytes(target_pkg.read_bytes() + b'tampered')
@@ -358,7 +380,7 @@ if args == ['mcp', '--transport', 'stdio']:
             pargs = req['params']['arguments']
             err = False
             if pname == 'list_modules':
-                doc = modules
+                doc = {{'modules': []}} if mode == 'mcp-wrong-modules' else modules
             elif pname == 'list_operations':
                 doc = ops
             elif pargs['operation'] == '__missing__':
@@ -374,9 +396,12 @@ raise SystemExit(1)
         fake_tool.chmod(0o700)
         fake_dotnet_py = case_root / 'fake_dotnet.py'
         fake_dotnet_py.write_text(f'''#!{sys.executable}
-import pathlib, shutil, sys
+import os, pathlib, shutil, sys
 args = sys.argv[1:]
 if args[:3] == ['tool', 'install', 'Hexalith.McpCli']:
+    if {mode!r} == 'credential-environment':
+        if 'GH_TOKEN' in os.environ or 'AZURE_CLIENT_SECRET' in os.environ or os.environ.get('SMOKE_OFFLINE_CONTEXT') != 'kept':
+            sys.exit(5)
     if {mode!r} == 'install-failure':
         print('Install refused.', file=sys.stderr)
         raise SystemExit(4)
@@ -426,6 +451,29 @@ raise SystemExit(1)
                 self.assertFalse((output / 'smoke.json').exists())
 
     @unittest.skipIf(os.name == 'nt', 'Fake tool executables use POSIX shebangs.')
+    def test_smoke_filters_ambient_credentials_from_offline_children(self):
+        staging, prepared_path, output, path_env = self._smoke_fixture('credential-environment')
+        with patch.dict(os.environ, {'PATH': path_env, 'GH_TOKEN': 'synthetic-gh-credential',
+                                     'AZURE_CLIENT_SECRET': 'synthetic-azure-credential', 'SMOKE_OFFLINE_CONTEXT': 'kept'}):
+            self.smoke.smoke(staging, prepared_path, output)
+        self.assertTrue((output / 'smoke.json').is_file())
+
+    @unittest.skipIf(os.name == 'nt', 'Fake tool executables use POSIX shebangs.')
+    def test_smoke_redacts_mcp_stderr_and_preserves_clean_diagnostic_bytes(self):
+        clean = b'clean diagnostic\r\nnon-UTF-8 \xff\n'
+        for mode, expected in (
+            ('clean-mcp-stderr', clean),
+            ('credential-mcp-stderr', clean + b'known [REDACTED]; Bearer [REDACTED]\n'),
+        ):
+            staging, prepared_path, output, path_env = self._smoke_fixture(mode)
+            with self.subTest(mode=mode), patch.dict(
+                os.environ, {'PATH': path_env, 'SMOKE_AMBIENT_TOKEN': MCP_DIAGNOSTIC_CREDENTIAL},
+            ):
+                self.smoke.smoke(staging, prepared_path, output)
+                self.assertEqual((output / 'mcp.stderr.txt').read_bytes(), expected)
+                self.assertTrue((output / 'smoke.json').is_file())
+
+    @unittest.skipIf(os.name == 'nt', 'Fake tool executables use POSIX shebangs.')
     def test_smoke_refuses_every_contract_violation_without_writing_receipt(self):
         cases = [
             ('unbound-preparation', 'Preparation receipt does not bind these package bytes and source'),
@@ -438,6 +486,8 @@ raise SystemExit(1)
             ('discovery-crlf', 'LF internally'),
             ('discovery-bom', 'LF internally'),
             ('discovery-no-lf', 'LF internally'),
+            ('discovery-extra-lf', 'exactly one LF'),
+            ('discovery-duplicate-key', 'duplicate key'),
             ('empty-modules', 'catalog is empty'),
             ('empty-operations', 'has no operations'),
             ('output-file-stdout', 'Output-file bytes/channels'),
@@ -445,6 +495,8 @@ raise SystemExit(1)
             ('output-file-missing', 'Output-file bytes/channels'),
             ('output-file-mismatch', 'Output-file bytes/channels'),
             ('table-header-mismatch', 'Table output/channel mismatch'),
+            ('table-header-only', 'Table output/channel mismatch'),
+            ('table-wrong-count', 'Table output/channel mismatch'),
             ('table-stderr', 'Table output/channel mismatch'),
             ('invalid-home-exit', 'invalid-home returned 0'),
             ('invalid-home-stderr', 'Invalid home did not fail safely'),
@@ -457,6 +509,8 @@ raise SystemExit(1)
             ('config-token-leak', 'Config output exposed a token'),
             ('config-stderr', 'Config output exposed a token'),
             ('config-crlf', 'LF internally'),
+            ('config-not-persisted', 'config-use did not persist the expected isolated profile state'),
+            ('mcp-wrong-modules', 'MCP/CLI module discovery differs'),
             ('post-smoke-mutation', 'Staged bytes changed'),
         ]
         for mode, pattern in cases:

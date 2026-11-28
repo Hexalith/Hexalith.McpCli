@@ -64,8 +64,19 @@ args = sys.argv[1:]
 safe = ["REDACTED" if i and args[i-1] == "--api-key" else arg for i, arg in enumerate(args)]
 with (root / "dotnet.log").open("a") as log: log.write(json.dumps(safe) + "\\n")
 if args[0] == "msbuild":
-    project = args[1]
-    print(json.dumps({"Properties": {"TargetFramework": os.environ.get("SOURCE_FRAMEWORK", "net11.0"), "TargetFrameworks": os.environ.get("SOURCE_FRAMEWORKS", ""), "IsPackable": "true", "HexalithVerifyPublishedPackage": "true", "PackAsTool": "true", "ToolCommandName": "hexalith", "UseAppHost": "false", "PublishTrimmed": "false", "PublishAot": "false", "PublishReadyToRun": "false", "SelfContained": "false", "RuntimeIdentifier": "", "RuntimeIdentifiers": "", "CreateRidSpecificToolPackages": "false", "PackageId": Path(project).stem, "Version": "1.0.0"}}))
+    package_id = Path(args[1]).stem
+    properties = {
+        "TargetFramework": os.environ.get("SOURCE_FRAMEWORK", "net11.0"),
+        "TargetFrameworks": os.environ.get("SOURCE_FRAMEWORKS", ""),
+        "IsPackable": "true", "HexalithVerifyPublishedPackage": "true",
+        "PackAsTool": "true", "ToolCommandName": "hexalith", "UseAppHost": "false",
+        "PublishTrimmed": "false", "PublishAot": "false", "PublishReadyToRun": "false",
+        "SelfContained": "false", "RuntimeIdentifier": "", "RuntimeIdentifiers": "",
+        "CreateRidSpecificToolPackages": "false", "PackageId": package_id, "Version": "1.0.0",
+    }
+    overrides = json.loads(os.environ.get("RELEASE_TEST_PROPERTIES", "{}"))
+    properties.update(overrides.get(package_id, {}))
+    print(json.dumps({"Properties": properties}))
     sys.exit(0)
 if args[0] in ("restore", "build") and args[1] == "src/Hexalith.McpCli.Abstractions/Hexalith.McpCli.Abstractions.csproj":
     if os.environ.get(args[0].upper() + "_FAIL"):
@@ -512,6 +523,21 @@ if args[:2] == ["nuget", "push"]:
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Unknown release phase: unknown", result.stderr)
         self.assert_no_push()
+
+    def test_paired_validator_requires_both_packages_to_be_packable_and_verified(self):
+        path = self.staged()
+        self.paired_tool()
+        output = self.root / 'validated.json'
+        for package_id in product_packages.PAIR:
+            for property_name in ('IsPackable', 'HexalithVerifyPublishedPackage'):
+                with self.subTest(package_id=package_id, property_name=property_name):
+                    self.env['RELEASE_TEST_PROPERTIES'] = json.dumps({package_id: {property_name: 'false'}})
+                    result = self.run_script('validate-release-packages.py', str(path.parent), '1.0.0', 'paired',
+                                             '--source-sha', SHA, '--output', str(output))
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(f'Release package {package_id} must set {property_name}=true.', result.stderr)
+                    self.assertEqual(result.stdout, '')
+                    self.assertFalse(output.exists())
 
     def test_bootstrap_framework_and_consumer_follow_effective_source(self):
         from xml.etree import ElementTree

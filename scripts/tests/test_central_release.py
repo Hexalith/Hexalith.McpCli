@@ -912,6 +912,21 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             with self.subTest(label=label), self.assertRaisesRegex(ValueError, pattern):
                 self.run_verify(fx, fx['base'] / 'out.json')
 
+    def test_candidate_refuses_same_digest_for_both_ci_fixture_identities(self):
+        fx = self.build_valid_fixture('same-ci-digest')
+        duplicated = dict.fromkeys(fx['ci_packages'], next(iter(fx['ci_packages'].values())))
+        for key, field in (('ci_prepared', 'packages'), ('ci_receipt', 'ci_fixture_packages')):
+            receipt = json.loads(fx[key].read_bytes())
+            receipt[field] = duplicated
+            fx[key].write_text(json.dumps(receipt), encoding='utf-8')
+        acceptance = json.loads(fx['acceptance'].read_bytes())
+        acceptance['ci_receipt_sha256'] = digest(fx['ci_receipt'])
+        fx['acceptance'].write_text(json.dumps(acceptance), encoding='utf-8')
+        output = fx['base'] / 'verified.json'
+        with self.assertRaisesRegex(ValueError, 'CI fixture prepared.json.*distinct archive digest'):
+            self.run_verify(fx, output)
+        self.assertFalse(output.exists())
+
     def test_archive_check_receipts_refuse_single_field_mismatches(self):
         fx = self.build_valid_fixture('archive-receipt-fields')
         for receipt_type, checks in (
@@ -1002,6 +1017,29 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                 rf'candidate archives: final package digest mismatch.*expected {original_digest}, found {mutated_digest!r}',
             ):
                 self.run_verify(fx_mut, fx_mut['base'] / 'out.json')
+
+    def test_candidate_refuses_late_changes_to_manifest_and_its_separate_package_directory(self):
+        for mode, diagnostic in (
+            ('manifest', r'release-manifest.json bytes changed'),
+            ('package', r'release-manifest.json packages directory: final package digest mismatch'),
+        ):
+            with self.subTest(mode=mode):
+                fx = self.build_valid_fixture(f'candidate-mutation-{mode}')
+                supplied = fx['base'] / 'supplied'
+                shutil.copytree(fx['packages_dir'], supplied)
+                target = fx['manifest'] if mode == 'manifest' else fx['packages_dir'] / f'Hexalith.McpCli.{VERSION}.nupkg'
+                original_validate_acceptance = VERIFIER.validate_central_acceptance
+
+                def mutate(*args, **kwargs):
+                    result = original_validate_acceptance(*args, **kwargs)
+                    target.write_bytes(target.read_bytes() + b'\n')
+                    return result
+
+                output = fx['base'] / 'verified.json'
+                with patch.object(VERIFIER, 'validate_central_acceptance', side_effect=mutate):
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        self.run_verify(fx, output, packages_dir=supplied)
+                self.assertFalse(output.exists())
 
     def test_documented_release_evidence_preserves_files_bound_by_verification_receipts(self):
         fx = self.build_valid_fixture('retained-evidence')
@@ -1096,8 +1134,9 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         self.assertEqual(receipt['status'], 'passed')
         self.assertEqual(receipt['ci_fixture_packages'], fx['ci_packages'])
         self.assertEqual(receipt['final_packages'], fx['final_packages'])
-        self.assertEqual(set(receipt['signed_public_packages']), set(fx['final_packages']))
-        self.assertNotEqual(receipt['signed_public_packages'], receipt['final_packages'])
+        signed_packages = {f"{entry['id']}.{VERSION}.nupkg": entry['archiveSha256'] for entry in pub_doc['packages']}
+        self.assertEqual(receipt['signed_public_packages'], signed_packages)
+        self.assertEqual(json.loads(pub_out.read_bytes())['signed_public_packages'], signed_packages)
 
         # Overwrite refusal on existing output.
         with self.assertRaisesRegex(ValueError, 'already exists'):
@@ -1145,12 +1184,23 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         # Candidate receipt guards: non_publishing, signed_public_packages, ci_fixture_packages, release_run_id=True.
         cand_orig = json.loads(cand_out.read_text(encoding='utf-8'))
         pub_path.write_text(json.dumps(pub_doc), encoding='utf-8')
+        packable_path = next(iter(PROJECT_PACKAGING))
+        non_packable_path = 'src/Core/Core.csproj'
+        non_packable = {
+            'IsPackable': 'false', 'PackageId': 'Core',
+            'HexalithVerifyPublishedPackage': 'false', 'IsTestProject': 'false',
+        }
         candidate_mutations = [
             ('wrong-schema', lambda c: c.__setitem__('schema', 'mcpcli-central-release-verification/v2'), {}, 'must be a passing'),
+            ('failed-status', lambda c: c.update(status='failed'), {}, 'must be a passing'),
             ('wrong-source', lambda c: c.__setitem__('source_sha', OTHER_SHA), {}, 'Source SHA mismatch in candidate receipt'),
             ('wrong-version', lambda c: c.__setitem__('version', '9.9.9'), {}, 'Version mismatch in candidate receipt'),
             ('missing-approver', lambda c: c.pop('approved_by'), {}, 'missing required fields.*approved_by'),
+            ('invalid-approver', lambda c: c.update(approved_by='invalid.actor'), {}, 'approved_by.*valid GitHub login'),
+            ('bot-approver', lambda c: c.update(approved_by='dependabot'), {}, 'approved_by refuses bot actor'),
             ('missing-decision-time', lambda c: c.pop('decided_at_utc'), {}, 'missing required fields.*decided_at_utc'),
+            ('non-utc-decision-time', lambda c: c.update(decided_at_utc='2026-11-28T12:00:00+01:00'), {}, 'decided_at_utc.*explicit UTC'),
+            ('malformed-decision-time', lambda c: c.update(decided_at_utc='invalid'), {}, 'decided_at_utc.*invalid timestamp'),
             ('missing-timing-decision', lambda c: c.pop('timing_exception'), {}, 'missing required fields.*timing_exception'),
             ('other-final-bytes', lambda c: c['final_packages'].__setitem__(f'Hexalith.McpCli.{VERSION}.nupkg', '0' * 64), {}, 'candidate receipt: final package digest mismatch'),
             ('non-publishing-false', lambda c: c.__setitem__('non_publishing', False), {}, 'non_publishing=true'),
@@ -1160,10 +1210,16 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             ('wrong-second-fixture', lambda c: c['ci_fixture_packages'].__setitem__('other.3.0.0.nupkg', c['ci_fixture_packages'].pop('Hexalith.McpCli.3.0.0.nupkg')), {}, 'exact manifest pair'),
             ('different-fixture-version', lambda c: c['ci_fixture_packages'].__setitem__('Hexalith.McpCli.3.0.1.nupkg', c['ci_fixture_packages'].pop('Hexalith.McpCli.3.0.0.nupkg')), {}, 'exact manifest pair'),
             ('invalid-shared-fixture-version', lambda c: c.update(ci_fixture_packages={name.replace('3.0.0', '03.0.0'): sha for name, sha in c['ci_fixture_packages'].items()}), {}, 'common valid version'),
+            ('same-fixture-digest', lambda c: c.update(ci_fixture_packages=dict.fromkeys(c['ci_fixture_packages'], next(iter(c['ci_fixture_packages'].values())))), {}, 'distinct archive digest'),
             ('overlapping-ci-fixtures', lambda c: c['ci_fixture_packages'].__setitem__('Hexalith.McpCli.3.0.0.nupkg', fx['final_packages'][f'Hexalith.McpCli.{VERSION}.nupkg']), {}, 'overlaps final_packages'),
             ('missing-project-evidence', lambda c: c.pop('project_packaging'), {}, 'missing required fields.*project_packaging'),
-            ('incomplete-project-pair', lambda c: c['project_packaging'].pop(next(iter(PROJECT_PACKAGING))), {}, 'approve exactly the manifest package pair'),
-            ('missing-signature-verification', lambda c: c['project_packaging'][next(iter(PROJECT_PACKAGING))].update(HexalithVerifyPublishedPackage='false'), {}, 'invalid release properties'),
+            ('empty-project-evidence', lambda c: c.update(project_packaging={}), {}, 'requires project_packaging evidence'),
+            ('unsafe-project-path', lambda c: c['project_packaging'].__setitem__('../Core.csproj', non_packable), {}, 'invalid properties'),
+            ('non-csproj-project-path', lambda c: c['project_packaging'].__setitem__('src/Core/Core.txt', non_packable), {}, 'invalid properties'),
+            ('invalid-project-property', lambda c: c['project_packaging'].__setitem__(non_packable_path, {**non_packable, 'IsTestProject': 'invalid'}), {}, 'invalid properties'),
+            ('packable-test-project', lambda c: c['project_packaging'][packable_path].update(IsTestProject='true'), {}, 'invalid release properties'),
+            ('incomplete-project-pair', lambda c: c['project_packaging'].pop(packable_path), {}, 'approve exactly the manifest package pair'),
+            ('missing-signature-verification', lambda c: c['project_packaging'][packable_path].update(HexalithVerifyPublishedPackage='false'), {}, 'invalid release properties'),
             ('missing-receipts', lambda c: c.pop('receipts'), {}, 'missing required fields.*receipts'),
             ('malformed-acceptance-hash', lambda c: c['receipts'].update(acceptance_sha256='invalid'), {}, 'acceptance_sha256.*64-character'),
             ('bool-release-run-id', lambda c: c.__setitem__('release_run_id', True), {'artifactRun': 1}, 'artifactRun differs'),
@@ -1208,6 +1264,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
 
         for label, change, message in (
             ('single-package', lambda d: d['packages'].pop(), 'exact sorted pair'),
+            ('wrong-inventory-schema', lambda d: d.update(schema='hexalith.package-publication.v2'), 'must match schema'),
             ('extra-inventory-field', lambda d: d.update(extra=True), 'must match schema'),
             ('missing-inventory-field', lambda d: d.pop('artifactId'), 'must match schema'),
             ('extra-entry-field', lambda d: d['packages'][0].update(extra=True), 'has invalid keys'),
@@ -1384,7 +1441,10 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         ]
         with patch.object(VERIFIER, 'check_archives') as mock_check_archives:
             self.assertEqual(VERIFIER.main(archive_command), 0)
-            mock_check_archives.assert_called_once()
+            mock_check_archives.assert_called_once_with(
+                packages_dir=fx['packages_dir'], version=VERSION, source_sha=head,
+                release_manifest_path=fx['manifest'], output=fx['base'] / 'ca-out',
+            )
         with patch.object(VERIFIER, 'check_archives', side_effect=RuntimeError('Process cleanup failed')), \
                 contextlib.redirect_stderr(io.StringIO()) as error, contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(VERIFIER.main(archive_command), 1)
@@ -1404,6 +1464,14 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         self.assertIn('at least eight characters', err.getvalue())
         self.assertNotIn('abc1234', err.getvalue())
         self.assertFalse(short_out.exists())
+
+    def test_strict_json_refuses_nonstandard_numeric_constants(self):
+        path = self.root / 'receipt.json'
+        for constant in ('NaN', 'Infinity', '-Infinity'):
+            with self.subTest(constant=constant):
+                path.write_text(f'{{"nested": [{{"value": {constant}}}]}}', encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, "receipt: invalid JSON constant " + repr(constant)):
+                    VERIFIER.read_strict_json(path, 'receipt')
 
     def test_candidate_cli_requires_actor_and_refuses_dirty_source(self):
         fx = self.build_valid_fixture('strict-cli')
@@ -1972,6 +2040,31 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                 self.assertNotIn(canary, str(error.exception))
             self.assertFalse((out_case / 'consumer.json').exists())
 
+        supplied = fx['base'] / 'supplied'
+        shutil.copytree(fx['packages_dir'], supplied)
+        for target, diagnostic in (
+            (fx['manifest'], r'release-manifest.json bytes changed'),
+            (fx['packages_dir'] / f'Hexalith.McpCli.{VERSION}.nupkg',
+             r'release-manifest.json packages directory: final package digest mismatch'),
+        ):
+            with self.subTest(mutated=target.name):
+                original = target.read_bytes()
+                out_case = fx['base'] / f'mutated-{target.name}'
+
+                def mutate_after_consumer(command, **kwargs):
+                    write_probe_evidence(command, **kwargs)
+                    if command[1].name == 'smoke_bootstrap_consumer.py':
+                        target.write_bytes(original + b'\n')
+
+                try:
+                    with patch.object(VERIFIER, 'require_clean_source'), patch.object(
+                            VERIFIER, 'run_owned', side_effect=mutate_after_consumer):
+                        with self.assertRaisesRegex(ValueError, diagnostic):
+                            VERIFIER.check_archives(**{**options, 'packages_dir': supplied, 'output': out_case})
+                    self.assertFalse((out_case / 'consumer.json').exists())
+                finally:
+                    target.write_bytes(original)
+
     def test_check_archives_refuses_mutation_after_consumer_or_failed_check(self):
         self.enterContext(patch.object(VERIFIER, 'require_clean_builds'))
         fx = self.build_valid_fixture('mutating-consumer')
@@ -2197,6 +2290,51 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                     VERIFIER.check_project_packaging(root=repo, solution=relative_solution)
                 msbuild.assert_not_called()
 
+    def test_check_projects_cli_refuses_external_and_symlinked_solutions(self):
+        repo = self.root / 'repo'
+        (repo / 'tools').mkdir(parents=True)
+        shutil.copyfile(ROOT / 'tools/release-packages.json', repo / VERIFIER.MANIFEST_PATH)
+        solution = repo / 'nested/Release.slnx'
+        solution.parent.mkdir()
+        entries = ''.join(f'<Project Path="{(repo / path).as_posix()}" />' for path in PROJECT_PACKAGING)
+        solution.write_text(f'<Solution>{entries}</Solution>', encoding='utf-8')
+        outside = self.root / 'outside.slnx'
+        shutil.copyfile(solution, outside)
+        (repo / 'linked.slnx').symlink_to(solution)
+        (repo / 'linked-dir').symlink_to(solution.parent, target_is_directory=True)
+
+        with patch.object(VERIFIER, '_evaluate_msbuild_properties', side_effect=lambda _root, path, _props: PROJECT_PACKAGING[path]):
+            for allowed in (solution.as_posix(), 'nested/Release.slnx'):
+                with self.subTest(solution=allowed):
+                    self.assertEqual(VERIFIER.check_project_packaging(root=repo, solution=allowed), PROJECT_PACKAGING)
+
+        output = self.root / 'project-packaging.json'
+        check_project_packaging = VERIFIER.check_project_packaging
+        for unsafe, message in (
+            (outside.as_posix(), 'outside repository root'),
+            ('../outside.slnx', 'outside repository root'),
+            ('linked.slnx', 'must not traverse symlinks'),
+            ('linked-dir/Release.slnx', 'must not traverse symlinks'),
+        ):
+            with self.subTest(solution=unsafe), patch.object(
+                VERIFIER, 'check_project_packaging', side_effect=lambda **kwargs: check_project_packaging(root=repo, **kwargs),
+            ), patch.object(VERIFIER, '_evaluate_msbuild_properties') as msbuild, contextlib.redirect_stderr(io.StringIO()) as error:
+                self.assertEqual(VERIFIER.main(['check-projects', '--solution', unsafe, '--output', str(output)]), 1)
+                self.assertIn(message, error.getvalue())
+                msbuild.assert_not_called()
+                self.assertFalse(output.exists())
+
+    def test_check_project_packaging_refuses_duplicate_keys_in_package_manifest(self):
+        repo = self.root / 'repo'
+        (repo / 'tools').mkdir(parents=True)
+        manifest = (ROOT / VERIFIER.MANIFEST_PATH).read_text(encoding='utf-8')
+        (repo / VERIFIER.MANIFEST_PATH).write_text('{"packages": [],' + manifest.lstrip()[1:], encoding='utf-8')
+        shutil.copyfile(ROOT / 'Hexalith.McpCli.slnx', repo / 'Hexalith.McpCli.slnx')
+        with patch.object(VERIFIER, '_evaluate_msbuild_properties') as msbuild:
+            with self.assertRaisesRegex(ValueError, "release-packages.json.*duplicate JSON key 'packages'"):
+                VERIFIER.check_project_packaging(root=repo)
+            msbuild.assert_not_called()
+
     def test_real_solution_project_packaging_matches_manifest_pair(self):
         evaluated = VERIFIER.check_project_packaging(root=ROOT)
         packable = sorted(
@@ -2208,6 +2346,21 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                 self.assertEqual(props['HexalithVerifyPublishedPackage'], 'true', rel_path)
             else:
                 self.assertEqual(props['HexalithVerifyPublishedPackage'], 'false', rel_path)
+
+    def test_check_project_packaging_refuses_a_project_shared_by_both_manifest_entries(self):
+        repo = self.root / 'repo'
+        (repo / 'tools').mkdir(parents=True)
+        manifest = json.loads((ROOT / VERIFIER.MANIFEST_PATH).read_bytes())
+        abstractions, tool = manifest['packages']
+        abstractions['project'] = tool['project']
+        (repo / VERIFIER.MANIFEST_PATH).write_text(json.dumps(manifest), encoding='utf-8')
+        (repo / 'Hexalith.McpCli.slnx').write_text(
+            f'<Solution><Project Path="{tool["project"]}" /></Solution>', encoding='utf-8',
+        )
+        with patch.object(VERIFIER, '_evaluate_msbuild_properties', return_value=PROJECT_PACKAGING[tool['project']]) as msbuild:
+            with self.assertRaisesRegex(ValueError, 'release-packages.json.*distinct project'):
+                VERIFIER.check_project_packaging(root=repo)
+            msbuild.assert_not_called()
 
 
 if __name__ == '__main__':
