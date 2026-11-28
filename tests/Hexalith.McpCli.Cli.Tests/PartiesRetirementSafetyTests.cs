@@ -7,6 +7,7 @@ using Hexalith.McpCli.Core.Settings;
 using Hexalith.McpCli.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
+using StringContracts = global::Catalog.String.Contracts;
 
 namespace Hexalith.McpCli.Cli.Tests;
 
@@ -78,6 +79,8 @@ public sealed class PartiesRetirementSafetyTests
     [InlineData("tenant-\u0430", true)]
     [InlineData("\u0130", false)]
     [InlineData("\u0130", true)]
+    [InlineData("\u00A0", false)]
+    [InlineData("\u00A0", true)]
     [InlineData("\uff54\uff45\uff4e\uff41\uff4e\uff54", false)]
     [InlineData("\uff54\uff45\uff4e\uff41\uff4e\uff54", true)]
     public async Task PublicTenantNegativesHaveNoGatewayCallsAsync(string tenant, bool command)
@@ -122,29 +125,219 @@ public sealed class PartiesRetirementSafetyTests
         });
     }
 
-    /// <summary>Accepted F7 limitation: epic-4-retro-item-9-ascii-tenant-input must flip this Kelvin alias pin when fixed, for session and MCP per-call tenants.</summary>
-    [Fact]
-    public async Task AcceptedF7Item9KelvinAliasReachesTheGatewayAsAsciiAsync()
+    /// <summary>F7 item 9 rejects the Kelvin alias before normalization, matching Hexalith.EventStore main at cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task F7Item9KelvinAliasIsRefusedBeforeTheGatewayAsync(bool command)
     {
         await WithStoreAsync(async (store, gateway) =>
         {
-            const string expected = """{"operation":"parties.deactivate-party","messageId":"generated","correlationId":"01J9MZHXT3RKM0VWXRXGSJDATK","tenant":"kelvin","aggregateId":"safety-party","status":"accepted"}""";
+            const string alias = "\u212Aelvin";
+            string operation = Operation(command);
+            string expected = TenantError(operation, "The tenant does not match the Gateway tenant pattern.");
             HeadResult cli = await BothHeads.InvokeCliAsync(store, Manifest, EmptyEnvironment,
-                ["send", "parties.deactivate-party", "--payload", Payload, "--url", gateway.Url, "--tenant", "\u212Aelvin", "--correlation-id", Correlation]);
-            HeadResult mcp = await BothHeads.InvokeMcpAsync(store, Manifest, EmptyEnvironment,
-                ["--url", gateway.Url, "--tenant", "\u212Aelvin"], "send_command", new Dictionary<string, object?>
-                { ["operation"] = "parties.deactivate-party", ["payload"] = Payload, ["correlationId"] = Correlation });
-            HeadResult perCall = await BothHeads.InvokeMcpAsync(store, Manifest, EmptyEnvironment,
-                ["--url", gateway.Url], "send_command", new Dictionary<string, object?>
-                { ["operation"] = "parties.deactivate-party", ["payload"] = Payload, ["tenant"] = "\u212Aelvin", ["correlationId"] = Correlation });
-            foreach (HeadResult result in new[] { cli, mcp, perCall })
+                [command ? "send" : "query", operation, "--payload", Payload, "--url", gateway.Url, "--tenant", alias]);
+            AssertRefused(cli, expected);
+
+            (string? Session, string? PerCall, bool AllowOverride)[] cases =
+            [
+                (alias, null, false),
+                (null, alias, false),
+                ("kelvin", alias, false),
+                ("acme", alias, false),
+                ("acme", alias, true),
+                (alias, "kelvin", false),
+                (alias, "acme", false),
+                (alias, "kelvin", true),
+                (alias, "acme", true),
+            ];
+            foreach ((string? session, string? perCall, bool allowOverride) in cases)
             {
-                BothHeads.AssertDocument(result, expected, isError: false, "messageId");
-                HeadDiagnostics.AssertGatewayOnly(result, gateway.Url, "/api/v1/commands", 202);
+                string[] globals = session is null ? ["--url", gateway.Url] : ["--url", gateway.Url, "--tenant", session];
+                if (allowOverride)
+                {
+                    globals = [.. globals, "--allow-tenant-override"];
+                }
+
+                var arguments = new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = Payload };
+                if (perCall is not null)
+                {
+                    arguments["tenant"] = perCall;
+                }
+
+                HeadResult mcp = await BothHeads.InvokeMcpAsync(store, Manifest, EmptyEnvironment, globals,
+                    command ? "send_command" : "run_query", arguments);
+                AssertRefused(mcp, expected);
             }
-            gateway.Requests.Count.ShouldBe(3);
-            foreach (GatewayRequest request in gateway.Requests)
-                JsonDocument.Parse(request.Body).RootElement.GetProperty("tenant").GetString().ShouldBe("kelvin");
+
+            gateway.Requests.ShouldBeEmpty();
+        });
+    }
+
+    /// <summary>Both heads reject non-ASCII whitespace selected from the environment, even with a valid MCP override.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnicodeWhitespaceEnvironmentTenantIsRefusedAsync(bool command)
+    {
+        await WithStoreAsync(async (store, gateway) =>
+        {
+            string operation = Operation(command);
+            string expected = TenantError(operation, "The tenant does not match the Gateway tenant pattern.");
+            var environment = new Dictionary<string, string?> { ["EVENTSTORE_TENANT"] = "\u00A0" };
+            HeadResult cli = await BothHeads.InvokeCliAsync(store, Manifest, environment,
+                [command ? "send" : "query", operation, "--payload", Payload, "--url", gateway.Url]);
+            AssertRefused(cli, expected);
+
+            string tool = command ? "send_command" : "run_query";
+            var arguments = new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = Payload };
+            HeadResult session = await BothHeads.InvokeMcpAsync(store, Manifest, environment, ["--url", gateway.Url], tool, arguments);
+            AssertRefused(session, expected);
+
+            arguments["tenant"] = "acme";
+            HeadResult overridden = await BothHeads.InvokeMcpAsync(store, Manifest, environment,
+                ["--url", gateway.Url, "--allow-tenant-override"], tool, arguments);
+            AssertRefused(overridden, expected);
+            gateway.Requests.ShouldBeEmpty();
+        });
+    }
+
+    /// <summary>A selected legacy profile cannot route its Kelvin alias and works after an ASCII tenant repair.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LegacyProfileTenantIsRefusedUntilRepairedAsync(bool command)
+    {
+        await WithStoreAsync(async (store, gateway) =>
+        {
+            const string alias = "\u212Aelvin";
+            store.Add("legacy", new ConnectionProfile(gateway.Url, Tenant: "kelvin"));
+            string legacy = File.ReadAllText(store.ProfilePath).Replace("kelvin", alias, StringComparison.Ordinal);
+            File.WriteAllText(store.ProfilePath, legacy);
+            store.Read().Profiles["legacy"].Tenant.ShouldBe(alias);
+            byte[] before = File.ReadAllBytes(store.ProfilePath);
+
+            string operation = Operation(command);
+            string expected = TenantError(operation, "The tenant does not match the Gateway tenant pattern.");
+            string[] cliArguments = [command ? "send" : "query", operation, "--payload", Payload, "--profile", "legacy"];
+            string tool = command ? "send_command" : "run_query";
+            var mcpArguments = new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = Payload };
+            if (command)
+            {
+                cliArguments = [.. cliArguments, "--correlation-id", Correlation];
+                mcpArguments["correlationId"] = Correlation;
+            }
+
+            HeadResult cli = await BothHeads.InvokeCliAsync(store, Manifest, EmptyEnvironment, cliArguments);
+            AssertRefused(cli, expected);
+            HeadResult mcp = await BothHeads.InvokeMcpAsync(store, Manifest, EmptyEnvironment,
+                ["--profile", "legacy"], tool, mcpArguments);
+            AssertRefused(mcp, expected);
+            gateway.Requests.ShouldBeEmpty();
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(before);
+
+            HeadResult repair = await BothHeads.InvokeCliAsync(store, Manifest, EmptyEnvironment,
+                ["config", "set", "legacy", "tenant", "KeLvIn"]);
+            BothHeads.AssertDocument(repair, """{"profile":"legacy","field":"tenant"}""", isError: false);
+            HeadDiagnostics.AssertNoGateway(repair);
+            store.Read().Profiles["legacy"].Tenant.ShouldBe("KeLvIn");
+            gateway.Requests.ShouldBeEmpty();
+
+            HeadResult repairedCli = await BothHeads.InvokeCliAsync(store, Manifest, EmptyEnvironment, cliArguments);
+            AssertSubmitted(repairedCli, gateway, command, operation, "kelvin", "safety-party");
+            HeadResult repairedMcp = await BothHeads.InvokeMcpAsync(store, Manifest, EmptyEnvironment,
+                ["--profile", "legacy"], tool, mcpArguments);
+            AssertSubmitted(repairedMcp, gateway, command, operation, "kelvin", "safety-party");
+            AssertRequestTenants(gateway, "kelvin", "kelvin");
+        });
+    }
+
+    /// <summary>Both heads route ASCII case variants, and an enabled override selects the canonical per-call tenant.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UppercaseAsciiPublicTenantKeepsSelectionRulesAsync(bool command)
+    {
+        await WithStoreAsync(async (store, gateway) =>
+        {
+            string operation = Operation(command);
+            string[] cliArguments = [command ? "send" : "query", operation, "--payload", Payload, "--url", gateway.Url, "--tenant", "AcMe"];
+            if (command)
+            {
+                cliArguments = [.. cliArguments, "--correlation-id", Correlation];
+            }
+
+            HeadResult cli = await BothHeads.InvokeCliAsync(store, Manifest, EmptyEnvironment, cliArguments);
+            AssertSubmitted(cli, gateway, command, operation, "acme", "safety-party");
+
+            var mcpArguments = new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = Payload, ["tenant"] = "ACME" };
+            if (command)
+            {
+                mcpArguments["correlationId"] = Correlation;
+            }
+
+            string tool = command ? "send_command" : "run_query";
+            HeadResult matching = await BothHeads.InvokeMcpAsync(store, Manifest, EmptyEnvironment,
+                ["--url", gateway.Url, "--tenant", "AcMe"], tool, mcpArguments);
+            AssertSubmitted(matching, gateway, command, operation, "acme", "safety-party");
+
+            mcpArguments["tenant"] = "OtHeR";
+            HeadResult overridden = await BothHeads.InvokeMcpAsync(store, Manifest, EmptyEnvironment,
+                ["--url", gateway.Url, "--tenant", "AcMe", "--allow-tenant-override"], tool, mcpArguments);
+            AssertSubmitted(overridden, gateway, command, operation, "other", "safety-party");
+            AssertRequestTenants(gateway, "acme", "acme", "other");
+        });
+    }
+
+    /// <summary>Declared scopes ignore the session tenant and continue to compare per-call tenant input exactly.</summary>
+    [Theory]
+    [InlineData("tenants.create-tenant", true, "platform:tenants", "Platform:tenants", "\u212Aelvin")]
+    [InlineData("tenants.list-tenants", false, "platform:tenants", "Platform:tenants", "\u212Aelvin")]
+    [InlineData("tenants.list-tenants", false, "platform:tenants", "Platform:tenants", "\u00A0")]
+    [InlineData("string-fixture.list-items", false, "fixed-tenant", "Fixed-tenant", "\u212Aelvin")]
+    [InlineData("string-fixture.list-items", false, "fixed-tenant", "Fixed-tenant", "\u00A0")]
+    public async Task DeclaredScopeIgnoresNonAsciiSessionAsync(string operation, bool command, string scope, string caseVariant,
+        string sessionTenant)
+    {
+        await WithStoreAsync(async (store, gateway) =>
+        {
+            const string tenantId = "safety-tenant";
+            string payload = command ? $$"""{"TenantId":"{{tenantId}}","Name":"Safety test tenant","Description":null}""" : "{}";
+            bool platform = scope.StartsWith("platform:", StringComparison.Ordinal);
+            Func<IReadOnlyList<Assembly>> manifest = platform ? Manifest : () => [typeof(StringContracts.Module).Assembly];
+            string[] cliArguments = [command ? "send" : "query", operation, "--payload", payload, "--url", gateway.Url, "--tenant", sessionTenant];
+            if (command)
+            {
+                cliArguments = [.. cliArguments, "--correlation-id", Correlation];
+            }
+
+            HeadResult cli = await BothHeads.InvokeCliAsync(store, manifest, EmptyEnvironment, cliArguments);
+            AssertSubmitted(cli, gateway, command, operation, scope, tenantId);
+
+            var mcpArguments = new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = payload, ["tenant"] = scope };
+            if (command)
+            {
+                mcpArguments["correlationId"] = Correlation;
+            }
+
+            string tool = command ? "send_command" : "run_query";
+            string[] globals = ["--url", gateway.Url, "--allow-tenant-override"];
+            var environment = new Dictionary<string, string?> { ["EVENTSTORE_TENANT"] = sessionTenant };
+            HeadResult matching = await BothHeads.InvokeMcpAsync(store, manifest, environment, globals, tool, mcpArguments);
+            AssertSubmitted(matching, gateway, command, operation, scope, tenantId);
+
+            string message = platform
+                ? "The per-call tenant disagrees with the operation's platform scope."
+                : "The per-call tenant disagrees with the module's fixed tenant.";
+            foreach (string disagreement in new[] { caseVariant, sessionTenant })
+            {
+                mcpArguments["tenant"] = disagreement;
+                HeadResult conflict = await BothHeads.InvokeMcpAsync(store, manifest, environment, globals, tool, mcpArguments);
+                AssertRefused(conflict, TenantError(operation, message));
+            }
+
+            AssertRequestTenants(gateway, scope, scope);
         });
     }
 
@@ -224,12 +417,34 @@ public sealed class PartiesRetirementSafetyTests
         BothHeads.AssertDocument(result, expected, isError: true);
         HeadDiagnostics.AssertNoGateway(result);
     }
+
+    private static void AssertSubmitted(HeadResult result, ScriptedGateway gateway, bool command, string operation, string tenant, string aggregateId)
+    {
+        string expected = command
+            ? JsonSerializer.Serialize(new { operation, messageId = "generated", correlationId = Correlation, tenant, aggregateId, status = "accepted" })
+            : JsonSerializer.Serialize(new { operation, tenant, document = new { items = Array.Empty<string>() } });
+        BothHeads.AssertDocument(result, expected, isError: false, command ? ["messageId"] : []);
+        HeadDiagnostics.AssertGatewayOnly(result, gateway.Url, command ? "/api/v1/commands" : "/api/v1/queries", command ? 202 : 200);
+    }
+
+    private static void AssertRequestTenants(ScriptedGateway gateway, params string[] expected)
+    {
+        gateway.Requests.Select(request =>
+        {
+            using JsonDocument body = JsonDocument.Parse(request.Body);
+            return body.RootElement.GetProperty("tenant").GetString();
+        }).ShouldBe(expected);
+    }
+
     private static async Task WithStoreAsync(Func<ProfileStore, ScriptedGateway, Task> action)
     {
         string directory = TemporaryDirectory();
         try
         {
-            await using var gateway = new ScriptedGateway(ScriptedGateway.AcceptCommand);
+            await using var gateway = new ScriptedGateway(request => request.Path == "/api/v1/commands"
+                ? ScriptedGateway.AcceptCommand(request)
+                : ScriptedGateway.Response(200, "OK", "application/json",
+                    """{"correlationId":"01J9MZHXT3RKM0VWXRXGSJDATK","payload":{"items":[]},"success":true}"""));
             await action(new ProfileStore(Path.Combine(directory, "mcpcli.json")), gateway);
         }
         finally { Directory.Delete(directory, recursive: true); }

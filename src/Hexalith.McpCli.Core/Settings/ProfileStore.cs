@@ -11,6 +11,9 @@ namespace Hexalith.McpCli.Core.Settings;
 /// <summary>Owns this tool's versioned profile file without accessing the admin CLI's store.</summary>
 public sealed partial class ProfileStore
 {
+    /// <summary>Describes the accepted syntax for a stored tenant.</summary>
+    internal const string InvalidTenantMessage = "A lowercased profile tenant must contain 1 to 64 ASCII letters, digits, or hyphens and start and end with a letter or digit.";
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = false,
@@ -417,10 +420,10 @@ public sealed partial class ProfileStore
 
     private static void ValidateTenant(string? tenant)
     {
-        // The executor lowercases session tenants before applying the Gateway grammar.
-        if (tenant is not null && !RoutingResolver.IsTenantDomain(tenant.ToLowerInvariant()))
+        // Match the executor's ASCII check before lowercasing and applying the Gateway grammar.
+        if (tenant is not null && (!Ascii.IsValid(tenant) || !RoutingResolver.IsTenantDomain(tenant.ToLowerInvariant())))
         {
-            throw new InvalidDataException("A lowercased profile tenant must contain 1 to 64 ASCII letters, digits, or hyphens and start and end with a letter or digit.");
+            throw new InvalidDataException(InvalidTenantMessage);
         }
     }
 

@@ -24,9 +24,10 @@ internal sealed class SettingsBootstrap(ProfileStore profileStore, Func<string, 
 
     /// <summary>Resolves one snapshot before any host or Catalog service is constructed.</summary>
     /// <param name="input">The explicit command-line settings.</param>
+    /// <param name="deferNonAsciiTenantValidation">Whether execution will validate non-ASCII tenant text in context.</param>
     /// <returns>The resolved settings or their canonical configuration error.</returns>
-    internal SettingsResolution Resolve(SettingsInput input)
-        => new SettingsResolver(profileStore, CaptureEnvironment()).Resolve(input);
+    internal SettingsResolution Resolve(SettingsInput input, bool deferNonAsciiTenantValidation)
+        => new SettingsResolver(profileStore, CaptureEnvironment()).Resolve(input, deferNonAsciiTenantValidation);
 
     /// <summary>
     /// Resolves presentation settings for profile-management verbs without selecting a profile or reading the store.

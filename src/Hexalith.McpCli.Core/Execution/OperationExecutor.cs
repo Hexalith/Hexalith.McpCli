@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ByteAether.Ulid;
@@ -17,6 +18,7 @@ public sealed class OperationExecutor(
     IEventStoreGatewayClient gateway,
     bool strict) : IOperationExecutor
 {
+    private const string TenantPatternMessage = "The tenant does not match the Gateway tenant pattern.";
     private static readonly JsonDocumentOptions ParseOptions = new() { AllowDuplicateProperties = false };
 
     /// <inheritdoc />
@@ -116,12 +118,7 @@ public sealed class OperationExecutor(
             return Fail(call, prefillValidation.Violations);
         }
 
-        // Public tenant input follows local AD-22 normalization; declared scopes and fixed values remain exact.
-        string? perCallTenant = module.FixedTenant is null && operation.PlatformScope is null
-            ? call.Tenant?.ToLowerInvariant() : call.Tenant;
-        EnvelopeContext tenantContext = module.FixedTenant is null && operation.PlatformScope is null
-            ? context with { Tenant = context.Tenant?.ToLowerInvariant() } : context;
-        string? tenant = ResolveTenant(module, operation, perCallTenant, tenantContext, out PayloadViolation? tenantViolation);
+        string? tenant = ResolveTenant(module, operation, call.Tenant, context, out PayloadViolation? tenantViolation);
         if (tenantViolation is not null)
         {
             return Fail(call, tenantViolation);
@@ -136,7 +133,7 @@ public sealed class OperationExecutor(
         {
             return Fail(call, "/tenant", tenant is null
                 ? "A tenant is required for this operation."
-                : "The tenant does not match the Gateway tenant pattern.");
+                : TenantPatternMessage);
         }
 
         string? actor = context.Actor;
@@ -346,14 +343,22 @@ public sealed class OperationExecutor(
             return module.FixedTenant;
         }
 
-        if (context.Tenant is not null && perCall is not null
-            && !context.AllowTenantOverride && !string.Equals(perCall, context.Tenant, StringComparison.Ordinal))
+        if (!Ascii.IsValid(context.Tenant.AsSpan()) || !Ascii.IsValid(perCall.AsSpan()))
+        {
+            violation = new PayloadViolation("/tenant", TenantPatternMessage);
+            return null;
+        }
+
+        string? session = context.Tenant?.ToLowerInvariant();
+        perCall = perCall?.ToLowerInvariant();
+        if (session is not null && perCall is not null
+            && !context.AllowTenantOverride && !string.Equals(perCall, session, StringComparison.Ordinal))
         {
             violation = new PayloadViolation("/tenant", "Per-call tenant override is disabled.");
             return null;
         }
 
-        return perCall is not null && (context.Tenant is null || context.AllowTenantOverride) ? perCall : context.Tenant;
+        return perCall is not null && (session is null || context.AllowTenantOverride) ? perCall : session;
     }
 
     private static OperationOutcome InvalidGatewayResponse(int? status, string detail, string? correlationId = null)

@@ -24,6 +24,7 @@ internal static class HostFactory
     /// Whether to resolve only presentation settings, ignoring profile selection and never reading the profile store.
     /// </param>
     /// <param name="configureServices">Optional service overrides applied before the host is built.</param>
+    /// <param name="deferNonAsciiTenantValidation">Whether a CLI operation will validate non-ASCII tenant text in context.</param>
     /// <returns>The invocation host, or <see langword="null" /> when settings resolution fails.</returns>
     internal static IHost? Create(
         SettingsInput input,
@@ -33,10 +34,13 @@ internal static class HostFactory
         Func<IReadOnlyList<Assembly>>? manifest = null,
         Func<string, string?>? readEnvironment = null,
         bool presentationOnly = false,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        bool deferNonAsciiTenantValidation = false)
     {
         var bootstrap = new SettingsBootstrap(profileStore, readEnvironment);
-        SettingsResolution resolved = presentationOnly ? bootstrap.ResolvePresentation(input) : bootstrap.Resolve(input);
+        SettingsResolution resolved = presentationOnly
+            ? bootstrap.ResolvePresentation(input)
+            : bootstrap.Resolve(input, deferNonAsciiTenantValidation || mcp);
         error = resolved.Error;
         return resolved.Settings is null ? null : CreateHost(resolved.Settings, mcp, manifest, configureServices);
     }

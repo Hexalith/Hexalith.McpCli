@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using System.Collections.ObjectModel;
 using System.Net;
+using System.Text;
 using Hexalith.McpCli.Core.Execution;
 
 namespace Hexalith.McpCli.Core.Settings;
@@ -34,6 +35,10 @@ public sealed class SettingsResolver
     /// <param name="input">Explicit global options.</param>
     /// <returns>The immutable settings or a source-specific configuration error.</returns>
     public SettingsResolution Resolve(SettingsInput input)
+        => Resolve(input, deferNonAsciiTenantValidation: false);
+
+    /// <summary>Resolves settings, optionally leaving non-ASCII tenant text for scope-aware execution.</summary>
+    internal SettingsResolution Resolve(SettingsInput input, bool deferNonAsciiTenantValidation)
     {
         ArgumentNullException.ThrowIfNull(input);
         ProfileSnapshot snapshot;
@@ -103,7 +108,7 @@ public sealed class SettingsResolver
                 return Failure($"Invalid format from {sources["format"]}; expected json or table.");
             }
 
-            SettingsResolution? textFailure = ValidateText(tenant, "tenant", sources)
+            SettingsResolution? textFailure = ValidateText(tenant, "tenant", sources, allowNonAsciiBlank: deferNonAsciiTenantValidation)
                 ?? ValidateText(actor, "actor", sources);
             if (textFailure is not null)
             {
@@ -219,8 +224,9 @@ public sealed class SettingsResolver
     private static SettingsResolution? ValidateText(
         string? value,
         string field,
-        IReadOnlyDictionary<string, string> sources)
-        => value is not null && string.IsNullOrWhiteSpace(value)
+        IReadOnlyDictionary<string, string> sources,
+        bool allowNonAsciiBlank = false)
+        => value is not null && string.IsNullOrWhiteSpace(value) && (!allowNonAsciiBlank || Ascii.IsValid(value))
             ? Failure($"Invalid {field} from {sources[field]}; the value cannot be blank.")
             : null;
 

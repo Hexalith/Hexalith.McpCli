@@ -1010,8 +1010,8 @@ status: resolved (2026-11-23) in `spec-close-cli-mcp-execution-deferrals.md`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-4-prove-shared-head-parity-and-safety.md`
   summary: Acceptance receipt for the F7 Kelvin alias limitation in Story 5.4, bound to `epic-4-retro-item-9-ascii-tenant-input`.
   owner: McpCli maintainer; the Parties owner accepted the limited Story 5.4 use on 2026-11-09.
-  evidence: The frozen spec’s decision 1 records the user’s verbatim "accept". `tests/Hexalith.McpCli.Cli.Tests/PartiesRetirementSafetyTests.cs:127` pins U+212A mapping to ASCII `kelvin` through both heads; its test names item 9 so the fix must deliberately flip the expectation. Other specified look-alikes are refused with no Gateway call. This acceptance does not close item 9, authorize release or retirement, or accept any other non-ASCII alias. The existing rejection-only stream and mixed profile-identity deferrals remain `deferred-work.md:674` and `deferred-work.md:996`; no duplicate work entries are added for them. The canonicalizer change is tracked by Epic 4 retro item 9 and Story 5.18.
-  status: open; retain the source-spec acceptance gate
+  evidence: The frozen spec’s decision 1 records the user’s verbatim "accept" for the Kelvin alias in Story 5.4. Story 5.18 reverses that behavior. `F7Item9KelvinAliasIsRefusedBeforeTheGatewayAsync` in `tests/Hexalith.McpCli.Cli.Tests/PartiesRetirementSafetyTests.cs` now pins the refusal through both heads. The rejection-only stream and mixed profile-identity deferrals are tracked at `deferred-work.md:674` and `deferred-work.md:996`.
+  status: resolved (2026-11-28) by Story 5.18. Both heads reject non-ASCII public tenants before lowercasing, matching Hexalith.EventStore `main` at `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e`.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-4-prove-shared-head-parity-and-safety.md`
   summary: Supply selected-cohort C05 execution evidence for forced stale projections and erased or processing-restricted delete/pre-read branches, or record an exact-byte owner-approved inventory disposition.

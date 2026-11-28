@@ -2323,8 +2323,11 @@ public sealed class ConfigCommandTests
     }
 
     /// <summary>An invalid tenant returns a stable error before changing the profile.</summary>
-    [Fact]
-    public async Task SetRejectsInvalidTenantWithoutWritingAsync()
+    [Theory]
+    [InlineData("invalid tenant", false)]
+    [InlineData("\u212Aelvin", false)]
+    [InlineData("\u212Aelvin", true)]
+    public async Task ProfileCommandsRejectInvalidTenantWithoutWritingAsync(string tenant, bool add)
     {
         string directory = TemporaryDirectory();
         try
@@ -2334,8 +2337,11 @@ public sealed class ConfigCommandTests
             store.Use("dev");
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
 
-            (int exit, string output, string error) = await InvokeAsync(store,
-                "config", "set", "dev", "tenant", "invalid tenant");
+            await using var gateway = new ScriptedGateway(ScriptedGateway.AcceptCommand);
+            string[] arguments = add
+                ? ["config", "profile", "add", "dev", "--url", gateway.Url, "--tenant", tenant]
+                : ["config", "set", "dev", "tenant", tenant, "--url", gateway.Url];
+            (int exit, string output, string error) = await InvokeAsync(store, arguments);
             string expected = McpCliJson.SerializeText(new
             {
                 error = new
@@ -2348,6 +2354,53 @@ public sealed class ConfigCommandTests
             output.ShouldBe(expected);
             error.ShouldBeEmpty();
             File.ReadAllBytes(store.ProfilePath).ShouldBe(previous);
+            gateway.Requests.ShouldBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Discovery and profile verbs keep the existing blank-setting error for an environment tenant.</summary>
+    [Fact]
+    public async Task NonExecutionVerbsRejectUnicodeWhitespaceTenantAsync()
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            const string url = "https://gateway.example/";
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            store.Add("dev", new ConnectionProfile(url, Tenant: "acme"));
+            byte[] previous = File.ReadAllBytes(store.ProfilePath);
+            var environment = new Dictionary<string, string?> { ["EVENTSTORE_TENANT"] = "\u00A0" };
+            string expected = McpCliJson.SerializeText(new
+            {
+                error = new
+                {
+                    code = "configuration_invalid",
+                    message = "Invalid tenant from EVENTSTORE_TENANT; the value cannot be blank.",
+                },
+            }) + "\n";
+
+            string[][] invocations =
+            [
+                ["modules"],
+                ["operations", "parties"],
+                ["describe", "parties.get-party"],
+                ["config", "current"],
+                ["config", "profile", "add", "dev", "--url", url],
+                ["config", "set", "dev", "tenant", "other"],
+            ];
+            foreach (string[] arguments in invocations)
+            {
+                (int exit, string output, string error) = await InvokeAsync(store, environment, null, arguments);
+
+                exit.ShouldBe(2);
+                output.ShouldBe(expected);
+                error.ShouldBeEmpty();
+                File.ReadAllBytes(store.ProfilePath).ShouldBe(previous);
+            }
         }
         finally
         {

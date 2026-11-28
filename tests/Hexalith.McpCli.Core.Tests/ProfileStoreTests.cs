@@ -482,6 +482,8 @@ public sealed class ProfileStoreTests
     [InlineData("-acme")]
     [InlineData("acme-")]
     [InlineData("acme\n")]
+    [InlineData("\u212Aelvin")]
+    [InlineData("caf\u00E9")]
     [InlineData("tenant-123456789012345678901234567890123456789012345678901234567890")]
     public void InvalidTenantWritesPreserveProfile(string tenant)
     {
@@ -493,11 +495,13 @@ public sealed class ProfileStoreTests
             store.Use("dev");
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
 
+            const string message = "A lowercased profile tenant must contain 1 to 64 ASCII letters, digits, or hyphens and start and end with a letter or digit.";
             var invalid = new ConnectionProfile(Tenant: tenant);
-            Should.Throw<InvalidDataException>(() => store.ValidateAdd("dev", invalid));
-            Should.Throw<InvalidDataException>(() => store.Add("dev", invalid));
-            Should.Throw<InvalidDataException>(() => store.ValidateSet("dev", "tenant", tenant));
-            Should.Throw<InvalidDataException>(() => store.Set("dev", "tenant", tenant));
+            Should.Throw<InvalidDataException>(() => store.ValidateAdd("dev", invalid)).Message.ShouldBe(message);
+            Should.Throw<InvalidDataException>(() => store.Add("dev", invalid)).Message.ShouldBe(message);
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(previous);
+            Should.Throw<InvalidDataException>(() => store.ValidateSet("dev", "tenant", tenant)).Message.ShouldBe(message);
+            Should.Throw<InvalidDataException>(() => store.Set("dev", "tenant", tenant)).Message.ShouldBe(message);
             File.ReadAllBytes(store.ProfilePath).ShouldBe(previous);
         }
         finally
@@ -507,8 +511,10 @@ public sealed class ProfileStoreTests
     }
 
     /// <summary>Legacy tenant values can be read, preserved during unrelated edits, and repaired in place.</summary>
-    [Fact]
-    public void LegacyTenantRemainsEditable()
+    [Theory]
+    [InlineData("old tenant")]
+    [InlineData("\u212Aelvin")]
+    public void LegacyTenantRemainsEditable(string legacyTenant)
     {
         string directory = TemporaryDirectory();
         try
@@ -517,11 +523,11 @@ public sealed class ProfileStoreTests
             store.Add("dev", new ConnectionProfile(Tenant: "old-tenant"));
             store.Use("dev");
             string profile = File.ReadAllText(store.ProfilePath);
-            File.WriteAllText(store.ProfilePath, profile.Replace("old-tenant", "old tenant", StringComparison.Ordinal));
+            File.WriteAllText(store.ProfilePath, profile.Replace("old-tenant", legacyTenant, StringComparison.Ordinal));
 
-            store.Read().Profiles["dev"].Tenant.ShouldBe("old tenant");
+            store.Read().Profiles["dev"].Tenant.ShouldBe(legacyTenant);
             store.Set("dev", "actor", "operator");
-            store.Read().Profiles["dev"].Tenant.ShouldBe("old tenant");
+            store.Read().Profiles["dev"].Tenant.ShouldBe(legacyTenant);
 
             string tenant = new string('A', 63) + "1";
             store.ValidateSet("dev", "tenant", tenant);

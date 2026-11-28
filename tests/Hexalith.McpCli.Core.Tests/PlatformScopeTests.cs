@@ -52,7 +52,7 @@ public sealed class PlatformScopeTests
     {
         IEventStoreGatewayClient gateway = Gateway();
         OperationOutcome outcome = await Executor(gateway).ExecuteAsync(
-            new RunQueryArguments("routing-fixture.items-list", "{}", Tenant: callScope, AggregateId: ItemId), Context("session-tenant"),
+            new RunQueryArguments("routing-fixture.items-list", "{}", Tenant: callScope, AggregateId: ItemId), Context("\u212Aelvin"),
             TestContext.Current.CancellationToken);
 
         outcome.Error.ShouldBeNull();
@@ -63,13 +63,15 @@ public sealed class PlatformScopeTests
     }
 
     /// <summary>A declared command scope wins over a session tenant and reaches the gateway unchanged.</summary>
-    [Fact]
-    public async Task CommandForwardsDeclaredPlatformScopeAsync()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("platform:routing")]
+    public async Task CommandForwardsDeclaredPlatformScopeAsync(string? callScope)
     {
         IEventStoreGatewayClient gateway = Gateway();
         OperationOutcome outcome = await Executor(gateway).ExecuteAsync(
-            new SendCommandArguments("routing-fixture.colon-wire", $$"""{"ItemId":"{{ItemId}}"}"""),
-            Context("session-tenant"), TestContext.Current.CancellationToken);
+            new SendCommandArguments("routing-fixture.colon-wire", $$"""{"ItemId":"{{ItemId}}"}""", Tenant: callScope),
+            Context("\u212Aelvin"), TestContext.Current.CancellationToken);
 
         outcome.Error.ShouldBeNull();
         outcome.Document.ShouldBeOfType<CommandResult>().Tenant.ShouldBe("platform:routing");
@@ -77,18 +79,48 @@ public sealed class PlatformScopeTests
             .ShouldBeOfType<SubmitCommandRequest>().Tenant.ShouldBe("platform:routing");
     }
 
-    /// <summary>Case variants of one explicit public tenant resolve to the same canonical scope.</summary>
-    [Fact]
-    public async Task PublicTenantIsCanonicalizedBeforeOverrideCheckAsync()
+    /// <summary>Uppercase ASCII is canonicalized before the override check and tenant selection.</summary>
+    [Theory]
+    [InlineData("AcMe", null, false, "acme")]
+    [InlineData(null, "AcMe", false, "acme")]
+    [InlineData("AcMe", "ACME", false, "acme")]
+    [InlineData("AcMe", "OtHeR", true, "other")]
+    public async Task PublicTenantIsCanonicalizedBeforeOverrideCheckAsync(string? sessionTenant, string? callTenant,
+        bool allowOverride, string expectedTenant)
     {
         IEventStoreGatewayClient gateway = Gateway();
         OperationOutcome outcome = await Executor(gateway).ExecuteAsync(
-            new RunQueryArguments("routing-fixture.get-http2-status", "{}", Tenant: "acme", AggregateId: ItemId),
-            Context("AcMe"), TestContext.Current.CancellationToken);
+            new RunQueryArguments("routing-fixture.get-http2-status", "{}", Tenant: callTenant, AggregateId: ItemId),
+            Context(sessionTenant) with { AllowTenantOverride = allowOverride }, TestContext.Current.CancellationToken);
 
         outcome.Error.ShouldBeNull();
         gateway.ReceivedCalls().ShouldHaveSingleItem().GetArguments()[0]
-            .ShouldBeOfType<SubmitQueryRequest>().Tenant.ShouldBe("acme");
+            .ShouldBeOfType<SubmitQueryRequest>().Tenant.ShouldBe(expectedTenant);
+    }
+
+    /// <summary>Both public inputs must be ASCII before either participates in tenant selection.</summary>
+    [Theory]
+    [InlineData("\u212Aelvin", null, false)]
+    [InlineData(null, "\u212Aelvin", false)]
+    [InlineData("kelvin", "\u212Aelvin", false)]
+    [InlineData("acme", "\u212Aelvin", false)]
+    [InlineData("acme", "\u212Aelvin", true)]
+    [InlineData("\u212Aelvin", "kelvin", false)]
+    [InlineData("\u212Aelvin", "acme", false)]
+    [InlineData("\u212Aelvin", "kelvin", true)]
+    [InlineData("\u212Aelvin", "acme", true)]
+    [InlineData("caf\u00E9", "acme", true)]
+    public async Task NonAsciiPublicTenantFailsBeforeOverrideAsync(string? sessionTenant, string? callTenant, bool allowOverride)
+    {
+        const string operation = "routing-fixture.get-http2-status";
+        IEventStoreGatewayClient gateway = Gateway();
+
+        OperationOutcome outcome = await Executor(gateway).ExecuteAsync(
+            new RunQueryArguments(operation, "{}", Tenant: callTenant, AggregateId: ItemId),
+            Context(sessionTenant) with { AllowTenantOverride = allowOverride }, TestContext.Current.CancellationToken);
+
+        AssertTenantRefusal(outcome, operation, "The tenant does not match the Gateway tenant pattern.");
+        gateway.ReceivedCalls().ShouldBeEmpty();
     }
 
     /// <summary>Conflicting per-call scopes are refused before any gateway call.</summary>
@@ -99,6 +131,7 @@ public sealed class PlatformScopeTests
     [InlineData("routing-fixture.items-list", "Platform:routing")]
     [InlineData("routing-fixture.items-list", "platform:Routing")]
     [InlineData("routing-fixture.items-list", "PLATFORM:ROUTING")]
+    [InlineData("routing-fixture.items-list", "\u212Aelvin")]
     [InlineData("routing-fixture.colon-wire", "Platform:routing")]
     [InlineData("routing-fixture.colon-wire", "platform:Routing")]
     [InlineData("routing-fixture.colon-wire", "PLATFORM:ROUTING")]
@@ -109,21 +142,10 @@ public sealed class PlatformScopeTests
             ? new RunQueryArguments(operation, "{}", Tenant: suppliedScope)
             : new SendCommandArguments(operation, $$"""{"ItemId":"{{ItemId}}"}""", Tenant: suppliedScope);
 
-        OperationOutcome outcome = await Executor(gateway).ExecuteAsync(call, Context(null),
+        OperationOutcome outcome = await Executor(gateway).ExecuteAsync(call, Context("\u212Aelvin"),
             TestContext.Current.CancellationToken);
 
-        outcome.Document.ShouldBeNull();
-        JsonElement actual = JsonSerializer.SerializeToElement(new { error = outcome.Error }, McpCliJson.Result);
-        JsonElement expected = JsonSerializer.SerializeToElement(new
-        {
-            error = new
-            {
-                code = "validation_failed",
-                operation,
-                violations = new[] { new { path = "/tenant", message = "The per-call tenant disagrees with the operation's platform scope." } },
-            },
-        });
-        JsonElement.DeepEquals(actual, expected).ShouldBeTrue(actual.GetRawText());
+        AssertTenantRefusal(outcome, operation, "The per-call tenant disagrees with the operation's platform scope.");
         gateway.ReceivedCalls().ShouldBeEmpty();
     }
 
@@ -132,14 +154,16 @@ public sealed class PlatformScopeTests
     [InlineData(null, "system")]
     [InlineData("system", null)]
     [InlineData(null, "System")]
+    [InlineData("SYSTEM", null)]
     public async Task PublicSystemIsRefusedAsync(string? sessionTenant, string? callTenant)
     {
+        const string operation = "routing-fixture.get-http2-status";
         IEventStoreGatewayClient gateway = Gateway();
         OperationOutcome outcome = await Executor(gateway).ExecuteAsync(
-            new RunQueryArguments("routing-fixture.get-http2-status", "{}", Tenant: callTenant, AggregateId: ItemId),
+            new RunQueryArguments(operation, "{}", Tenant: callTenant, AggregateId: ItemId),
             Context(sessionTenant), TestContext.Current.CancellationToken);
 
-        outcome.Error.ShouldNotBeNull().Violations.ShouldNotBeNull().ShouldHaveSingleItem().Path.ShouldBe("/tenant");
+        AssertTenantRefusal(outcome, operation, "The public tenant 'system' is reserved.");
         gateway.ReceivedCalls().ShouldBeEmpty();
     }
 
@@ -227,21 +251,24 @@ public sealed class PlatformScopeTests
 
     /// <summary>A fixed module tenant accepts only its exact per-call value; case variants never reach the gateway.</summary>
     [Theory]
+    [InlineData("fixed-tenant", null, false)]
     [InlineData("fixed-tenant", "fixed-tenant", false)]
     [InlineData("fixed-tenant", "Fixed-Tenant", true)]
     [InlineData("fixed-tenant", "FIXED-TENANT", true)]
+    [InlineData("fixed-tenant", "\u212Aelvin", true)]
     [InlineData("system", "system", false)]
     [InlineData("system", "System", true)]
     [InlineData("system", "SYSTEM", true)]
-    public async Task FixedTenantRequiresExactPerCallValueAsync(string fixedTenant, string callTenant, bool refused)
+    public async Task FixedTenantRequiresExactPerCallValueAsync(string fixedTenant, string? callTenant, bool refused)
     {
         Assembly fixture = TenantPropertyFixture(platformScope: null, fixedTenant: fixedTenant);
         var provider = new CatalogProvider(() => [fixture], new RecordingLogger<CatalogProvider>());
         IEventStoreGatewayClient gateway = Gateway();
         var executor = new OperationExecutor(provider, new ExecutionAvailability(false, true), gateway, strict: false);
 
+        const string operation = "scope-probe.inspect";
         OperationOutcome outcome = await executor.ExecuteAsync(
-            new RunQueryArguments("scope-probe.inspect", "{}", Tenant: callTenant), Context(null),
+            new RunQueryArguments(operation, "{}", Tenant: callTenant), Context("\u212Aelvin"),
             TestContext.Current.CancellationToken);
 
         if (!refused)
@@ -252,6 +279,12 @@ public sealed class PlatformScopeTests
             return;
         }
 
+        AssertTenantRefusal(outcome, operation, "The per-call tenant disagrees with the module's fixed tenant.");
+        gateway.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    private static void AssertTenantRefusal(OperationOutcome outcome, string operation, string message)
+    {
         outcome.Document.ShouldBeNull();
         JsonElement actual = JsonSerializer.SerializeToElement(new { error = outcome.Error }, McpCliJson.Result);
         JsonElement expected = JsonSerializer.SerializeToElement(new
@@ -259,12 +292,11 @@ public sealed class PlatformScopeTests
             error = new
             {
                 code = "validation_failed",
-                operation = "scope-probe.inspect",
-                violations = new[] { new { path = "/tenant", message = "The per-call tenant disagrees with the module's fixed tenant." } },
+                operation,
+                violations = new[] { new { path = "/tenant", message } },
             },
         });
         JsonElement.DeepEquals(actual, expected).ShouldBeTrue(actual.GetRawText());
-        gateway.ReceivedCalls().ShouldBeEmpty();
     }
 
     private static Assembly TenantPropertyFixture(string? platformScope = "platform:routing", string? fixedTenant = null)

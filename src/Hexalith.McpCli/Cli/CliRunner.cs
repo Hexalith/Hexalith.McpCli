@@ -3,6 +3,7 @@ using System.CommandLine.Completions;
 using System.CommandLine.Help;
 using System.CommandLine.Parsing;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using Hexalith.McpCli.Core.Catalog;
 using Hexalith.McpCli.Core.Execution;
@@ -460,7 +461,7 @@ internal sealed class CliRunner
                         Message: $"The Gateway accepted command {accepted.MessageId}, but the result could not be written.",
                         CorrelationId: accepted.CorrelationId), token).ConfigureAwait(false);
                 }
-            }, cancellationToken));
+            }, cancellationToken, deferNonAsciiTenantValidation: true));
         return command;
     }
 
@@ -511,7 +512,7 @@ internal sealed class CliRunner
                     .ExecuteAsync(call, services.GetRequiredService<EnvelopeContext>(), token,
                         _ => Task.FromResult(PreflightError(settings.Output))).ConfigureAwait(false);
                 return await WriteResultAsync(result.Document, result.Error, settings, token).ConfigureAwait(false);
-            }, cancellationToken));
+            }, cancellationToken, deferNonAsciiTenantValidation: true));
         return command;
     }
 
@@ -585,7 +586,10 @@ internal sealed class CliRunner
         {
             // Operator settings are edited only through config set; an explicit flag here is refused, never dropped.
             string? mode = parsed.GetValue(addTokenInput);
-            OperationError? error = RejectOperatorFlags(_globals.Read(parsed), "add") ?? ValidateTokenInputMode(mode);
+            SettingsInput input = _globals.Read(parsed);
+            OperationError? error = input.Tenant is string tenant && !Ascii.IsValid(tenant)
+                ? new OperationError("configuration_invalid", Message: ProfileStore.InvalidTenantMessage)
+                : RejectOperatorFlags(input, "add") ?? ValidateTokenInputMode(mode);
             return error is not null
                 ? CliOutput.WriteErrorAsync(error, token)
                 : RunManagementAsync(parsed,
@@ -900,8 +904,9 @@ internal sealed class CliRunner
 
     private Task<int> RunAsync(ParseResult parsed,
         Func<IServiceProvider, ResolvedSettings, CancellationToken, Task<int>> action,
-        CancellationToken cancellationToken)
-        => RunAsync(parsed, action, presentationOnly: false, cancellationToken);
+        CancellationToken cancellationToken,
+        bool deferNonAsciiTenantValidation = false)
+        => RunAsync(parsed, action, presentationOnly: false, cancellationToken, deferNonAsciiTenantValidation);
 
     private Task<int> RunManagementAsync(ParseResult parsed,
         Func<IServiceProvider, ResolvedSettings, CancellationToken, Task<int>> action,
@@ -911,14 +916,16 @@ internal sealed class CliRunner
     private async Task<int> RunAsync(ParseResult parsed,
         Func<IServiceProvider, ResolvedSettings, CancellationToken, Task<int>> action,
         bool presentationOnly,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool deferNonAsciiTenantValidation = false)
     {
         // Host configuration errors can name files; only profile validation inside the action is echoed.
         bool actionStarted = false;
         try
         {
             IHost? created = HostFactory.Create(_globals.Read(parsed), _profileStore, out OperationError? error,
-                manifest: _manifest, readEnvironment: _readEnvironment, presentationOnly: presentationOnly);
+                manifest: _manifest, readEnvironment: _readEnvironment, presentationOnly: presentationOnly,
+                deferNonAsciiTenantValidation: deferNonAsciiTenantValidation);
             if (error is not null)
             {
                 return await CliOutput.WriteErrorAsync(error, cancellationToken).ConfigureAwait(false);

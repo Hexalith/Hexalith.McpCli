@@ -2,7 +2,8 @@
 title: '5.18 Reject non-ASCII public tenant input before normalization'
 type: 'bugfix'
 created: '2026-11-28'
-status: 'draft'
+status: 'done'
+baseline_commit: '20d7a4e29daffbe3acbf9cd33410011ec2a7a6b6'
 route: 'dispatch'
 review_loop_iteration: 0
 story_key: '5-18-reject-non-ascii-public-tenant-input-before-normalization'
@@ -54,37 +55,64 @@ context:
 
 ## Code Map
 
-- `src/Hexalith.McpCli.Core/Execution/OperationExecutor.cs:119-140,325-357` -- Lowercases variable-scope `call.Tenant` and `context.Tenant` before `ResolveTenant` and `IsTenantDomain`; reject non-ASCII variable-scope inputs before lowercasing/selection/comparison.
-- `src/Hexalith.McpCli.Core/Settings/ProfileStore.cs:412-419` -- `ValidateTenant` lowercases before `IsTenantDomain`; reject non-ASCII before lowercasing on writes while leaving `Read()` (`67-111`) unchanged.
-- `src/Hexalith.McpCli.Core/Catalog/RoutingResolver.cs:135-138` -- `IsTenantDomain` checks lowercase ASCII `[a-z0-9-]` (1–64); reuse unchanged (or share a small ASCII-checked public-tenant helper between `OperationExecutor` and `ProfileStore`).
-- `tests/Hexalith.McpCli.Cli.Tests/PartiesRetirementSafetyTests.cs:67-149` -- Flip `AcceptedF7Item9KelvinAliasReachesTheGatewayAsAsciiAsync` to assert `/tenant` refusal with zero Gateway calls across CLI, MCP session, and MCP per-call; record the landed upstream `Hexalith.EventStore` `main` SHA; add uppercase ASCII, override, and declared-scope regressions.
-- `tests/Hexalith.McpCli.Core.Tests/PlatformScopeTests.cs:80-145,211-268` -- Add Core tests for the I/O matrix (non-ASCII session/per-call/override combos, declared scopes ignoring non-ASCII session, uppercase ASCII).
-- `tests/Hexalith.McpCli.Core.Tests/ProfileStoreTests.cs:423-483` -- Add `\u212Aelvin` write-refusal and legacy-read preservation cases.
-- `README.md:558-562`, `_bmad-output/implementation-artifacts/sprint-status.yaml:111,330-335`, `_bmad-output/implementation-artifacts/deferred-work.md:1010-1014` -- Replace the F7 limitation note and close Story 5.18, `epic-4-retro-item-9-ascii-tenant-input`, and F7 ledger entry `ea9d3ee950934c10` once upstream has landed.
-- `references/Hexalith.EventStore/src/Hexalith.EventStore.Contracts/Identity/TenantCanonicalizer.cs:13-37` (read-only) -- Upstream canonicalizer currently missing the ASCII guard (prerequisite blocker as of `00cd57ad52ef1ab58ed489639ff1d3589d078e33`).
+- `src/Hexalith.McpCli.Core/Execution/OperationExecutor.cs:119-140,325-357` -- Variable-scope path calls `ToLowerInvariant()` on `call.Tenant` and `context.Tenant` before `ResolveTenant` and `IsTenantDomain`; check `System.Text.Ascii.IsValid` on variable-scope session and per-call inputs before lowercasing, selection, or override comparison. Keep `PlatformScope`/`FixedTenant` exact-match and reserved `system` handling unchanged.
+- `src/Hexalith.McpCli.Core/Settings/ProfileStore.cs:128,220,412,418-425` -- `ValidateTenant` calls `ToLowerInvariant()` before `IsTenantDomain`; add `!Ascii.IsValid(tenant)` before lowercasing while keeping the existing `InvalidDataException` message and leaving `Read()` (`73-117`) legacy-tolerant.
+- `src/Hexalith.McpCli.Core/Settings/SettingsResolver.cs`, `src/Hexalith.McpCli/Hosting/HostFactory.cs`, and `src/Hexalith.McpCli/Hosting/SettingsBootstrap.cs` -- Defer non-ASCII whitespace-only tenant settings for CLI send/query and MCP stdio. Preserve blank-setting validation for other CLI verbs, standalone settings resolution, and other fields.
+- `src/Hexalith.McpCli/Cli/CliRunner.cs` -- Report `configuration_invalid` when `config profile add --tenant` receives a non-ASCII value. Keep the existing `invalid_arguments` refusal for ASCII tenant flags.
+- `src/Hexalith.McpCli.Core/Catalog/RoutingResolver.cs:135-138` -- `IsTenantDomain` validates lowercase ASCII `[a-z0-9-]` (1–64); keep unchanged.
+- `tests/Hexalith.McpCli.Core.Tests/PlatformScopeTests.cs:80-145,211-268` -- Unit-test the full I/O matrix (non-ASCII session/per-call/override combos, declared scopes ignoring non-ASCII session, uppercase ASCII, reserved `system`).
+- `tests/Hexalith.McpCli.Core.Tests/ProfileStoreTests.cs:478-538` -- Add `\u212Aelvin` (and other non-ASCII) cases to `InvalidTenantWritesPreserveProfile` and legacy-read/repair coverage in `LegacyTenantRemainsEditable`.
+- `tests/Hexalith.McpCli.Cli.Tests/PartiesRetirementSafetyTests.cs:67-149` -- Flip `AcceptedF7Item9KelvinAliasReachesTheGatewayAsAsciiAsync` to assert `/tenant` refusal with zero Gateway calls across CLI, MCP session, and MCP per-call (commands and queries), citing upstream `Hexalith.EventStore` `main` SHA `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e`; add uppercase ASCII, override, and declared-scope regressions.
+- `tests/Hexalith.McpCli.Cli.Tests/ConfigCommandTests.cs:2325-2356` -- Add CLI `config set` and `config profile add` non-ASCII (`\u212Aelvin`) refusal checks asserting full `configuration_invalid` JSON error document, empty stderr, exit 2, and unchanged profile bytes.
+- `README.md:563-567`, `_bmad-output/implementation-artifacts/sprint-status.yaml:111,330-335`, `_bmad-output/implementation-artifacts/deferred-work.md:1010-1014` -- Replace the F7 limitation note (`565`) and update tenant normalization wording (`563`, `567`); close Story 5.18, `epic-4-retro-item-9-ascii-tenant-input`, and F7 ledger entry `ea9d3ee950934c10` citing `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e`. Do not edit Story 5.11 evidence files.
+- `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md` -- Record the raw ASCII validation order and landed upstream commit in AD-9 and AD-22.
+- `references/Hexalith.EventStore/src/Hexalith.EventStore.Contracts/Identity/TenantCanonicalizer.cs` (read-only) -- Upstream `Hexalith.EventStore` `main` landed `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e` (2026-11-28T13:06:03Z, `fix(contracts): reject non-ASCII tenant input before lowercasing`) adding `!Ascii.IsValid(value)`. Keep `references/**` untouched.
 
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Prerequisite (upstream `Hexalith.EventStore`) -- Confirm the `TenantCanonicalizer.TryCanonicalize` ASCII-before-lowercasing commit has landed on `Hexalith.EventStore` `main` and capture its exact full commit SHA before moving this spec to `ready-for-dev`.
-- [ ] `src/Hexalith.McpCli.Core/Execution/OperationExecutor.cs` -- Reject non-ASCII variable-scope session and per-call tenants at `/tenant` before lowercasing, selection, or override comparison -- enforces ASCII-only public tenant normalization.
-- [ ] `src/Hexalith.McpCli.Core/Settings/ProfileStore.cs` -- Reject non-ASCII tenants before lowercasing in `ValidateTenant`, keeping `Read()` legacy-tolerant -- aligns profile writes with executor rules.
-- [ ] `tests/Hexalith.McpCli.Core.Tests/PlatformScopeTests.cs`, `tests/Hexalith.McpCli.Core.Tests/ProfileStoreTests.cs` -- Unit-test all I/O matrix edge cases and profile write/read behavior -- protects new Core guards.
-- [ ] `tests/Hexalith.McpCli.Cli.Tests/PartiesRetirementSafetyTests.cs` -- Flip the F7 Kelvin alias test for both heads (commands and queries, session and per-call), record the upstream `Hexalith.EventStore` commit SHA, and add uppercase ASCII, override, and declared-scope regressions -- verifies both-head parity.
-- [ ] `README.md`, `_bmad-output/implementation-artifacts/sprint-status.yaml`, `_bmad-output/implementation-artifacts/deferred-work.md` -- Remove the F7 limitation note and close Story 5.18 / `epic-4-retro-item-9-ascii-tenant-input` / `ea9d3ee950934c10` with the upstream commit SHA -- keeps docs and tracking aligned.
+- [x] Prerequisite (upstream `Hexalith.EventStore`) -- Verified `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e` (`fix(contracts): reject non-ASCII tenant input before lowercasing`, 2026-11-28T13:06:03Z) landed on `Hexalith/Hexalith.EventStore` `main`.
+- [x] `src/Hexalith.McpCli.Core/Execution/OperationExecutor.cs` -- Reject non-ASCII variable-scope session and per-call tenants with `Ascii.IsValid` at `/tenant` before lowercasing, selection, or override comparison -- enforces ASCII-only public tenant normalization.
+- [x] `src/Hexalith.McpCli.Core/Settings/ProfileStore.cs` -- Reject non-ASCII tenants with `Ascii.IsValid` before lowercasing in `ValidateTenant`, keeping `Read()` legacy-tolerant and the error message stable -- aligns profile writes with executor rules.
+- [x] `tests/Hexalith.McpCli.Core.Tests/PlatformScopeTests.cs`, `tests/Hexalith.McpCli.Core.Tests/ProfileStoreTests.cs` -- Unit-test all I/O matrix edge cases and profile write/read behavior -- protects new Core guards.
+- [x] `tests/Hexalith.McpCli.Cli.Tests/PartiesRetirementSafetyTests.cs`, `tests/Hexalith.McpCli.Cli.Tests/ConfigCommandTests.cs` -- Flip the F7 Kelvin alias test for both heads (commands and queries, session and per-call) recording upstream SHA `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e`, add uppercase ASCII/override/declared-scope regressions, and assert CLI `config set`/`config profile add` non-ASCII refusal -- verifies both-head parity and full error documents.
+- [x] `README.md`, `_bmad-output/implementation-artifacts/sprint-status.yaml`, `_bmad-output/implementation-artifacts/deferred-work.md` -- Replace the F7 limitation note and close Story 5.18 / `epic-4-retro-item-9-ascii-tenant-input` / `ea9d3ee950934c10` citing `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e` -- keeps docs and tracking aligned.
 
 **Acceptance Criteria:**
-- Given a landed `Hexalith.EventStore` `main` commit for `TenantCanonicalizer`, when Story 5.18 is implemented, then the updated F7 test records that exact upstream commit SHA.
+- Given landed `Hexalith.EventStore` `main` commit `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e`, when Story 5.18 is implemented, then the updated F7 test records that exact upstream commit SHA.
 - Given any variable-scope command or query in CLI or MCP, when `\u212Aelvin` (or another non-ASCII tenant) is supplied via session or per-call input, then both heads return `validation_failed` at `/tenant` with zero Gateway calls and exact error parity.
-- Given `ProfileStore` writes (`Add`, `ValidateAdd`, `Set("tenant")`, `ValidateSet("tenant")`) with `\u212Aelvin`, then each throws `InvalidDataException` without modifying profile bytes, while `ProfileStore.Read()` still reads legacy files containing non-ASCII tenant values.
+- Given `ProfileStore` writes (`Add`, `ValidateAdd`, `Set("tenant")`, `ValidateSet("tenant")`) and CLI `config profile add` / `config set tenant` with `\u212Aelvin`, then each fails without modifying profile bytes, while `ProfileStore.Read()` still reads legacy files containing non-ASCII tenant values.
 - Given uppercase ASCII public tenants, reserved `system`, declared `PlatformScope`/`FixedTenant`, and `allowTenantOverride` controls, when executed through Core, CLI, and MCP, then all existing behaviors remain intact.
 - Given the Release build, ordinary test suites (`Core`, `Cli`, `Mcp`, `Manifest`), and `references/Hexalith.Builds/check.py`, when run after the change, then all pass with zero warnings and zero edits to `references/**` or `Hexalith.CiCd`-owned files.
 
 ## Implementation Notes
 
+- `ResolveTenant` checks both public inputs before either can influence routing. Declaration handling returns before that branch, so a non-ASCII session setting is irrelevant to exact platform and fixed scopes.
+- A session tenant consisting solely of Unicode whitespace previously failed in `SettingsResolver`, before scope was known. The resolver defers that case only for CLI send/query and MCP stdio. The parity tests cover U+00A0 supplied by flag and environment, plus selected legacy profiles that reject execution until the tenant is repaired.
+- `config profile add` still refuses explicit tenant flags. Non-ASCII tenant text receives `configuration_invalid`. The Kelvin regression pins the same document for `config profile add` and `config set tenant` with that value. Previously readable tenant values can still be read and repaired.
+
 ## Spec Change Log
 
 ## Review Triage Log
+
+| Finding | Verdict | Route | Evidence |
+| --- | --- | --- | --- |
+| Blind 1. Blank Unicode tenants reach non-execution verbs | medium | patch | The common resolver accepted U+00A0 for `modules` and `config current`. Only operation hosts need the deferral. |
+| Blind 2. Profile add should retain its unsupported-option document | false | reject | The approved Code Map specifies `configuration_invalid` for non-ASCII `config profile add --tenant`. The CLI refuses the flag in both cases. ASCII values retain the existing `invalid_arguments` document. |
+| Blind 3. The README profile field table applies ASCII validation after lowercasing | low | patch | The table led with “After lowercase conversion” even though writes validate the raw value. |
+| Blind 4. The README can overstate tenant error precedence | low | patch | Availability and payload validation precede `ResolveTenant` in `OperationExecutor`. The README can state the order alongside the new tenant rule. |
+| Blind 5. Legacy profile regression stops at the store | medium | patch | The store test proves read and repair. It does not exercise the session value supplied by a selected profile through either Head. |
+| Blind 6. Public environment tenant refusal is missing from the suite | medium | patch | Declared-scope tests ignore the session value, so they would pass if the environment value were dropped. |
+| Blind 7. AD-9 and AD-22 describe the previous order or leave 5.18 pending | low | patch | The architecture contains both the earlier input order and the pending upstream condition. The approved 2026-11-20 change proposal assigns AD-22 reconciliation to this story. |
+| Blind 8. Sprint status and spec status differ during review | low | patch | The review stage has started. Sprint status now records `review` while the spec records `in-review`. |
+| Blind 9. The F7 ledger change requires separate Story 5.11 evidence | medium | defer | Already tracked by Story 5.11's retained-deferral review. Its verifier requires a distinct owner approval bound to a committed ledger revision. This story owns the engineering resolution and leaves the approval evidence to Story 5.11. |
+| Blind 10. Sample conformance was missing from the story's verification record | low | reject | The sample checks were still running when review started. The normal verification record will capture their results. |
+| Edge 1. Shared settings validation changes discovery and management | medium | patch | Those verbs shared the deferral without entering scope validation. Grouped with Blind 1. |
+| Edge 2. Malformed payload wins over an invalid tenant | low | patch | Core parses and validates the payload before tenant selection, as AD-9 specifies. The README wording will reflect the existing precedence. Grouped with Blind 4. |
+| Verification 1. Public environment tenant can be dropped without a test failure | medium | patch | The environment-backed test only covered declared scope. Pin the exact refusal even with a permitted per-call override. Grouped with Blind 6. |
+| Verification 2. No both-head legacy profile execution regression | medium | patch | Normalizing a profile value before `Select` would evade the store-only and flag-only tests. Add the selected-profile case. Grouped with Blind 5. |
+| Verification 3. Profile add can replace a record with a Unicode-blank environment tenant | medium | patch | The shared presentation resolver allowed a write that previously failed during settings resolution. Grouped with Blind 1. |
+| Verification 4. Profile add and set can produce different messages for U+00A0 | low | reject | The exact document parity applies to the Kelvin regression. Whitespace-only profile writes still use the existing blank-field message. Both paths use `configuration_invalid`. |
 
 ## Verification
 
@@ -95,3 +123,12 @@ context:
 - `dotnet test tests/Hexalith.McpCli.Mcp.Tests --no-build --configuration Release` -- expected: all pass.
 - `dotnet test tests/Hexalith.McpCli.Manifest.Tests --no-build --configuration Release` -- expected: all pass.
 - `python3 references/Hexalith.Builds/check.py` -- expected: exit 0.
+- `bash tools/conformance-vectors/v1/run-sample-validation.sh Release` and `bash tools/conformance-vectors/v1/run-sample-loopback.sh` -- expected: sample validation, both-head replay, and packaged process fixture pass. Restore `Hexalith.McpCli.slnx` afterwards.
+
+**Results (2026-11-28):**
+
+- The post-review Release build passed with zero warnings and errors. The Builds checker passed the ownership guard and all six ordinary suites in a clean Story 5.18 snapshot with the required direct dependencies at their committed pins.
+- Core passed 973 tests, CLI passed 756, MCP passed 107, Manifest passed 435, Abstractions passed 20, and Analyzers passed 19. The total was 2,310 passed, zero failed, and 15 existing platform and opt-in skips.
+- All 36 focused parity tests and 10 focused configuration tests passed. Together with `PlatformScopeTests` and `ProfileStoreTests`, these cover every matrix row. Both heads reject environment and selected legacy profile tenants with zero Gateway calls. After CLI repair, both heads route to the lowercase ASCII tenant. The built CLI and stdio MCP also verified the Kelvin refusal, ASCII blank error handling, Unicode whitespace routing, and existing payload error precedence.
+- Sample validation passed 207 tests and validated all three sample vectors.
+- Sample loopback passed all three vectors and the packaged process fixture, including combined-catalog replay and rejection diagnostics. The post-loopback solution restore passed.
