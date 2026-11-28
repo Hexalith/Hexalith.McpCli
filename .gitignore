@@ -437,3 +437,5 @@ _bmad/render/
 !docs/release/
 !docs/release/operator-setup-checklist.md
 !docs/release/operator-setup-history.md
+# The retained consumer receipt binds this log.
+!docs/release/evidence/v*/final-checks/consumer/build.log

@@ -43,6 +43,21 @@ The approver restores and builds the clean checkout (`dotnet restore Hexalith.Mc
 
 The optional `release_run_id` identifies the original run that built the `release` artifact. The optional `artifact_digest` is that artifact's GitHub digest in `sha256:<64-hex>` format. When included, the post-publish check matches both against the publication inventory. The optional `readme_sha256` binds the source README. Any bypass field or schema, bot actor, `_bmad-output/` timing reference, fixture hash substitution, or source or digest mismatch exits non-zero.
 
+To supersede the exception with a first-time operator's successful unassisted measurement, use the following `timing_exception` fields. Replace the sample path, hash and duration with the actual values. The verifier requires a regular JSON file in the verified source commit at a repository-relative path outside `_bmad-output/`, without symlinks. The measured duration must be an integer from 1 to 900 seconds.
+
+```json
+{
+  "status": "superseded-by-fresh-measurement",
+  "reference": "docs/release/operator-setup-measurement.json",
+  "sha256": "<64-hex SHA-256 of the committed measurement file>",
+  "elapsed_seconds": 420,
+  "first_time_operator": true,
+  "unassisted_success": true
+}
+```
+
+The referenced JSON records the same duration and flags at the root or in the last object of `attempts`. It accepts either the snake_case field names above or `elapsedSeconds`, `firstTimeOperator` and `unassistedSuccess`. If both spellings are present, their values must match. If the record includes `assistance`, it must be an empty array. The example path is pinned to LF in `.gitattributes`. For another path, ensure the checkout and committed Git blob have identical bytes before recording the SHA-256. Both must match the acceptance hash.
+
 ### Exact-commit 3-OS CI receipt schema (`mcpcli-central-ci-receipt/v1`)
 
 Use the successful `CI` run in `Hexalith/Hexalith.McpCli` whose head commit equals `source_sha`. Check the concluded Linux, Windows and macOS product jobs and their shared fixture artifact. Save the exact `prepared.json` bytes from that run's `mcpcli-product-packages` artifact as `ci-prepared.json` and copy its `packages` map into the receipt. Record the run ID and completion time from that run. The verifier checks the local receipt and its package bindings. The approver checks the underlying GitHub run and downloads.
@@ -69,6 +84,8 @@ Use the successful `CI` run in `Hexalith/Hexalith.McpCli` whose head commit equa
 ```
 
 After publication, use `scripts/verify-central-release.py verify-published` with `hexalith-package-publication.v1.json`, the verified candidate receipt and the original unsigned pair. It checks every nonsignature member hash and records the separate signed nuget.org archive SHA-256s.
+
+After `verify-published` passes, preserve the evidence files byte for byte under `docs/release/evidence/v$VERSION/` and commit the packet as `docs(release): record v<VERSION> release evidence` on a documentation branch from current `origin/main`. Follow step 6 for the file list and layout. [Central release procedure](../../README.md#single-end-to-end-release-procedure)
 
 ---
 

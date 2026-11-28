@@ -755,6 +755,15 @@ def require_clean_source(root: Path, source_sha: str) -> None:
         raise ValueError(f'Source SHA mismatch: git HEAD is {actual_head}, expected {source_sha}.')
     if source_changes(cwd=root):
         raise ValueError('Working tree has uncommitted changes; clean release source is required.')
+    _require_visible_index(root, 'Release source checkout')
+
+
+def _require_visible_index(root: Path, label: str) -> None:
+    index = subprocess.run(
+        ['git', 'ls-files', '-v', '-z'], cwd=root, check=True, capture_output=True, timeout=30,
+    ).stdout
+    if any(entry[:1] == b'S' or entry[:1].islower() for entry in index.split(b'\0')):
+        raise ValueError(f'{label} has assume-unchanged or skip-worktree paths.')
 
 
 def require_clean_builds(root: Path, source_sha: str) -> None:
@@ -773,9 +782,7 @@ def require_clean_builds(root: Path, source_sha: str) -> None:
         raise ValueError(f'{reference} HEAD {head} does not match verified gitlink {entry[2]}.')
     if source_changes(cwd=checkout):
         raise ValueError(f'{reference} working tree has uncommitted changes.')
-    entries = git('ls-files', '-v', '-z', cwd=checkout).split('\0')
-    if any(entry[:1] == 'S' or entry[:1].islower() for entry in entries):
-        raise ValueError(f'{reference} checkout has assume-unchanged or skip-worktree paths.')
+    _require_visible_index(checkout, f'{reference} checkout')
 
 
 def check_archives(
@@ -789,6 +796,7 @@ def check_archives(
 ) -> None:
     root = Path(root)
     require_clean_source(root, source_sha)
+    require_clean_builds(root, source_sha)
     packages_dir = packages_dir.absolute()
     output = output.absolute()
     if output.exists() or output.is_symlink():
@@ -828,6 +836,7 @@ def check_archives(
         cwd=root, output=output / 'consumer-check', timeout=300,
     )
     require_clean_source(root, source_sha)
+    require_clean_builds(root, source_sha)
     _check_package_map(final_packages, packages(packages_dir, version, max_archive_bytes=MAX_ARCHIVE_BYTES), 'archive checks')
     consumer_log = output / 'consumer/build.log'
     if consumer_log.is_symlink() or not consumer_log.is_file():

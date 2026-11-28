@@ -108,7 +108,7 @@ The central `Hexalith.CiCd` nightly orchestrator dispatches `.github/workflows/r
    SOURCE_SHA=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["sha"])' "$RELEASE_DIR/release-manifest.json")
    ```
 
-   Verify the archives from a clean checkout of `SOURCE_SHA` with `references/Hexalith.Builds` at the commit's recorded pin. Restore and build the Release solution so the archive validator can check the generated `ModuleAssemblyManifest.g.cs` and `project.assets.json`.
+   Verify the archives from a clean checkout of `SOURCE_SHA` with `references/Hexalith.Builds` at the commit's recorded pin. Choose absolute paths for the checkout, `RELEASE_DIR`, and `EVIDENCE_DIR` that you can publish before running the checks. The retained consumer build log and command receipt can contain local paths. Restore and build the Release solution so the archive validator can check the generated `ModuleAssemblyManifest.g.cs` and `project.assets.json`.
 
    ```sh
    dotnet restore Hexalith.McpCli.slnx && dotnet build Hexalith.McpCli.slnx --no-restore --configuration Release -warnaserror
@@ -149,6 +149,24 @@ The central `Hexalith.CiCd` nightly orchestrator dispatches `.github/workflows/r
    - **Final unsigned archive hashes** (computed from the archives listed in `release-manifest.json`),
    - **Signed nuget.org archive hashes** (`hexalith-package-publication.v1.json`, whose nonsignature member hashes must match the final unsigned archives byte for byte).
 
+6. After publication verification passes, use a separate checkout to fetch current `origin/main` and start a documentation branch from it. Retain the evidence in `docs/release/evidence/v$VERSION/` on that branch. Copy the files below from their source directories and preserve the listed paths and exact bytes. Check the files for credentials or other private data before copying. Commit the evidence as `docs(release): record v<VERSION> release evidence`, substituting the published version.
+
+   | File to retain | Source directory |
+   | --- | --- |
+   | `ci-prepared.json` | `EVIDENCE_DIR` |
+   | `ci-receipt.json` | `EVIDENCE_DIR` |
+   | `acceptance.json` | `EVIDENCE_DIR` |
+   | `final-checks/validation.json` | `EVIDENCE_DIR` |
+   | `final-checks/consumer.json` | `EVIDENCE_DIR` |
+   | `final-checks/final-prepared.json` | `EVIDENCE_DIR` |
+   | `final-checks/smoke/smoke.json` | `EVIDENCE_DIR` |
+   | `final-checks/consumer/build.log` | `EVIDENCE_DIR` |
+   | `final-checks/consumer-check.command.json` | `EVIDENCE_DIR` |
+   | `release-manifest.json` | `RELEASE_DIR` |
+   | `verified.json` | `EVIDENCE_DIR` |
+   | `hexalith-package-publication.v1.json` | `EVIDENCE_DIR` |
+   | `published.json` | `EVIDENCE_DIR` |
+
 ### Recorded release decisions (2026-11-28)
 
 - **Platform checks:** Exact-commit 3-OS CI (`ci.yml`) validates CI fixture packages; McpCli's local final-archive verifier/rehearsal gate validates final `ContinuousIntegrationBuild=true` `.nupkg`s; both packable projects set `HexalithVerifyPublishedPackage=true`. This supersedes historical `stage-paired` 3-OS final-archive staging (any central post-`build` 3-OS hook is an upstream `Hexalith.CiCd` follow-up).
@@ -177,7 +195,12 @@ python3 scripts/smoke_bootstrap_consumer.py 3.0.0 https://api.nuget.org/v3/index
 
 ### Historical release procedures (unwired legacy workflows)
 
-The central release workflow replaced the `bootstrap`, `stage-paired`, and `paired` workflow phases. Their scripts and evidence remain available for historical audit. Run their regression tests from the repository root with `python3 -m unittest discover -s tools/manual-release-tests -p 'test_*.py'`.
+The central release workflow replaced the `bootstrap`, `stage-paired`, and `paired` workflow phases. Their scripts and evidence remain available for historical audit. Run their regression tests and the CI guard suite from the repository root.
+
+```sh
+python3 -m unittest discover -s tools/manual-release-tests -p 'test_*.py'
+python3 -m unittest discover -s scripts/tests -p 'test_legacy_release_guards.py'
+```
 
 - **Closed Abstractions bootstrap (`1.0.0`, `1.1.0`, `2.0.0`):** Independent Abstractions-only publication is permanently closed because `Hexalith.McpCli` is public on nuget.org. [scripts/bootstrap-history.json](https://github.com/Hexalith/Hexalith.McpCli/blob/main/scripts/bootstrap-history.json) and [docs/release/bootstrap-history.md](https://github.com/Hexalith/Hexalith.McpCli/blob/main/docs/release/bootstrap-history.md) preserve the fixed historical identities and owner decisions for the `1.1.0` and `2.0.0` AD-17 deviations.
 - **Historical `stage-paired` / `paired` scripts:** `scripts/prepare-paired-release.py`, `scripts/compare-paired-evidence.py`, `scripts/verify-paired-publication.py`, and `scripts/publish-paired-release.py` document the pre-central release flow used for `2.0.1`. Historical sessions and [operator setup history](https://github.com/Hexalith/Hexalith.McpCli/blob/main/docs/release/operator-setup-history.md) remain bound only to their archived sources and never qualify new candidates.

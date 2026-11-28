@@ -1790,3 +1790,20 @@ failure found during verification adds one open entry, for a total of 53.
   summary: Include the real-terminal no-echo regression in normal Linux CLI verification for Story 5.16.
   evidence: `tests/Hexalith.McpCli.Cli.Tests/profile-token-terminal.py:27` asserts that the credential is absent from a PTY transcript. Routine suite discovery exercises injected key input and redirected stdin, which cannot catch an echo regression in `src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:83`.
   status: open. Owner: Story 5.16.
+
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
+  summary: Check release-source verification with local Git replacement refs.
+  evidence: In a disposable checkout, a replacement ref let `scripts/verify-central-release.py:752` accept a clean checkout whose content differed from the original HEAD object. The Git tree lookup at `scripts/verify-central-release.py:318` also inherits replacement refs. These local refs predate the Pass 4 guard changes.
+  status: open.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
+  summary: Match the release build flags when the standalone archive validator queries effective MSBuild properties.
+  evidence: `scripts/validate-release-packages.py:246` omits the release build's `-noAutoResponse`, `ContinuousIntegrationBuild=true` and `UseHexalithProjectReferences=false` settings. This predates Pass 4. No current project identity is conditioned on those flags, and the candidate checker separately uses the release settings.
+  status: open.
+
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
+  summary: Diagnose trailing MSBuild output in the manifest fixture's JSON query.
+  evidence: `tests/Hexalith.McpCli.Manifest.Tests/ManifestBuildTests.cs:60` received extra text after valid JSON on one run during Story 5.15 verification. The fixture helper joins stdout and stderr at `tests/Hexalith.McpCli.Manifest.Tests/ManifestBuildTests.cs:329`. A fresh, serialized rerun passed all 435 tests.
+  status: open.

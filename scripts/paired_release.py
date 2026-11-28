@@ -1,4 +1,4 @@
-"""Shared, fail-closed primitives for immutable paired release evidence."""
+"""Shared, fail-closed primitives for the historical, unwired paired release scripts."""
 
 import hashlib
 import importlib.util

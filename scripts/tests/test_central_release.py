@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import struct
@@ -66,6 +67,26 @@ def make_nupkg(
         for name, content in extra_members:
             archive.writestr(name, content)
     return digest(path)
+
+
+def publication_inventory(fx):
+    return {
+        'schema': 'hexalith.package-publication.v1',
+        'repository': 'Hexalith/Hexalith.McpCli',
+        'sha': SHA,
+        'version': VERSION,
+        'artifactRun': 99999,
+        'artifactId': 88888,
+        'artifactDigest': 'sha256:' + 'd' * 64,
+        'packages': [
+            {
+                'id': pkg_id,
+                'archiveSha256': hashlib.sha256(f'signed-{pkg_id}'.encode()).hexdigest(),
+                'files': VERIFIER.payload_map_from_nupkg(fx['packages_dir'] / f'{pkg_id}.{VERSION}.nupkg'),
+            }
+            for pkg_id in sorted(product_packages.PAIR)
+        ],
+    }
 
 
 class CentralReleaseVerifierTests(unittest.TestCase):
@@ -141,6 +162,14 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         }), encoding='utf-8')
 
         smoke = base / 'smoke.json'
+        final_prepared = base / 'final-prepared.json'
+        final_prepared.write_text(json.dumps({
+            'schema': 'mcpcli-paired-preparation/v1',
+            'source_sha': source_sha,
+            'version': VERSION,
+            'tool_version': f'{VERSION}+{source_sha}',
+            'packages': final_packages,
+        }), encoding='utf-8')
         smoke.write_text(json.dumps({
             'schema': 'mcpcli-paired-smoke/v1',
             'status': 'passed',
@@ -148,7 +177,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             'source_sha': source_sha,
             'version': VERSION,
             'packages': final_packages,
-            'preparation_sha256': '4' * 64,
+            'preparation_sha256': digest(final_prepared),
             'checks': sorted(VERIFIER.REQUIRED_SMOKE_CHECKS),
             'discovery': {
                 'modules.json': '1' * 64,
@@ -158,6 +187,10 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         }), encoding='utf-8')
 
         consumer = base / 'consumer.json'
+        consumer_log = base / 'build.log'
+        consumer_log.write_bytes(b'MissingDescriptionQuery.cs(2,1): warning MCPCLI001: blank\r\n')
+        consumer_command = base / 'consumer-check.command.json'
+        consumer_command.write_text('{"exitCode":0}\n', encoding='utf-8')
         consumer.write_text(json.dumps({
             'schema': 'mcpcli-central-consumer/v1',
             'status': 'passed',
@@ -166,8 +199,8 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             'packages': final_packages,
             'exit_code': 0,
             'warning_code': 'MCPCLI001',
-            'compiler_sha256': '5' * 64,
-            'command_sha256': '6' * 64,
+            'compiler_sha256': digest(consumer_log),
+            'command_sha256': digest(consumer_command),
         }), encoding='utf-8')
 
         acceptance = base / 'acceptance.json'
@@ -199,7 +232,10 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             'ci_receipt': ci_receipt,
             'validation': validation,
             'smoke': smoke,
+            'final_prepared': final_prepared,
             'consumer': consumer,
+            'consumer_log': consumer_log,
+            'consumer_command': consumer_command,
             'acceptance': acceptance,
             'readme': readme,
             'final_packages': final_packages,
@@ -228,6 +264,17 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         self.run_git(repo, 'config', 'user.name', 'Release Test')
         self.run_git(repo, 'config', 'user.email', 'release@example.test')
         self.run_git(repo, 'config', 'commit.gpgsign', 'false')
+
+    def pin_builds_fixture(self, repo: Path) -> Path:
+        checkout = repo / VERIFIER.BUILDS_PATH
+        self.init_git(checkout)
+        props = checkout / 'Build.props'
+        props.write_text('<Project />\n', encoding='utf-8')
+        self.run_git(checkout, 'add', props.name)
+        self.run_git(checkout, 'commit', '-qm', 'test: capture fixture build properties')
+        pin = self.run_git(checkout, 'rev-parse', 'HEAD')
+        self.run_git(repo, 'update-index', '--add', '--cacheinfo', f'160000,{pin},{VERIFIER.BUILDS_PATH.as_posix()}')
+        return props
 
     def run_verify(self, fx, output: Path, **overrides):
         kwargs = dict(
@@ -922,6 +969,74 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             ):
                 self.run_verify(fx_mut, fx_mut['base'] / 'out.json')
 
+    def test_documented_release_evidence_preserves_files_bound_by_verification_receipts(self):
+        fx = self.build_valid_fixture('retained-evidence')
+        verified = fx['base'] / 'verified.json'
+        published = fx['base'] / 'published.json'
+        inventory = fx['base'] / 'hexalith-package-publication.v1.json'
+        inventory.write_text(json.dumps(publication_inventory(fx)), encoding='utf-8')
+        with patch.object(VERIFIER, 'check_project_packaging', return_value=PROJECT_PACKAGING):
+            self.run_verify(fx, verified, check_projects=True)
+        VERIFIER.verify_published(
+            publication_path=inventory, packages_dir=fx['packages_dir'], source_sha=SHA,
+            version=VERSION, output=published, candidate_receipt_path=verified,
+        )
+        candidate = json.loads(verified.read_bytes())['receipts']
+        publication = json.loads(published.read_bytes())
+        smoke = json.loads(fx['smoke'].read_bytes())
+        consumer = json.loads(fx['consumer'].read_bytes())
+
+        candidate_inputs = {
+            'ci_prepared_sha256': ('ci-prepared.json', fx['ci_prepared']),
+            'ci_receipt_sha256': ('ci-receipt.json', fx['ci_receipt']),
+            'acceptance_sha256': ('acceptance.json', fx['acceptance']),
+            'validation_sha256': ('final-checks/validation.json', fx['validation']),
+            'consumer_sha256': ('final-checks/consumer.json', fx['consumer']),
+            'smoke_sha256': ('final-checks/smoke/smoke.json', fx['smoke']),
+            'release_manifest_sha256': ('release-manifest.json', fx['manifest']),
+        }
+        self.assertEqual(set(candidate), set(candidate_inputs))
+        bound_files = {
+            path: (original, candidate[key])
+            for key, (path, original) in candidate_inputs.items()
+        }
+        bound_files.update({
+            'final-checks/final-prepared.json': (fx['final_prepared'], smoke['preparation_sha256']),
+            'final-checks/consumer/build.log': (fx['consumer_log'], consumer['compiler_sha256']),
+            'final-checks/consumer-check.command.json': (fx['consumer_command'], consumer['command_sha256']),
+            'verified.json': (verified, publication['candidate_receipt_sha256']),
+            'hexalith-package-publication.v1.json': (inventory, publication['publication_inventory_sha256']),
+            'published.json': (published, digest(published)),
+        })
+        docs = (ROOT / 'README.md').read_text(encoding='utf-8')
+        procedure = docs.partition('\n### Single end-to-end release procedure\n')[2].split('\n### ', 1)[0]
+        retention_step = procedure.partition('\n6. ')[2]
+        documented = re.findall(r'^   \| `([^`]+)` \| `([^`]+)` \|$', retention_step, re.MULTILINE)
+        expected = {
+            (path, 'RELEASE_DIR' if path == 'release-manifest.json' else 'EVIDENCE_DIR')
+            for path in bound_files
+        }
+        self.assertCountEqual(documented, expected)
+        repo = self.root / 'evidence-repo'
+        self.init_git(repo)
+        self.run_git(repo, 'config', 'core.autocrlf', 'true')
+        for config in ('.gitignore', '.gitattributes'):
+            shutil.copyfile(ROOT / config, repo / config)
+        retention = Path(f'docs/release/evidence/v{VERSION}')
+        staged_digests = {}
+        for path, (original, recorded_sha) in bound_files.items():
+            destination = retention / path
+            (repo / destination).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(original, repo / destination)
+            staged_digests[destination.as_posix()] = recorded_sha
+        self.run_git(repo, 'add', '--', retention.as_posix())
+        staged = self.run_git(repo, 'ls-files', '--', retention.as_posix()).splitlines()
+        self.assertCountEqual(staged, staged_digests)
+        for path in staged:
+            with self.subTest(path=path):
+                blob = subprocess.run(['git', 'show', f':{path}'], cwd=repo, check=True, capture_output=True).stdout
+                self.assertEqual(hashlib.sha256(blob).hexdigest(), staged_digests[path])
+
     def test_verify_published_separates_signed_hashes_and_enforces_payload_and_candidate_guards(self):
         fx = self.build_valid_fixture('pub-valid')
         acceptance = json.loads(fx['acceptance'].read_text())
@@ -931,23 +1046,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         with patch.object(VERIFIER, 'check_project_packaging', return_value=PROJECT_PACKAGING):
             self.run_verify(fx, cand_out, check_projects=True)
 
-        pub_doc = {
-            'schema': 'hexalith.package-publication.v1',
-            'repository': 'Hexalith/Hexalith.McpCli',
-            'sha': SHA,
-            'version': VERSION,
-            'artifactRun': 99999,
-            'artifactId': 88888,
-            'artifactDigest': 'sha256:' + 'd' * 64,
-            'packages': [
-                {
-                    'id': pkg_id,
-                    'archiveSha256': hashlib.sha256(f'signed-{pkg_id}'.encode()).hexdigest(),
-                    'files': VERIFIER.payload_map_from_nupkg(fx['packages_dir'] / f'{pkg_id}.{VERSION}.nupkg'),
-                }
-                for pkg_id in ('Hexalith.McpCli', 'Hexalith.McpCli.Abstractions')
-            ],
-        }
+        pub_doc = publication_inventory(fx)
         pub_path = fx['base'] / 'hexalith-package-publication.v1.json'
         pub_path.write_text(json.dumps(pub_doc), encoding='utf-8')
         pub_out = fx['base'] / 'pub-verified.json'
@@ -1149,6 +1248,8 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         with patch.object(VERIFIER, 'ROOT', repo), patch.object(
             VERIFIER, 'git_source_sha', return_value=SHA,
         ), patch.object(VERIFIER, 'source_changes', return_value=''), patch.object(
+            VERIFIER, '_require_visible_index',
+        ), patch.object(
             VERIFIER, 'check_project_packaging', return_value=packaging,
         ), patch.object(
             VERIFIER, 'require_clean_builds',
@@ -1164,23 +1265,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         self.assertEqual(verify.call_args.kwargs['expected_actor'], 'jpiquot')
 
         # verify-published CLI pass and fail.
-        pub_doc = {
-            'schema': 'hexalith.package-publication.v1',
-            'repository': 'Hexalith/Hexalith.McpCli',
-            'sha': SHA,
-            'version': VERSION,
-            'artifactRun': 99999,
-            'artifactId': 88888,
-            'artifactDigest': 'sha256:' + 'd' * 64,
-            'packages': [
-                {
-                    'id': pkg_id,
-                    'archiveSha256': hashlib.sha256(f'cli-signed-{pkg_id}'.encode()).hexdigest(),
-                    'files': VERIFIER.payload_map_from_nupkg(fx['packages_dir'] / f'{pkg_id}.{VERSION}.nupkg'),
-                }
-                for pkg_id in ('Hexalith.McpCli', 'Hexalith.McpCli.Abstractions')
-            ],
-        }
+        pub_doc = publication_inventory(fx)
         pub_path = fx['base'] / 'pub.json'
         pub_path.write_text(json.dumps(pub_doc), encoding='utf-8')
         pub_out = fx['base'] / 'cli-pub-ok.json'
@@ -1269,17 +1354,69 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                     self.run_verify(fx, output, require_clean_git=True)
                 self.assertFalse(output.exists())
 
+    def test_clean_source_refuses_root_assume_unchanged_and_skip_worktree_paths(self):
+        repo = self._prepare_fake_repo(self.root / 'hidden-source')
+        self.init_git(repo)
+        timing = repo / VERIFIER.TIMING_PATH
+        timing.parent.mkdir(parents=True)
+        shutil.copyfile(TIMING_FILE, timing)
+        readme = repo / 'README.md'
+        readme.write_bytes(b'# Previously committed README\n')
+        self.run_git(repo, 'add', '.')
+        self.pin_builds_fixture(repo)
+        self.run_git(repo, 'commit', '-qm', 'test: capture release source')
+        head = self.run_git(repo, 'rev-parse', 'HEAD')
+        fx = self.build_valid_fixture('hidden-source-candidate', source_sha=head)
+        acceptance = json.loads(fx['acceptance'].read_bytes())
+
+        for flag, path, changed_bytes in (
+            ('assume-unchanged', readme, fx['readme'].read_bytes()),
+            ('skip-worktree', timing, timing.read_bytes() + b'\n'),
+        ):
+            with self.subTest(flag=flag):
+                original = path.read_bytes()
+                relative = path.relative_to(repo).as_posix()
+                self.run_git(repo, 'update-index', f'--{flag}', '--', relative)
+                path.write_bytes(changed_bytes)
+                self.assertEqual(product_packages.source_changes(cwd=repo), '')
+                acceptance['timing_exception']['sha256'] = digest(timing)
+                fx['acceptance'].write_text(json.dumps(acceptance), encoding='utf-8')
+                output = fx['base'] / f'{flag}.json'
+                readme_path = readme if path == readme else fx['readme']
+                with self.assertRaisesRegex(ValueError, 'Release source checkout has assume-unchanged or skip-worktree paths'):
+                    self.run_verify(fx, output, source_sha=head, readme_path=readme_path, require_clean_git=True, root=repo)
+                self.assertFalse(output.exists())
+                archive_output = fx['base'] / f'archive-checks-{flag}'
+                with patch.object(VERIFIER, 'run_owned') as run:
+                    with self.assertRaisesRegex(ValueError, 'Release source checkout has assume-unchanged or skip-worktree paths'):
+                        VERIFIER.check_archives(
+                            packages_dir=fx['packages_dir'], version=VERSION, source_sha=head,
+                            release_manifest_path=fx['manifest'], output=archive_output, root=repo,
+                        )
+                    run.assert_not_called()
+                self.assertFalse(archive_output.exists())
+                path.write_bytes(original)
+                self.run_git(repo, 'update-index', f'--no-{flag}', '--', relative)
+
     def test_strict_candidate_binds_fresh_timing_to_its_committed_blob(self):
         repo = self.root / 'timing-source'
         self.init_git(repo)
+        self.run_git(repo, 'config', 'core.autocrlf', 'true')
+        shutil.copyfile(ROOT / '.gitattributes', repo / '.gitattributes')
         (repo / '.gitignore').write_text('ignored/\n', encoding='utf-8')
         fresh = {'elapsed_seconds': 420, 'first_time_operator': True, 'unassisted_success': True}
-        tracked = repo / 'fresh.json'
-        tracked.write_text(json.dumps({**fresh, 'assistance': []}), encoding='utf-8')
+        measurement = 'docs/release/operator-setup-measurement.json'
+        tracked = repo / measurement
+        tracked.parent.mkdir(parents=True)
+        tracked.write_text(json.dumps({**fresh, 'assistance': []}, indent=2) + '\n', encoding='utf-8', newline='\n')
+        measurement_sha = digest(tracked)
         assisted = repo / 'assisted.json'
         assisted.write_text(json.dumps({**fresh, 'assistance': ['Observer suggested a command.']}), encoding='utf-8')
-        self.run_git(repo, 'add', '.gitignore', 'fresh.json', 'assisted.json')
+        self.run_git(repo, 'add', '.gitattributes', '.gitignore', measurement, 'assisted.json')
         self.run_git(repo, 'commit', '-qm', 'test: capture the release timing fixture')
+        tracked.unlink()
+        self.run_git(repo, 'checkout', '--', measurement)
+        self.assertEqual(digest(tracked), measurement_sha)
         head = self.run_git(repo, 'rev-parse', 'HEAD')
         fx = self.build_valid_fixture('strict-fresh', source_sha=head)
         acceptance = json.loads(fx['acceptance'].read_bytes())
@@ -1309,23 +1446,22 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                     verify(reference, output)
                 self.assertFalse(output.exists())
 
-        self.run_git(repo, 'update-index', '--assume-unchanged', 'fresh.json')
+        self.run_git(repo, 'update-index', '--assume-unchanged', measurement)
         tracked.write_text(json.dumps(fresh, indent=2), encoding='utf-8')
         self.assertEqual(self.run_git(repo, 'status', '--porcelain'), '')
-        output = fx['base'] / 'changed-blob.json'
         with self.assertRaisesRegex(ValueError, 'sha256 does not match the blob in the verified Git commit'):
-            verify(tracked, output)
-        self.assertFalse(output.exists())
+            VERIFIER.validate_timing_exception({
+                'status': 'superseded-by-fresh-measurement',
+                'reference': tracked.relative_to(repo).as_posix(),
+                'sha256': digest(tracked),
+                **fresh,
+            }, root=repo, source_sha=head)
 
-    def test_strict_candidate_requires_clean_builds_at_verified_gitlink_before_evaluation(self):
-        repo = self.root / 'strict-builds-repo'
+    def test_strict_candidate_and_archive_checks_require_clean_builds_at_verified_gitlink(self):
+        repo = self._prepare_fake_repo(self.root / 'strict-builds')
         self.init_git(repo)
-        checkout = repo / VERIFIER.BUILDS_PATH
-        self.init_git(checkout)
-        props = checkout / 'Build.props'
-        props.write_text('<Project />\n', encoding='utf-8')
-        self.run_git(checkout, 'add', props.name)
-        self.run_git(checkout, 'commit', '-qm', 'test: capture fixture build properties')
+        props = self.pin_builds_fixture(repo)
+        checkout = props.parent
         pin = self.run_git(checkout, 'rev-parse', 'HEAD')
         props.write_text('<Project><PropertyGroup /></Project>\n', encoding='utf-8')
         self.run_git(checkout, 'commit', '-qam', 'test: change fixture build properties')
@@ -1333,32 +1469,40 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         timing = repo / VERIFIER.TIMING_PATH
         timing.parent.mkdir(parents=True)
         shutil.copyfile(TIMING_FILE, timing)
-        self.run_git(repo, 'add', VERIFIER.TIMING_PATH.as_posix())
-        self.run_git(repo, 'update-index', '--add', '--cacheinfo', f'160000,{pin},{VERIFIER.BUILDS_PATH.as_posix()}')
+        self.run_git(repo, 'add', 'README.md', 'src', VERIFIER.TIMING_PATH.as_posix())
         self.run_git(repo, 'commit', '-qm', 'test: pin the direct fixture build checkout')
         head = self.run_git(repo, 'rev-parse', 'HEAD')
         fx = self.build_valid_fixture('strict-builds', source_sha=head)
         output = fx['base'] / 'verified.json'
+        archive_output = fx['base'] / 'archive-checks'
         options = dict(source_sha=head, root=repo, require_clean_git=True, check_projects=True)
 
-        with patch.object(VERIFIER, 'check_project_packaging', return_value=PROJECT_PACKAGING) as evaluate:
-            with self.assertRaisesRegex(ValueError, 'Hexalith.Builds HEAD .* does not match verified gitlink'):
-                self.run_verify(fx, output, **options)
-            evaluate.assert_not_called()
-            self.assertFalse(output.exists())
+        with patch.object(VERIFIER, 'check_project_packaging', return_value=PROJECT_PACKAGING) as evaluate, \
+                patch.object(VERIFIER, 'run_owned') as run:
+            def assert_refused(message):
+                with self.assertRaisesRegex(ValueError, message):
+                    self.run_verify(fx, output, **options)
+                with self.assertRaisesRegex(ValueError, message):
+                    VERIFIER.check_archives(
+                        packages_dir=fx['packages_dir'], version=VERSION, source_sha=head,
+                        release_manifest_path=fx['manifest'], output=archive_output, root=repo,
+                    )
+                evaluate.assert_not_called()
+                run.assert_not_called()
+                self.assertFalse(output.exists())
+                self.assertFalse(archive_output.exists())
+
+            with self.subTest(state='gitlink mismatch'):
+                assert_refused('Hexalith.Builds HEAD .* does not match verified gitlink')
 
             self.run_git(checkout, 'checkout', '--quiet', '--detach', pin)
             props.write_text('<Project><PropertyGroup /></Project>\n', encoding='utf-8')
-            with self.assertRaisesRegex(ValueError, 'Hexalith.Builds working tree has uncommitted changes'):
-                self.run_verify(fx, output, **options)
-            evaluate.assert_not_called()
-            self.assertFalse(output.exists())
+            with self.subTest(state='dirty tree'):
+                assert_refused('Hexalith.Builds working tree has uncommitted changes')
 
             self.run_git(checkout, 'update-index', '--assume-unchanged', props.name)
-            with self.assertRaisesRegex(ValueError, 'Hexalith.Builds checkout has assume-unchanged'):
-                self.run_verify(fx, output, **options)
-            evaluate.assert_not_called()
-            self.assertFalse(output.exists())
+            with self.subTest(state='assume-unchanged path'):
+                assert_refused('Hexalith.Builds checkout has assume-unchanged')
 
             props.write_text('<Project />\n', encoding='utf-8')
             self.run_git(checkout, 'update-index', '--no-assume-unchanged', props.name)
@@ -1453,6 +1597,8 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         self.assertEqual(receipt['approved_by'], 'jpiquot')
 
     def test_check_archives_guards_prerequisites_output_location_and_consumer_evidence(self):
+        self.enterContext(patch.object(VERIFIER, 'require_clean_builds'))
+        self.enterContext(patch.object(VERIFIER, '_require_visible_index'))
         fx = self.build_valid_fixture('check-archives')
         repo = self._prepare_fake_repo(fx['base'], fx['readme'].read_bytes())
         output = fx['base'] / 'archive-checks'
@@ -1540,6 +1686,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             self.assertFalse((out_case / 'consumer.json').exists())
 
     def test_check_archives_refuses_mutation_after_consumer_or_failed_check(self):
+        self.enterContext(patch.object(VERIFIER, 'require_clean_builds'))
         fx = self.build_valid_fixture('mutating-consumer')
         repo = self._prepare_fake_repo(fx['base'], fx['readme'].read_bytes())
         output = fx['base'] / 'archive-checks'
@@ -1575,6 +1722,8 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         self.assertFalse((output / 'consumer.json').exists())
 
     def test_check_archives_refuses_source_dirtied_by_smoke(self):
+        self.enterContext(patch.object(VERIFIER, 'require_clean_builds'))
+        self.enterContext(patch.object(VERIFIER, '_require_visible_index'))
         fx = self.build_valid_fixture('smoke-dirties-source')
         repo = self._prepare_fake_repo(fx['base'], fx['readme'].read_bytes())
         output = fx['base'] / 'archive-checks'
@@ -1602,6 +1751,35 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                     release_manifest_path=fx['manifest'], output=output, root=repo,
                 )
         self.assertTrue(dirtied.exists())
+        self.assertFalse((output / 'consumer.json').exists())
+
+    def test_check_archives_refuses_builds_dirtied_by_smoke(self):
+        repo = self._prepare_fake_repo(self.root / 'smoke-dirties-builds')
+        self.init_git(repo)
+        self.run_git(repo, 'add', 'README.md', 'src')
+        props = self.pin_builds_fixture(repo)
+        self.run_git(repo, 'commit', '-qm', 'test: pin Builds for archive checks')
+        head = self.run_git(repo, 'rev-parse', 'HEAD')
+        fx = self.build_valid_fixture('smoke-dirties-builds', source_sha=head)
+        output = fx['base'] / 'archive-checks'
+
+        def run_check(command, **kwargs):
+            if command[1].name == 'smoke-paired-tool.py':
+                props.write_text('<Project><PropertyGroup /></Project>\n', encoding='utf-8')
+            if command[1].name == 'smoke_bootstrap_consumer.py':
+                consumer_dir = Path(command[4])
+                consumer_dir.mkdir()
+                shutil.copyfile(fx['consumer_log'], consumer_dir / 'build.log')
+                shutil.copyfile(fx['consumer_command'], Path(kwargs['output']).with_suffix('.command.json'))
+
+        with patch.object(VERIFIER, 'run_owned', side_effect=run_check):
+            with self.assertRaisesRegex(ValueError, 'Hexalith.Builds working tree has uncommitted changes'):
+                VERIFIER.check_archives(
+                    packages_dir=fx['packages_dir'], version=VERSION, source_sha=head,
+                    release_manifest_path=fx['manifest'], output=output, root=repo,
+                )
+        self.assertEqual(product_packages.source_changes(cwd=repo), '')
+        self.assertTrue((output / 'consumer/build.log').is_file())
         self.assertFalse((output / 'consumer.json').exists())
 
     def test_check_project_packaging_enforces_flags_booleans_cross_targeting_and_manifest(self):
