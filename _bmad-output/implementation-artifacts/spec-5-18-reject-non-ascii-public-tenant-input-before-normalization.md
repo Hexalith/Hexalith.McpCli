@@ -159,6 +159,50 @@ Rejected:
 - `config set` Gateway assertion is trivially true (`blind-hunter`): `false`. The test still asserts the full error document, both channels and unchanged bytes. The extra assertion is harmless and the finding names no harm.
 - README hides that declared scopes ignore a non-ASCII session tenant (`acceptance-auditor`): `false`. `README.md:576` states that a declared scope or fixed tenant wins over the session value, and it limits the non-ASCII rule to variable-scope operations.
 
+### Code review pass 2, 2026-11-28
+
+Scope: code-only `20d7a4e2..HEAD` (`src/`, `tests/`, `README.md`; 11 files, 968 lines). The scope covers `6738d4a4` and the pass-1 patch commit `aa57f198`. It excludes Story 5.15's `d8f36fe9` README hunks through a temporary index tree. All four layers returned; the verification-gap layer found no gaps. Locations refer to HEAD `aa57f198`.
+
+- [x] [Review][Patch] Limit the U+00A0 deferral wording to `--tenant` and `EVENTSTORE_TENANT`. A selected profile whose `tenant` is U+00A0 fails during profile reading (`ProfileStore.ValidateProfile`, "A profile token, tenant, or actor cannot be blank."). The built CLI's `query` and `mcp --transport stdio` both exit 2 with `configuration_invalid` before serving. The README's "even when the value contains only whitespace" and "MCP stdio defers validation of a session tenant made up entirely of whitespace…" cover every session source [`README.md:594`, `README.md:668`]
+- [x] [Review][Patch] Correct the `config set` value help. "A lowercased tenant must be 1–64 ASCII letters…" implies validation after lowercasing, which would admit `\u212Aelvin`. State that the supplied tenant must be ASCII and that uppercase is lowercased, matching the pass-1 README field-table fix. The stable `InvalidTenantMessage` stays unchanged [`src/Hexalith.McpCli/Cli/CliRunner.cs:746`]
+- [x] [Review][Defer] Agent-instruction tenant policy omits the ASCII check before lowercasing [`AGENTS.md:85`] — deferred: the fix edits the three byte-identical agent-instruction files. Tracked under the Story 5.18 heading in `deferred-work.md`.
+
+Rejected:
+
+- MCP `tenant` parameter descriptions omit the ASCII rule (`blind-hunter`): `low`. The descriptions state no part of the tenant pattern, and the refusal carries the pattern message.
+- The refusal does not name the offending source or the session value behind a valid per-call tenant (`blind-hunter`): `low`. The frozen I/O matrix fixes the message `The tenant does not match the Gateway tenant pattern.` at `/tenant`, so the fix edits the spec.
+- Breaking change not flagged with `!` or `BREAKING CHANGE` (`blind-hunter`): `low`. Both story commits are on `origin/main`, so the fix rewrites published history. The spec types the story as a bugfix that reverses the accepted F7 limitation, and `README.md:649` documents repair through `config set PROFILE tenant VALUE`.
+- The README omits the ASCII-blank counterpart (`blind-hunter`): `low`. The ASCII-blank `configuration_invalid` behavior predates this story, and `README.md:668` already says invalid settings fail before serving.
+- Rewritten Core declared-scope tests drop the valid-ASCII-session rows (`blind-hunter`): `false`. `QueryUsesDeclaredPlatformScopeAsync` (`tests/Hexalith.McpCli.Cli.Tests/PlatformScopeCommandTests.cs:64`) passes `--tenant session-tenant` and asserts `platform:routing` on the wire. The MCP `PlatformScopeProtocolTests` and the fixed-tenant executor tests also cover ASCII sessions.
+- Deferral tests skip a selected-profile U+00A0 source and other management verbs (`blind-hunter`): `false`. Profile reading never defers. It refuses a whitespace-only tenant for every verb, which the parent reproduced on the built CLI and MCP. The remaining verbs share the resolver path that `NonExecutionVerbsRejectUnicodeWhitespaceTenantAsync` pins.
+- `config profile add` checks non-ASCII `--tenant` before other flag refusals, and U+00A0 gets `configuration_invalid` (`blind-hunter`): `low`. The approved Code Map assigns `configuration_invalid` to non-ASCII input, the flag is refused either way, and reordering adds branches.
+- The internal `Resolve` overload lacks `<param>` docs and a direct Core test (`blind-hunter`): `low`. The overload is internal, the warnings-as-errors build passes, and the CLI and MCP end-to-end tests fail when the condition is removed (pass 1 and the acceptance auditor confirmed this).
+- ASCII check duplicated in three places, with no ledger row for adopting the upstream canonicalizer (`blind-hunter`): `low`. Each copy is a single `Ascii.IsValid` call before the shared `RoutingResolver.IsTenantDomain`. The reviewer names no caller that diverges.
+- `rotate-token --tenant <non-ASCII>` returns `invalid_arguments` (`edge-case-hunter`): `low`. Pass 1 rejected this already.
+- `config set tenant` U+00A0 returns the blank-field message (`edge-case-hunter`): `low`. Pass 1 rejected this already (Verification 4).
+- Sprint status still says `review` while the spec says `done` (`acceptance-auditor`): `low`. The review workflow sets both statuses at the end of this pass.
+- U+00A0 session ignored on declared-scope operations while an ASCII blank fails (`acceptance-auditor`): `low`. Pass 1 rejected this already, and the Code Map authorizes the deferral.
+
+### Code review pass 3, 2026-11-28
+
+Scope: code-only `20d7a4e2..` working tree (`src/`, `tests/`, `README.md`; 11 files, 977 lines). It covers `6738d4a4`, `aa57f198` and the uncommitted pass-2 patches. It excludes Story 5.15's README hunks and another session's uncommitted edits. All four layers returned.
+
+- [x] [Review][Patch] Say that `config set` stores the tenant as supplied. The pass-2 help text "uppercase ASCII letters are lowercased" implies that the stored value is lowercased. `LegacyProfileTenantIsRefusedUntilRepairedAsync` stores `KeLvIn` verbatim, and the README field table says "The profile retains the supplied spelling." Only the executor lowercases when a request is sent [`src/Hexalith.McpCli/Cli/CliRunner.cs:746`]
+- [x] [Review][Patch] Replace "selected profile" with "any profile in the profile file" in the pass-2 README sentences. `ProfileStore.Read()` validates every stored profile. A file whose unselected profile has a blank tenant made `--tenant acme modules` on the built CLI exit 2 with `configuration_invalid` ("Invalid mcpcli profile file: A profile token, tenant, or actor cannot be blank.") [`README.md:594`, `README.md:668`]
+- [x] [Review][Patch] Add a both-head regression for the documented precedence. With tenant `\u212Aelvin` or `\u00A0`, `--read-only` on a command must still return the full `read_only` document, and an invalid payload (`{`) on a command or query must still return its payload document rather than `/tenant`, with zero Gateway requests. No current test combines a tenant violation with read-only mode or a payload error, so moving `ResolveTenant` ahead of `availability.ReasonFor` or payload parsing passes the suite [`src/Hexalith.McpCli.Core/Execution/OperationExecutor.cs:88-125`, `tests/Hexalith.McpCli.Cli.Tests/PartiesRetirementSafetyTests.cs`]
+- [x] [Review][Patch] Make the `deferNonAsciiTenantValidation` parameter doc state that MCP hosts always defer. The code passes `deferNonAsciiTenantValidation || mcp`, while the doc describes only a CLI operation [`src/Hexalith.McpCli/Hosting/HostFactory.cs:27`]
+
+Rejected:
+
+- `InvalidTenantMessage` still says "A lowercased profile tenant…" for a Kelvin input (`blind-hunter`): `low`. The Code Map requires the message to stay stable, and `ProfileStoreTests` and `ConfigCommandTests` pin it. Pass 1 rejected this already.
+- The README field-table tenant row is redundant and does not mention send-time lowercasing (`blind-hunter`): `low`. The row is accurate. Send-time lowercasing is documented at `README.md:594`.
+- `ResolveTenant` lost its AD-22 rationale comment (`blind-hunter`): `false`. `NonAsciiPublicTenantFailsBeforeOverrideAsync` and the both-head parity tests fail if lowercasing moves ahead of the ASCII check, so a refactor that reverses the order cannot pass silently.
+- README:668 lists only three CLI verbs that refuse U+00A0 (`blind-hunter`): `low`. The sentence is accurate and claims no completeness. `README.md:594` covers the CLI `send`/`query` deferral.
+- "The server starts and discovery works" has no automated test (`blind-hunter`): `false`. The MCP session rows of `UnicodeWhitespaceEnvironmentTenantIsRefusedAsync` need a serving host to reach the `/tenant` refusal, and removing `|| mcp` fails them. Discovery tools do not read the tenant.
+- No warning identifies an unusable legacy tenant before first use (`blind-hunter`): `low`. This is new surface. The refusal is immediate, and `config set PROFILE tenant VALUE` repairs it.
+- README tenant paragraph is long and "They" is ambiguous (`blind-hunter`): `low`. Style only; the subject is both heads, as the preceding sentence states.
+- New theories lack `<param>` docs (`blind-hunter`): `low`. The file is inconsistent on this, the warnings-as-errors build passes, and the parameters are self-describing.
+
 ## Verification
 
 **Commands:**
@@ -184,3 +228,21 @@ Rejected:
 - With U+00A0 from the flag or environment, the built CLI refused `modules`, `operations`, and `describe`. MCP stdio initialized and returned module discovery before a variable-scope query failed at `/tenant`. The CLI also preserved a legacy U+212A tenant during an actor edit and replaced it on an explicit tenant edit.
 - The Release build passed with zero compiler warnings. `python3 references/Hexalith.Builds/check.py` passed in a disposable committed snapshot of the product changes, with 2,314 tests passed and 15 existing platform or opt-in skips. The checker reported the existing README length advisory.
 - Sample validation passed 207 tests and all three vectors. Sample loopback passed both-head replay, the packaged process fixture, combined-catalog replay, and rejection diagnostics. The final solution restore passed.
+
+**Review pass 2 follow-up (2026-11-28):**
+
+- Both pass-2 patches are applied. The README limits the U+00A0 deferral to `--tenant` and `EVENTSTORE_TENANT`. It also says that a selected profile storing such a tenant fails before serving. The `config set` value help no longer implies that validation follows lowercasing.
+- The Release build passed with zero warnings. CLI tests passed: 760, with 11 existing skips and 0 failures. The built `config set --help` shows the new text. With `MCPCLI_HOME` set to a temporary directory, a profile whose tenant is U+00A0 made `modules`, `config current`, `send` and `mcp --transport stdio` exit 2 with `configuration_invalid` ("Invalid mcpcli profile file: A profile token, tenant, or actor cannot be blank.").
+
+**Review pass 3 follow-up (2026-11-28):**
+
+- All four pass-3 patches are applied:
+  - The `config set` value help now says "The profile keeps the supplied spelling; requests use its lowercase form."
+  - The README sentences name "any profile in the profile file".
+  - The `HostFactory` parameter doc says that MCP hosts always defer.
+  - The precedence regression is `EarlierFailuresPrecedeNonAsciiTenantAsync` (Core) plus `EarlierFailuresPrecedeNonAsciiTenantRefusalAsync` (CLI and MCP). MCP does not register `send_command` in read-only mode, and the CLI refuses read-only commands before execution, so the executor's read-only order is pinned in Core.
+- Mutants were run in a disposable copy. Moving `ResolveTenant` ahead of `availability.ReasonFor` failed both new Core rows and all four new CLI rows, and so did moving it ahead of payload parsing. `RestrictedNamesCannotBeDiscoveredOrAuthorizedByConfirmAsync` also failed in the copy, unmutated as well, because the copy omitted `_bmad-output/`.
+- The Release build passed with zero warnings. Suites with `MCPCLI_HOME` set to a temporary directory:
+  - Core: 975 passed, 4 skipped.
+  - CLI: 764 passed, 11 skipped.
+  - MCP: 107 passed.

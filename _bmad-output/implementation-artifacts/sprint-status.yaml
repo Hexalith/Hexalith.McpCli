@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-23-2026 07:41
-last_updated: '11-28-2026 16:31'
+last_updated: '11-28-2026 16:46'
 project: mcpcli
 project_key: NOKEY
 tracking_system: file-system
@@ -108,7 +108,7 @@ development_status:
   5-15-bind-paired-release-acceptance-to-the-published-candidates: review # Pass 4 patches and Pass 5 fixes applied. 125 script, 25 manual release and 435 Manifest tests passed. Shared Builds check requires a committed tree. Retro item 6 is done.
   5-16-protect-profile-credential-entry-and-transport: review
   5-17-validate-gateway-command-acknowledgments: done
-  5-18-reject-non-ascii-public-tenant-input-before-normalization: review
+  5-18-reject-non-ascii-public-tenant-input-before-normalization: done # Review passes 2 and 3 patches applied; Core 975, CLI 764, MCP 107 passed; ordering mutants killed. Agent-instruction ASCII rule deferred.
   5-19-enforce-the-profile-size-limit-before-replacement: backlog
   5-20-detect-unsupported-linux-process-supervision: backlog
   5-21-qualify-populated-projects-reads-and-access-denial: backlog

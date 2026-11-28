@@ -1807,3 +1807,11 @@ failure found during verification adds one open entry, for a total of 53.
   summary: Diagnose trailing MSBuild output in the manifest fixture's JSON query.
   evidence: `tests/Hexalith.McpCli.Manifest.Tests/ManifestBuildTests.cs:60` received extra text after valid JSON on one run during Story 5.15 verification. The fixture helper joins stdout and stderr at `tests/Hexalith.McpCli.Manifest.Tests/ManifestBuildTests.cs:329`. A fresh, serialized rerun passed all 435 tests.
   status: open.
+
+## Deferred from: code review of spec-5-18-reject-non-ascii-public-tenant-input-before-normalization.md (2026-11-28)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-18-reject-non-ascii-public-tenant-input-before-normalization.md`
+  summary: The agent-instruction tenant policy omits the ASCII check that Story 5.18 places before lowercasing.
+  owner: McpCli maintainer.
+  evidence: Medium; from code review pass 2 (2026-11-28). The `AGENTS.md:85` Policy bullet is byte-identical in `CLAUDE.md` and `.github/copilot-instructions.md`. For variable-scope operations it says only to "lowercase session and MCP per-call input invariantly without trimming before selection and override comparison". `OperationExecutor.ResolveTenant` (`src/Hexalith.McpCli.Core/Execution/OperationExecutor.cs:346`) and `ProfileStore.ValidateTenant` now reject non-ASCII input first, matching Hexalith.EventStore `main` at `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e`. An agent following the bullet could restore lowercase-first handling and the Kelvin alias. To fix, add the ASCII-first rule to `AGENTS.md`, copy the file to the other two entry points, and run `scripts/check-agent-instructions-sync.sh`. The parent searched the ledger before appending and found no equivalent entry.
+  status: open.
