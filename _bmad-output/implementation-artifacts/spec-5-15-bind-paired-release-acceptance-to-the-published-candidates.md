@@ -2,7 +2,7 @@
 title: 'Bind paired release acceptance to the published candidates'
 type: 'feature'
 created: '2026-11-28'
-status: 'done'
+status: 'in-progress'
 route: 'dispatch'
 baseline_commit: 'd51aa81c069b779a29c99b558ebd1cf3e8e3563c'
 review_loop_iteration: 0
@@ -335,6 +335,35 @@ The three review layers inspected the baseline diff. It includes independent edi
 | VG7-2 | verification-gap | `src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:77` | medium | defer | Routine CLI suites cannot detect terminal echo. The independent Story 5.16 issue is already in the deferred-work ledger. |
 | VG7-3 | verification-gap | `src/Hexalith.McpCli.Core/Settings/ProfileFileTransaction.cs:34-46` | medium | defer | The cancellation test would miss a premature ACL change on Windows. Coverage belongs with Story 5.16. |
 | VG7-4 | verification-gap | `scripts/product_ci.py:171` | medium | defer | Removing the persisted-read barrier fails three omitted negative tests. The independent CI change is already tracked under Story 5.26, as in EC7-5. |
+
+### Pass 8 code review (2026-11-28)
+
+Scope: Story 5.15's 33 code/doc files from `d51aa81c..HEAD` (`bdb1e2ae`), excluding `_bmad-output/`, `.github/`, `references/`, `tools/proprietary-surfaces/`, and unrelated story commits (5,250 diff lines). All four review layers returned (`blind-hunter`, `edge-case-hunter`, `verification-gap`, `acceptance-auditor`).
+
+- [ ] [Review][Patch] Add clear historical labels to `docs/release/canonical-scope-upgrade.md` marking the 2.0.1 paired workflow and automated human-validation bypass as superseded by the central release procedure and forbidden for future candidates [`docs/release/canonical-scope-upgrade.md:5`]
+- [ ] [Review][Patch] Constrain `solution` inside `root` without symlink traversal in `check_project_packaging` (`--solution`), read `tools/release-packages.json` via `read_strict_json`, and add removal-sensitive refusal tests [`scripts/verify-central-release.py:715`]
+- [ ] [Review][Patch] Add removal-sensitive negative tests in `scripts/tests/test_product_packages.py` verifying `validate-release-packages.py` rejects `IsPackable != 'true'` and `HexalithVerifyPublishedPackage != 'true'` [`scripts/tests/test_product_packages.py:68`]
+- [ ] [Review][Patch] Add invalid/bot `approved_by` and non-UTC/malformed `decided_at_utc` candidate-receipt mutations to `verify_published` tests in `scripts/tests/test_central_release.py` [`scripts/verify-central-release.py:1091`]
+- [ ] [Review][Patch] Extend `verify_published` candidate-receipt tests with empty `project_packaging`, unsafe/non-`.csproj` path, invalid property value, and packable `IsTestProject='true'` mutations [`scripts/verify-central-release.py:1028`]
+- [ ] [Review][Patch] Add `NaN`, `Infinity`, and `-Infinity` refusal tests for `read_strict_json` (`_reject_json_constant`) in `scripts/tests/test_central_release.py` [`scripts/verify-central-release.py:95`]
+- [ ] [Review][Patch] Assert exact forwarded keyword arguments on `mock_check_archives` in `test_cli_dispatches_all_subcommands_and_refuses_credentials` instead of bare `assert_called_once()` [`scripts/tests/test_central_release.py:1387`]
+- [ ] [Review][Patch] Add `elapsedSeconds: 685.0` and missing/empty `attempts` refusal tests for legacy `operator_acceptance` in `scripts/tests/test_legacy_release_guards.py` [`scripts/verify-paired-publication.py:215`]
+
+Rejected:
+
+- Unbounded decompressed streaming on forged-header ZIP entries in `payload_map_from_nupkg` (`edge-case-hunter`) — `low`: maintainer-owned Builds `.nupkg` artifacts are unlikely to carry forged-header zip bombs in everyday use, cannot cause a false pass, and fixing adds a streaming-budget parameter and guards (already rejected in Pass 6).
+- Unbounded decompressed streaming in `payload_map_from_nupkg` / `product_packages.py` (`blind-hunter`) — `low`: same as above (already rejected in Pass 6).
+- Oversized JSON file passed to `read_strict_json` without a file-size cap (`edge-case-hunter`) — `low`: local release receipts are small, cannot cause a false pass, and fixing adds a new size-cap constant and guard (already rejected in Passes 2 and 6).
+- Multi-targeting project sets `IsPackable=true` or mismatched `PackageId` on outer build while inner TFMs differ (`edge-case-hunter`) — `false`: disproved by `references/Hexalith.Builds/Github/lib/release_build.py:155-167,254`, which evaluates `identities` over inner `values` only and packs strictly from `project.package` derived from `values` (already disproved in Pass 6).
+- Direct Python caller invokes `check_archives` with `release_manifest_path=None` (`edge-case-hunter`) — `low`: unreachable from CLI (`--release-manifest` is `required=True`) and violates the non-optional `Path` annotation (already rejected in Pass 6).
+- Missing `preparation_sha256` equality, OS, and discovery filename/pattern checks on `smoke.json` in `check_archives` / `validate_smoke_receipt` (`blind-hunter`) — `low`: `smoke-paired-tool.py` produces `smoke.json` directly from `prepared`, `platform.system()`, and flat `captures.iterdir()` and already fails on empty catalogs; sidecar cross-verification was rejected in Passes 2, 3, 4, and 6.
+- Unbound `tool_version` in `validate_ci_fixture_prepared` (`blind-hunter`) — `low`: CI fixture hashes serve only to stay disjoint from final archives and cannot substitute for final archives; fixing adds a new guard (already rejected in Passes 4, 6, and 7).
+- Missing `HexalithPublishContainer` check and outer-build `IsPackable` check in `check_project_packaging` (`blind-hunter`) — `low` / `false`: outer `IsPackable` is `false` (disproved against `release_build.py:155-167`); `HexalithPublishContainer` is `low` because `inspect_final_archives` already refuses `containers != []` before approval and adding it widens the `project_packaging` schema (already rejected in Pass 2).
+- Incomplete README binding, missing `--output` repo-root guard, future `decided_at_utc`, and `.csproj` path manifest check in `verify_published` / `check-projects` (`blind-hunter`) — `low`: optional `verify-published --readme` was decided in Passes 2 and 4 (`final_packages` carries the README binding); `verify-published`/`check-projects` enforce no clean-git invariant; future `decided_at_utc` and manifest paths are already enforced by `verify-candidate`.
+- Consumer log/command re-parsing, `.nuspec` TOCTOU `zlib.error`, and duplicate archive hashing (`blind-hunter`) — `low`: `smoke_bootstrap_consumer.py` and `product_process.run` already enforce the exact diagnostic, warning count, timeout, and cleanup checks; `.nuspec` decompression TOCTOU was rejected in Pass 6; re-hashing two local archives is negligible.
+- Timing-file root-vs-`attempts` precedence, `accepted-existing-exception` extra fields, and legacy `prepared` / `ROOT / TIMING` checks (`blind-hunter`) — `low`: committed timing files are SHA-256-bound and human-reviewed (extra schema checks rejected in Passes 2 and 4); legacy `validate()` checks `prepared` against CLI string `version`/`sha`, and `ROOT / TIMING` is a tracked SHA-256-bound repo file.
+- MCP stdout `json-lf`, `+SOURCE_SHA` in `test_paired_smoke.py`, and unconditional `.symlink_to` in `test_central_release.py` (`blind-hunter`) — `low` / `false`: MCP `json-lf` was disproved in Pass 6 (`CliOutput.cs:176` is CLI-only); `tool_version` equality is already tested in `test_paired_smoke.py` and `+SOURCE_SHA` in `test_central_release.py`; `scripts/tests/` runs on Linux in CI and already calls `.symlink_to` unconditionally across suites.
+- `3.0.0` consumer example, missing `scan-evidence-secrets.py` / `test_central_release.py` commands in `README.md`, and narrow `.gitattributes` LF rule (`blind-hunter`) — `low` / `false`: `Hexalith.McpCli.Abstractions 3.0.0` is published (`v3.0.0` tag, `README.md:551`, predates Story 5.15); `scan-evidence-secrets.py` was rejected in Pass 6 because all 13 retained files pass `evidence_redaction`; alternative measurement-file LF handling is explicitly documented in `operator-setup-checklist.md:61`.
 
 ## Verification
 
