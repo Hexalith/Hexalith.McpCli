@@ -2,7 +2,7 @@
 title: 'Bind paired release acceptance to the published candidates'
 type: 'feature'
 created: '2026-11-28'
-status: 'done'
+status: 'in-progress'
 route: 'dispatch'
 baseline_commit: 'd51aa81c069b779a29c99b558ebd1cf3e8e3563c'
 review_loop_iteration: 0
@@ -218,6 +218,36 @@ Rejected:
 - Public-feed consumer proof removed (`edge-case-hunter`) — `low`: `check-archives` proves the analyzer loads from the final bytes, and Builds verifies that the public body equals them.
 - Partial-publication guidance removed (`edge-case-hunter`) — `low`: the Builds publisher owns push and recovery, checklist `:187` keeps the preservation rules, and a new recovery procedure would be needed.
 - Legacy `TIMING` change blocks re-verifying historical packets (`edge-case-hunter`) — rejected: the spec requires `TIMING` to point at `docs/release/`.
+
+### Pass 4 code review (2026-11-28)
+
+Scope: code-only, story commits `0d470f0c` (labelled "fix: story 5.14"), `a087aa5c`, `6f93b41b` and `d8f36fe9` against `d51aa81c`. Excluded: the README hunks from `6738d4a4` and `20d7a4e2`, all of `8b81ee03`, and `_bmad-output/`, `references/`, `.github/` and `tools/proprietary-surfaces/` (33 files, 4,808 diff lines). Four layers returned. Locations are at HEAD `d8f36fe9`.
+
+- [x] [Review][Decision] Say where the central release evidence is kept — the procedure writes `ci-receipt.json`, `acceptance.json`, `final-checks/`, `verified.json` and `published.json` into a temporary `EVIDENCE_DIR` outside the checkout (`README.md:101`). Neither the README nor the checklist says where they are retained after publication. The replaced legacy step did say where to record them, so the only proof that the signed public bytes match the accepted final archives can be lost. Options: (1) attach the sanitized evidence to the `v$VERSION` GitHub release; (2) commit it under a new `docs/release/evidence/<version>/`; (3) keep it under `_bmad-output/implementation-artifacts/evidence/`, as the legacy route did. Resolved 2026-11-28: option 2. Immutable releases are enabled on the repository (`gh api repos/Hexalith/Hexalith.McpCli/immutable-releases` returns `{"enabled":true}`), so option 1 cannot hold `published.json`, and option 3 reverses the move of release records out of `_bmad-output/`.
+- [ ] [Review][Patch] Add README step 6 and a matching checklist line. After `verify-published` passes, copy the files the receipts bind into `docs/release/evidence/v$VERSION/` and commit them as `docs(release): record v<VERSION> release evidence`. The files are `ci-prepared.json`, `ci-receipt.json`, `acceptance.json`, `final-checks/{validation,consumer,final-prepared}.json`, `final-checks/smoke/smoke.json`, the consumer `build.log` and `consumer-check.command.json`, `release-manifest.json`, `verified.json`, `hexalith-package-publication.v1.json` and `published.json`. Add `docs/release/evidence/** -text` to `.gitattributes`. Add a test that the documented file list matches the hashes recorded in `verified.json` and `published.json`. Check once that the nightly selector picks no release for a `docs:` commit [`README.md:135`]
+- [ ] [Review][Patch] Call `require_clean_builds(root, source_sha)` in `check_archives` after `require_clean_source`. Add a test for each case: a gitlink mismatch, a dirty Builds tree and an assume-unchanged path. Each must refuse before `run_owned` runs and before the output directory is created. `README.md:111` requires Builds at the recorded pin for this step, but only `verify-candidate` checks it. Validator and consumer receipts produced with a drifted Builds checkout therefore pass if Builds is reset before `verify-candidate` [`scripts/verify-central-release.py:791`]
+- [ ] [Review][Patch] Refuse assume-unchanged and skip-worktree paths in the root checkout, as `require_clean_builds` already does for Builds. `source_changes` (`git status`/`git diff --cached`) hides those paths. The packed-README comparison and the accepted-existing timing hash both read working-tree bytes, so a flagged, modified `README.md` or timing file is bound into `verified.json` as clean source. Add one removal-sensitive test for each flag [`scripts/verify-central-release.py:752`]
+- [ ] [Review][Patch] Document the `superseded-by-fresh-measurement` timing status and its fields. `validate_timing_exception` and `verify_published` accept it, but the checklist schema shows only `accepted-existing-exception` [`docs/release/operator-setup-checklist.md:34`]
+- [ ] [Review][Patch] Add the historical label to `scripts/paired_release.py`. It is imported only by legacy scripts and tests, and its header is the only legacy one without the label [`scripts/paired_release.py:1`]
+- [ ] [Review][Patch] Delete the manual `LegacyBypassAndTimingGuardsTests`. Its three cases repeat the CI-run cases in `scripts/tests/test_legacy_release_guards.py` (2.0.1 pin, asymmetric bypass, docs timing file, `_bmad-output` refusal), so the two copies will drift [`tools/manual-release-tests/test_paired_acceptance_source.py:169`]
+
+Rejected:
+
+- Smoke `preparation_sha256` and consumer `compiler_sha256`/`command_sha256` checked for format only (`verification-gap`, `edge-case-hunter`, `blind-hunter`) — `low`: already decided in Pass 3 (EC3-6, EC3-7). Binding a separately supplied sidecar would add a path-layout obligation, and the operator reviews the underlying evidence.
+- `verify-published --readme` optional (`edge-case-hunter`, `blind-hunter`) — `false`: decided in Pass 2. The candidate's `final_packages` binding carries the strict `verify-candidate` README check through.
+- Acceptance does not bind check receipts, and `decided_at_utc` is not ordered after the checks (`blind-hunter`) — `low`: rejected in Pass 2. Every receipt binds `source_sha`, the version and the exact final digests, and `verified.json` hashes each receipt.
+- `release_run_id`/`artifact_digest` optional, CI receipt typed by hand, bot detection by name list (`blind-hunter`) — `low`: rejected in Pass 2. The checklist makes them optional, and GitHub authenticates the `hexalith-release` approval.
+- Fresh timing record with `interrupted: true` or `successfulSendCommand: false` accepted (`edge-case-hunter`) — `low`: the record would contradict its own `unassistedSuccess: true`, the approver reviews it, and Pass 2 rejected further fresh-record schema checks.
+- Stale `obj/` from another commit (`edge-case-hunter`) — `false`: as in Pass 2, the archives are built from `source_sha`, so a stale generated manifest can only cause a loud mismatch.
+- README or timing file changed during a run (`edge-case-hunter`) — `low`: needs a concurrent edit by the operator while the verifier runs, and the fix would add a second check.
+- Release-manifest parent directory may be a symlink (`edge-case-hunter`) — `false`: `read_strict_json` refuses a symlinked file, `packages/` and each package are refused as symlinks (`:298`), and the digests are bound to the `--packages-dir` archives wherever the directory lives.
+- Validator receipt has no `schema` and uses the `paired` phase (`blind-hunter`) — `low`: `check-archives` writes the receipt through the existing validator. It binds the source, version and final digests, and adding a schema would change the reused producer.
+- CI fixture `tool_version` loosely checked (`blind-hunter`) — `low`: CI fixture hashes serve only to stay distinct from the final archives. The final `tool_version` comes from `final-prepared.json`.
+- `RELEASE_DIR`/`--packages-dir` not required to be outside the checkout (`blind-hunter`) — `low`: untracked archives fail `require_clean_source`, and an ignored location changes no bound digest.
+- Legacy verifier cannot replay the genuine 2.0.1 packet (`blind-hunter`) — rejected: the spec requires `TIMING` to point at `docs/release/`, the README binding predates the baseline (`verify-paired-publication.py:180-183` at `d51aa81c`), and the unwired script fails closed.
+- `check-projects` undocumented (`blind-hunter`) — `low`: `verify-candidate` always runs the same check, so the procedure never needs the subcommand.
+- Accepted-existing timing file validated by four fields only (`blind-hunter`) — `low`: the acceptance binds the file's SHA-256, and clean source ties it to the commit (with the root-flag patch above).
+- No passing `check.py` record on the delivered tree (`acceptance-auditor`) — rejected: the fix edits the spec's Verification record. A run at `d8f36fe9` during this review was refused at the clean-checkout prerequisite because of another session's uncommitted `_bmad-output` edits (`spec-5-18…md`, `sprint-status.yaml`). Re-run it once the tree is clean.
 
 ## Verification
 
