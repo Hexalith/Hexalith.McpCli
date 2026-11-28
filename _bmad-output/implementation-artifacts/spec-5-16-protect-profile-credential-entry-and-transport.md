@@ -2,7 +2,7 @@
 title: 'Protect profile credential entry and transport'
 type: 'feature'
 created: '2026-11-25'
-status: 'done'
+status: 'in-progress'
 route: 'oneshot'
 review_loop_iteration: 0
 context: []
