@@ -2,7 +2,7 @@
 title: 'Bind paired release acceptance to the published candidates'
 type: 'feature'
 created: '2026-11-28'
-status: 'in-review'
+status: 'in-progress'
 route: 'dispatch'
 baseline_commit: 'd51aa81c069b779a29c99b558ebd1cf3e8e3563c'
 review_loop_iteration: 0
@@ -272,6 +272,42 @@ Three review layers checked the Pass 4 changes and identified pre-existing behav
 | VG5-1 | verification-gap | `scripts/tests/test_central_release.py:962-1009` | medium | patch | Removing either Git rule leaves the original test green while a real staging operation loses the log or changes its digest. Test both rules through staging. |
 | VG5-2 | verification-gap | `scripts/tests/test_central_release.py:1329` | medium | patch | Skipping the root index check for archive calls escaped the test suite. Exercise both root flags through archive preflight and assert there are no side effects. |
 | VG5-3 | verification-gap | `docs/release/operator-setup-checklist.md:46-52` | medium | patch | The reviewer reproduced the sample's hash mismatch in a clean autocrlf checkout. Cover the pinned example's Git attribute. |
+
+### Pass 6 code review (2026-11-28)
+
+Scope: Story 5.15's 35 code/doc files from `d51aa81c..HEAD` (`4514b24d`), excluding `_bmad-output/`, `.github/`, `references/`, `tools/proprietary-surfaces/`, and unrelated story files (4,979 diff lines). All four review layers returned (`blind-hunter`, `edge-case-hunter`, `verification-gap`, `acceptance-auditor`).
+
+- [ ] [Review][Patch] Secret-check `consumer/build.log` with `evidence_redaction.sanitized` before hashing it into `consumer.json` (`compiler_sha256`), and add a removal-sensitive refusal test [`scripts/verify-central-release.py:841`]
+- [ ] [Review][Patch] Validate all `candidate['timing_exception']` field values structurally in `verify_published` (rejecting `_bmad-output/` references, invalid `sha256`, out-of-range `elapsed_seconds`, and contradictory flags) and enforce exact allowed top-level key sets in `validate_validation_receipt`, `validate_smoke_receipt`, `validate_consumer_receipt`, and `verify_published` (`candidate`), with removal-sensitive tests [`scripts/verify-central-release.py:489`]
+- [ ] [Review][Patch] Apply ancestor-symlink traversal checks and `source_sha` committed-blob SHA-256 binding (`_git_tree_entry` + `git cat-file blob`) to `accepted-existing-exception` in `validate_timing_exception` when `source_sha` is provided, matching `superseded-by-fresh-measurement`, with tests [`scripts/verify-central-release.py:334`]
+- [ ] [Review][Patch] Recheck `require_clean_source` and `require_clean_builds` after `check_project_packaging` in `verify_candidate` (matching `check_archives`), and refuse `--output` inside `root` when `require_clean_git=True`, with removal-sensitive tests [`scripts/verify-central-release.py:881`]
+- [ ] [Review][Patch] Evaluate inner TFMs in `check_project_packaging` whenever `TargetFrameworks` is non-empty (`if frameworks else [outer]`) rather than gating on `IsCrossTargetingBuild`, aligning with `Hexalith.Builds` `release_build.py:146-150`, with a test [`scripts/verify-central-release.py:708`]
+- [ ] [Review][Patch] Refuse `check_archives` `--output` paths inside `--packages-dir` before `inspect_final_archives`/`output.mkdir`, with a test confirming `packages_dir` is not polluted [`scripts/verify-central-release.py:804`]
+- [ ] [Review][Patch] Match root `.nuspec` entries case-insensitively (`name.casefold().endswith('.nuspec')`) in `inspect_final_archives` for consistency with lines 174/233/1096, with a test [`scripts/verify-central-release.py:235`]
+- [ ] [Review][Patch] Assert exact `argv` and `output` kwargs for all three `run_owned` calls in `check_archives` tests, verify `final-prepared.json` against `product_packages.check_prepared`, and invoke the real CLI argument parsers of `smoke-paired-tool.py` and `smoke_bootstrap_consumer.py` [`scripts/tests/test_central_release.py:1648`]
+- [ ] [Review][Patch] Add removal-sensitive subtests for `_extract_timing_field` covering conflicting camelCase/snake_case values, `bool`/`int` mismatch (`True` vs `1`), matching dual spellings, and a missing required timing field [`scripts/tests/test_central_release.py:701`]
+- [ ] [Review][Patch] Add `check_project_packaging` subtests for non-manifest `HexalithVerifyPublishedPackage=true`, cross-targeting `HexalithVerifyPublishedPackage` drift, manifest `IsPackable=false`/`IsTestProject=true`/wrong `PackageId`, and a manifest project omitted from `.slnx` [`scripts/tests/test_central_release.py:1785`]
+- [ ] [Review][Patch] Add `require_clean_builds` subtests for an uninitialized empty `references/Hexalith.Builds` directory, a symlinked Builds checkout, and a commit lacking the `160000` gitlink [`scripts/tests/test_central_release.py:1460`]
+- [ ] [Review][Patch] Extend the `core.autocrlf=true` `.gitattributes` checkout test to commit, unlink, and re-checkout `README.md` and `docs/release/operator-setup-timing-exception.json` and assert unchanged LF SHA-256 digests [`scripts/tests/test_central_release.py:1401`]
+- [ ] [Review][Patch] Move the `accepted-staging-only` and `'refused'` assertions from the duplicated 80-line F14 comparator test in `tools/manual-release-tests/test_paired_acceptance_source.py` into CI-run `scripts/tests/test_legacy_release_guards.py` and delete the manual duplicate [`tools/manual-release-tests/test_paired_acceptance_source.py:85`]
+
+Rejected:
+
+- Unbounded decompressed ZIP reads, missing member-count cap, and unbounded JSON reads (`blind-hunter`) — `low`: maintainer-owned local release artifacts are unlikely to be crafted DEFLATE zip bombs in everyday use (cannot cause a false pass; `read_strict_json` size bound was also rejected in Pass 2), and fixing adds new streaming-budget, member-count, and JSON-size guards.
+- Crafted ZIP spoofs small `entry.file_size` while DEFLATE stream expands past `MAX_ARCHIVE_BYTES` (`edge-case-hunter`) — `low`: same as above; unlikely in everyday use on Builds artifacts, cannot cause a false pass, and adds new streaming-budget guards.
+- `.nuspec` XML DTD rejection, entry-size cap, and duplicate XML element cardinality checks (`blind-hunter`) — `low`: `dotnet pack` does not generate DTDs or duplicate `<metadata>`/`<id>`/`<version>`/`<repository>` elements, modern Expat mitigates entity amplification without expanding external entities, and fixing adds a custom `TreeBuilder` and multiple guards.
+- Duplicate `<metadata>`, `<id>`, `<version>`, or `<repository>` elements in `.nuspec` (`edge-case-hunter`) — `low`: same as above; unlikely in `dotnet pack` output and adds cardinality guards.
+- Sibling evidence hashes (`final-prepared.json`, `consumer/build.log`, `consumer-check.command.json`) not cross-verified in `verify_candidate` (`blind-hunter`) — `low`: already decided and rejected in Passes 2, 3 (`EC3-6`/`EC3-7`), and 4; binding sidecars adds path-layout obligations and `verify-candidate` already validates all generated receipts.
+- `smoke-paired-tool.py` `json-lf` does not check MCP stdout JSON-RPC frames (`blind-hunter`) — `false`: `CliOutput.cs:176` sets LF-only JSON for CLI output; `protocol_document` is intentionally invoked on `str` and `transcript.splitlines()` (`test_paired_smoke.py:32`) and enforcing LF-only on MCP SDK stdio framing would break existing tests and Windows stdio runs.
+- `README.md` steps 5–6 omit public-feed `smoke_bootstrap_consumer.py` and `scripts/scan-evidence-secrets.py` (`blind-hunter`) — `low`: public-feed consumer replay in Step 5 was already rejected in Pass 2 (`check-archives` + Builds signature/body verification cover it), and once `consumer/build.log` is secret-checked in `check_archives`, all 13 retained files pass `evidence_redaction` checks at generation/verification time.
+- Stale gitignored `obj/` build prerequisites not detected by `check_archives` (`blind-hunter`) — `false`: disproved (`validate-release-packages.py:125-144` cross-checks `ModuleAssemblyManifest.g.cs` and `project.assets.json` against `source_sha`'s clean `Hexalith.McpCli.csproj`, `tools/dependency-policy.json`, and the `.nupkg`; a stale mismatch fails loudly — already rejected in Passes 2 and 4).
+- Cross-targeting project sets `IsPackable=true` in outer build while inner TFMs set `false` (`edge-case-hunter`) — `false`: disproved (`references/Hexalith.Builds/Github/lib/release_build.py:155-160` intentionally evaluates `identities` over inner `values` only and `HexalithVerifyPublishedPackage` over `[outer, *values]`; `verify-central-release.py:714-723` matches Builds' exact logic).
+- Archive corrupts or swaps before `.nuspec` read in `inspect_final_archives` raising `zlib.error`/`EOFError` (`edge-case-hunter`) — `low`: narrow TOCTOU race microseconds after `payload_map_from_nupkg` already read the entire archive (concurrent edits during a single run were rejected as `low` in Pass 4), and adds exception wrapping/tests.
+- `readme_path` is a symlink or replaced between `inspect_final_archives` and `validate_central_acceptance` (`edge-case-hunter`) — `low`: `verify_candidate` already runs `inspect_final_archives:224` (which refuses symlinks) before `validate_central_acceptance`, and concurrent edits during a single run were rejected as `low` in Pass 4.
+- Python caller invokes `check_archives` with `release_manifest_path=None` (`edge-case-hunter`) — `low`: unreachable from CLI (`--release-manifest` is `required=True`) and violates the non-optional `Path` parameter annotation; adds a guard for a contract-violating direct call.
+- CI fixture `prepared.json` `tool_version` not matched to `version`/`source_sha` (`edge-case-hunter`) — `low`: already rejected in Pass 4; CI fixture hashes serve only to remain disjoint from final archives.
+- Oversized file passed to `read_strict_json` (`edge-case-hunter`) — `low`: already rejected in Pass 2; inputs are local receipts/inventories and adding a cap introduces a new guard/constant.
+- `smoke-paired-tool.py` `hexalith modules --output` leaves a symlink at `result.json` (`edge-case-hunter`) — `low`: `private` is a freshly created isolated directory and `hexalith --output` writes a regular file; adding a symlink guard and test is unnecessary complexity for everyday use.
 
 ## Verification
 
