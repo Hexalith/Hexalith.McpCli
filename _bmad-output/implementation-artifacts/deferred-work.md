@@ -1808,6 +1808,11 @@ failure found during verification adds one open entry, for a total of 53.
   evidence: `tests/Hexalith.McpCli.Manifest.Tests/ManifestBuildTests.cs:60` received extra text after valid JSON on one run during Story 5.15 verification. The fixture helper joins stdout and stderr at `tests/Hexalith.McpCli.Manifest.Tests/ManifestBuildTests.cs:329`. A fresh, serialized rerun passed all 435 tests.
   status: open.
 
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
+  summary: Assert that cancelled profile replacement preserves the original Windows ACL.
+  evidence: Story 5.15 review found a Story 5.16 regression gap. `tests/Hexalith.McpCli.Core.Tests/ProfileStoreTests.cs:88` verifies target bytes and Unix mode after cancellation. On Windows the test would miss moving the ACL restriction before the cancellation check in `src/Hexalith.McpCli.Core/Settings/ProfileFileTransaction.cs:34`.
+  status: open. Owner: Story 5.16.
+
 ## Deferred from: code review of spec-5-18-reject-non-ascii-public-tenant-input-before-normalization.md (2026-11-28)
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-18-reject-non-ascii-public-tenant-input-before-normalization.md`

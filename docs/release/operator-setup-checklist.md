@@ -43,7 +43,9 @@ The approver restores and builds the clean checkout (`dotnet restore Hexalith.Mc
 
 The optional `release_run_id` identifies the original run that built the `release` artifact. The optional `artifact_digest` is that artifact's GitHub digest in `sha256:<64-hex>` format. When included, the post-publish check matches both against the publication inventory. The optional `readme_sha256` binds the source README. Any bypass field or schema, bot actor, `_bmad-output/` timing reference, fixture hash substitution, or source or digest mismatch exits non-zero.
 
-To supersede the exception with a first-time operator's successful unassisted measurement, use the following `timing_exception` fields. Replace the sample path, hash and duration with the actual values. The verifier requires a regular JSON file in the verified source commit at a repository-relative path outside `_bmad-output/`, without symlinks. The measured duration must be an integer from 1 to 900 seconds.
+The accepted assisted timing record must be a regular file at its documented path, with no symlink components. Its checkout bytes and the Git blob at `source_sha` must both match the acceptance SHA-256.
+
+A first-time operator can complete an unassisted setup using a previously verified candidate. To supersede the exception for a subsequent candidate, commit the measurement JSON before building the candidate that will reference it. Record the actual path, hash and duration in that candidate's `timing_exception` fields. The verifier requires the regular JSON file in the candidate's source commit at a repository-relative path outside `_bmad-output/`, without symlinks. The measured duration must be an integer from 1 to 900 seconds.
 
 ```json
 {

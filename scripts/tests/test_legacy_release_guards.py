@@ -247,9 +247,11 @@ class LegacyReleaseGuardsTests(unittest.TestCase):
             with patch.object(COMPARATOR, 'check_prepared', return_value=prepared):
                 COMPARATOR.compare(root / 'packages', prepared_path, consumers, output, acceptance_source=accepted_source)
             receipt = json.loads(output.read_text(encoding='utf-8'))
+            self.assertEqual(receipt['status'], 'accepted-staging-only')
             self.assertNotIn('4.17', receipt['publication'])
             self.assertNotIn('4.18', receipt['publication'])
             self.assertIn('central release verification', receipt['publication'])
+            self.assertIn('refused', receipt['publication'])
 
 
 if __name__ == '__main__':

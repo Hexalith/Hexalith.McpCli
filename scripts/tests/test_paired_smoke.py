@@ -347,9 +347,12 @@ if args == ['mcp', '--transport', 'stdio']:
             continue
         method = req['method']
         if method == 'initialize':
-            res = {{'protocolVersion': '2025-06-18'}}
+            res = {{'protocolVersion': '2024-11-05' if mode == 'mcp-wrong-version' else '2025-06-18'}}
         elif method == 'tools/list':
-            res = {{'tools': [{{'name': n}} for n in ['list_modules', 'list_operations', 'describe_operation', 'send_command', 'run_query']]}}
+            names = ['list_modules', 'list_operations', 'describe_operation', 'send_command', 'run_query']
+            if mode == 'mcp-wrong-tools':
+                names[-1] = 'other_tool'
+            res = {{'tools': [{{'name': n}} for n in names]}}
         else:
             pname = req['params']['name']
             pargs = req['params']['arguments']
@@ -408,6 +411,19 @@ raise SystemExit(1)
         with patch.dict(os.environ, {'PATH': path_env}):
             with self.assertRaisesRegex(ValueError, 'already exists'):
                 self.smoke.smoke(staging, prepared_path, output)
+
+    @unittest.skipIf(os.name == 'nt', 'Fake tool executables use POSIX shebangs.')
+    def test_smoke_refuses_mcp_protocol_and_fixed_tool_list_mismatches(self):
+        for mode, message in (
+            ('mcp-wrong-version', 'MCP initialization version mismatch.'),
+            ('mcp-wrong-tools', 'MCP tool discovery differs from the fixed surface.'),
+        ):
+            staging, prepared_path, output, path_env = self._smoke_fixture(mode)
+            with self.subTest(mode=mode), patch.dict(os.environ, {'PATH': path_env}):
+                with self.assertRaises(ValueError) as refused:
+                    self.smoke.smoke(staging, prepared_path, output)
+                self.assertEqual(str(refused.exception), message)
+                self.assertFalse((output / 'smoke.json').exists())
 
     @unittest.skipIf(os.name == 'nt', 'Fake tool executables use POSIX shebangs.')
     def test_smoke_refuses_every_contract_violation_without_writing_receipt(self):

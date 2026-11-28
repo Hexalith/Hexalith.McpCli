@@ -54,6 +54,21 @@ ACCEPTANCE_REQUIRED_KEYS = {
     'ci_receipt_sha256', 'approved_by', 'decided_at_utc', 'timing_exception',
 }
 ACCEPTANCE_OPTIONAL_KEYS = {'readme_sha256', 'release_run_id', 'artifact_digest'}
+VALIDATION_RECEIPT_KEYS = {'phase', 'source_sha', 'version', 'packages'}
+SMOKE_RECEIPT_KEYS = {
+    'schema', 'status', 'os', 'source_sha', 'version', 'packages', 'preparation_sha256',
+    'checks', 'discovery',
+}
+CONSUMER_RECEIPT_KEYS = {
+    'schema', 'status', 'source_sha', 'version', 'packages', 'exit_code', 'warning_code',
+    'compiler_sha256', 'command_sha256',
+}
+CANDIDATE_REQUIRED_KEYS = {
+    'schema', 'status', 'non_publishing', 'source_sha', 'version', 'ci_fixture_packages',
+    'final_packages', 'signed_public_packages', 'receipts', 'approved_by', 'decided_at_utc',
+    'timing_exception', 'project_packaging',
+}
+CANDIDATE_OPTIONAL_KEYS = {'release_run_id', 'artifact_digest'}
 CANDIDATE_RECEIPT_HASH_KEYS = {
     'ci_prepared_sha256', 'ci_receipt_sha256', 'release_manifest_sha256', 'validation_sha256',
     'smoke_sha256', 'consumer_sha256', 'acceptance_sha256',
@@ -232,7 +247,7 @@ def inspect_final_archives(
         with zipfile.ZipFile(archive_path) as archive:
             if any(name.casefold() == '.signature.p7s' for name in archive.namelist()):
                 raise ValueError(f'Expected the original unsigned final archive for {filename}.')
-            nuspecs = [name for name in archive.namelist() if name.endswith('.nuspec') and '/' not in name]
+            nuspecs = [name for name in archive.namelist() if name.casefold().endswith('.nuspec') and '/' not in name]
             if len(nuspecs) != 1:
                 raise ValueError(f'{filename} must contain exactly one root .nuspec.')
             try:
@@ -324,21 +339,71 @@ def _git_tree_entry(root: Path, source_sha: str, reference: str) -> tuple[str, s
     return mode, kind, oid
 
 
-def validate_timing_exception(timing: object, root: Path = ROOT, *, source_sha: str | None = None) -> dict:
+def _validate_timing_claim(timing: object, label: str) -> dict:
     if not isinstance(timing, dict):
-        raise ValueError('Central acceptance timing_exception must be a JSON object.')
+        raise ValueError(f'{label} timing_exception must be a JSON object.')
     reference = timing.get('reference')
     if isinstance(reference, str) and reference.split('/', 1)[0].casefold() == '_bmad-output':
-        raise ValueError('Central acceptance timing_exception must not reference _bmad-output/.')
+        raise ValueError(f'{label} timing_exception must not reference _bmad-output/.')
+    if set(timing) != TIMING_KEYS:
+        raise ValueError(f'{label} timing_exception must declare exact keys {sorted(TIMING_KEYS)}.')
+
     status = timing.get('status')
+    elapsed = timing['elapsed_seconds']
+    first = timing['first_time_operator']
+    unassisted = timing['unassisted_success']
     if status == 'accepted-existing-exception':
-        if set(timing) != TIMING_KEYS:
+        if reference != TIMING_PATH.as_posix() or type(elapsed) is not int or elapsed != 685 or (
+            first is not False or unassisted is not False
+        ):
             raise ValueError(
-                'Central acceptance timing_exception must match docs/release/operator-setup-timing-exception.json.'
+                f'{label} timing_exception must match {TIMING_PATH.as_posix()} and its 685-second assisted record.'
             )
-        timing_file = Path(root) / TIMING_PATH
-        timing_doc, timing_sha = read_strict_json(timing_file, 'timing exception record')
-        attempts = timing_doc.get('attempts')
+    elif status == 'superseded-by-fresh-measurement':
+        if not safe_archive_path(reference):
+            raise ValueError('Fresh timing_exception reference must be a safe tracked path outside _bmad-output/.')
+        if type(elapsed) is not int or not 1 <= elapsed <= 900 or first is not True or unassisted is not True:
+            raise ValueError('Fresh timing_exception must record a first-time unassisted run within 900 seconds.')
+    else:
+        raise ValueError(f'{label} has unsupported timing_exception status {status!r}.')
+    validate_sha64(timing['sha256'], 'timing_exception.sha256')
+    return timing
+
+
+def validate_timing_exception(timing: object, root: Path = ROOT, *, source_sha: str | None = None) -> dict:
+    claim = _validate_timing_claim(timing, 'Central acceptance')
+    reference = claim['reference']
+    expected_sha = claim['sha256']
+    is_fresh = claim['status'] == 'superseded-by-fresh-measurement'
+    label = 'Fresh timing_exception' if is_fresh else 'Accepted timing_exception'
+
+    root_path = Path(root)
+    current = root_path
+    for part in Path(reference).parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError(f'{label} reference must not traverse symlinks.')
+    root_resolved = root_path.resolve()
+    ref_path = current.resolve()
+    if not ref_path.is_relative_to(root_resolved) or not ref_path.is_file():
+        raise ValueError(f'{label} reference file is missing or outside repository root.')
+    if ref_path.relative_to(root_resolved).parts[0].casefold() == '_bmad-output':
+        raise ValueError(f'{label} reference must not resolve inside _bmad-output/.')
+    ref_doc, ref_sha = read_strict_json(ref_path, 'fresh timing exception record' if is_fresh else 'timing exception record')
+    if ref_sha != expected_sha:
+        raise ValueError(f'{label} sha256 does not match the referenced file.')
+    if source_sha is not None:
+        entry = _git_tree_entry(root_path, source_sha, reference)
+        if entry is None or entry[0] not in ('100644', '100755') or entry[1] != 'blob':
+            raise ValueError(f'{label} must reference a regular file in the verified Git commit.')
+        blob = subprocess.run(
+            ['git', 'cat-file', 'blob', entry[2]], cwd=root_path, check=True, capture_output=True, timeout=30,
+        ).stdout
+        if hashlib.sha256(blob).hexdigest() != expected_sha:
+            raise ValueError(f'{label} sha256 does not match the blob in the verified Git commit.')
+
+    if not is_fresh:
+        attempts = ref_doc.get('attempts')
         if not isinstance(attempts, list) or not attempts or not isinstance(attempts[0], dict):
             raise ValueError('Tracked timing exception file is missing attempts[0].')
         first = attempts[0]
@@ -346,66 +411,24 @@ def validate_timing_exception(timing: object, root: Path = ROOT, *, source_sha: 
                 or first.get('firstTimeOperator') is not False
                 or first.get('unassistedSuccess') is not False or not first.get('assistance')):
             raise ValueError('Tracked timing exception file does not preserve the accepted 685 s assisted record.')
-        if (timing['reference'] != TIMING_PATH.as_posix()
-                or timing['sha256'] != timing_sha
-                or type(timing['elapsed_seconds']) is not int or timing['elapsed_seconds'] != 685
-                or timing['first_time_operator'] is not False
-                or timing['unassisted_success'] is not False):
-            raise ValueError(
-                'Central acceptance timing_exception must match docs/release/operator-setup-timing-exception.json.'
-            )
-        return dict(timing)
-    if status == 'superseded-by-fresh-measurement':
-        if set(timing) != TIMING_KEYS:
-            raise ValueError(f'Fresh timing_exception must declare exact keys {sorted(TIMING_KEYS)}.')
-        if not safe_archive_path(reference):
-            raise ValueError('Fresh timing_exception reference must be a safe tracked path outside _bmad-output/.')
-        expected_sha = validate_sha64(timing.get('sha256'), 'timing_exception.sha256')
-        root_path = Path(root)
-        current = root_path
-        for part in Path(reference).parts:
-            current = current / part
-            if current.is_symlink():
-                raise ValueError('Fresh timing_exception reference must not traverse symlinks.')
-        root_resolved = root_path.resolve()
-        ref_path = current.resolve()
-        if not ref_path.is_relative_to(root_resolved) or not ref_path.is_file():
-            raise ValueError('Fresh timing_exception reference file is missing or outside repository root.')
-        if ref_path.relative_to(root_resolved).parts[0].casefold() == '_bmad-output':
-            raise ValueError('Fresh timing_exception reference must not resolve inside _bmad-output/.')
-        ref_doc, ref_sha = read_strict_json(ref_path, 'fresh timing exception record')
-        if ref_sha != expected_sha:
-            raise ValueError('Fresh timing_exception sha256 does not match the referenced file.')
-        if source_sha is not None:
-            entry = _git_tree_entry(root_path, source_sha, reference)
-            if entry is None or entry[0] not in ('100644', '100755') or entry[1] != 'blob':
-                raise ValueError('Fresh timing_exception must reference a regular file in the verified Git commit.')
-            blob = subprocess.run(
-                ['git', 'cat-file', 'blob', entry[2]], cwd=root_path, check=True, capture_output=True, timeout=30,
-            ).stdout
-            if hashlib.sha256(blob).hexdigest() != expected_sha:
-                raise ValueError('Fresh timing_exception sha256 does not match the blob in the verified Git commit.')
-        elapsed = timing.get('elapsed_seconds')
-        if (type(elapsed) is not int or not 1 <= elapsed <= 900
-                or timing.get('first_time_operator') is not True
-                or timing.get('unassisted_success') is not True):
-            raise ValueError('Fresh timing_exception must record a first-time unassisted run within 900 seconds.')
-        if 'elapsedSeconds' in ref_doc or 'elapsed_seconds' in ref_doc:
-            record = ref_doc
-        elif isinstance(ref_doc.get('attempts'), list) and ref_doc['attempts'] and isinstance(ref_doc['attempts'][-1], dict):
-            record = ref_doc['attempts'][-1]
-        else:
-            raise ValueError('Fresh timing_exception reference file is missing timing measurement fields.')
-        if record.get('assistance', []) != []:
-            raise ValueError('Fresh timing_exception records assistance for the claimed unassisted measurement.')
-        rec_elapsed = _extract_timing_field(record, 'elapsedSeconds', 'elapsed_seconds', 'fresh timing exception record')
-        rec_first = _extract_timing_field(record, 'firstTimeOperator', 'first_time_operator', 'fresh timing exception record')
-        rec_unassisted = _extract_timing_field(record, 'unassistedSuccess', 'unassisted_success', 'fresh timing exception record')
-        if (type(rec_elapsed) is not int or rec_elapsed != elapsed
-                or rec_first is not True or rec_unassisted is not True):
-            raise ValueError('Fresh timing_exception reference file fields do not match the claimed measurement.')
-        return dict(timing)
-    raise ValueError(f'Central acceptance has unsupported timing_exception status {status!r}.')
+        return dict(claim)
+
+    attempts = ref_doc.get('attempts')
+    if 'elapsedSeconds' in ref_doc or 'elapsed_seconds' in ref_doc:
+        record = ref_doc
+    elif isinstance(attempts, list) and attempts and isinstance(attempts[-1], dict):
+        record = attempts[-1]
+    else:
+        raise ValueError('Fresh timing_exception reference file is missing timing measurement fields.')
+    if record.get('assistance', []) != []:
+        raise ValueError('Fresh timing_exception records assistance for the claimed unassisted measurement.')
+    rec_elapsed = _extract_timing_field(record, 'elapsedSeconds', 'elapsed_seconds', 'fresh timing exception record')
+    rec_first = _extract_timing_field(record, 'firstTimeOperator', 'first_time_operator', 'fresh timing exception record')
+    rec_unassisted = _extract_timing_field(record, 'unassistedSuccess', 'unassisted_success', 'fresh timing exception record')
+    if (type(rec_elapsed) is not int or rec_elapsed != claim['elapsed_seconds']
+            or rec_first is not True or rec_unassisted is not True):
+        raise ValueError('Fresh timing_exception reference file fields do not match the claimed measurement.')
+    return dict(claim)
 
 
 def validate_ci_fixture_package_map(package_map: object, version: str, label: str) -> dict[str, str]:
@@ -486,10 +509,20 @@ def _check_package_map(actual: dict[str, str], claimed: object, label: str) -> N
             )
 
 
+def _require_receipt_keys(doc: dict, required: set[str], label: str, *, optional: set[str] | None = None) -> None:
+    missing = required - doc.keys()
+    extra = doc.keys() - required - (optional or set())
+    if missing:
+        raise ValueError(f'{label} is missing required fields {sorted(missing)}.')
+    if extra:
+        raise ValueError(f'{label} has unexpected fields {sorted(extra)}.')
+
+
 def validate_validation_receipt(
     path: Path, source_sha: str, version: str, final_packages: dict[str, str]
 ) -> tuple[dict, str]:
     doc, doc_sha = read_strict_json(path, 'validator receipt')
+    _require_receipt_keys(doc, VALIDATION_RECEIPT_KEYS, 'Validator receipt')
     if doc.get('phase') != 'paired':
         raise ValueError('Validator receipt must record phase=paired.')
     if doc.get('source_sha') != source_sha:
@@ -506,6 +539,7 @@ def validate_smoke_receipt(
     path: Path, source_sha: str, version: str, final_packages: dict[str, str]
 ) -> tuple[dict, str]:
     doc, doc_sha = read_strict_json(path, 'tool smoke receipt')
+    _require_receipt_keys(doc, SMOKE_RECEIPT_KEYS, 'Tool smoke receipt')
     if doc.get('schema') != 'mcpcli-paired-smoke/v1' or doc.get('status') != 'passed':
         raise ValueError('Tool smoke receipt must be a passing mcpcli-paired-smoke/v1 document.')
     if doc.get('os') not in REQUIRED_PLATFORMS:
@@ -538,6 +572,7 @@ def validate_consumer_receipt(
     path: Path, source_sha: str, version: str, final_packages: dict[str, str]
 ) -> tuple[dict, str]:
     doc, doc_sha = read_strict_json(path, 'consumer smoke receipt')
+    _require_receipt_keys(doc, CONSUMER_RECEIPT_KEYS, 'Consumer smoke receipt')
     if doc.get('schema') != 'mcpcli-central-consumer/v1' or doc.get('status') != 'passed':
         raise ValueError('Consumer smoke receipt must be a passing mcpcli-central-consumer/v1 document.')
     if doc.get('source_sha') != source_sha:
@@ -682,15 +717,23 @@ def check_project_packaging(root: Path = ROOT, solution: str = 'Hexalith.McpCli.
     if [item['id'] for item in manifest] != list(PAIR):
         raise ValueError(f'Manifest {MANIFEST_PATH} must declare exact pair {list(PAIR)}.')
     manifest_by_path = {Path(item['project']).as_posix(): item['id'] for item in manifest}
-    slnx = ElementTree.parse(root / solution).getroot()
-    project_paths = [
-        Path(node.attrib['Path'].replace('\\', '/')).as_posix()
-        for node in slnx.findall('.//Project')
-        if 'Path' in node.attrib
-    ]
+    solution_path = root / solution
+    slnx = ElementTree.parse(solution_path).getroot()
+    resolved_root = root.resolve()
+    project_paths: set[Path] = set()
+    for node in slnx.findall('.//Project[@Path]'):
+        project_ref = node.attrib['Path'].replace('\\', '/')
+        project = (solution_path.parent / project_ref).resolve()
+        if not project.is_relative_to(resolved_root):
+            raise ValueError(f'Solution {solution} project is outside repository root: {project_ref!r}.')
+        relative = project.relative_to(resolved_root)
+        if relative in project_paths:
+            raise ValueError(f'Solution {solution} lists duplicate project {relative.as_posix()!r}.')
+        project_paths.add(relative)
     if not project_paths:
         raise ValueError(f'No projects found in solution {solution}.')
-    missing_from_solution = sorted(set(manifest_by_path) - set(project_paths))
+    relative_paths = {project.as_posix() for project in project_paths}
+    missing_from_solution = sorted(set(manifest_by_path) - relative_paths)
     if missing_from_solution:
         raise ValueError(f'Manifest projects missing from {solution}: {missing_from_solution}.')
 
@@ -699,7 +742,7 @@ def check_project_packaging(root: Path = ROOT, solution: str = 'Hexalith.McpCli.
         'IsPackable,PackageId,HexalithVerifyPublishedPackage,IsTestProject,'
         'TargetFramework,TargetFrameworks,IsCrossTargetingBuild'
     )
-    for rel_path in sorted(project_paths):
+    for rel_path in sorted(relative_paths):
         outer = _evaluate_msbuild_properties(root, rel_path, props)
         is_cross = _parse_msbuild_bool(outer, 'IsCrossTargetingBuild', rel_path)
         frameworks = [fw.strip() for fw in outer.get('TargetFrameworks', '').split(';') if fw.strip()]
@@ -707,7 +750,7 @@ def check_project_packaging(root: Path = ROOT, solution: str = 'Hexalith.McpCli.
             raise ValueError(f'{rel_path}: cross-targeting project is missing TargetFrameworks.')
         inner_values = (
             [_evaluate_msbuild_properties(root, rel_path, props, framework=fw) for fw in frameworks]
-            if is_cross else [outer]
+            if frameworks else [outer]
         )
         identities = set()
         verify_policies = set()
@@ -785,6 +828,18 @@ def require_clean_builds(root: Path, source_sha: str) -> None:
     _require_visible_index(checkout, f'{reference} checkout')
 
 
+def _require_output_outside_packages(
+    output: Path, packages_dir: Path, release_manifest_path: Path | None = None,
+) -> None:
+    resolved_output = output.resolve()
+    if resolved_output.is_relative_to(Path(packages_dir).resolve()):
+        raise ValueError(f'Release evidence output must be outside packages directory: {output}')
+    if release_manifest_path is not None:
+        manifest_packages = Path(release_manifest_path).parent / 'packages'
+        if resolved_output.is_relative_to(manifest_packages.resolve()):
+            raise ValueError(f'Release evidence output must be outside release-manifest packages directory: {output}')
+
+
 def check_archives(
     *,
     packages_dir: Path,
@@ -803,6 +858,7 @@ def check_archives(
         raise ValueError(f'Archive check output already exists: {output}')
     if output.resolve().is_relative_to(root.resolve()):
         raise ValueError(f'Archive check output must be outside repository root: {output}')
+    _require_output_outside_packages(output, packages_dir, release_manifest_path)
     missing_prereqs = [rel.as_posix() for rel in BUILD_PREREQUISITE_PATHS if not (root / rel).is_file()]
     if missing_prereqs:
         raise ValueError(
@@ -821,14 +877,16 @@ def check_archives(
         'tool_version': f'{version}+{source_sha}', 'packages': final_packages,
     })
     scripts = root / 'scripts'
+    validation_path = output / 'validation.json'
+    smoke_output = output / 'smoke'
     run_owned(
         [sys.executable, scripts / 'validate-release-packages.py', packages_dir, version, 'paired',
-         '--source-sha', source_sha, '--output', output / 'validation.json'],
+         '--source-sha', source_sha, '--output', validation_path],
         cwd=root, output=output / 'validate', timeout=300,
     )
     run_owned(
         [sys.executable, scripts / 'smoke-paired-tool.py', '--staging', packages_dir,
-         '--prepared', prepared, '--output', output / 'smoke'],
+         '--prepared', prepared, '--output', smoke_output],
         cwd=root, output=output / 'tool-check', timeout=900,
     )
     run_owned(
@@ -838,10 +896,16 @@ def check_archives(
     require_clean_source(root, source_sha)
     require_clean_builds(root, source_sha)
     _check_package_map(final_packages, packages(packages_dir, version, max_archive_bytes=MAX_ARCHIVE_BYTES), 'archive checks')
+    validate_validation_receipt(validation_path, source_sha, version, final_packages)
+    validate_smoke_receipt(smoke_output / 'smoke.json', source_sha, version, final_packages)
     consumer_log = output / 'consumer/build.log'
     if consumer_log.is_symlink() or not consumer_log.is_file():
         raise ValueError(f'Consumer smoke build log is missing: {consumer_log}')
-    if 'MCPCLI001' not in consumer_log.read_text(encoding='utf-8', errors='replace'):
+    compiler_bytes = consumer_log.read_bytes()
+    compiler_text = compiler_bytes.decode('utf-8', errors='replace')
+    if sanitized(compiler_text) != compiler_text:
+        raise ValueError('Consumer smoke build log contains a credential or private key.')
+    if 'MCPCLI001' not in compiler_text:
         raise ValueError('Consumer smoke build log does not contain MCPCLI001.')
     consumer_cmd = output / 'consumer-check.command.json'
     cmd_doc, consumer_cmd_sha = read_strict_json(consumer_cmd, 'consumer command receipt')
@@ -850,7 +914,7 @@ def check_archives(
     write_new(output / 'consumer.json', {
         'schema': 'mcpcli-central-consumer/v1', 'status': 'passed', 'source_sha': source_sha,
         'version': version, 'packages': final_packages, 'exit_code': 0, 'warning_code': 'MCPCLI001',
-        'compiler_sha256': digest(consumer_log), 'command_sha256': consumer_cmd_sha,
+        'compiler_sha256': hashlib.sha256(compiler_bytes).hexdigest(), 'command_sha256': consumer_cmd_sha,
     })
 
 
@@ -881,13 +945,21 @@ def verify_candidate(
     output = Path(output)
     if output.exists() or output.is_symlink():
         raise ValueError(f'Verification receipt already exists and will not be overwritten: {output}')
+    _require_output_outside_packages(output, packages_dir, release_manifest_path)
 
     if require_clean_git:
+        if output.resolve().is_relative_to(Path(root).resolve()):
+            raise ValueError(f'Candidate verification output must be outside repository root: {output}')
         require_clean_source(root, source_sha)
         if check_projects:
             require_clean_builds(root, source_sha)
 
-    packaging = check_project_packaging(root=root) if check_projects else None
+    packaging = None
+    if check_projects:
+        packaging = check_project_packaging(root=root)
+        if require_clean_git:
+            require_clean_source(root, source_sha)
+            require_clean_builds(root, source_sha)
 
     final_packages, manifest_summary = inspect_final_archives(
         packages_dir, version, source_sha,
@@ -989,10 +1061,13 @@ def verify_published(
     output = Path(output)
     if output.exists() or output.is_symlink():
         raise ValueError(f'Publication verification receipt already exists: {output}')
+    _require_output_outside_packages(output, packages_dir)
 
     final_packages, _ = inspect_final_archives(packages_dir, version, source_sha, readme_path=readme_path)
 
     candidate, candidate_sha = read_strict_json(candidate_receipt_path, 'candidate verification receipt')
+    _require_receipt_keys(candidate, CANDIDATE_REQUIRED_KEYS, 'Candidate verification receipt',
+                          optional=CANDIDATE_OPTIONAL_KEYS)
     if candidate.get('schema') != 'mcpcli-central-release-verification/v1' or candidate.get('status') != 'passed':
         raise ValueError('Candidate verification receipt must be a passing mcpcli-central-release-verification/v1.')
     if candidate.get('non_publishing') is not True:
@@ -1015,10 +1090,7 @@ def verify_published(
         validate_sha64(sha, f'Candidate verification receipt {name}')
     validate_human_actor(candidate.get('approved_by'))
     parse_utc_timestamp(candidate.get('decided_at_utc'), 'candidate receipt decided_at_utc')
-    timing = candidate.get('timing_exception')
-    if (not isinstance(timing, dict) or set(timing) != TIMING_KEYS
-            or timing.get('status') not in ('accepted-existing-exception', 'superseded-by-fresh-measurement')):
-        raise ValueError('Candidate verification receipt requires a recognized timing_exception decision.')
+    _validate_timing_claim(candidate['timing_exception'], 'Candidate verification receipt')
     validate_candidate_project_packaging(candidate.get('project_packaging'))
 
     raw_ci_fixtures = candidate.get('ci_fixture_packages')
