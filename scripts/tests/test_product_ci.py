@@ -583,18 +583,27 @@ class ProductPlatformTests(unittest.TestCase):
     def test_effective_properties_reject_unportable_or_mismatched_packages(self):
         validator = importlib.import_module('validate-release-packages')
         tool = {'id': 'Hexalith.McpCli', 'project': 'src/Hexalith.McpCli/Hexalith.McpCli.csproj'}
-        valid = {'TargetFramework': 'net11.0', 'TargetFrameworks': '', 'PackAsTool': 'true', 'ToolCommandName': 'hexalith',
+        abstractions = {'id': 'Hexalith.McpCli.Abstractions', 'project': 'src/Hexalith.McpCli.Abstractions/Hexalith.McpCli.Abstractions.csproj'}
+        valid = {'TargetFramework': 'net11.0', 'TargetFrameworks': '', 'IsPackable': 'true', 'HexalithVerifyPublishedPackage': 'true',
+                 'PackAsTool': 'true', 'ToolCommandName': 'hexalith',
                  'UseAppHost': 'false', 'PublishTrimmed': '', 'PublishAot': '', 'PublishReadyToRun': '', 'SelfContained': '',
                  'RuntimeIdentifier': '', 'RuntimeIdentifiers': '', 'CreateRidSpecificToolPackages': '', 'PackageId': 'Hexalith.McpCli', 'Version': '1.0.0'}
-        def evaluate(changes):
-            result = subprocess.CompletedProcess([], 0, stdout=json.dumps({'Properties': {**valid, **changes}}))
-            with patch.object(validator.subprocess, 'run', return_value=result): validator.validate_effective_properties([tool], '1.0.0')
+        def evaluate(changes, pkg=tool):
+            props = {**valid, 'PackageId': pkg['id'], **changes}
+            result = subprocess.CompletedProcess([], 0, stdout=json.dumps({'Properties': props}))
+            with patch.object(validator.subprocess, 'run', return_value=result): validator.validate_effective_properties([pkg], '1.0.0')
         evaluate({})
+        evaluate({}, pkg=abstractions)
         for changes in ({'TargetFramework': 'net9.0'}, {'TargetFramework': 'net10.0'}, {'TargetFrameworks': 'net11.0;net9.0'},
+                        {'IsPackable': 'false'}, {'IsPackable': ''},
+                        {'HexalithVerifyPublishedPackage': 'false'}, {'HexalithVerifyPublishedPackage': ''},
                         {'PackageId': 'Other'}, {'Version': '9.9.9'}, {'PackAsTool': 'false'}, {'ToolCommandName': 'other'},
                         *({name: 'true'} for name in ('UseAppHost', 'PublishTrimmed', 'PublishAot', 'PublishReadyToRun', 'SelfContained', 'CreateRidSpecificToolPackages')),
                         {'RuntimeIdentifier': 'linux-x64'}, {'RuntimeIdentifiers': 'linux-x64'}):
-            with self.subTest(changes=changes), self.assertRaises(ValueError): evaluate(changes)
+            with self.subTest(pkg='tool', changes=changes), self.assertRaises(ValueError): evaluate(changes)
+        for changes in ({'IsPackable': 'false'}, {'IsPackable': ''},
+                        {'HexalithVerifyPublishedPackage': 'false'}, {'HexalithVerifyPublishedPackage': ''}):
+            with self.subTest(pkg='abstractions', changes=changes), self.assertRaises(ValueError): evaluate(changes, pkg=abstractions)
 
 
 if __name__ == '__main__': unittest.main()

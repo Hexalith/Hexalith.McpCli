@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify an already-public, fixed historical bootstrap release without publication."""
+"""Historical bootstrap recovery script (unwired legacy workflow; superseded by central Hexalith.Builds release)."""
 
 import argparse
 import hashlib

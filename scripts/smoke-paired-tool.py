@@ -98,7 +98,7 @@ def smoke(staging, prepared_path, output):
     result = execute('mcp-invalid-home', [tool, 'mcp', '--transport', 'stdio'], 2, {**env, 'MCPCLI_HOME': 'relative-secret-home'})
     require(not result.stdout and checked_json(result.stderr) == expected_error, 'MCP startup error polluted the protocol channel.')
     record_check('errors')
-    config_smoke(tool, execute, private / 'home/.eventstore/mcpcli.json')
+    config_smoke(tool, execute, private / 'home/.eventstore/mcpcli.json', checked_json=checked_json)
     record_check('config')
     mcp_smoke(tool, env, private, output, captures, modules)
     record_check('mcp-protocol')
@@ -129,7 +129,7 @@ def execute_command(output, private, env, name, argv, expected=0):
     return completed
 
 
-def config_smoke(tool, execute, profile_path):
+def config_smoke(tool, execute, profile_path, checked_json=json_document):
     profile = {'url': 'http://127.0.0.1:1', 'token': 'staged-private-token'}
     empty = {'version': 1, 'profiles': {}}
     saved = {'version': 1, 'profiles': {'staged': profile}}
@@ -150,7 +150,7 @@ def config_smoke(tool, execute, profile_path):
         result = execute(name, [tool, 'config', *args])
         require(not result.stderr and profile['token'].encode() not in result.stdout,
                 'Config output exposed a token or wrote diagnostics.')
-        require(json_document(result.stdout) == document, f'{name} output document differs from the command contract.')
+        require(checked_json(result.stdout) == document, f'{name} output document differs from the command contract.')
         require(json.loads(profile_path.read_text()) == state, f'{name} did not persist the expected isolated profile state.')
 
 

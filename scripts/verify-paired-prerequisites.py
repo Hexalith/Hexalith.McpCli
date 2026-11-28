@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Recheck committed FR-22 integration, containing baseline and synchronized entry points."""
+"""Historical paired prerequisites verifier (unwired legacy workflow; superseded by central Hexalith.Builds release)."""
 
 import argparse
 import json

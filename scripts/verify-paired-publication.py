@@ -175,15 +175,21 @@ def retain_operator(paths, output):
 
 
 def operator_acceptance(path, prepared, accepted_path, origin, actor):
-    decision = read_json(path)
+    decision = read_json(path, object_pairs_hook=unique_operator_keys)
     require_sanitized_operator(decision)
     accepted = read_json(accepted_path)
     bindings = {key: prepared[key] for key in ('source_sha', 'version', 'packages')}
     bindings.update(staging_run_id=origin['staging_run_id'], preparation_sha256=accepted['preparation_sha256'],
                     acceptance_sha256=digest(accepted_path), readme_sha256=digest(ROOT / 'README.md'))
     if decision.get('schema') == 'mcpcli-paired-automated-acceptance/v1':
+        dec_version, dec_sha = decision.get('version'), decision.get('source_sha')
+        if not isinstance(dec_version, str) or not isinstance(dec_sha, str):
+            raise ValueError(
+                'Automated human-validation bypass is restricted to historical release 2.0.1 '
+                '(aa2845edbea23444a1d362060b8d0f5dc05a132e) and is forbidden for future candidates.'
+            )
         candidate_key = (prepared['version'], prepared['source_sha'])
-        decision_key = (decision.get('version'), decision.get('source_sha'))
+        decision_key = (dec_version, dec_sha)
         if candidate_key not in HISTORICAL_BYPASS_ALLOWLIST or decision_key not in HISTORICAL_BYPASS_ALLOWLIST:
             raise ValueError(
                 'Automated human-validation bypass is restricted to historical release 2.0.1 '
@@ -210,8 +216,13 @@ def operator_acceptance(path, prepared, accepted_path, origin, actor):
     if not isinstance(attempts, list) or not attempts or not isinstance(attempts[0], dict):
         raise ValueError('The accepted assisted 685-second timing exception must remain explicit.')
     historical = attempts[0]
-    if (timing != {'reference': TIMING, 'sha256': digest(ROOT / TIMING), 'elapsed_seconds': 685,
-                   'first_time_operator': False, 'unassisted_success': False, 'decision': 'accepted-existing-exception'}
+    if (not isinstance(timing, dict)
+            or timing != {'reference': TIMING, 'sha256': digest(ROOT / TIMING), 'elapsed_seconds': 685,
+                          'first_time_operator': False, 'unassisted_success': False, 'decision': 'accepted-existing-exception'}
+            or type(timing.get('elapsed_seconds')) is not int
+            or timing.get('first_time_operator') is not False
+            or timing.get('unassisted_success') is not False
+            or type(historical.get('elapsedSeconds')) is not int
             or historical.get('elapsedSeconds') != 685 or historical.get('firstTimeOperator') is not False
             or historical.get('unassistedSuccess') is not False or not historical.get('assistance')):
         raise ValueError('The accepted assisted 685-second timing exception must remain explicit.')

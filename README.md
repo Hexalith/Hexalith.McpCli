@@ -79,8 +79,8 @@ imports, proves against committed workspace facts that the import never
 evaluates. Present imports and property alternatives are never skipped. Partial
 roots retain other observations and do not establish stale allowances. The
 report names new surfaces and stale allowances; baseline changes require a
-versioned, hash-chained amendment. Successful census execution is required for
-paired-release staging and publication.
+versioned, hash-chained amendment. Successful census execution is required in CI
+before central release and publication.
 
 The authoritative [migration plan 1.3.0](https://github.com/Hexalith/Hexalith.AI.Tools/blob/01e64857ab73bde74be137c675a8376c4da8cbee/hexalith-mcpcli-migration-instructions.md) indexes all eight inventory histories. Story 5.11 delivered the approved Admin 1.0.3 and technical-tools 1.0.4 inventories and integrated the plan into the pinned AI.Tools revision. Its [integration receipt](https://github.com/Hexalith/Hexalith.McpCli/blob/efc7f815937bbe116d410b59ecf15b4b4fb951cc/_bmad-output/implementation-artifacts/evidence/story-5-11/integration.json) records the approval and delivery. Story 5.10 delivered its approved ChatBot and Memories inventories and all five owner labels. [Current migration status](docs/release/migration-status.md) lists PS01–PS14 and every removal gate. GitHub releases use conventional notes. Appending the status remains open with Hexalith.CiCd and Hexalith.Builds. No retirement or ecosystem completion is claimed. Parties remains blocked by G01–G06 and its separate restriction conflict; Folders K12 and Projects paging remain independent gates.
 
@@ -98,9 +98,10 @@ The central `Hexalith.CiCd` nightly orchestrator dispatches `.github/workflows/r
 
 1. Require a successful `.github/workflows/ci.yml` run on the exact release commit. Linux validates the build, unit tests, live Aspire topology, census, conformance vectors and CI package fixtures. The Windows and macOS product jobs verify those same fixtures. Retain `prepared.json` from that run's `mcpcli-product-packages` artifact.
 2. Use the nightly dispatch or dispatch `Release` with `delivered-sha`. Hexalith.Builds resolves the source, selects the version, builds on `ubuntu-latest` with `ContinuousIntegrationBuild=true` and creates the draft. The original `release` artifact contains `release-manifest.json` beside `packages/`, with the final unsigned `Hexalith.McpCli.Abstractions` and `Hexalith.McpCli` archives at the same version. Both opt in to `IsPackable` and `HexalithVerifyPublishedPackage`.
-3. Before `hexalith-release` approval, extract the original artifact into `RELEASE_DIR` and verify it from a clean checkout of `SOURCE_SHA` using the draft's exact `VERSION`. Set `EVIDENCE_DIR` outside the checkout. Run `check-projects` and `check-archives`, prepare `ci-receipt.json`, and obtain the human-authored `acceptance.json`. Set `APPROVED_BY` to the independently confirmed approver's GitHub login, then run `verify-candidate`. Follow the [operator checklist](https://github.com/Hexalith/Hexalith.McpCli/blob/main/docs/release/operator-setup-checklist.md).
+3. Before `hexalith-release` approval, extract the original artifact into `RELEASE_DIR` and verify it from a clean checkout of `SOURCE_SHA` using the draft's exact `VERSION`. Set `EVIDENCE_DIR` outside the checkout. Restore and build the Release solution first (so `validate-release-packages.py` can check the generated `ModuleAssemblyManifest.g.cs` and `project.assets.json`), then run `check-projects` and `check-archives`, prepare `ci-receipt.json`, and obtain the human-authored `acceptance.json`. Set `APPROVED_BY` to the independently confirmed approver's GitHub login, then run `verify-candidate`. Follow the [operator checklist](https://github.com/Hexalith/Hexalith.McpCli/blob/main/docs/release/operator-setup-checklist.md).
 
 ```sh
+dotnet restore Hexalith.McpCli.slnx && dotnet build Hexalith.McpCli.slnx --no-restore --configuration Release -warnaserror
 python3 scripts/verify-central-release.py check-projects
 python3 scripts/verify-central-release.py check-archives \
   --packages-dir "$RELEASE_DIR/packages" --version "$VERSION" --source-sha "$SOURCE_SHA" \
@@ -113,7 +114,7 @@ python3 scripts/verify-central-release.py verify-candidate \
   --consumer "$EVIDENCE_DIR/final-checks/consumer.json" \
   --ci-receipt "$EVIDENCE_DIR/ci-receipt.json" --ci-prepared "$EVIDENCE_DIR/ci-prepared.json" \
   --acceptance "$EVIDENCE_DIR/acceptance.json" --expected-actor "$APPROVED_BY" \
-  --readme README.md --require-clean-git \
+  --readme README.md --require-clean-git --check-projects \
   --output "$EVIDENCE_DIR/verified.json"
 ```
 

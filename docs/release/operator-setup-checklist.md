@@ -15,7 +15,7 @@ The nightly orchestrator dispatches the delivered `.github/workflows/release.yml
 
 ### Central acceptance record schema (`mcpcli-central-release-acceptance/v1`)
 
-The approver reviews the exact source, CI run, original release artifact and the receipts produced by `check-archives` before recording their decision. The environment reviewer confirms the actor and evidence against GitHub before approving `hexalith-release`. Supply the decision as a sanitized, duplicate-key-free JSON object to `scripts/verify-central-release.py verify-candidate`.
+The approver restores and builds the clean checkout (`dotnet restore Hexalith.McpCli.slnx && dotnet build Hexalith.McpCli.slnx --no-restore --configuration Release -warnaserror`) before running `check-archives`, then reviews the exact source, CI run, original release artifact and the receipts produced by `check-archives` before recording their decision. The environment reviewer confirms the actor and evidence against GitHub before approving `hexalith-release`. Supply the decision as a sanitized, duplicate-key-free JSON object to `scripts/verify-central-release.py verify-candidate`.
 
 ```json
 {

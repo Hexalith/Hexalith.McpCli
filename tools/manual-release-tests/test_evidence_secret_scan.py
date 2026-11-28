@@ -132,6 +132,7 @@ class EvidenceSecretScanTests(unittest.TestCase):
         root = SCRIPTS.parent
         for command, arguments in (
             ('scripts/verify-paired-publication.py', ['record-operator', '--output', str(output)]),
+            ('scripts/verify-central-release.py', ['check-projects', '--output', str(output)]),
             ('tools/proprietary-surfaces/v1/check.py', ['--output', str(output)]),
         ):
             with self.subTest(command=command):

@@ -226,10 +226,88 @@ class LegacyBypassAndTimingGuardsTests(unittest.TestCase):
                 with self.subTest(version=version, sha=sha), self.assertRaisesRegex(ValueError, 'restricted to historical release 2.0.1'):
                     PUBLICATION.operator_acceptance(bad, prepared, accepted_path, origin, 'jpiquot')
 
+            # Asymmetric prepared=2.0.1 with decision!=2.0.1 or non-string version/sha must raise ValueError.
+            prepared201, accepted201, origin201, bindings201, decided201 = self._acceptance_context(root, '2.0.1', HISTORICAL_201_SHA)
+            for label, override in (
+                ('decision-version-mismatch', {'version': '3.0.0'}),
+                ('decision-sha-mismatch', {'source_sha': SHA}),
+                ('non-string-version-list', {'version': ['2.0.1']}),
+                ('non-string-sha-dict', {'source_sha': {'sha': HISTORICAL_201_SHA}}),
+            ):
+                bad = root / f'asym-{label}.json'
+                bad.write_text(json.dumps({
+                    'schema': 'mcpcli-paired-automated-acceptance/v1',
+                    'decision': 'approved',
+                    'authorization': 'user-requested-human-validation-bypass',
+                    'approved_by': 'jpiquot',
+                    'decided_at_utc': decided201,
+                    **bindings201,
+                    **override,
+                }), encoding='utf-8')
+                with self.subTest(label=label), self.assertRaisesRegex(ValueError, 'restricted to historical release 2.0.1'):
+                    PUBLICATION.operator_acceptance(bad, prepared201, accepted201, origin201, 'jpiquot')
+
+            # Duplicate JSON keys in decision packet must be refused.
+            dup = root / 'dup-201.json'
+            raw = packet.read_text(encoding='utf-8')
+            dup.write_text('{"decision":"rejected",' + raw[1:], encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'duplicate JSON keys'):
+                PUBLICATION.operator_acceptance(dup, prepared201, accepted201, origin201, 'jpiquot')
+
     def test_operator_acceptance_validates_docs_timing_exception_and_rejects_bmad_or_tampered_file(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             prepared, accepted_path, origin, bindings, decided = self._acceptance_context(root, '3.0.1', SHA)
+
+            # Positive path: valid tracked docs/release/operator-setup-timing-exception.json passes timing check
+            # and proceeds to session validation.
+            valid_timing = root / 'valid-timing.json'
+            valid_timing.write_text(json.dumps({
+                'schema': 'mcpcli-paired-operator-acceptance/v1',
+                'decision': 'approved',
+                'approved_by': 'jpiquot',
+                'decided_at_utc': decided,
+                **bindings,
+                'timing_exception': {
+                    'reference': PUBLICATION.TIMING,
+                    'sha256': digest(ROOT / PUBLICATION.TIMING),
+                    'elapsed_seconds': 685,
+                    'first_time_operator': False,
+                    'unassisted_success': False,
+                    'decision': 'accepted-existing-exception',
+                },
+                'sessions': [],
+            }), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'Three fresh actual client sessions are required'):
+                PUBLICATION.operator_acceptance(valid_timing, prepared, accepted_path, origin, 'jpiquot')
+
+            # Strict int/bool timing checks reject 685.0 and 0 (for False).
+            for label, override in (
+                ('float-elapsed', {'elapsed_seconds': 685.0}),
+                ('int-zero-first-time', {'first_time_operator': 0}),
+                ('int-zero-unassisted', {'unassisted_success': 0}),
+            ):
+                bad_type = root / f'bad-type-{label}.json'
+                bad_type.write_text(json.dumps({
+                    'schema': 'mcpcli-paired-operator-acceptance/v1',
+                    'decision': 'approved',
+                    'approved_by': 'jpiquot',
+                    'decided_at_utc': decided,
+                    **bindings,
+                    'timing_exception': {
+                        'reference': PUBLICATION.TIMING,
+                        'sha256': digest(ROOT / PUBLICATION.TIMING),
+                        'elapsed_seconds': 685,
+                        'first_time_operator': False,
+                        'unassisted_success': False,
+                        'decision': 'accepted-existing-exception',
+                        **override,
+                    },
+                    'sessions': [],
+                }), encoding='utf-8')
+                with self.subTest(label=label), self.assertRaisesRegex(ValueError, '685-second timing exception'):
+                    PUBLICATION.operator_acceptance(bad_type, prepared, accepted_path, origin, 'jpiquot')
+
             # Reject stale _bmad-output reference
             stale = root / 'stale-timing.json'
             stale.write_text(json.dumps({

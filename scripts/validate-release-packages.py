@@ -244,8 +244,9 @@ def validate_managed(payload):
 
 
 def validate_effective_properties(packages, version):
-    names = ['TargetFramework', 'TargetFrameworks', 'PackAsTool', 'ToolCommandName', 'UseAppHost',
-             'PublishTrimmed', 'PublishAot', 'PublishReadyToRun', 'SelfContained', 'RuntimeIdentifier', 'RuntimeIdentifiers',
+    names = ['TargetFramework', 'TargetFrameworks', 'IsPackable', 'HexalithVerifyPublishedPackage',
+             'PackAsTool', 'ToolCommandName', 'UseAppHost', 'PublishTrimmed', 'PublishAot',
+             'PublishReadyToRun', 'SelfContained', 'RuntimeIdentifier', 'RuntimeIdentifiers',
              'CreateRidSpecificToolPackages', 'PackageId', 'Version']
     for package in packages:
         result = subprocess.run(['dotnet', 'msbuild', str(package['project']), '-nologo', '-p:Configuration=Release',
@@ -256,6 +257,10 @@ def validate_effective_properties(packages, version):
             raise ValueError('Release packages must target only net11.0.')
         if properties['PackageId'] != package['id'] or properties['Version'] != version:
             raise ValueError('Effective package identity/version differs from the release manifest.')
+        if properties['IsPackable'].lower() != 'true':
+            raise ValueError(f"Release package {package['id']} must set IsPackable=true.")
+        if properties['HexalithVerifyPublishedPackage'].lower() != 'true':
+            raise ValueError(f"Release package {package['id']} must set HexalithVerifyPublishedPackage=true.")
         if package['id'] == 'Hexalith.McpCli':
             if properties['PackAsTool'] != 'true' or properties['ToolCommandName'] != 'hexalith':
                 raise ValueError('Effective tool packaging properties are invalid.')

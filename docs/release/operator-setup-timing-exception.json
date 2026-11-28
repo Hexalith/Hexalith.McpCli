@@ -8,7 +8,7 @@
   "attempts": [
     {
       "attempt": 1,
-      "sessionEvidence": "sessions/claude-code/timing-attempt1-20261031/session.json",
+      "sessionEvidence": "_bmad-output/implementation-artifacts/evidence/story-4-17/sessions/claude-code/timing-attempt1-20261031/session.json",
       "operator": "The user (environment owner), timing their own run",
       "priorExperience": "Ran the assisted Claude Code, Claude Desktop and VS Code sessions for Story 4.17 and approved the README quick start; not a first-time operator.",
       "firstTimeOperator": false,

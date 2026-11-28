@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Historical release version selector (unwired legacy workflow; superseded by central Hexalith.Builds release).
 // All Git writes, including semantic-release's push-permission probe, target a temporary local remote.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

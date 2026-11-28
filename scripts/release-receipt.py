@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind prepared package bytes to their source revision and clean working tree."""
+"""Historical release receipt helper (unwired legacy workflow; superseded by central Hexalith.Builds release)."""
 
 import argparse
 import hashlib

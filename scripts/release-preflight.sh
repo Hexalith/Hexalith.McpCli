@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Historical release preflight wrapper (unwired legacy workflow; superseded by central Hexalith.Builds release).
 set -euo pipefail
 script_directory="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 

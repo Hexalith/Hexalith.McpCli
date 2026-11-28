@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail closed on unsupported release requests and uncertain registry state."""
+"""Historical release request guard (unwired legacy workflow; superseded by central Hexalith.Builds release)."""
 
 import argparse
 import json

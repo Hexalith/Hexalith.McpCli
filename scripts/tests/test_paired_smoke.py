@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -252,6 +253,8 @@ if args == ['modules']:
     raise SystemExit(0)
 
 if args[:2] == ['operations', 'alpha']:
+    if mode == 'operations-stderr':
+        sys.stderr.write('operations diag\\n')
     emit({{'operations': []}} if mode == 'empty-operations' else ops)
     raise SystemExit(0)
 
@@ -302,10 +305,15 @@ if args and args[0] == 'config':
     home.mkdir(parents=True, exist_ok=True)
     store = home / 'mcpcli.json'
     state = json.loads(store.read_text()) if store.exists() else {{'version': 1, 'profiles': {{}}}}
+    if mode == 'config-stderr':
+        sys.stderr.write('config diag\\n')
     if args[1:3] == ['profile', 'add']:
         state['profiles'][args[3]] = {{'url': args[5], 'token': args[7]}}
         store.write_text(json.dumps(state))
-        emit({{'name': args[3], 'activeProfile': state.get('activeProfile')}})
+        doc = {{'name': args[3], 'activeProfile': state.get('activeProfile')}}
+        if mode == 'config-token-leak':
+            doc['leaked'] = args[7]
+        emit(doc, crlf=(mode == 'config-crlf'))
     elif args[1:3] == ['use', '--clear']:
         state.pop('activeProfile', None)
         store.write_text(json.dumps(state))
@@ -358,20 +366,33 @@ if args == ['mcp', '--transport', 'stdio']:
 raise SystemExit(1)
 ''', encoding='utf-8')
         fake_tool.chmod(0o700)
-        fake_dotnet = bin_dir / 'dotnet'
-        fake_dotnet.write_text(f'''#!{sys.executable}
-import pathlib, shutil, sys
+        fake_dotnet_py = case_root / 'fake_dotnet.py'
+        fake_dotnet_py.write_text(f'''#!{sys.executable}
+import os, pathlib, shutil, sys
 args = sys.argv[1:]
 if args[:3] == ['tool', 'install', 'Hexalith.McpCli']:
     tool_dir = pathlib.Path(args[args.index('--tool-path') + 1])
     tool_dir.mkdir(parents=True, exist_ok=True)
-    dest = tool_dir / 'hexalith'
-    shutil.copyfile({str(fake_tool)!r}, dest)
-    dest.chmod(0o700)
+    if os.name == 'nt':
+        cmd = tool_dir / 'hexalith.cmd'
+        cmd.write_text(f'@echo off\\r\\n"{sys.executable}" "{str(fake_tool)}" %*\\r\\n', encoding='utf-8')
+        shutil.copyfile(cmd, tool_dir / 'hexalith.exe')
+    else:
+        dest = tool_dir / 'hexalith'
+        shutil.copyfile({str(fake_tool)!r}, dest)
+        dest.chmod(0o700)
     raise SystemExit(0)
 raise SystemExit(1)
 ''', encoding='utf-8')
-        fake_dotnet.chmod(0o700)
+        fake_dotnet_py.chmod(0o700)
+        if os.name == 'nt':
+            (bin_dir / 'dotnet.cmd').write_text(
+                f'@echo off\r\n"{sys.executable}" "{fake_dotnet_py}" %*\r\n', encoding='utf-8'
+            )
+        else:
+            fake_dotnet = bin_dir / 'dotnet'
+            shutil.copyfile(fake_dotnet_py, fake_dotnet)
+            fake_dotnet.chmod(0o700)
         output = case_root / 'smoke-out'
         return staging, prepared_path, output, str(bin_dir) + os.pathsep + os.environ.get('PATH', '')
 
@@ -396,6 +417,7 @@ raise SystemExit(1)
             ('bad-version', 'version/channel mismatch'),
             ('version-stderr', 'version/channel mismatch'),
             ('discovery-stderr', 'wrote unexpected diagnostics'),
+            ('operations-stderr', 'wrote unexpected diagnostics'),
             ('describe-stderr', 'wrote unexpected diagnostics'),
             ('discovery-crlf', 'LF internally'),
             ('discovery-bom', 'LF internally'),
@@ -416,6 +438,9 @@ raise SystemExit(1)
             ('mcp-invalid-home-stdout', 'polluted the protocol channel'),
             ('mcp-invalid-home-body', 'polluted the protocol channel'),
             ('mcp-invalid-home-crlf', 'LF internally'),
+            ('config-token-leak', 'Config output exposed a token'),
+            ('config-stderr', 'Config output exposed a token'),
+            ('config-crlf', 'LF internally'),
             ('post-smoke-mutation', 'Staged bytes changed'),
         ]
         for mode, pattern in cases:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Require exact, clean release source and independent bootstrap/commitlint results."""
+"""Historical release source verifier (unwired legacy workflow; superseded by central Hexalith.Builds release)."""
 
 import argparse
 import json

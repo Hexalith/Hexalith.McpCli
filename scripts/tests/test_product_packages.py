@@ -65,7 +65,7 @@ safe = ["REDACTED" if i and args[i-1] == "--api-key" else arg for i, arg in enum
 with (root / "dotnet.log").open("a") as log: log.write(json.dumps(safe) + "\\n")
 if args[0] == "msbuild":
     project = args[1]
-    print(json.dumps({"Properties": {"TargetFramework": os.environ.get("SOURCE_FRAMEWORK", "net11.0"), "TargetFrameworks": os.environ.get("SOURCE_FRAMEWORKS", ""), "PackAsTool": "true", "ToolCommandName": "hexalith", "UseAppHost": "false", "PublishTrimmed": "false", "PublishAot": "false", "PublishReadyToRun": "false", "SelfContained": "false", "RuntimeIdentifier": "", "RuntimeIdentifiers": "", "CreateRidSpecificToolPackages": "false", "PackageId": Path(project).stem, "Version": "1.0.0"}}))
+    print(json.dumps({"Properties": {"TargetFramework": os.environ.get("SOURCE_FRAMEWORK", "net11.0"), "TargetFrameworks": os.environ.get("SOURCE_FRAMEWORKS", ""), "IsPackable": "true", "HexalithVerifyPublishedPackage": "true", "PackAsTool": "true", "ToolCommandName": "hexalith", "UseAppHost": "false", "PublishTrimmed": "false", "PublishAot": "false", "PublishReadyToRun": "false", "SelfContained": "false", "RuntimeIdentifier": "", "RuntimeIdentifiers": "", "CreateRidSpecificToolPackages": "false", "PackageId": Path(project).stem, "Version": "1.0.0"}}))
     sys.exit(0)
 if args[0] in ("restore", "build") and args[1] == "src/Hexalith.McpCli.Abstractions/Hexalith.McpCli.Abstractions.csproj":
     if os.environ.get(args[0].upper() + "_FAIL"):

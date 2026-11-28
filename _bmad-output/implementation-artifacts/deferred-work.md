@@ -1762,3 +1762,11 @@ failure found during verification adds one open entry, for a total of 53.
   summary: Harden Story 5.25 split-lane `ci.py` boundary and `live-lane.json` guards (symlinked `ci-live.json` refusal in `run_remaining`, pre-existing receipt check ordering in `run_boundary`, `outside.json` symlink ordering in `verify_boundary_receipt`, and strict `int` checks for `passed`/`failed`/`exitCode`).
   evidence: Surfaced during Story 5.13 code review (BH11, ECH11, ECH13) from concurrent Story 5.25 hunks in `e3a5080a` (`tools/live-topology/ci.py:1299-1307`, `:1361-1455`, `:1456-1475`, `:1541-1551`); not caused by Story 5.13.
   status: open.
+
+
+## Deferred from: code review of spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md (2026-11-28)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
+  summary: Restore bounded CI execution of `tools/live-topology` Python unit tests omitted from `linux_conformance`.
+  evidence: Surfaced during Story 5.15 code review (BH-13, VG-2, EC-19) from independent commit `8b81ee03` (`scripts/product_ci.py:183-187`, `scripts/tests/test_product_ci.py:225-232,465-474`); no workflow or script in CI invokes `tools/live-topology/test_*.py`. Not caused by Story 5.15; tracked under Story 5.26 (`_bmad-output/implementation-artifacts/sprint-status.yaml:107,119`).
+  status: open.
