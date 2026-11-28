@@ -24,7 +24,7 @@ internal static class HostFactory
     /// Whether to resolve only presentation settings, ignoring profile selection and never reading the profile store.
     /// </param>
     /// <param name="configureServices">Optional service overrides applied before the host is built.</param>
-    /// <param name="deferNonAsciiTenantValidation">Whether a CLI operation will validate non-ASCII tenant text in context.</param>
+    /// <param name="deferNonAsciiTenantValidation">Whether a CLI operation defers validation of a whitespace-only non-ASCII tenant to execution. MCP hosts always defer it.</param>
     /// <returns>The invocation host, or <see langword="null" /> when settings resolution fails.</returns>
     internal static IHost? Create(
         SettingsInput input,

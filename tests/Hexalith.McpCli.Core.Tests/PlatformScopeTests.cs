@@ -123,6 +123,35 @@ public sealed class PlatformScopeTests
         gateway.ReceivedCalls().ShouldBeEmpty();
     }
 
+    /// <summary>Read-only refusal and payload parsing precede the non-ASCII tenant check for direct callers.</summary>
+    /// <param name="tenant">The non-ASCII session tenant.</param>
+    [Theory]
+    [InlineData("\u212Aelvin")]
+    [InlineData("\u00A0")]
+    public async Task EarlierFailuresPrecedeNonAsciiTenantAsync(string tenant)
+    {
+        IEventStoreGatewayClient gateway = Gateway();
+        var readOnly = new OperationExecutor(Provider(), new ExecutionAvailability(true, true), gateway, strict: false);
+        OperationOutcome refused = await readOnly.ExecuteAsync(
+            new SendCommandArguments("routing-fixture.renamed-aggregate", $$"""{"aggregate/~id":"{{ItemId}}"}"""), Context(tenant),
+            TestContext.Current.CancellationToken);
+        refused.Document.ShouldBeNull();
+        refused.Error.ShouldNotBeNull().ShouldBe(new OperationError("read_only",
+            Message: "Command submission is disabled in read-only mode."));
+
+        foreach (OperationCall call in new OperationCall[]
+        {
+            new SendCommandArguments("routing-fixture.renamed-aggregate", "{"),
+            new RunQueryArguments("routing-fixture.get-http2-status", "{", AggregateId: ItemId),
+        })
+        {
+            OperationOutcome malformed = await Executor(gateway).ExecuteAsync(call, Context(tenant), TestContext.Current.CancellationToken);
+            AssertValidationFailure(malformed, call.Operation, "/", "The payload must be valid JSON without duplicate properties.");
+        }
+
+        gateway.ReceivedCalls().ShouldBeEmpty();
+    }
+
     /// <summary>Conflicting per-call scopes are refused before any gateway call.</summary>
     [Theory]
     [InlineData("routing-fixture.items-list", "other-tenant")]
@@ -284,6 +313,9 @@ public sealed class PlatformScopeTests
     }
 
     private static void AssertTenantRefusal(OperationOutcome outcome, string operation, string message)
+        => AssertValidationFailure(outcome, operation, "/tenant", message);
+
+    private static void AssertValidationFailure(OperationOutcome outcome, string operation, string path, string message)
     {
         outcome.Document.ShouldBeNull();
         JsonElement actual = JsonSerializer.SerializeToElement(new { error = outcome.Error }, McpCliJson.Result);
@@ -293,7 +325,7 @@ public sealed class PlatformScopeTests
             {
                 code = "validation_failed",
                 operation,
-                violations = new[] { new { path = "/tenant", message } },
+                violations = new[] { new { path, message } },
             },
         });
         JsonElement.DeepEquals(actual, expected).ShouldBeTrue(actual.GetRawText());

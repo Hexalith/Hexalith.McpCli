@@ -203,6 +203,55 @@ public sealed class PartiesRetirementSafetyTests
         });
     }
 
+    /// <summary>Malformed payloads win over a non-ASCII tenant refusal on both heads, and CLI read-only mode refuses commands first.</summary>
+    /// <param name="tenant">The non-ASCII tenant supplied as the session or MCP per-call value.</param>
+    /// <param name="command">Whether to exercise a command instead of a query.</param>
+    [Theory]
+    [InlineData("\u212Aelvin", false)]
+    [InlineData("\u212Aelvin", true)]
+    [InlineData("\u00A0", false)]
+    [InlineData("\u00A0", true)]
+    public async Task EarlierFailuresPrecedeNonAsciiTenantRefusalAsync(string tenant, bool command)
+    {
+        await WithStoreAsync(async (store, gateway) =>
+        {
+            const string readOnly = """{"error":{"code":"read_only","message":"Command submission is disabled in read-only mode."}}""";
+            string operation = Operation(command);
+            string verb = command ? "send" : "query";
+            string tool = command ? "send_command" : "run_query";
+            string payloadError = JsonSerializer.Serialize(new
+            {
+                error = new
+                {
+                    code = "validation_failed",
+                    operation,
+                    violations = new[] { new { path = "/", message = "The payload must be valid JSON without duplicate properties." } },
+                },
+            });
+            AssertRefused(await BothHeads.InvokeCliAsync(store, Manifest, EmptyEnvironment,
+                [verb, operation, "--payload", "{", "--url", gateway.Url, "--tenant", tenant]), payloadError);
+            if (command)
+            {
+                AssertRefused(await BothHeads.InvokeCliAsync(store, Manifest, EmptyEnvironment,
+                    ["--read-only", verb, operation, "--payload", Payload, "--url", gateway.Url, "--tenant", tenant]), readOnly);
+            }
+
+            foreach ((string? session, string? perCall) in new (string?, string?)[] { (tenant, null), (null, tenant) })
+            {
+                string[] globals = session is null ? ["--url", gateway.Url] : ["--url", gateway.Url, "--tenant", session];
+                var arguments = new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = "{" };
+                if (perCall is not null)
+                {
+                    arguments["tenant"] = perCall;
+                }
+
+                AssertRefused(await BothHeads.InvokeMcpAsync(store, Manifest, EmptyEnvironment, globals, tool, arguments), payloadError);
+            }
+
+            gateway.Requests.ShouldBeEmpty();
+        });
+    }
+
     /// <summary>CLI execution and MCP startup reject blank ASCII session tenants during settings resolution.</summary>
     /// <param name="tenant">The blank tenant text.</param>
     /// <param name="fromEnvironment">Whether to supply the tenant through the environment.</param>
