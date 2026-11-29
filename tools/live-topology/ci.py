@@ -863,8 +863,8 @@ def prepare(evidence: Path) -> None:
         if not catalog.is_file() or redis != ['3.4.35']:
             raise ValueError('The qualified source catalog requires the exact root Redis 3.4.35 override.')
         mcpcli = [item.text for item in own_versions.iter('HexalithMcpCliVersion')]
-        if mcpcli != ['3.0.0']:
-            raise ValueError('The qualified source catalog requires the exact root McpCli 3.0.0 pin.')
+        if mcpcli != ['4.0.2']:
+            raise ValueError('The qualified source catalog requires the exact root McpCli 4.0.2 pin.')
         tenants = [item.text for item in own_versions.iter('HexalithTenantsVersion')]
         if tenants != [TENANTS_COHORT]:
             raise ValueError(f'The qualified source catalog requires the exact root Tenants {TENANTS_COHORT} pin.')
@@ -944,7 +944,7 @@ def prepare(evidence: Path) -> None:
         ET.SubElement(catalog_properties, 'DefineConstants').text = (
             '$(DefineConstants);HEXALITH_DEVELOPMENT_CATALOG_COHORT;HEXALITH_DEVELOPMENT_CATALOG_SOURCE;'
             'HEXALITH_TECHNICAL_HTTP_CATALOG_BINDING;HEXALITH_CHECKPOINTED_TENANT_PROJECTION')
-        # Parties 4.0.1 needs explicit catalog flags when built with EventStore 5.6.0.
+        # Parties 4.0.3 needs explicit catalog flags when built with EventStore 5.7.1.
         parties_projects = ("'$(MSBuildProjectName)' == 'Hexalith.Parties' or "
                             "$(MSBuildProjectName.StartsWith('Hexalith.Parties.'))")
         parties_properties = ET.SubElement(after_xml, 'PropertyGroup', {'Condition': parties_projects})

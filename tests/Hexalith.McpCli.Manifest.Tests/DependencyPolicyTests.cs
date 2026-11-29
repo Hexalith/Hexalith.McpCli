@@ -127,7 +127,7 @@ public sealed class DependencyPolicyTests
         string[] helpers = ["Hexalith.EventStore.Aspire", "Hexalith.Parties.Aspire", "Hexalith.Tenants.Aspire"];
         Assert.Equal(Array.Empty<string>(), DependencyPolicyGate.CheckAspireHelperClosure(policy, graph, helpers));
         Assert.Equal(graph.RootId, Assert.Single(graph.Nodes.Values, node => node.Type == "project").Id);
-        Assert.Equal(new[] { "Hexalith.Commons.UniqueIds/3.0.4", "Hexalith.EventStore.Aspire/5.6.0", "Hexalith.EventStore.Client/5.6.0", "Hexalith.EventStore.Contracts/5.6.0", "Hexalith.EventStore.ServiceDefaults/5.6.0", "Hexalith.Parties.Aspire/4.0.1", "Hexalith.Tenants.Aspire/8.1.0" },
+        Assert.Equal(new[] { "Hexalith.Commons.UniqueIds/3.0.4", "Hexalith.EventStore.Aspire/5.7.1", "Hexalith.EventStore.Client/5.7.1", "Hexalith.EventStore.Contracts/5.7.1", "Hexalith.EventStore.ServiceDefaults/5.7.1", "Hexalith.Parties.Aspire/4.0.3", "Hexalith.Tenants.Aspire/8.1.1" },
             graph.Nodes.Values.Where(node => node.Type == "package" && node.Id.StartsWith("Hexalith.", StringComparison.OrdinalIgnoreCase))
                 .OrderBy(node => node.Id, StringComparer.Ordinal).Select(node => node.Identity));
     }
@@ -1266,18 +1266,18 @@ public sealed class DependencyPolicyTests
         Assert.Equal(new[]
         {
             "Hexalith.Commons.UniqueIds/3.0.4",
-            "Hexalith.EventStore.Aspire/5.6.0",
-            "Hexalith.EventStore.Client/5.6.0",
-            "Hexalith.EventStore.Contracts/5.6.0",
-            "Hexalith.EventStore.DomainService/5.6.0",
-            "Hexalith.EventStore.Server/5.6.0",
-            "Hexalith.EventStore.ServiceDefaults/5.6.0",
-            "Hexalith.EventStore.Testing/5.6.0",
-            "Hexalith.EventStore.Testing.Integration/5.6.0",
-            "Hexalith.McpCli.Abstractions/3.0.0",
-            "Hexalith.Parties.Aspire/4.0.1",
-            "Hexalith.Tenants.Aspire/8.1.0",
-            "Hexalith.Tenants.Contracts/8.1.0",
+            "Hexalith.EventStore.Aspire/5.7.1",
+            "Hexalith.EventStore.Client/5.7.1",
+            "Hexalith.EventStore.Contracts/5.7.1",
+            "Hexalith.EventStore.DomainService/5.7.1",
+            "Hexalith.EventStore.Server/5.7.1",
+            "Hexalith.EventStore.ServiceDefaults/5.7.1",
+            "Hexalith.EventStore.Testing/5.7.1",
+            "Hexalith.EventStore.Testing.Integration/5.7.1",
+            "Hexalith.McpCli.Abstractions/4.0.2",
+            "Hexalith.Parties.Aspire/4.0.3",
+            "Hexalith.Tenants.Aspire/8.1.1",
+            "Hexalith.Tenants.Contracts/8.1.1",
         }, graph.Nodes.Values.Where(node => node.Type == "package" && node.Id.StartsWith("Hexalith.", StringComparison.OrdinalIgnoreCase))
             .OrderBy(node => node.Id, StringComparer.Ordinal).Select(node => node.Identity));
     }
