@@ -20,6 +20,7 @@ from unittest.mock import call, patch
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from evidence_redaction import ShortEvidenceCredentialError, is_credential_variable
 import product_packages
 from product_packages import ROOT, digest
 
@@ -519,6 +520,25 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r'unsafe or duplicate member .*\\x00'):
             VERIFIER.payload_map_from_nupkg(archive_path)
 
+        archive_path.write_bytes(raw.replace(b'content/marker.bin', b'content\\marker.bin'))
+        with self.assertRaisesRegex(ValueError, r'unsafe or duplicate member'):
+            VERIFIER.payload_map_from_nupkg(archive_path)
+
+        # OS-independent simulation of Windows zipfile rewriting backslash to slash in filename while preserving orig_filename.
+        archive_path.write_bytes(raw)
+        orig_infolist = zipfile.ZipFile.infolist
+
+        def windows_sanitized_infolist(zf):
+            infos = orig_infolist(zf)
+            for info in infos:
+                if info.filename == 'content/marker.bin':
+                    info.orig_filename = 'content\\marker.bin'
+            return infos
+
+        with patch.object(zipfile.ZipFile, 'infolist', autospec=True, side_effect=windows_sanitized_infolist):
+            with self.assertRaisesRegex(ValueError, r'unsafe or duplicate member'):
+                VERIFIER.payload_map_from_nupkg(archive_path)
+
         for paths in (('content/file', 'content/File/child'), ('content/File/child', 'content/file')):
             with self.subTest(paths=paths):
                 with zipfile.ZipFile(archive_path, 'w') as archive:
@@ -760,6 +780,44 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             'unassisted_success': True,
         }
         self.assertEqual(VERIFIER.validate_timing_exception(fresh_attempts_timing, root=repo), fresh_attempts_timing)
+
+        # Reject mixing root timing keys with attempts, and reject non-empty root assistance with attempts.
+        for label, payload, pattern in (
+            (
+                'mixed-root-elapsed-and-attempts',
+                {
+                    'elapsed_seconds': 420, 'first_time_operator': True, 'unassisted_success': True,
+                    'attempts': [{'elapsedSeconds': 999, 'firstTimeOperator': False, 'unassistedSuccess': False,
+                                  'assistance': ['Observer intervened.']}],
+                },
+                'must not mix root timing fields with attempts',
+            ),
+            (
+                'mixed-root-flag-and-attempts',
+                {
+                    'firstTimeOperator': True,
+                    'attempts': [{'elapsedSeconds': 510, 'firstTimeOperator': True, 'unassistedSuccess': True}],
+                },
+                'must not mix root timing fields with attempts',
+            ),
+            (
+                'root-assistance-with-attempts',
+                {
+                    'assistance': ['Observer suggested a command.'],
+                    'attempts': [{'elapsedSeconds': 510, 'firstTimeOperator': True, 'unassistedSuccess': True}],
+                },
+                'records assistance',
+            ),
+        ):
+            mixed_file = repo / f'docs/release/{label}.json'
+            mixed_file.write_text(json.dumps(payload), encoding='utf-8')
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, pattern):
+                VERIFIER.validate_timing_exception({
+                    **fresh_attempts_timing,
+                    'reference': f'docs/release/{label}.json',
+                    'sha256': digest(mixed_file),
+                    'elapsed_seconds': 420 if 'elapsed_seconds' in payload else 510,
+                }, root=repo)
 
         # Reject extra keys, non-timing JSON file, mismatched fields, and unsupported status.
         with self.assertRaisesRegex(ValueError, 'exact keys'):
@@ -1421,6 +1479,18 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                 '--version', VERSION, '--source-sha', OTHER_SHA, '--candidate-receipt', str(out_ok),
                 '--output', str(fx['base'] / 'cli-pub-bad.json'),
             ]), 1)
+        wrong_readme = fx['base'] / 'wrong-readme.md'
+        wrong_readme.write_bytes(b'# Mismatched README\n')
+        pub_bad_readme = fx['base'] / 'cli-pub-bad-readme.json'
+        with contextlib.redirect_stderr(io.StringIO()) as pub_err, contextlib.redirect_stdout(io.StringIO()) as pub_stdout:
+            self.assertEqual(VERIFIER.main([
+                'verify-published', '--publication', str(pub_path), '--packages-dir', str(fx['packages_dir']),
+                '--version', VERSION, '--source-sha', head, '--candidate-receipt', str(out_ok),
+                '--readme', str(wrong_readme), '--output', str(pub_bad_readme),
+            ]), 1)
+        self.assertIn('packed README.md differs from source README', pub_err.getvalue())
+        self.assertEqual(pub_stdout.getvalue(), '')
+        self.assertFalse(pub_bad_readme.exists())
 
         # check-projects CLI refuses existing output BEFORE calling check_project_packaging.
         existing = fx['base'] / 'existing-proj.json'
@@ -1459,11 +1529,20 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             VERIFIER.read_strict_json(leaked, 'leaked')
 
         short_out = fx['base'] / 'short-cred-out.json'
-        with patch.dict(os.environ, {'MCPCLI_LIVE_TOKEN': 'abc1234'}), contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(VERIFIER.main(['check-projects', '--output', str(short_out)]), 1)
-        self.assertIn('at least eight characters', err.getvalue())
-        self.assertNotIn('abc1234', err.getvalue())
-        self.assertFalse(short_out.exists())
+        expected_short_msg = (
+            'Central release verification failed: '
+            'Structured evidence requires known environment credentials of at least eight characters.\n'
+        )
+        for short_value in ('abc1234', 'eight'):
+            with self.subTest(short_value=short_value), patch.dict(os.environ, {'MCPCLI_LIVE_TOKEN': short_value}), \
+                    contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(VERIFIER.main(['check-projects', '--output', str(short_out)]), 1)
+            self.assertEqual(err.getvalue(), expected_short_msg)
+            self.assertEqual(out.getvalue(), '')
+            self.assertNotIn('[REDACTED]', err.getvalue())
+            if short_value == 'abc1234':
+                self.assertNotIn(short_value, err.getvalue())
+            self.assertFalse(short_out.exists())
 
     def test_strict_json_refuses_nonstandard_numeric_constants(self):
         path = self.root / 'receipt.json'
@@ -1689,6 +1768,115 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         direct.symlink_to(alias_target, target_is_directory=True)
         with self.assertRaisesRegex(ValueError, 'must not traverse symlinks'):
             VERIFIER.validate_timing_exception(claim, root=repo, source_sha=head)
+
+    def test_strict_candidate_binds_in_repo_readme_to_committed_git_blob(self):
+        repo = self._prepare_fake_repo(self.root / 'readme-blob-repo', b'# Committed README\n')
+        self.init_git(repo)
+        timing = repo / VERIFIER.TIMING_PATH
+        timing.parent.mkdir(parents=True)
+        shutil.copyfile(TIMING_FILE, timing)
+        self.run_git(repo, 'add', 'README.md', 'src', VERIFIER.TIMING_PATH.as_posix())
+        self.run_git(repo, 'commit', '-qm', 'test: commit README for blob binding')
+        head = self.run_git(repo, 'rev-parse', 'HEAD')
+
+        fx = self.build_valid_fixture('readme-blob', source_sha=head)
+        # Positive case: archive README matches committed README.
+        committed_readme = repo / 'README.md'
+        committed_bytes = committed_readme.read_bytes()
+        for pkg_id in product_packages.PAIR:
+            fname = f'{pkg_id}.{VERSION}.nupkg'
+            fx['final_packages'][fname] = make_nupkg(
+                fx['packages_dir'] / fname, pkg_id, VERSION, head, committed_bytes, b'final-ci-build',
+            )
+        for key in ('validation', 'smoke', 'consumer', 'acceptance'):
+            doc = json.loads(fx[key].read_text(encoding='utf-8'))
+            doc['final_packages' if key == 'acceptance' else 'packages'] = fx['final_packages']
+            if key == 'acceptance':
+                doc['readme_sha256'] = digest(committed_readme)
+            fx[key].write_text(json.dumps(doc), encoding='utf-8')
+        ok_out = fx['base'] / 'ok.json'
+        self.run_verify(fx, ok_out, source_sha=head, readme_path=committed_readme, require_clean_git=True, root=repo)
+        self.assertTrue(ok_out.is_file())
+
+        # Negative case 1: working-tree README diverges from committed blob (even if require_clean_source is bypassed).
+        drifted_bytes = b'# Working tree README drift\n'
+        committed_readme.write_bytes(drifted_bytes)
+        for pkg_id in product_packages.PAIR:
+            fname = f'{pkg_id}.{VERSION}.nupkg'
+            fx['final_packages'][fname] = make_nupkg(
+                fx['packages_dir'] / fname, pkg_id, VERSION, head, drifted_bytes, b'final-ci-build',
+            )
+        for key in ('validation', 'smoke', 'consumer', 'acceptance'):
+            doc = json.loads(fx[key].read_text(encoding='utf-8'))
+            doc['final_packages' if key == 'acceptance' else 'packages'] = fx['final_packages']
+            if key == 'acceptance':
+                doc['readme_sha256'] = digest(committed_readme)
+            fx[key].write_text(json.dumps(doc), encoding='utf-8')
+        drift_out = fx['base'] / 'drift.json'
+        with patch.object(VERIFIER, 'require_clean_source'):
+            with self.assertRaisesRegex(ValueError, 'Source README README.md sha256 does not match the blob in the verified Git commit'):
+                self.run_verify(fx, drift_out, source_sha=head, readme_path=committed_readme, require_clean_git=True, root=repo)
+        self.assertFalse(drift_out.exists())
+
+        # Negative case 2: untracked README file inside repo not present in verified Git commit.
+        untracked_readme = repo / 'untracked-README.md'
+        untracked_readme.write_bytes(drifted_bytes)
+        untracked_out = fx['base'] / 'untracked.json'
+        with patch.object(VERIFIER, 'require_clean_source'):
+            with self.assertRaisesRegex(ValueError, 'Source README untracked-README.md must be a regular file in the verified Git commit'):
+                self.run_verify(fx, untracked_out, source_sha=head, readme_path=untracked_readme, require_clean_git=True, root=repo)
+        self.assertFalse(untracked_out.exists())
+
+    def test_symlink_targets_refused_for_json_readme_and_consumer_log(self):
+        fx = self.build_valid_fixture('symlink-targets')
+        repo = self._prepare_fake_repo(fx['base'], fx['readme'].read_bytes())
+
+        # 1. read_strict_json refuses a symlink pointing to a valid JSON file.
+        valid_json = fx['base'] / 'valid-target.json'
+        valid_json.write_text('{"ok": true}\n', encoding='utf-8')
+        json_link = fx['base'] / 'linked-receipt.json'
+        json_link.symlink_to(valid_json)
+        self.assertEqual(VERIFIER.read_strict_json(valid_json, 'valid receipt')[0], {'ok': True})
+        with self.assertRaisesRegex(ValueError, 'linked receipt: expected an existing regular file'):
+            VERIFIER.read_strict_json(json_link, 'linked receipt')
+
+        # 2. inspect_final_archives(readme_path=...) refuses a symlink pointing to the matching README.
+        readme_link = fx['base'] / 'README-link.md'
+        readme_link.symlink_to(fx['readme'])
+        VERIFIER.inspect_final_archives(fx['packages_dir'], VERSION, SHA, readme_path=fx['readme'])
+        with self.assertRaisesRegex(ValueError, 'Source README must be a regular file'):
+            VERIFIER.inspect_final_archives(fx['packages_dir'], VERSION, SHA, readme_path=readme_link)
+
+        # 3. check_archives refuses consumer/build.log when it is a symlink to a real MCPCLI001 log.
+        real_log = fx['base'] / 'real-build.log'
+        real_log.write_text('MissingDescriptionQuery.cs(2,1): warning MCPCLI001: blank\n', encoding='utf-8')
+        archive_out = fx['base'] / 'symlink-consumer-log'
+
+        def write_symlink_log(command, *, output, **_kwargs):
+            script = command[1].name
+            if script == 'validate-release-packages.py':
+                shutil.copyfile(fx['validation'], Path(command[-1]))
+            elif script == 'smoke-paired-tool.py':
+                smoke_dir = Path(command[-1])
+                smoke_dir.mkdir()
+                smoke = json.loads(fx['smoke'].read_bytes())
+                smoke['preparation_sha256'] = digest(Path(command[command.index('--prepared') + 1]))
+                (smoke_dir / 'smoke.json').write_text(json.dumps(smoke), encoding='utf-8')
+            elif script == 'smoke_bootstrap_consumer.py':
+                cdir = Path(command[4])
+                cdir.mkdir()
+                (cdir / 'build.log').symlink_to(real_log)
+                Path(output).with_suffix('.command.json').write_text('{"exitCode": 0}\n', encoding='utf-8')
+
+        with patch.object(VERIFIER, 'require_clean_source'), patch.object(
+            VERIFIER, 'require_clean_builds',
+        ), patch.object(VERIFIER, 'run_owned', side_effect=write_symlink_log):
+            with self.assertRaisesRegex(ValueError, 'Consumer smoke build log is missing'):
+                VERIFIER.check_archives(
+                    packages_dir=fx['packages_dir'], version=VERSION, source_sha=SHA,
+                    release_manifest_path=fx['manifest'], output=archive_out, root=repo,
+                )
+        self.assertFalse((archive_out / 'consumer.json').exists())
 
     def test_strict_candidate_and_archive_checks_require_clean_builds_at_verified_gitlink(self):
         repo = self._prepare_fake_repo(self.root / 'strict-builds')
@@ -1960,7 +2148,10 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                 smoke_dir = Path(command[-1])
                 smoke_dir.mkdir()
                 smoke = json.loads(fx['smoke'].read_bytes())
-                smoke['preparation_sha256'] = digest(Path(command[command.index('--prepared') + 1]))
+                smoke['preparation_sha256'] = (
+                    '0' * 64 if mode == 'wrong-smoke-prep'
+                    else digest(Path(command[command.index('--prepared') + 1]))
+                )
                 if mode == 'invalid-smoke':
                     smoke['status'] = 'failed'
                 (smoke_dir / 'smoke.json').write_text(json.dumps(smoke), encoding='utf-8')
@@ -1980,6 +2171,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         with patch.object(VERIFIER, 'git_source_sha', return_value=SHA), patch.object(
                 VERIFIER, 'source_changes', return_value=''), patch.object(
                 VERIFIER, 'run_owned', side_effect=write_probe_evidence) as run:
+            expected_env = {key: value for key, value in os.environ.items() if not is_credential_variable(key)}
             VERIFIER.check_archives(**options)
         prepared_path = output / 'final-prepared.json'
         staging = fx['packages_dir']
@@ -1988,15 +2180,18 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                 [sys.executable, repo / 'scripts/validate-release-packages.py', staging, VERSION, 'paired',
                  '--source-sha', SHA, '--output', output / 'validation.json'],
                 cwd=repo, output=output / 'validate', timeout=300,
+                environment=expected_env, redaction_environment=os.environ,
             ),
             call(
                 [sys.executable, repo / 'scripts/smoke-paired-tool.py', '--staging', staging,
                  '--prepared', prepared_path, '--output', output / 'smoke'],
                 cwd=repo, output=output / 'tool-check', timeout=900,
+                environment=expected_env, redaction_environment=os.environ,
             ),
             call(
                 [sys.executable, repo / 'scripts/smoke_bootstrap_consumer.py', VERSION, staging, output / 'consumer'],
                 cwd=repo, output=output / 'consumer-check', timeout=300,
+                environment=expected_env, redaction_environment=os.environ,
             ),
         ])
         for check, smoke_module, parsed_args in (
@@ -2024,6 +2219,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             ('missing-smoke', 'tool smoke receipt: expected an existing regular file.*smoke.json'),
             ('invalid-validation', 'Validator receipt must record phase=paired'),
             ('invalid-smoke', 'Tool smoke receipt must be a passing mcpcli-paired-smoke/v1 document'),
+            ('wrong-smoke-prep', 'preparation_sha256 does not match final-prepared.json'),
             ('missing-log', 'build log is missing'),
             ('no-warning', 'does not contain MCPCLI001'),
             ('credential', 'build log contains a credential'),
@@ -2064,6 +2260,120 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                     self.assertFalse((out_case / 'consumer.json').exists())
                 finally:
                     target.write_bytes(original)
+
+    def test_check_archives_scrubs_ambient_credentials_and_refuses_short_credentials(self):
+        self.enterContext(patch.object(VERIFIER, 'require_clean_source'))
+        self.enterContext(patch.object(VERIFIER, 'require_clean_builds'))
+        fx = self.build_valid_fixture('scrub-env')
+        repo = self._prepare_fake_repo(fx['base'], fx['readme'].read_bytes())
+        output = fx['base'] / 'archive-checks-scrubbed'
+        captured_envs = []
+
+        def capture_probe(command, *, output, environment=None, redaction_environment=None, **_kwargs):
+            captured_envs.append((
+                command[1].name,
+                environment,
+                dict(redaction_environment) if redaction_environment is not None else None,
+            ))
+            script = command[1].name
+            if script == 'validate-release-packages.py':
+                shutil.copyfile(fx['validation'], Path(command[-1]))
+            elif script == 'smoke-paired-tool.py':
+                smoke_dir = Path(command[-1])
+                smoke_dir.mkdir()
+                smoke = json.loads(fx['smoke'].read_bytes())
+                smoke['preparation_sha256'] = digest(Path(command[command.index('--prepared') + 1]))
+                (smoke_dir / 'smoke.json').write_text(json.dumps(smoke), encoding='utf-8')
+            elif script == 'smoke_bootstrap_consumer.py':
+                cdir = Path(command[4])
+                cdir.mkdir()
+                (cdir / 'build.log').write_text('warning MCPCLI001\n', encoding='utf-8')
+                Path(output).with_suffix('.command.json').write_text('{"exitCode": 0}\n', encoding='utf-8')
+
+        ambient = {
+            'GH_TOKEN': 'synthetic-gh-credential-value',
+            'NUGET_API_KEY': 'synthetic-nuget-api-key-value',
+            'AZURE_CLIENT_SECRET': 'synthetic-azure-secret-value',
+            'CHECK_ARCHIVES_KEEP': 'kept',
+        }
+        with patch.dict(os.environ, ambient), patch.object(VERIFIER, 'run_owned', side_effect=capture_probe):
+            VERIFIER.check_archives(
+                packages_dir=fx['packages_dir'], version=VERSION, source_sha=SHA,
+                release_manifest_path=fx['manifest'], output=output, root=repo,
+            )
+        self.assertEqual(
+            [name for name, _, _ in captured_envs],
+            ['validate-release-packages.py', 'smoke-paired-tool.py', 'smoke_bootstrap_consumer.py'],
+        )
+        for name, env, redaction_env in captured_envs:
+            with self.subTest(script=name):
+                self.assertIsInstance(env, dict)
+                self.assertEqual(env.get('CHECK_ARCHIVES_KEEP'), 'kept')
+                for secret_key in ('GH_TOKEN', 'NUGET_API_KEY', 'AZURE_CLIENT_SECRET'):
+                    self.assertNotIn(secret_key, env)
+                    self.assertEqual(redaction_env.get(secret_key), ambient[secret_key])
+                self.assertFalse(any(is_credential_variable(key) for key in env))
+
+        # End-to-end check with real product_process.run: children never receive ambient credentials,
+        # while retained probe stdout/stderr files still redact ambient credential values.
+        scripts_dir = repo / 'scripts'
+        scripts_dir.mkdir(exist_ok=True)
+        canary_value = ambient['GH_TOKEN']
+        (scripts_dir / 'validate-release-packages.py').write_text(
+            'import os, pathlib, shutil, sys\n'
+            'if any(k in os.environ for k in ("GH_TOKEN", "NUGET_API_KEY", "AZURE_CLIENT_SECRET")): sys.exit(9)\n'
+            f'print("val-out " + {canary_value!r})\n'
+            f'print("val-err " + {canary_value!r}, file=sys.stderr)\n'
+            f'shutil.copyfile({str(fx["validation"])!r}, sys.argv[sys.argv.index("--output") + 1])\n',
+            encoding='utf-8',
+        )
+        (scripts_dir / 'smoke-paired-tool.py').write_text(
+            'import hashlib, json, os, pathlib, sys\n'
+            'if any(k in os.environ for k in ("GH_TOKEN", "NUGET_API_KEY", "AZURE_CLIENT_SECRET")): sys.exit(9)\n'
+            f'print("smoke-out " + {canary_value!r})\n'
+            f'print("smoke-err " + {canary_value!r}, file=sys.stderr)\n'
+            'out = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])\n'
+            'out.mkdir(parents=True)\n'
+            'prep = pathlib.Path(sys.argv[sys.argv.index("--prepared") + 1])\n'
+            f'doc = json.loads(pathlib.Path({str(fx["smoke"])!r}).read_text(encoding="utf-8"))\n'
+            'doc["preparation_sha256"] = hashlib.sha256(prep.read_bytes()).hexdigest()\n'
+            '(out / "smoke.json").write_text(json.dumps(doc), encoding="utf-8")\n',
+            encoding='utf-8',
+        )
+        (scripts_dir / 'smoke_bootstrap_consumer.py').write_text(
+            'import os, pathlib, sys\n'
+            'if any(k in os.environ for k in ("GH_TOKEN", "NUGET_API_KEY", "AZURE_CLIENT_SECRET")): sys.exit(9)\n'
+            f'print("cons-out " + {canary_value!r})\n'
+            f'print("cons-err " + {canary_value!r}, file=sys.stderr)\n'
+            'out = pathlib.Path(sys.argv[3])\n'
+            'out.mkdir(parents=True)\n'
+            '(out / "build.log").write_text("warning MCPCLI001\\n", encoding="utf-8")\n',
+            encoding='utf-8',
+        )
+        real_out = fx['base'] / 'archive-checks-real-redaction'
+        with patch.dict(os.environ, ambient):
+            VERIFIER.check_archives(
+                packages_dir=fx['packages_dir'], version=VERSION, source_sha=SHA,
+                release_manifest_path=fx['manifest'], output=real_out, root=repo,
+            )
+        self.assertTrue((real_out / 'consumer.json').is_file())
+        for stem in ('validate', 'tool-check', 'consumer-check'):
+            for suffix in ('.stdout.txt', '.stderr.txt'):
+                text = (real_out / f'{stem}{suffix}').read_text(encoding='utf-8')
+                self.assertIn('[REDACTED]', text, f'{stem}{suffix}')
+                self.assertNotIn(canary_value, text, f'{stem}{suffix}')
+
+        short_output = fx['base'] / 'archive-checks-short-cred'
+        with patch.dict(os.environ, {'MCPCLI_LIVE_TOKEN': 'eight'}), patch.object(
+            VERIFIER, 'inspect_final_archives', return_value=(fx['final_packages'], {'sha256': '0' * 64}),
+        ), patch.object(VERIFIER, 'run_owned') as run:
+            with self.assertRaises(ShortEvidenceCredentialError):
+                VERIFIER.check_archives(
+                    packages_dir=fx['packages_dir'], version=VERSION, source_sha=SHA,
+                    release_manifest_path=fx['manifest'], output=short_output, root=repo,
+                )
+            run.assert_not_called()
+        self.assertFalse(short_output.exists())
 
     def test_check_archives_refuses_mutation_after_consumer_or_failed_check(self):
         self.enterContext(patch.object(VERIFIER, 'require_clean_builds'))
@@ -2177,6 +2487,14 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             '</Solution>',
             encoding='utf-8',
         )
+        for rel_proj in (
+            'src/Hexalith.McpCli.Abstractions/Hexalith.McpCli.Abstractions.csproj',
+            'src/Hexalith.McpCli/Hexalith.McpCli.csproj',
+            'src/Hexalith.McpCli.Core/Hexalith.McpCli.Core.csproj',
+        ):
+            proj_file = manifest_root / rel_proj
+            proj_file.parent.mkdir(parents=True, exist_ok=True)
+            proj_file.write_text('<Project />\n', encoding='utf-8')
 
         seen_calls = []
 
@@ -2220,6 +2538,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         for project, field, value, message in (
             (core_project, 'IsPackable', 'true', 'Non-manifest project.*IsPackable=false'),
             (core_project, 'HexalithVerifyPublishedPackage', 'true', 'Non-manifest project.*must not set HexalithVerifyPublishedPackage=true'),
+            (core_project, 'IsCrossTargetingBuild', 'true', 'cross-targeting project is missing TargetFrameworks'),
             (tool_project, 'HexalithVerifyPublishedPackage', 'false', 'Manifest project.*must set HexalithVerifyPublishedPackage=true'),
             (tool_project, 'IsPackable', 'yes', 'invalid MSBuild boolean'),
             (tool_project, 'IsPackable', 'false', 'must be a packable non-test project'),
@@ -2263,6 +2582,10 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         shutil.copyfile(ROOT / 'tools/release-packages.json', repo / 'tools/release-packages.json')
         solution = repo / 'nested/Nested.slnx'
         solution.parent.mkdir()
+        for rel_proj in PROJECT_PACKAGING:
+            proj_file = repo / rel_proj
+            proj_file.parent.mkdir(parents=True, exist_ok=True)
+            proj_file.write_text('<Project />\n', encoding='utf-8')
         memberships = [f'../{path}' for path in PROJECT_PACKAGING]
 
         def write_solution(paths):
@@ -2279,10 +2602,30 @@ class CentralReleaseVerifierTests(unittest.TestCase):
 
         symlink = repo / 'escaped.csproj'
         symlink.symlink_to(self.root / 'outside.csproj')
+        internal_file_link = repo / 'internal-link.csproj'
+        internal_file_link.symlink_to(repo / next(iter(PROJECT_PACKAGING)))
+        internal_dir_link = repo / 'link-dir'
+        internal_dir_link.symlink_to((repo / next(iter(PROJECT_PACKAGING))).parent, target_is_directory=True)
+        not_a_dir = repo / 'not-a-dir'
+        not_a_dir.write_text('file', encoding='utf-8')
+        first_project = next(iter(PROJECT_PACKAGING))
+        linked_target_name = Path(first_project).name
         for path, message in (
             (memberships[0].replace('../src/', '../src/./'), 'lists duplicate project'),
             ('../../outside.csproj', 'project is outside repository root'),
+            (f'../../{repo.name}/{first_project}', 'project is outside repository root'),
             ('../escaped.csproj', 'project is outside repository root'),
+            ('', 'empty project path'),
+            ('   ', 'empty project path'),
+            ('.', 'existing regular file'),
+            ('../src', 'existing regular file'),
+            (f'{memberships[0]}/', 'existing regular file'),
+            ('../src/Missing/Missing.csproj', 'existing regular file'),
+            ('../internal-link.csproj', 'project must not traverse symlinks'),
+            (f'../link-dir/{linked_target_name}', 'project must not traverse symlinks'),
+            (f'../link-dir/../{first_project}', 'project must not traverse symlinks'),
+            (f'../nonexistent/../{first_project}', 'traverses non-directory path'),
+            (f'../not-a-dir/../{first_project}', 'traverses non-directory path'),
         ):
             with self.subTest(path=path), patch.object(VERIFIER, '_evaluate_msbuild_properties') as msbuild:
                 write_solution([*memberships, path])
@@ -2294,6 +2637,10 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         repo = self.root / 'repo'
         (repo / 'tools').mkdir(parents=True)
         shutil.copyfile(ROOT / 'tools/release-packages.json', repo / VERIFIER.MANIFEST_PATH)
+        for rel_proj in PROJECT_PACKAGING:
+            proj_file = repo / rel_proj
+            proj_file.parent.mkdir(parents=True, exist_ok=True)
+            proj_file.write_text('<Project />\n', encoding='utf-8')
         solution = repo / 'nested/Release.slnx'
         solution.parent.mkdir()
         entries = ''.join(f'<Project Path="{(repo / path).as_posix()}" />' for path in PROJECT_PACKAGING)
@@ -2307,14 +2654,29 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             for allowed in (solution.as_posix(), 'nested/Release.slnx'):
                 with self.subTest(solution=allowed):
                     self.assertEqual(VERIFIER.check_project_packaging(root=repo, solution=allowed), PROJECT_PACKAGING)
+            # Valid absolute solution path when root itself sits beneath a symlinked ancestor directory.
+            root_parent_alias = self.root / 'symlinked-parent'
+            root_parent_alias.symlink_to(repo.parent, target_is_directory=True)
+            aliased_root = root_parent_alias / repo.name
+            self.assertEqual(
+                VERIFIER.check_project_packaging(root=aliased_root, solution=solution.resolve().as_posix()),
+                PROJECT_PACKAGING,
+            )
 
         output = self.root / 'project-packaging.json'
         check_project_packaging = VERIFIER.check_project_packaging
         for unsafe, message in (
             (outside.as_posix(), 'outside repository root'),
             ('../outside.slnx', 'outside repository root'),
+            ('nested/../nested/Release.slnx', 'must not contain parent directory segments'),
+            ('../repo/nested/Release.slnx', 'must not contain parent directory segments'),
             ('linked.slnx', 'must not traverse symlinks'),
             ('linked-dir/Release.slnx', 'must not traverse symlinks'),
+            ('', 'non-empty regular file path'),
+            ('.', 'existing regular file'),
+            ('nested', 'existing regular file'),
+            ('nested/Release.slnx/', 'existing regular file'),
+            ('missing.slnx', 'existing regular file'),
         ):
             with self.subTest(solution=unsafe), patch.object(
                 VERIFIER, 'check_project_packaging', side_effect=lambda **kwargs: check_project_packaging(root=repo, **kwargs),

@@ -11,7 +11,7 @@ import subprocess
 import sys
 import threading
 import time
-from evidence_redaction import is_credential_variable, sanitized
+from evidence_redaction import ShortEvidenceCredentialError, is_credential_variable, require_evidence_credentials, sanitized
 from product_packages import failure_detail, check_prepared, digest, packages, write_new
 
 
@@ -40,6 +40,7 @@ def table_cell(value):
 
 
 def smoke(staging, prepared_path, output):
+    require_evidence_credentials()
     staging = Path(staging).absolute()
     prepared = check_prepared(staging, prepared_path)
     output = Path(output).absolute()
@@ -208,6 +209,7 @@ def request_mcp(send, messages, identity, method, parameters):
 
 
 def mcp_smoke(tool, env, private, output, captures, modules):
+    require_evidence_credentials()
     child = subprocess.Popen([str(tool), 'mcp', '--transport', 'stdio'], cwd=private, env=env,
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     messages = queue.Queue()
@@ -278,6 +280,7 @@ def mcp_smoke(tool, env, private, output, captures, modules):
         for stream in (child.stdin, child.stdout, child.stderr):
             stream.close()
         (output / 'mcp.stdout.jsonl').write_bytes(transcript)
+        require_evidence_credentials()
         safe_errors = sanitized(errors.decode('utf-8', errors='surrogateescape'))
         (output / 'mcp.stderr.txt').write_bytes(safe_errors.encode('utf-8', errors='surrogateescape'))
     for line in transcript.splitlines():
@@ -293,6 +296,9 @@ def main():
     try:
         smoke(args.staging, args.prepared, args.output)
         return 0
+    except ShortEvidenceCredentialError as error:
+        print(f'Paired tool smoke failed: {error}', file=sys.stderr)
+        return 1
     except (ValueError, KeyError, OSError, subprocess.SubprocessError, queue.Empty) as error:
         print(f'Paired tool smoke failed: {failure_detail(error)}', file=sys.stderr)
         return 1

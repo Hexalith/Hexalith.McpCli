@@ -12,6 +12,7 @@ from bisect import bisect_left
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -20,7 +21,13 @@ from xml.etree import ElementTree
 import zipfile
 import zlib
 
-from evidence_redaction import ShortEvidenceCredentialError, require_evidence_credentials, sanitized, sanitized_values
+from evidence_redaction import (
+    ShortEvidenceCredentialError,
+    is_credential_variable,
+    require_evidence_credentials,
+    sanitized,
+    sanitized_values,
+)
 from product_packages import PAIR, ROOT, digest, digest_stream, failure_detail, git, packages, source_changes, source_sha as git_source_sha, validate_version, write_new
 from product_process import run as run_owned
 
@@ -187,7 +194,7 @@ def payload_map_from_nupkg(path: Path) -> dict[str, str]:
                 is_dir = entry.is_dir()
                 name = entry.filename.removesuffix('/') if is_dir else entry.filename
                 key = name.casefold()
-                if '\0' in entry.orig_filename or not safe_archive_path(name) or key in seen:
+                if entry.orig_filename != entry.filename or '\0' in entry.orig_filename or not safe_archive_path(name) or key in seen:
                     raise ValueError(f'Package archive {path.name} has unsafe or duplicate member {entry.orig_filename!r}.')
                 seen.add(key)
                 if not is_dir:
@@ -414,7 +421,16 @@ def validate_timing_exception(timing: object, root: Path = ROOT, *, source_sha: 
         return dict(claim)
 
     attempts = ref_doc.get('attempts')
-    if 'elapsedSeconds' in ref_doc or 'elapsed_seconds' in ref_doc:
+    root_timing_keys = {
+        'elapsedSeconds', 'elapsed_seconds', 'firstTimeOperator', 'first_time_operator',
+        'unassistedSuccess', 'unassisted_success',
+    }
+    has_root_timing = any(key in ref_doc for key in root_timing_keys)
+    if has_root_timing and 'attempts' in ref_doc:
+        raise ValueError('Fresh timing_exception reference file must not mix root timing fields with attempts.')
+    if ref_doc.get('assistance', []) != []:
+        raise ValueError('Fresh timing_exception records assistance for the claimed unassisted measurement.')
+    if has_root_timing:
         record = ref_doc
     elif isinstance(attempts, list) and attempts and isinstance(attempts[-1], dict):
         record = attempts[-1]
@@ -716,16 +732,44 @@ def _evaluate_msbuild_properties(
 def check_project_packaging(root: Path = ROOT, solution: str = 'Hexalith.McpCli.slnx') -> dict[str, dict[str, str]]:
     root = Path(root).absolute()
     resolved_root = root.resolve()
-    solution_path = root / solution
-    if not solution_path.is_relative_to(root):
-        raise ValueError(f'Solution {solution} is outside repository root.')
-    current = root
-    for part in solution_path.relative_to(root).parts:
+    if not isinstance(solution, str) or not solution.strip():
+        raise ValueError('Solution path must be a non-empty regular file path inside repository root.')
+    normalized_solution = solution.replace('\\', '/')
+    if normalized_solution.endswith('/'):
+        raise ValueError(f'Solution {solution} must be an existing regular file.')
+    raw_solution = Path(normalized_solution)
+    if raw_solution.is_absolute():
+        if raw_solution.is_relative_to(root):
+            solution_base = root
+            rel_solution_parts = raw_solution.relative_to(root).parts
+            solution_path = raw_solution
+        elif raw_solution.is_relative_to(resolved_root):
+            solution_base = resolved_root
+            rel_solution_parts = raw_solution.relative_to(resolved_root).parts
+            solution_path = raw_solution
+        else:
+            raise ValueError(f'Solution {solution} is outside repository root.')
+    else:
+        solution_base = root
+        solution_path = root / raw_solution
+        if not solution_path.is_relative_to(root):
+            raise ValueError(f'Solution {solution} is outside repository root.')
+        rel_solution_parts = solution_path.relative_to(root).parts
+    if '..' in rel_solution_parts:
+        if not solution_path.resolve().is_relative_to(resolved_root):
+            raise ValueError(f'Solution {solution} is outside repository root.')
+        raise ValueError(f'Solution {solution} must not contain parent directory segments.')
+    current = solution_base
+    for part in rel_solution_parts:
+        if part in ('', '.'):
+            continue
         current = current / part
         if current.is_symlink():
             raise ValueError(f'Solution {solution} must not traverse symlinks.')
     if not solution_path.resolve().is_relative_to(resolved_root):
         raise ValueError(f'Solution {solution} is outside repository root.')
+    if not solution_path.is_file():
+        raise ValueError(f'Solution {solution} must be an existing regular file.')
 
     manifest_doc, _ = read_strict_json(root / MANIFEST_PATH, MANIFEST_PATH.as_posix())
     manifest = manifest_doc['packages']
@@ -737,10 +781,43 @@ def check_project_packaging(root: Path = ROOT, solution: str = 'Hexalith.McpCli.
     slnx = ElementTree.parse(solution_path).getroot()
     project_paths: set[Path] = set()
     for node in slnx.findall('.//Project[@Path]'):
-        project_ref = node.attrib['Path'].replace('\\', '/')
-        project = (solution_path.parent / project_ref).resolve()
+        raw_ref = node.attrib['Path']
+        if not raw_ref.strip():
+            raise ValueError(f'Solution {solution} contains an empty project path.')
+        project_ref = raw_ref.replace('\\', '/')
+        if project_ref.endswith('/'):
+            raise ValueError(f'Solution {solution} project must be an existing regular file: {project_ref!r}.')
+        ref_path = Path(project_ref)
+        project = (solution_path.parent / ref_path).resolve()
         if not project.is_relative_to(resolved_root):
             raise ValueError(f'Solution {solution} project is outside repository root: {project_ref!r}.')
+        if ref_path.is_absolute():
+            if ref_path.is_relative_to(root):
+                current_project = root
+                parts = ref_path.relative_to(root).parts
+            elif ref_path.is_relative_to(resolved_root):
+                current_project = resolved_root
+                parts = ref_path.relative_to(resolved_root).parts
+            else:
+                raise ValueError(f'Solution {solution} project is outside repository root: {project_ref!r}.')
+        else:
+            current_project = solution_path.parent
+            parts = ref_path.parts
+        for part in parts:
+            if part in ('', '.'):
+                continue
+            if part == '..':
+                if current_project in (root, resolved_root):
+                    raise ValueError(f'Solution {solution} project is outside repository root: {project_ref!r}.')
+                if current_project.is_symlink() or not current_project.is_dir():
+                    raise ValueError(f'Solution {solution} project traverses non-directory path: {project_ref!r}.')
+                current_project = current_project.parent
+                continue
+            current_project = current_project / part
+            if current_project.is_symlink():
+                raise ValueError(f'Solution {solution} project must not traverse symlinks: {project_ref!r}.')
+        if not current_project.is_file():
+            raise ValueError(f'Solution {solution} project must be an existing regular file: {project_ref!r}.')
         relative = project.relative_to(resolved_root)
         if relative in project_paths:
             raise ValueError(f'Solution {solution} lists duplicate project {relative.as_posix()!r}.')
@@ -901,6 +978,8 @@ def check_archives(
         packages_dir, version, source_sha,
         readme_path=root / 'README.md', release_manifest_path=release_manifest_path,
     )
+    require_evidence_credentials()
+    child_env = {key: value for key, value in os.environ.items() if not is_credential_variable(key)}
     output.mkdir(parents=True)
     prepared = output / 'final-prepared.json'
     write_new(prepared, {
@@ -914,15 +993,18 @@ def check_archives(
         [sys.executable, scripts / 'validate-release-packages.py', packages_dir, version, 'paired',
          '--source-sha', source_sha, '--output', validation_path],
         cwd=root, output=output / 'validate', timeout=300,
+        environment=child_env, redaction_environment=os.environ,
     )
     run_owned(
         [sys.executable, scripts / 'smoke-paired-tool.py', '--staging', packages_dir,
          '--prepared', prepared, '--output', smoke_output],
         cwd=root, output=output / 'tool-check', timeout=900,
+        environment=child_env, redaction_environment=os.environ,
     )
     run_owned(
         [sys.executable, scripts / 'smoke_bootstrap_consumer.py', version, packages_dir, output / 'consumer'],
         cwd=root, output=output / 'consumer-check', timeout=300,
+        environment=child_env, redaction_environment=os.environ,
     )
     require_clean_source(root, source_sha)
     require_clean_builds(root, source_sha)
@@ -930,7 +1012,9 @@ def check_archives(
         packages_dir, version, final_packages, release_manifest_path, manifest_summary['sha256'], 'archive checks',
     )
     validate_validation_receipt(validation_path, source_sha, version, final_packages)
-    validate_smoke_receipt(smoke_output / 'smoke.json', source_sha, version, final_packages)
+    smoke_doc, _ = validate_smoke_receipt(smoke_output / 'smoke.json', source_sha, version, final_packages)
+    if smoke_doc['preparation_sha256'] != digest(prepared):
+        raise ValueError('Tool smoke receipt preparation_sha256 does not match final-prepared.json.')
     consumer_log = output / 'consumer/build.log'
     if consumer_log.is_symlink() or not consumer_log.is_file():
         raise ValueError(f'Consumer smoke build log is missing: {consumer_log}')
@@ -999,6 +1083,21 @@ def verify_candidate(
         readme_path=readme_path,
         release_manifest_path=release_manifest_path,
     )
+    if require_clean_git and readme_path is not None:
+        root_path = Path(root)
+        root_resolved = root_path.resolve()
+        readme = Path(readme_path)
+        readme_resolved = readme.resolve()
+        if readme_resolved.is_relative_to(root_resolved):
+            rel_readme = readme_resolved.relative_to(root_resolved).as_posix()
+            entry = _git_tree_entry(root_path, source_sha, rel_readme)
+            if entry is None or entry[0] not in ('100644', '100755') or entry[1] != 'blob':
+                raise ValueError(f'Source README {rel_readme} must be a regular file in the verified Git commit.')
+            blob = subprocess.run(
+                ['git', 'cat-file', 'blob', entry[2]], cwd=root_path, check=True, capture_output=True, timeout=30,
+            ).stdout
+            if hashlib.sha256(blob).hexdigest() != digest(readme):
+                raise ValueError(f'Source README {rel_readme} sha256 does not match the blob in the verified Git commit.')
 
     ci_fixture_packages, ci_prepared_sha = validate_ci_fixture_prepared(ci_prepared_path, source_sha)
     _, ci_receipt_sha, ci_completed_at = validate_ci_receipt(
@@ -1325,7 +1424,7 @@ def main(argv: list[str] | None = None) -> int:
                 write_new(args.output, {'schema': 'mcpcli-project-packaging/v1', 'status': 'passed', 'projects': result})
         return 0
     except ShortEvidenceCredentialError as error:
-        print(sanitized(f'Central release verification failed: {error}'), file=sys.stderr)
+        print(f'Central release verification failed: {error}', file=sys.stderr)
         return 1
     except (ValueError, KeyError, TypeError, OSError, RuntimeError, zipfile.BadZipFile, ElementTree.ParseError,
             subprocess.SubprocessError) as error:

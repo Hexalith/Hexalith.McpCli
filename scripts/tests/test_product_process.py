@@ -28,6 +28,38 @@ class ProductProcessTests(unittest.TestCase):
         self.assertFalse(marker.exists())
         self.assertFalse(output.parent.exists())
 
+    def test_redaction_environment_redacts_ambient_credentials_without_exposing_them_to_child(self):
+        secret = 'ambient-only-secret-value'
+        child_env = {key: value for key, value in os.environ.items() if 'SECRET' not in key.upper()}
+        redaction_env = {**os.environ, 'PRODUCT_SECRET': secret}
+        output = self.root / 'scrubbed'
+        code = (
+            'import os, sys\n'
+            'if "PRODUCT_SECRET" in os.environ: sys.exit(9)\n'
+            f'print({secret!r})\n'
+            f'print({secret!r}, file=sys.stderr)\n'
+        )
+        completed = product_process.run(
+            [sys.executable, '-c', code], cwd=self.root, output=output, timeout=5,
+            environment=child_env, redaction_environment=redaction_env,
+        )
+        self.assertEqual(0, completed.returncode)
+        for suffix in ('.stdout.txt', '.stderr.txt', '.command.json'):
+            retained = output.with_suffix(suffix).read_text(encoding='utf-8')
+            self.assertIn('[REDACTED]', retained)
+            self.assertNotIn(secret, retained)
+
+        marker = self.root / 'short-redaction-launched'
+        short_out = self.root / 'short-redaction' / 'run'
+        with self.assertRaisesRegex(ValueError, 'Structured evidence requires known environment credentials'):
+            product_process.run(
+                [sys.executable, '-c', 'from pathlib import Path; import sys; Path(sys.argv[1]).touch()', str(marker)],
+                cwd=self.root, output=short_out, timeout=5,
+                environment=child_env, redaction_environment={**os.environ, 'PRODUCT_SECRET': 'abc1234'},
+            )
+        self.assertFalse(marker.exists())
+        self.assertFalse(short_out.parent.exists())
+
     def test_failure_is_propagated_with_both_sanitized_channels_and_outcome(self):
         output = self.root / 'failure'
         environment = {**os.environ, 'PRODUCT_SECRET': 'owned-process-secret'}

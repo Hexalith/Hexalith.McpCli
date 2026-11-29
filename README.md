@@ -101,6 +101,8 @@ The central `Hexalith.CiCd` nightly orchestrator dispatches `.github/workflows/r
 3. Before `hexalith-release` approval, read Builds' trailers in the draft release notes. Set `RELEASE_RUN_ID` from `hexalith-release-run`. Confirm that the `release` artifact in that run matches the artifact ID and SHA-256 digest in `hexalith-release-artifact`. A resumed draft still uses that original run and artifact. Set `CI_RUN_ID` to the successful exact-commit CI run from step 1 and set `RELEASE_DIR` and `EVIDENCE_DIR` to new absolute directories outside the checkout. Download the original release artifact and the CI fixture receipt.
 
    ```sh
+   gh api "repos/Hexalith/Hexalith.McpCli/actions/runs/$RELEASE_RUN_ID/artifacts" \
+     --jq '.artifacts[] | select(.name == "release") | {id, name, digest, expired}'
    gh run download "$RELEASE_RUN_ID" --repo Hexalith/Hexalith.McpCli --name release --dir "$RELEASE_DIR"
    gh run download "$CI_RUN_ID" --repo Hexalith/Hexalith.McpCli --name mcpcli-product-packages --dir "$EVIDENCE_DIR/ci-fixtures"
    cp "$EVIDENCE_DIR/ci-fixtures/prepared.json" "$EVIDENCE_DIR/ci-prepared.json"
@@ -108,9 +110,10 @@ The central `Hexalith.CiCd` nightly orchestrator dispatches `.github/workflows/r
    SOURCE_SHA=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["sha"])' "$RELEASE_DIR/release-manifest.json")
    ```
 
-   Verify the archives from a clean checkout of `SOURCE_SHA` with `references/Hexalith.Builds` at the commit's recorded pin. Choose absolute paths for the checkout, `RELEASE_DIR`, and `EVIDENCE_DIR` that you can publish before running the checks. The retained consumer build log and command receipt can contain local paths. Restore and build the Release solution so the archive validator can check the generated `ModuleAssemblyManifest.g.cs` and `project.assets.json`.
+   Verify the archives from a clean checkout of `SOURCE_SHA` with `references/Hexalith.Builds` at the commit's recorded pin. Choose absolute paths for the checkout, `RELEASE_DIR`, and `EVIDENCE_DIR` that you can publish before running the checks. The retained consumer build log and command receipt can contain local paths. Initialize `references/Hexalith.Builds` at the recorded pin, then restore and build the Release solution so the archive validator can check the generated `ModuleAssemblyManifest.g.cs` and `project.assets.json`.
 
    ```sh
+   git submodule update --init references/Hexalith.Builds
    dotnet restore Hexalith.McpCli.slnx && dotnet build Hexalith.McpCli.slnx --no-restore --configuration Release -warnaserror
    python3 scripts/verify-central-release.py check-archives \
      --packages-dir "$RELEASE_DIR/packages" --version "$VERSION" --source-sha "$SOURCE_SHA" \

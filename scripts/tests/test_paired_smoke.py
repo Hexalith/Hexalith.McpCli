@@ -1,6 +1,8 @@
 """Exercise installed-smoke assertions and retained failure diagnostics without hosted services."""
 
+import contextlib
 import importlib
+import io
 import json
 import os
 from pathlib import Path
@@ -13,6 +15,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from evidence_redaction import ShortEvidenceCredentialError
 MCP_DIAGNOSTIC_CREDENTIAL = 'synthetic-opaque-mcp-credential'
 
 
@@ -472,6 +475,46 @@ raise SystemExit(1)
                 self.smoke.smoke(staging, prepared_path, output)
                 self.assertEqual((output / 'mcp.stderr.txt').read_bytes(), expected)
                 self.assertTrue((output / 'smoke.json').is_file())
+
+    def test_smoke_and_main_refuse_short_ambient_credentials_without_redacting_error(self):
+        staging, prepared_path, output, path_env = self._smoke_fixture('passed')
+        with patch.dict(os.environ, {'PATH': path_env, 'SMOKE_AMBIENT_TOKEN': 'eight'}):
+            with self.assertRaises(ShortEvidenceCredentialError):
+                self.smoke.smoke(staging, prepared_path, output)
+        self.assertFalse(output.exists())
+        self.assertFalse((output / 'mcp.stderr.txt').exists())
+        self.assertFalse((output / 'smoke.json').exists())
+
+        expected_stderr = (
+            'Paired tool smoke failed: '
+            'Structured evidence requires known environment credentials of at least eight characters.\n'
+        )
+        for short_value in ('abc1234', 'eight'):
+            case_out = self.root / f'short-main-{short_value}'
+            argv = [
+                'smoke-paired-tool.py', '--staging', str(staging),
+                '--prepared', str(prepared_path), '--output', str(case_out),
+            ]
+            with self.subTest(short_value=short_value), patch.object(sys, 'argv', argv), \
+                    patch.dict(os.environ, {'PATH': path_env, 'SMOKE_AMBIENT_TOKEN': short_value}), \
+                    contextlib.redirect_stderr(io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(self.smoke.main(), 1)
+            self.assertEqual(err.getvalue(), expected_stderr)
+            self.assertEqual(out.getvalue(), '')
+            self.assertNotIn('[REDACTED]', err.getvalue())
+            if short_value == 'abc1234':
+                self.assertNotIn(short_value, err.getvalue())
+            self.assertFalse(case_out.exists())
+
+        if os.name != 'nt':
+            tool, mcp_out, captures, modules = self.mcp_fixture('passed')
+            with patch.dict(os.environ, {'SMOKE_AMBIENT_TOKEN': 'eight'}), \
+                    patch.object(self.smoke.subprocess, 'Popen', wraps=self.smoke.subprocess.Popen) as popen:
+                with self.assertRaises(ShortEvidenceCredentialError):
+                    self.smoke.mcp_smoke(tool, os.environ.copy(), self.root, mcp_out, captures, modules)
+                popen.assert_not_called()
+            self.assertFalse((mcp_out / 'mcp.stdout.jsonl').exists())
+            self.assertFalse((mcp_out / 'mcp.stderr.txt').exists())
 
     @unittest.skipIf(os.name == 'nt', 'Fake tool executables use POSIX shebangs.')
     def test_smoke_refuses_every_contract_violation_without_writing_receipt(self):

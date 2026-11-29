@@ -155,10 +155,12 @@ sys.exit(subprocess.call(sys.argv[2:]))
 """
 
 
-def run(command, *, cwd: Path, output: Path, timeout: float, environment=None, grace=20):
+def run(command, *, cwd: Path, output: Path, timeout: float, environment=None, grace=20, redaction_environment=None):
     """Execute once; nonzero, timeout and cleanup failures retain a failing command receipt."""
     environment = dict(os.environ if environment is None else environment)
+    redaction_env = environment if redaction_environment is None else dict(redaction_environment)
     require_evidence_credentials(environment)
+    require_evidence_credentials(redaction_env)
     command = list(map(str, command)); output.parent.mkdir(parents=True, exist_ok=True)
     supervisor = None
     child = None; timed_out = False; cleanup_error = None
@@ -187,12 +189,12 @@ def run(command, *, cwd: Path, output: Path, timeout: float, environment=None, g
             elif isinstance(supervisor, WindowsJob):
                 supervisor.kernel.CloseHandle(supervisor.handle)
             stdout.seek(0); stderr.seek(0)
-            output.with_suffix('.stdout.txt').write_text(sanitized(stdout.read().decode(errors='replace'), environment=environment), encoding='utf-8', newline='\n')
-            output.with_suffix('.stderr.txt').write_text(sanitized(stderr.read().decode(errors='replace'), environment=environment), encoding='utf-8', newline='\n')
+            output.with_suffix('.stdout.txt').write_text(sanitized(stdout.read().decode(errors='replace'), environment=redaction_env), encoding='utf-8', newline='\n')
+            output.with_suffix('.stderr.txt').write_text(sanitized(stderr.read().decode(errors='replace'), environment=redaction_env), encoding='utf-8', newline='\n')
             output.with_suffix('.command.json').write_text(sanitized(json.dumps({'command': command,
                 'exitCode': child.returncode if child else None, 'timeoutSeconds': timeout, 'timedOut': timed_out,
                 'error': str(failure) if failure else None,
-                'cleanup': 'failed' if cleanup_error else 'complete', 'cleanupError': str(cleanup_error) if cleanup_error else None}), environment=environment)+'\n')
+                'cleanup': 'failed' if cleanup_error else 'complete', 'cleanupError': str(cleanup_error) if cleanup_error else None}), environment=redaction_env)+'\n')
             if cleanup_error: raise RuntimeError('Product process cleanup failed; see ' + str(output)) from cleanup_error
     if child.returncode:
         raise subprocess.CalledProcessError(child.returncode, command,
