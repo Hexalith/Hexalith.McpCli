@@ -2,7 +2,7 @@
 title: 'Protect profile credential entry and transport'
 type: 'feature'
 created: '2026-11-25'
-status: 'in-progress'
+status: 'done'
 route: 'oneshot'
 review_loop_iteration: 0
 context: []
@@ -26,6 +26,12 @@ Close the Story 2.3 credential-entry deferral through approved Story 5.16. Give 
 - The CLI tests exercise HTTPS and numeric IPv6 loopback profiles, plus refusal of credentialed `localhost` with zero requests to a listening Gateway. The Linux terminal regression at `tests/Hexalith.McpCli.Cli.Tests/profile-token-terminal.py` exercises no-echo entry, cancellation, terminal stdin refusal, and NUL rejection.
 - Follow-up verification passed the warning-as-error Release solution build, all six ordinary test projects (2,272 passed and 15 platform or capability skips), and the standalone Linux terminal regression. Pinned commitlint 21.2.4 accepted the full breaking-change message with zero problems and warnings.
 
+- The 2026-11-29 follow-up wires the Linux pseudoterminal regression into the ordinary CLI suite. It exercises hidden entry, modified navigation, literal Tab and NUL rejection, terminal stdin refusal, and cancellation with profile bytes and mode preserved.
+- The CLI fixture cancels both private mutations after the store retries a held lock. The tests require exit 130, empty output streams, unchanged profile bytes and no temporary file. Additional assertions cover pre-input argument validation, output preflight, idle prompt polling, literal and IPv4-mapped loopback addresses, and Windows ACL preservation on cancelled replacement.
+- The README states the accepted credentialed URLs, describes source-pairing privacy and validation order, and gives recovery commands for all saved fields. The Windows ACL assertion compiles in Release and requires Windows for runtime verification.
+
+- The warning-as-error Release solution build and all six ordinary test projects passed on Linux (2,350 passed, 15 platform or capability skips). The CLI suite passed again after the final process-test changes. Commitlint 21.3.0 accepted the complete follow-up message with zero problems and warnings.
+
 ## Review Triage Log
 
 - High, patched. Credentialed HTTP bypasses proxies and the HTTP exception accepts only loopback IP addresses.
@@ -41,6 +47,18 @@ Close the Story 2.3 credential-entry deferral through approved Story 5.16. Give 
 - Medium, patched. The transaction delays changes to the old target's Windows ACL until replacement and uses the already-private temporary file for Unix replacement. The serialization cancellation test verifies the original Unix mode.
 - Low, patched. The operator guide describes source pairing for `config profile add` separately from commands that resolve a selected profile.
 - Medium, patched. The recovery procedure uses the private executable and existing `MCPCLI_HOME`, reads saved settings before replacement, and restores the saved format and operator fields.
+
+### Build review, 2026-11-29
+
+- Medium, patched. A real xterm Shift+Tab event carries NUL with `ConsoleKey.Tab`. The prompt ignores that event. The terminal regression covers Shift+Tab, a modified arrow, and literal Tab refusal.
+- Medium, patched. The recovery instructions clear inherited settings, put leading-hyphen names after `--`, and require shell quoting for values such as an actor name with spaces. A replay restored all saved fields on a legacy profile named `--help`.
+- Medium, patched. The terminal regression cancels both verbs against an existing profile and checks the full result, transcript, file bytes, and Unix mode.
+- Medium, patched. Both test process cleanup waits have a five-second deadline after killing a child.
+- Low, patched. Documented Python and xterm terminfo for the Linux CLI suite. Unit cases also pin modified Insert and Delete handling.
+- Low, patched. The option precedence paragraph names the early argument refusals on both verbs. Thirteen built CLI checks passed with malformed `EVENTSTORE_READ_ONLY`. This covers the action already tracked at `deferred-work.md:1836`.
+- Low, rejected. Splitting a navigation escape sequence with a 100 ms gap reproduces the existing Esc cancellation behavior. Changing the console parser to wait for arbitrarily delayed sequence bytes would also change the response to a standalone Esc.
+- Verified. The lock test uses the fixture to cancel at a deterministic retry point. An independent probe sent SIGINT to each shipped verb under a held Linux lock and observed exit 130 and empty output streams.
+- Existing deferral. The separate Windows ACL operation after successful replacement is tracked at `deferred-work.md:1785`. This follow-up verifies the ACL on cancellation before replacement.
 
 ## Review Findings
 
@@ -83,20 +101,20 @@ Rejected:
 
 Scope: code-only `5a0922ba` followed by `20d7a4e2` (`src/`, `tests/`, `README.md`; 1,932 diff lines). Four layers returned. Locations are at HEAD `d0eeb35b`. Both commits shipped in v4.0.0.
 
-- [ ] [Review][Patch] Run `profile-token-terminal.py` from a Linux-only `Hexalith.McpCli.Cli.Tests` test against the built CLI. Loop the prompt read until all of `Token: ` arrives, and fail explicitly instead of with `assert`. Today no verification path runs it, so an echoing prompt or a Ctrl+C that exits 130 passes all six projects (`deferred-work.md:1790`, `:1826`) [`tests/Hexalith.McpCli.Cli.Tests/profile-token-terminal.py:36`]
-- [ ] [Review][Patch] Cancel a CLI `add` and `rotate-token` while another holder keeps the profile lock, then assert exit 130, empty output and the original bytes after release. Only the store-level tests observe the token, so passing `CancellationToken.None` from the CLI goes unnoticed [`src/Hexalith.McpCli/Cli/CliRunner.cs:704`]
-- [ ] [Review][Patch] State in the quick-start inputs and the environment-owner prerequisites that the Gateway URL must be HTTPS or a numeric loopback address such as `http://127.0.0.1:PORT`. A handed-over `http://localhost:PORT` fails quick-start step 3 [`README.md:235`]
-- [ ] [Review][Patch] Ignore character-less navigation and function keys whatever their modifiers, while still refusing the Ctrl+@ NUL chord. Shift+Arrow appends NUL and the token fails at Enter (`deferred-work.md:1821`) [`src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:120`]
-- [ ] [Review][Patch] Feed empty stdin to the rotation argument theory, so that reading before the flag checks would produce a different error. The valid `new-token` input hides a read-first regression [`tests/Hexalith.McpCli.Cli.Tests/ConfigCommandTests.cs:414`]
-- [ ] [Review][Patch] Add an `add --token-input prompt --output <missing>/result.json` case to the rotation preflight test. Nothing pins the preflight before the token read on `add` [`src/Hexalith.McpCli/Cli/CliRunner.cs:697`]
-- [ ] [Review][Patch] Add `rotate-token` to the shared management matrices: invalid, blank, nonexistent and newline-suffixed names, and a missing selection. Its pre-input name and existence checks have no test [`tests/Hexalith.McpCli.Cli.Tests/ConfigCommandTests.cs:1979`]
-- [ ] [Review][Patch] Test `RequiresHttps` directly. Accept `127.0.0.2` and `[::ffff:127.0.0.2]`; refuse `[::ffff:10.0.0.1]`, `0.0.0.0` and `[::]`. Removing the IPv4-mapped branch fails no test [`src/Hexalith.McpCli.Core/Settings/SettingsResolver.cs:168`]
-- [ ] [Review][Patch] Test the prompt with a key source that first returns `null`, and with cancellation while the prompt waits. The polling path is never exercised [`src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:99`]
-- [ ] [Review][Patch] Assert the original Windows ACL after the cancelled replacement; the test checks only the Unix mode (`deferred-work.md:1811`) [`tests/Hexalith.McpCli.Core.Tests/ProfileStoreTests.cs:88`]
-- [ ] [Review][Patch] Restore the dropped guarantees in the same-source paragraph: the message names both sources and never the token, and the check applies on every verb that resolves settings, including `send` and `query` [`README.md:407`]
-- [ ] [Review][Patch] Say in the upgrade paragraph that `--url`/`--token` flags and `EVENTSTORE_URL`/`EVENTSTORE_TOKEN` with remote HTTP or `http://localhost` are refused as well. The `BREAKING CHANGE` footer and this paragraph mention only stored profiles [`README.md:409`]
-- [ ] [Review][Patch] Give the exact `config set` commands for the saved override and extension allowlist, and make the troubleshooting row point to the full restore instead of "tenant and actor" [`README.md:508`]
-- [ ] [Review][Patch] Warn that a `--token` argument is visible to other local processes and point to `--token-input`. The quick-start sentence that said so was removed with the old procedure [`README.md:603`]
+- [x] [Review][Patch] Run `profile-token-terminal.py` from a Linux-only `Hexalith.McpCli.Cli.Tests` test against the built CLI. Loop the prompt read until all of `Token: ` arrives, and fail explicitly instead of with `assert`. Today no verification path runs it, so an echoing prompt or a Ctrl+C that exits 130 passes all six projects (`deferred-work.md:1790`, `:1826`) [`tests/Hexalith.McpCli.Cli.Tests/profile-token-terminal.py:36`]
+- [x] [Review][Patch] Cancel a CLI `add` and `rotate-token` while another holder keeps the profile lock, then assert exit 130, empty output and the original bytes after release. Only the store-level tests observe the token, so passing `CancellationToken.None` from the CLI goes unnoticed [`src/Hexalith.McpCli/Cli/CliRunner.cs:704`]
+- [x] [Review][Patch] State in the quick-start inputs and the environment-owner prerequisites that the Gateway URL must be HTTPS or a numeric loopback address such as `http://127.0.0.1:PORT`. A handed-over `http://localhost:PORT` fails quick-start step 3 [`README.md:235`]
+- [x] [Review][Patch] Ignore character-less navigation and function keys whatever their modifiers, while still refusing the Ctrl+@ NUL chord. Shift+Arrow appends NUL and the token fails at Enter (`deferred-work.md:1821`) [`src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:120`]
+- [x] [Review][Patch] Feed empty stdin to the rotation argument theory, so that reading before the flag checks would produce a different error. The valid `new-token` input hides a read-first regression [`tests/Hexalith.McpCli.Cli.Tests/ConfigCommandTests.cs:414`]
+- [x] [Review][Patch] Add an `add --token-input prompt --output <missing>/result.json` case to the rotation preflight test. Nothing pins the preflight before the token read on `add` [`src/Hexalith.McpCli/Cli/CliRunner.cs:697`]
+- [x] [Review][Patch] Add `rotate-token` to the shared management matrices: invalid, blank, nonexistent and newline-suffixed names, and a missing selection. Its pre-input name and existence checks have no test [`tests/Hexalith.McpCli.Cli.Tests/ConfigCommandTests.cs:1979`]
+- [x] [Review][Patch] Test `RequiresHttps` directly. Accept `127.0.0.2` and `[::ffff:127.0.0.2]`; refuse `[::ffff:10.0.0.1]`, `0.0.0.0` and `[::]`. Removing the IPv4-mapped branch fails no test [`src/Hexalith.McpCli.Core/Settings/SettingsResolver.cs:168`]
+- [x] [Review][Patch] Test the prompt with a key source that first returns `null`, and with cancellation while the prompt waits. The polling path is never exercised [`src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:99`]
+- [x] [Review][Patch] Assert the original Windows ACL after the cancelled replacement; the test checks only the Unix mode (`deferred-work.md:1811`) [`tests/Hexalith.McpCli.Core.Tests/ProfileStoreTests.cs:88`]
+- [x] [Review][Patch] Restore the dropped guarantees in the same-source paragraph: the message names both sources and never the token, and the check applies on every verb that resolves settings, including `send` and `query` [`README.md:407`]
+- [x] [Review][Patch] Say in the upgrade paragraph that `--url`/`--token` flags and `EVENTSTORE_URL`/`EVENTSTORE_TOKEN` with remote HTTP or `http://localhost` are refused as well. The `BREAKING CHANGE` footer and this paragraph mention only stored profiles [`README.md:409`]
+- [x] [Review][Patch] Give the exact `config set` commands for the saved override and extension allowlist, and make the troubleshooting row point to the full restore instead of "tenant and actor" [`README.md:508`]
+- [x] [Review][Patch] Warn that a `--token` argument is visible to other local processes and point to `--token-input`. The quick-start sentence that said so was removed with the old procedure [`README.md:603`]
 - [x] [Review][Defer] Align PRD and addendum "non-loopback" wording with the loopback-IP rule [`_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md:335`] — deferred: the fix edits other planning documents.
 
 Rejected:

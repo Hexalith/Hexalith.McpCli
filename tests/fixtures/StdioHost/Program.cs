@@ -25,12 +25,20 @@ internal static class Program
                 typeof(Func<IHost, CancellationToken, Task<int>>), typeof(Func<IHost, CancellationToken, Task>),
                 typeof(Action<IServiceCollection>)], modifiers: null)!;
         string? profilePath = Environment.GetEnvironmentVariable("MCPCLI_STDIO_PROFILE_PATH");
+        using CancellationTokenSource? cancellation = Environment.GetEnvironmentVariable("MCPCLI_STDIO_CANCEL_ON_LOCK_RETRY") == "1"
+            ? new CancellationTokenSource() : null;
+        ProfileStore store = cancellation is null ? new ProfileStore(profilePath)
+            : CreateCancellingStore(profilePath!, cancellation.Cancel);
         Action<IServiceCollection>? configure = Environment.GetEnvironmentVariable("MCPCLI_STDIO_GATEWAY") == "substitute"
             ? StdioGateway.Configure : null;
-        object runner = constructor.Invoke([new ProfileStore(profilePath), (Func<IReadOnlyList<Assembly>>)(() => manifest),
+        object runner = constructor.Invoke([store, (Func<IReadOnlyList<Assembly>>)(() => manifest),
             null, null, null, configure]);
         MethodInfo invoke = runnerType.GetMethod("InvokeAsync", BindingFlags.Instance | BindingFlags.NonPublic,
             binder: null, [typeof(IReadOnlyList<string>), typeof(CancellationToken)], modifiers: null)!;
-        return await ((Task<int>)invoke.Invoke(runner, [args, CancellationToken.None])!).ConfigureAwait(false);
+        return await ((Task<int>)invoke.Invoke(runner, [args, cancellation?.Token ?? CancellationToken.None])!).ConfigureAwait(false);
     }
+
+    private static ProfileStore CreateCancellingStore(string path, Action cancel)
+        => (ProfileStore)typeof(ProfileStore).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic,
+            binder: null, [typeof(string), typeof(Action)], modifiers: null)!.Invoke([path, cancel]);
 }

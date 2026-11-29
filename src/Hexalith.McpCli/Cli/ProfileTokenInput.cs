@@ -115,9 +115,9 @@ internal static class ProfileTokenInput
                     }
 
                     break;
-                // Unmodified navigation and function keys carry no character. A NUL
-                // character can also come from a control chord, such as Ctrl+@.
-                case '\0' when key.Key != 0 && key.Modifiers == 0:
+                // Modified navigation and function keys still carry no text.
+                // Keep control chords such as Ctrl+@ subject to token validation.
+                case '\0' when IsNonTextKey(key):
                     break;
                 default:
                     Append(value, key.KeyChar);
@@ -125,6 +125,12 @@ internal static class ProfileTokenInput
             }
         }
     }
+
+    private static bool IsNonTextKey(ConsoleKeyInfo key)
+        => (key.Key != 0 && key.Modifiers == 0)
+            || key.Key is >= ConsoleKey.F1 and <= ConsoleKey.F24
+                or >= ConsoleKey.PageUp and <= ConsoleKey.DownArrow
+                or ConsoleKey.Insert or ConsoleKey.Delete or ConsoleKey.Tab;
 
     private static string Validate(StringBuilder value)
     {

@@ -8,6 +8,7 @@ import select
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -24,6 +25,24 @@ def failure(message):
     return result({"error": {"code": "configuration_invalid", "message": message}})
 
 
+def check(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def read_prompt(stream):
+    deadline = time.monotonic() + TIMEOUT
+    prefix = bytearray()
+    while len(prefix) < len(PROMPT):
+        remaining = max(0, deadline - time.monotonic())
+        check(select.select([stream], [], [], remaining)[0], "Timed out waiting for the token prompt")
+        chunk = os.read(stream.fileno(), len(PROMPT) - len(prefix))
+        check(chunk, "CLI closed stderr before writing the token prompt")
+        prefix.extend(chunk)
+    check(prefix == PROMPT, "Unexpected stderr before token entry")
+    return bytes(prefix)
+
+
 def run_terminal(command, env, keys=None):
     master, terminal = pty.openpty()
     try:
@@ -32,9 +51,7 @@ def run_terminal(command, env, keys=None):
             prefix = b""
             try:
                 if keys is not None:
-                    assert select.select([process.stderr], [], [], TIMEOUT)[0], "Missing token prompt"
-                    prefix = os.read(process.stderr.fileno(), len(PROMPT))
-                    assert prefix == PROMPT, prefix
+                    prefix = read_prompt(process.stderr)
                     os.write(master, keys)
                 output, error = process.communicate(timeout=TIMEOUT)
             finally:
@@ -54,7 +71,8 @@ def run_terminal(command, env, keys=None):
             if not chunk:
                 break
             transcript.extend(chunk)
-        assert transcript.replace(b"\x1b[?1h\x1b=", b"").replace(b"\x1b[?1l\x1b>", b"") == b"", transcript
+        check(not transcript.replace(b"\x1b[?1h\x1b=", b"").replace(b"\x1b[?1l\x1b>", b""),
+              "Unexpected output in the pseudoterminal transcript")
         return process.returncode, output, prefix + error
     finally:
         os.close(terminal)
@@ -64,30 +82,46 @@ def run_terminal(command, env, keys=None):
 def verify(tool, home):
     env = {name: value for name, value in os.environ.items() if not name.startswith("EVENTSTORE_")}
     env.update(MCPCLI_HOME=str(home), TERM="dumb")
+    xterm_env = env | {"TERM": "xterm-256color"}
     profile = home / ".eventstore" / "mcpcli.json"
-    command = ["dotnet", str(tool), "config", "profile"]
+    command = [os.environ.get("DOTNET_HOST_PATH") or "dotnet", str(tool), "config", "profile"]
     add = [*command, "add", "dev", "--url", "https://gateway.example/", "--token-input"]
     rotate = [*command, "rotate-token", "dev", "--token-input"]
     success = (0, result({"name": "dev", "activeProfile": None}), PROMPT + b"\n")
 
-    assert run_terminal([*add, "prompt"], env, b"synthetic-x\x7fcredential\r") == success
-    assert json.loads(profile.read_bytes())["profiles"]["dev"]["token"] == "synthetic-credential"
-    assert run_terminal([*rotate, "prompt"], env, b"synthetic-x\x08rotation\r") == success
-    assert json.loads(profile.read_bytes())["profiles"]["dev"]["token"] == "synthetic-rotation"
+    check(run_terminal([*add, "prompt"], env, b"synthetic-x\x7fcredential\r") == success,
+          "Unexpected result from adding a profile at the prompt")
+    check(json.loads(profile.read_bytes())["profiles"]["dev"]["token"] == "synthetic-credential",
+          "Add did not save the edited token")
+    modified_keys = b"\x1b[1;2D\x1b[Z"  # Shift+Left and Shift+Tab in xterm.
+    check(run_terminal([*rotate, "prompt"], xterm_env,
+                       b"synthetic-x\x08" + modified_keys + b"rotation\r") == success,
+          "Unexpected result from rotating a token at the prompt")
+    check(json.loads(profile.read_bytes())["profiles"]["dev"]["token"] == "synthetic-rotation",
+          "Rotation did not save the edited token")
     original = profile.read_bytes(), profile.stat().st_mode
 
-    for key in (b"\x03", b"\x04", b"\x1b"):
-        assert run_terminal([*rotate, "prompt"], env, b"synthetic-unused" + key) == (
-            2, failure("Token input was cancelled."), PROMPT + b"\n")
-        assert (profile.read_bytes(), profile.stat().st_mode) == original
-    assert run_terminal([*rotate, "prompt"], env, b"synthetic\x00token\r") == (
-        2, failure(INVALID_TOKEN), PROMPT + b"\n")
-    assert (profile.read_bytes(), profile.stat().st_mode) == original
+    def check_profile():
+        check((profile.read_bytes(), profile.stat().st_mode) == original,
+              "Rejected input changed the profile contents or file mode")
+
+    for verb, keys in ((add, (b"\x03",)), (rotate, (b"\x03", b"\x04", b"\x1b"))):
+        for key in keys:
+            check(run_terminal([*verb, "prompt"], env, b"synthetic-unused" + key) == (
+                2, failure("Token input was cancelled."), PROMPT + b"\n"),
+                f"Unexpected result from {verb[3]} with prompt cancel key {key.hex()}")
+            check_profile()
+
+    for key in (b"\x00", b"\t"):
+        check(run_terminal([*rotate, "prompt"], xterm_env, b"synthetic" + key + b"token\r") == (
+            2, failure(INVALID_TOKEN), PROMPT + b"\n"), f"The prompt did not reject input {key.hex()}")
+        check_profile()
 
     for verb in (add, rotate):
-        assert run_terminal([*verb, "stdin"], env) == (
-            2, failure("Stdin token input requires redirected standard input."), b"")
-        assert (profile.read_bytes(), profile.stat().st_mode) == original
+        check(run_terminal([*verb, "stdin"], env) == (
+            2, failure("Stdin token input requires redirected standard input."), b""),
+            f"Unexpected result from {verb[3]} with terminal stdin")
+        check_profile()
 
     with subprocess.Popen([*rotate, "stdin"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE) as process:
@@ -95,13 +129,14 @@ def verify(tool, home):
             process.stdin.write(b"synthetic\x00token")
             process.stdin.flush()
             # Wait before closing the pipe to prove the known-invalid token is rejected promptly.
-            assert process.wait(timeout=TIMEOUT) == 2
-            assert process.communicate() == (failure(INVALID_TOKEN), b"")
+            check(process.wait(timeout=TIMEOUT) == 2, "Invalid redirected input did not exit with code 2")
+            check(process.communicate() == (failure(INVALID_TOKEN), b""),
+                  "Unexpected output for invalid redirected input")
         finally:
             if process.poll() is None:
                 process.kill()
                 process.communicate()
-    assert (profile.read_bytes(), profile.stat().st_mode) == original
+    check_profile()
 
 
 if __name__ == "__main__":

@@ -93,7 +93,19 @@ public sealed class ProfileStoreTests
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             store.Add("dev", new ConnectionProfile("https://gateway.example/", "original-token"));
             byte[] before = File.ReadAllBytes(store.ProfilePath);
-            if (!OperatingSystem.IsWindows())
+            var profile = new FileInfo(store.ProfilePath);
+            string? originalAcl = null;
+            if (OperatingSystem.IsWindows())
+            {
+                // A private ACL from Add alone would also match a premature RestrictFile call.
+                var everyone = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
+                FileSecurity security = profile.GetAccessControl(AccessControlSections.Access);
+                security.AddAccessRule(new FileSystemAccessRule(everyone, FileSystemRights.Read, AccessControlType.Allow));
+                profile.SetAccessControl(security);
+                originalAcl = profile.GetAccessControl(AccessControlSections.Access)
+                    .GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+            }
+            else
             {
                 File.SetUnixFileMode(store.ProfilePath, UnixFileMode.UserRead);
             }
@@ -104,7 +116,12 @@ public sealed class ProfileStoreTests
             Should.Throw<OperationCanceledException>(() => new ProfileFileTransaction(store.ProfilePath).Apply(
                 store.Read, snapshot => snapshot with { ActiveProfile = "dev" }, options, cancellation.Token));
             File.ReadAllBytes(store.ProfilePath).ShouldBe(before);
-            if (!OperatingSystem.IsWindows())
+            if (OperatingSystem.IsWindows())
+            {
+                profile.GetAccessControl(AccessControlSections.Access).GetSecurityDescriptorSddlForm(AccessControlSections.Access)
+                    .ShouldBe(originalAcl);
+            }
+            else
             {
                 File.GetUnixFileMode(store.ProfilePath).ShouldBe(UnixFileMode.UserRead);
             }

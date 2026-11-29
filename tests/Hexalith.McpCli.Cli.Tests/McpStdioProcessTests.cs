@@ -686,7 +686,8 @@ public sealed class McpStdioProcessTests
         }
     }
 
-    private static Process Start(string directory, IReadOnlyDictionary<string, string> environment, params string[] arguments)
+    /// <summary>Starts the CLI fixture with isolated settings and redirected streams.</summary>
+    internal static Process Start(string directory, IReadOnlyDictionary<string, string> environment, params string[] arguments)
     {
         string configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
         string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../"));
@@ -708,6 +709,7 @@ public sealed class McpStdioProcessTests
 
         start.Environment.Remove("MCPCLI_STDIO_CATALOG");
         start.Environment.Remove("MCPCLI_STDIO_GATEWAY");
+        start.Environment.Remove("MCPCLI_STDIO_CANCEL_ON_LOCK_RETRY");
 
         start.Environment["MCPCLI_HOME"] = directory;
         start.Environment["USERPROFILE"] = directory;

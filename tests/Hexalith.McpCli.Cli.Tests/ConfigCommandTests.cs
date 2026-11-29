@@ -411,7 +411,7 @@ public sealed class ConfigCommandTests
             string failure = McpCliJson.SerializeText(new { error = new OperationError("invalid_arguments",
                 Argument: argument, Message: message) }) + "\n";
 
-            (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "new-token",
+            (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "",
                 ["config", "profile", "rotate-token", .. args])).ShouldBe((2, failure, ""));
             File.ReadAllBytes(store.ProfilePath).ShouldBe(original);
         }
@@ -441,9 +441,11 @@ public sealed class ConfigCommandTests
         }
     }
 
-    /// <summary>Rotation refuses an unwritable result destination before opening the prompt.</summary>
-    [Fact]
-    public async Task RotationPreflightsOutputBeforeReadingInputAsync()
+    /// <summary>Private profile mutations refuse an unwritable result destination before opening the prompt.</summary>
+    [Theory]
+    [InlineData("add")]
+    [InlineData("rotate-token")]
+    public async Task ProfileMutationPreflightsOutputBeforeReadingInputAsync(string verb)
     {
         string directory = TemporaryDirectory();
         try
@@ -454,10 +456,62 @@ public sealed class ConfigCommandTests
             string failure = McpCliJson.SerializeText(new { error = new OperationError("internal_error",
                 Message: "The result destination cannot be written; no request was sent.") }) + "\n";
 
+            string[] options = verb == "add" ? ["--url", "https://gateway.example/"] : [];
             (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "",
-                "config", "profile", "rotate-token", "dev", "--token-input", "prompt",
-                "--output", Path.Combine(directory, "missing", "result.json"))).ShouldBe((2, failure, ""));
+                ["config", "profile", verb, "dev", .. options, "--token-input", "prompt",
+                    "--output", Path.Combine(directory, "missing", "result.json")])).ShouldBe((2, failure, ""));
             File.ReadAllBytes(store.ProfilePath).ShouldBe(original);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Both private mutation commands observe caller cancellation after a competing lock forces a retry.</summary>
+    [Theory]
+    [InlineData("add")]
+    [InlineData("rotate-token")]
+    public async Task ProfileMutationCancelsWhileWaitingForLockAsync(string verb)
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            store.Add("dev", new ConnectionProfile("https://gateway.example/", StoredToken));
+            byte[] original = File.ReadAllBytes(store.ProfilePath);
+            string[] options = verb == "add" ? ["--url", "https://gateway.example/"] : [];
+            var environment = new Dictionary<string, string> { ["MCPCLI_STDIO_CANCEL_ON_LOCK_RETRY"] = "1" };
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(20));
+
+            using (File.Open(store.ProfilePath + ".lock", FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            using (Process process = McpStdioProcessTests.Start(directory, environment,
+                ["config", "profile", verb, "dev", .. options, "--token-input", "stdin"]))
+            {
+                try
+                {
+                    Task<string> output = process.StandardOutput.ReadToEndAsync(deadline.Token);
+                    Task<string> error = process.StandardError.ReadToEndAsync(deadline.Token);
+                    await process.StandardInput.BaseStream.WriteAsync("new-token\n"u8.ToArray(), deadline.Token);
+                    process.StandardInput.Close();
+                    await process.WaitForExitAsync(deadline.Token);
+
+                    (process.ExitCode, await output, await error).ShouldBe((130, "", ""));
+                }
+                finally
+                {
+                    if (!process.HasExited)
+                    {
+                        process.Kill(entireProcessTree: true);
+                        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                        await process.WaitForExitAsync(cleanup.Token);
+                    }
+                }
+            }
+
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(original);
+            Directory.EnumerateFiles(directory, "mcpcli.json.tmp-*").ShouldBeEmpty();
         }
         finally
         {
@@ -2015,6 +2069,10 @@ public sealed class ConfigCommandTests
                 ["config", "profile", "remove", "missing", "--token", SuppliedToken],
                 ["config", "profile", "remove", ""],
                 ["config", "profile", "remove", " "],
+                ["config", "profile", "rotate-token", "bad name", "--token-input", "prompt"],
+                ["config", "profile", "rotate-token", "", "--token-input", "prompt"],
+                ["config", "profile", "rotate-token", " ", "--token-input", "prompt"],
+                ["config", "profile", "rotate-token", "missing", "--token-input", "prompt"],
             ];
             var data = new TheoryData<string[], bool>();
             foreach (string[] input in inputs)
@@ -2050,6 +2108,16 @@ public sealed class ConfigCommandTests
             exit.ShouldBe(2);
             error.ShouldBeEmpty();
             AssertError(output, "configuration_invalid");
+            if (args[2] == "rotate-token")
+            {
+                string message = args[3] == "missing" ? "The named mcpcli profile does not exist."
+                    : "Profile names must contain 1 to 64 ASCII letters, digits, underscores, or hyphens.";
+                output.ShouldBe(McpCliJson.SerializeText(new
+                {
+                    error = new OperationError("configuration_invalid", Message: message),
+                }) + "\n");
+            }
+
             AssertNoSecret(output, error, SuppliedToken, StoredToken);
             if (previous is null)
             {
@@ -2074,6 +2142,7 @@ public sealed class ConfigCommandTests
     [InlineData(new[] { "config", "profile", "add", "dev" }, "url")]
     [InlineData(new[] { "config", "use" }, "name")]
     [InlineData(new[] { "config", "profile", "remove" }, "name")]
+    [InlineData(new[] { "config", "profile", "rotate-token", "--token-input", "prompt" }, "name")]
     [InlineData(new[] { "config", "set" }, "set")]
     [InlineData(new[] { "config", "set", "dev" }, "set")]
     [InlineData(new[] { "config", "set", "dev", "tenant" }, "set")]
@@ -3219,6 +3288,7 @@ public sealed class ConfigCommandTests
     [InlineData("use")]
     [InlineData("set")]
     [InlineData("remove")]
+    [InlineData("rotate-token")]
     public async Task NewlineSuffixedProfileNameIsRejectedWithoutChangesAsync(string verb)
     {
         const string name = "dev\n";
@@ -3234,6 +3304,7 @@ public sealed class ConfigCommandTests
                 "add" => ["config", "profile", "add", name, "--url", "https://other.example/"],
                 "use" => ["config", "use", name],
                 "set" => ["config", "set", name, "tenant", "acme"],
+                "rotate-token" => ["config", "profile", "rotate-token", name, "--token-input", "prompt"],
                 _ => ["config", "profile", "remove", name],
             };
 

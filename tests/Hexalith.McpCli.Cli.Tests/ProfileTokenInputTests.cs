@@ -1,11 +1,49 @@
+using System.Diagnostics;
 using Hexalith.McpCli.Cli;
 using Shouldly;
 
 namespace Hexalith.McpCli.Cli.Tests;
 
-/// <summary>Exercises hidden prompt editing and validation without a real console.</summary>
+/// <summary>Exercises hidden input with injected keys and a Linux pseudoterminal.</summary>
 public sealed class ProfileTokenInputTests
 {
+    /// <summary>The built CLI keeps credentials out of the terminal and preserves profiles on input failure.</summary>
+    [Fact]
+    public async Task BuiltCliKeepsPrivateInputOffTheTerminalAsync()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "The pseudoterminal regression requires Linux.");
+
+        var start = new ProcessStartInfo("python3")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            ArgumentList = { "-I", Path.Combine(AppContext.BaseDirectory, "profile-token-terminal.py"), typeof(CliRunner).Assembly.Location },
+        };
+        using Process process = Process.Start(start).ShouldNotBeNull();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(45));
+        try
+        {
+            Task<string> output = process.StandardOutput.ReadToEndAsync(deadline.Token);
+            Task<string> error = process.StandardError.ReadToEndAsync(deadline.Token);
+            await process.WaitForExitAsync(deadline.Token);
+
+            process.ExitCode.ShouldBe(0, await error);
+            (await output).ShouldBe("Private token terminal and stdin checks passed.\n");
+            (await error).ShouldBeEmpty();
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await process.WaitForExitAsync(cleanup.Token);
+            }
+        }
+    }
+
     /// <summary>Both terminal backspace encodings remove the previous character, and Enter submits the edited text.</summary>
     [Theory]
     [InlineData('\b', '\r')]
@@ -33,6 +71,7 @@ public sealed class ProfileTokenInputTests
     [Theory]
     [InlineData("")]
     [InlineData("synthetic token")]
+    [InlineData("synthetic\ttoken")]
     [InlineData("synthetic\u00e9")]
     [InlineData("synthetic\0token")]
     public async Task NonVisibleOrEmptyInputIsRefusedAsync(string input)
@@ -53,16 +92,52 @@ public sealed class ProfileTokenInputTests
         error.Message.ShouldBe("Token input exceeds 16384 characters.");
     }
 
-    /// <summary>Navigation keys with no character are ignored while the terminal's NUL chord is rejected.</summary>
-    [Fact]
-    public async Task NavigationKeyIsIgnoredButNullChordIsRejectedAsync()
+    /// <summary>Navigation and function keys with no character are ignored even with modifiers.</summary>
+    [Theory]
+    [InlineData(ConsoleKey.UpArrow, false, false, false)]
+    [InlineData(ConsoleKey.LeftArrow, true, false, false)]
+    [InlineData(ConsoleKey.Tab, true, false, false)]
+    [InlineData(ConsoleKey.Home, false, false, true)]
+    [InlineData(ConsoleKey.Insert, true, false, false)]
+    [InlineData(ConsoleKey.Delete, false, false, true)]
+    [InlineData(ConsoleKey.F12, true, true, true)]
+    public async Task NavigationAndFunctionKeysAreIgnoredAsync(ConsoleKey key, bool shift, bool alt, bool control)
     {
-        var arrow = new ConsoleKeyInfo('\0', ConsoleKey.UpArrow, false, false, false);
-        var nullChord = new ConsoleKeyInfo('\0', ConsoleKey.D2, false, false, true);
-        (await ReadKeysAsync("synthetic\r", arrow)).ShouldBe("synthetic");
+        (await ReadKeysAsync("synthetic\r", new ConsoleKeyInfo('\0', key, shift, alt, control))).ShouldBe("synthetic");
+    }
 
+    /// <summary>Control chords that enter NUL cannot be stored as part of a token.</summary>
+    [Theory]
+    [InlineData(ConsoleKey.D2)]
+    [InlineData(ConsoleKey.Spacebar)]
+    public async Task NullChordIsRejectedAsync(ConsoleKey key)
+    {
+        var nullChord = new ConsoleKeyInfo('\0', key, false, false, true);
         InvalidDataException error = await Should.ThrowAsync<InvalidDataException>(() => ReadKeysAsync("synthetic\r", nullChord));
         error.Message.ShouldBe("Token input must contain one nonempty line of visible ASCII characters.");
+    }
+
+    /// <summary>An idle key poll waits for subsequent input.</summary>
+    [Fact]
+    public async Task InputCanArriveAfterAnIdlePollAsync()
+    {
+        var keys = new Queue<ConsoleKeyInfo?>([null, new('t', ConsoleKey.T, false, false, false),
+            new('\r', ConsoleKey.Enter, false, false, false)]);
+
+        (await ProfileTokenInput.ReadKeysAsync(keys.Dequeue, TestContext.Current.CancellationToken)).ShouldBe("t");
+    }
+
+    /// <summary>Caller cancellation completes a pending prompt without another key.</summary>
+    [Fact]
+    public async Task CancellationWhileWaitingForAKeyStopsPromptAsync()
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        Task<string> read = ProfileTokenInput.ReadKeysAsync(() => null, cancellation.Token);
+        read.IsCompleted.ShouldBeFalse();
+
+        await cancellation.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(async () => await read.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
     private static Task<string> ReadKeysAsync(string keys, params ConsoleKeyInfo[] initialKeys)

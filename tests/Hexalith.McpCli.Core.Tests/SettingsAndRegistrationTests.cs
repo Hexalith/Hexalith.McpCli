@@ -9,6 +9,16 @@ namespace Hexalith.McpCli.Core.Tests;
 /// <summary>Checks shared settings precedence and the one-gateway DI boundary.</summary>
 public sealed class SettingsAndRegistrationTests
 {
+    /// <summary>Only explicit loopback IP addresses qualify for credentialed HTTP.</summary>
+    [Theory]
+    [InlineData("http://127.0.0.2:18170/", false)]
+    [InlineData("http://[::ffff:127.0.0.2]:18170/", false)]
+    [InlineData("http://[::ffff:10.0.0.1]:18170/", true)]
+    [InlineData("http://0.0.0.0:18170/", true)]
+    [InlineData("http://[::]:18170/", true)]
+    public void HttpBearerExceptionRequiresALoopbackAddress(string url, bool requiresHttps)
+        => SettingsResolver.RequiresHttps(new Uri(url)).ShouldBe(requiresHttps);
+
     /// <summary>
     /// Explicit options take precedence over environment and the selected profile, field by field, while the Gateway URL
     /// and token always come together from one source.
