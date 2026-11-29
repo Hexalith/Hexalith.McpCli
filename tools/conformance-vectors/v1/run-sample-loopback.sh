@@ -20,15 +20,19 @@ dotnet pack tests/Hexalith.McpCli.Sample.Contracts/Hexalith.McpCli.Sample.Contra
 fixture_root="$task_dir/sample"
 python3 tools/conformance-vectors/v1/prepare_sample_fixture.py "$repo_root" "$fixture_root"
 host_project="$fixture_root/tests/Hexalith.McpCli.ConformanceHost/Hexalith.McpCli.ConformanceHost.csproj"
-fallback="$(python3 tools/conformance-vectors/v1/verify_artifact.py \
-    --nuget-fallback-overlay "$task_dir/packages-fallback" "$artifact_dir")"
-(
-    export NUGET_PACKAGES="$task_dir/packages" RestorePackagesPath="$task_dir/packages"
-    export NUGET_FALLBACK_PACKAGES="$fallback" RestoreFallbackFolders="$fallback"
-    export RestoreAdditionalProjectFallbackFolders=""
+python3 tools/conformance-vectors/v1/verify_artifact.py \
+    --nuget-fallback-overlay "$task_dir/packages-fallback" "$artifact_dir" > "$task_dir/fallback"
+IFS= read -r -d '' fallback < "$task_dir/fallback" || test -n "$fallback"
+fallback=${fallback%$'\n'}
+
+NUGET_PACKAGES="$task_dir/packages" RestorePackagesPath="$task_dir/packages" \
+    NUGET_FALLBACK_PACKAGES="$fallback" RestoreFallbackFolders="$fallback" \
+    RestoreAdditionalProjectFallbackFolders="" \
     dotnet restore "$host_project" -p:ConformanceProduction=false -p:RestoreAdditionalProjectSources="$artifact_dir"
+NUGET_PACKAGES="$task_dir/packages" RestorePackagesPath="$task_dir/packages" \
+    NUGET_FALLBACK_PACKAGES="$fallback" RestoreFallbackFolders="$fallback" \
+    RestoreAdditionalProjectFallbackFolders="" \
     dotnet build "$host_project" --configuration Release --no-restore -warnaserror -p:ConformanceProduction=false
-)
 
 artifact="$artifact_dir/Hexalith.McpCli.Sample.Contracts.1.0.0.nupkg"
 vectors=(tools/conformance-vectors/v1/sample-command.json

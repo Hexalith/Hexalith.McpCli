@@ -99,7 +99,7 @@ def repository_variables():
     runs without the object-read protections, with no inherited GIT_ variable.
     """
     result = subprocess.run(['git', 'rev-parse', '--local-env-vars'], capture_output=True, check=False,
-                            env={key: value for key, value in os.environ.items() if not key.startswith('GIT_')})
+                            env={key: value for key, value in os.environ.items() if not key.upper().startswith('GIT_')})
     require(result.returncode == 0, 'git-unavailable')
     return frozenset(result.stdout.decode('utf-8', errors='strict').split())
 

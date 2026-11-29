@@ -1999,7 +1999,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
 
     def test_strict_candidate_resolves_relative_readme_against_root_not_cwd(self):
         repo_readme_bytes = b'# Verified Repo README\n'
-        cwd_readme_bytes = b'# Different CWD README\n'
+        other_readme_bytes = b'# Different README\n'
         repo = self._prepare_fake_repo(self.root / 'rel-readme-repo', repo_readme_bytes)
         self.init_git(repo)
         timing = repo / VERIFIER.TIMING_PATH
@@ -2009,38 +2009,35 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         self.run_git(repo, 'commit', '-qm', 'test: commit README for relative path binding')
         head = self.run_git(repo, 'rev-parse', 'HEAD')
 
-        cwd_dir = self.root / 'other-cwd'
-        cwd_dir.mkdir()
-        (cwd_dir / 'README.md').write_bytes(cwd_readme_bytes)
+        self.assertFalse(Path.cwd().resolve().is_relative_to(repo.resolve()))
 
-        with contextlib.chdir(cwd_dir):
-            # Positive: relative readme_path resolves against root, not CWD.
-            fx_repo = self.build_valid_fixture('rel-readme-repo-match', source_sha=head, readme_bytes=repo_readme_bytes)
-            ok_out = fx_repo['base'] / 'ok.json'
-            self.run_verify(fx_repo, ok_out, source_sha=head, readme_path=Path('README.md'), require_clean_git=True, root=repo)
-            self.assertTrue(ok_out.is_file())
+        # Positive: relative readme_path resolves against root, not CWD.
+        fx_repo = self.build_valid_fixture('rel-readme-repo-match', source_sha=head, readme_bytes=repo_readme_bytes)
+        ok_out = fx_repo['base'] / 'ok.json'
+        self.run_verify(fx_repo, ok_out, source_sha=head, readme_path=Path('README.md'), require_clean_git=True, root=repo)
+        self.assertTrue(ok_out.is_file())
 
-            # Negative 1: archives matching CWD README instead of root README must fail inspect_final_archives.
-            fx_cwd = self.build_valid_fixture('rel-readme-cwd-match', source_sha=head, readme_bytes=cwd_readme_bytes)
-            bad_archive_out = fx_cwd['base'] / 'bad-archive.json'
-            with self.assertRaisesRegex(ValueError, 'packed README.md differs from source README'):
-                self.run_verify(
-                    fx_cwd, bad_archive_out, source_sha=head, readme_path=Path('README.md'),
-                    require_clean_git=True, root=repo,
-                )
-            self.assertFalse(bad_archive_out.exists())
+        # Negative 1: archives matching a different README must fail inspect_final_archives.
+        fx_other = self.build_valid_fixture('rel-readme-other-match', source_sha=head, readme_bytes=other_readme_bytes)
+        bad_archive_out = fx_other['base'] / 'bad-archive.json'
+        with self.assertRaisesRegex(ValueError, 'packed README.md differs from source README'):
+            self.run_verify(
+                fx_other, bad_archive_out, source_sha=head, readme_path=Path('README.md'),
+                require_clean_git=True, root=repo,
+            )
+        self.assertFalse(bad_archive_out.exists())
 
-            # Negative 2: archives matching root README but acceptance binding CWD README must fail validate_central_acceptance.
-            acc = json.loads(fx_repo['acceptance'].read_text(encoding='utf-8'))
-            acc['readme_sha256'] = digest(cwd_dir / 'README.md')
-            fx_repo['acceptance'].write_text(json.dumps(acc), encoding='utf-8')
-            bad_acc_out = fx_repo['base'] / 'bad-acceptance.json'
-            with self.assertRaisesRegex(ValueError, 'readme_sha256 does not match source README'):
-                self.run_verify(
-                    fx_repo, bad_acc_out, source_sha=head, readme_path=Path('README.md'),
-                    require_clean_git=True, root=repo,
-                )
-            self.assertFalse(bad_acc_out.exists())
+        # Negative 2: archives matching root README but acceptance binding a different README must fail validate_central_acceptance.
+        acc = json.loads(fx_repo['acceptance'].read_text(encoding='utf-8'))
+        acc['readme_sha256'] = hashlib.sha256(other_readme_bytes).hexdigest()
+        fx_repo['acceptance'].write_text(json.dumps(acc), encoding='utf-8')
+        bad_acc_out = fx_repo['base'] / 'bad-acceptance.json'
+        with self.assertRaisesRegex(ValueError, 'readme_sha256 does not match source README'):
+            self.run_verify(
+                fx_repo, bad_acc_out, source_sha=head, readme_path=Path('README.md'),
+                require_clean_git=True, root=repo,
+            )
+        self.assertFalse(bad_acc_out.exists())
 
     def test_symlink_targets_refused_for_json_readme_and_consumer_log(self):
         fx = self.build_valid_fixture('symlink-targets')
