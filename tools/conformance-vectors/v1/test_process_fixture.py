@@ -3,7 +3,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -142,6 +144,95 @@ class PackageFallbackTests(unittest.TestCase):
         if os.name == 'posix':
             self.assertEqual(self.support, (fallback / self.support.relative_to(self.warm)).resolve())
 
+    @unittest.skipUnless(os.name == 'posix', 'The filtered NuGet fallback is POSIX-only.')
+    def test_real_restore_uses_fallback_for_a_dependency_absent_from_the_candidate_feed(self):
+        def make_package(feed, package_id, dependencies=''):
+            path = feed / f'{package_id}.1.0.0.nupkg'
+            with zipfile.ZipFile(path, 'w') as archive:
+                archive.writestr(f'{package_id}.nuspec', '<package><metadata>'
+                                 f'<id>{package_id}</id><version>1.0.0</version><authors>Fixture</authors>'
+                                 f'<description>Restore fixture</description>{dependencies}</metadata></package>')
+                archive.writestr('lib/net11.0/_._', b'')
+
+        def restore(name, package_id, source, environment):
+            project = self.root / name / 'fixture.csproj'
+            project.parent.mkdir()
+            project.write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>'
+                               f'</PropertyGroup><ItemGroup><PackageReference Include="{package_id}" Version="1.0.0" />'
+                               '</ItemGroup></Project>')
+            completed = subprocess.run(['dotnet', 'restore', str(project), '--source', str(source)], cwd=self.root,
+                                       env=environment, capture_output=True, text=True, timeout=30)
+            self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+            return json.loads((project.parent / 'obj/project.assets.json').read_text())
+
+        warm_feed = self.root / 'seed-feed'
+        warm_feed.mkdir()
+        make_package(warm_feed, 'Fixture.Support')
+        make_package(self.feed, 'Fixture.Candidate',
+                     '<dependencies><dependency id="Fixture.Support" version="[1.0.0]"/></dependencies>')
+        warm_env = {**os.environ, 'NUGET_PACKAGES': str(self.warm), 'RestorePackagesPath': str(self.warm),
+                    'NUGET_FALLBACK_PACKAGES': '', 'RestoreFallbackFolders': ''}
+        restore('warm-project', 'Fixture.Support', warm_feed, warm_env)
+        before = self.warm_files()
+        environment = isolated_nuget_environment(self.root, self.primary, self.feed, warm_env)
+        assets = restore('candidate-project', 'Fixture.Candidate', self.feed, environment)
+        self.assertEqual({self.primary, Path(environment['RestoreFallbackFolders'])},
+                         {Path(path) for path in assets['packageFolders']})
+        self.assertTrue((self.primary / 'fixture.candidate/1.0.0/fixture.candidate.1.0.0.nupkg').is_file())
+        self.assertFalse((self.primary / 'fixture.support').exists())
+        self.assertEqual(before, self.warm_files())
+
+
+class SampleWorkspaceTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'posix', 'The sample gate entry points require POSIX Bash.')
+    def test_sample_gates_write_pack_and_restore_outputs_to_task_scratch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            checkout = root / 'checkout'
+            tools = checkout / 'tools/conformance-vectors/v1'
+            tools.mkdir(parents=True)
+            executables = root / 'bin'
+            executables.mkdir()
+            scratch = root / 'scratch'
+            scratch.mkdir()
+            program = f'#!{sys.executable}\n' + '''
+import os
+from pathlib import Path
+import sys
+
+tool, *args = sys.argv
+if Path(tool).name == 'python3' and '--nuget-fallback-overlay' in args:
+    print(args[args.index('--nuget-fallback-overlay') + 1])
+if Path(tool).name == 'dotnet' and args[0] == 'pack':
+    option = '-p:NuspecOutputPath='
+    directory = next((Path(arg.removeprefix(option)) for arg in args if arg.startswith(option)),
+                     Path(args[1]).parent / 'obj')
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / 'sample.nuspec').write_text('generated package specification')
+if Path(tool).name == 'dotnet' and args[0] == 'restore':
+    assert Path(args[1]).is_relative_to(os.environ['TMPDIR'])
+    primary = Path(os.environ['NUGET_PACKAGES'])
+    assert primary.is_relative_to(os.environ['TMPDIR'])
+    assert os.environ['RestorePackagesPath'] == str(primary)
+    fallback = Path(os.environ['NUGET_FALLBACK_PACKAGES'])
+    assert fallback == primary.with_name('packages-fallback')
+    assert os.environ['RestoreFallbackFolders'] == str(fallback)
+'''
+            for command in ('dotnet', 'python3'):
+                stub = executables / command
+                stub.write_text(program)
+                stub.chmod(0o700)
+            environment = {**os.environ, 'PATH': str(executables) + os.pathsep + os.environ['PATH'], 'TMPDIR': str(scratch)}
+            for script in ('run-sample-validation.sh', 'run-sample-loopback.sh'):
+                with self.subTest(script=script):
+                    shutil.copy2(Path(__file__).with_name(script), tools / script)
+                    result = subprocess.run(['bash', str(tools / script)], cwd=checkout, env=environment,
+                                            capture_output=True, text=True, timeout=15)
+                    self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                    for group in ('src', 'tests'):
+                        self.assertEqual([], list((checkout / group).rglob('*.nuspec')))
+                    self.assertEqual([], list(scratch.iterdir()))
+
 
 class ProcessFixtureEvidenceTests(unittest.TestCase):
     def test_requires_production_and_each_child_receipt(self):
@@ -151,15 +242,26 @@ class ProcessFixtureEvidenceTests(unittest.TestCase):
             child.mkdir()
             observations = output / 'production-observations'
             observations.mkdir()
+            retained = {'sample-read.vector.json': 'read.vector.json', 'sample-write.vector.json': 'write.vector.json'}
             result = {'packageId': child.name, 'result': 'passed', 'artifactHash': 'sha512-sample',
-                      'retainedInputs': {'artifact': 'inputs/artifacts/sample.nupkg'},
-                      'vectors': {'sample.vector.json': 'hash'}, 'checks': []}
-            report = {'results': [result], 'productionReplay': {'result': 'passed', 'packageCount': 1, 'vectorCount': 1}}
+                      'retainedInputs': {'artifact': 'inputs/artifacts/sample.nupkg', 'vectors': retained},
+                      'vectors': dict.fromkeys(retained, 'hash'), 'checks': []}
+            report = {'results': [result], 'productionReplay': {'result': 'passed', 'packageCount': 1, 'vectorCount': 2}}
+            for operation, path in zip(('sample.read', 'sample.write'), retained.values()):
+                (child / path).write_text(json.dumps({'operation': operation}))
+                for label in ('CLI', 'MCP'):
+                    for suffix in ('', '.gateway-error'):
+                        (observations / f'{operation}.{label}{suffix}.json').write_text('{}')
             receipt = child / 'verification.json'
             receipt.write_text(json.dumps(result))
             digest = child / 'artifact.sha512'
             digest.write_text('sha512-sample  sample.nupkg\n')
             self.assertEqual(observations, require_enrolled_replay(report, output))
+            omitted = observations / 'sample.write.MCP.gateway-error.json'
+            omitted.unlink()
+            with self.assertRaisesRegex(RuntimeError, r'observations for sample\.write\.MCP\.gateway-error\.json'):
+                require_enrolled_replay(report, output)
+            omitted.write_text('{}')
             report['productionReplay']['result'] = 'pending'
             with self.assertRaisesRegex(RuntimeError, 'did not finish production replay'):
                 require_enrolled_replay(report, output)

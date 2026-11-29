@@ -17,7 +17,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
-from validate import _load_json, package_identity, shape_coverage, validate_vectors
+from validate import VectorError, _load_json, package_identity, shape_coverage, validate_vectors
 
 # Generic test-only sources the isolated host compiles beside the ConformanceHost adapter.
 HOST_SOURCES = ('InventoryCoverage*.cs', 'OperationShape.cs')
@@ -101,19 +101,28 @@ def read_restored_package(assets: dict, identity: str, library: dict) -> tuple[P
     artifact = next((path for path in candidates if path.is_file()), None)
     if artifact is None:
         raise RuntimeError(f'{identity}: exact restored .nupkg is unavailable.')
-    normalize = lambda value: value if value.startswith('sha512-') else 'sha512-' + value
+
+    def normalize(value: object, location: str) -> str:
+        if not isinstance(value, str):
+            raise RuntimeError(f'{location}: expected a string hash.')
+        return value if value.startswith('sha512-') else 'sha512-' + value
+
     data = artifact.read_bytes()
     digest = archive_hash(data)
-    assets_hash = normalize(library.get('sha512', ''))
+    assets_hash = normalize(library.get('sha512'), f'project.assets.json library {identity!r} sha512')
     metadata = artifact.parent / '.nupkg.metadata'
     # Repository signatures can change raw archive bytes while retaining NuGet's restore content hash.
-    content_hash = normalize(_load_json(metadata)['contentHash']) if metadata.exists() else digest
+    content_hash = digest
+    if metadata.exists():
+        document = _load_json(metadata)
+        value = document.get('contentHash') if isinstance(document, dict) else None
+        content_hash = normalize(value, f'{metadata}:/contentHash')
     if content_hash != assets_hash:
         raise RuntimeError(f'{identity}: restored bytes differ from the assets content hash.')
     sidecar = artifact.with_suffix('.nupkg.sha512')
     if digest != content_hash and not sidecar.is_file():
         raise RuntimeError(f'{identity}: independent cached archive hash is required when archive and content hashes differ.')
-    if sidecar.exists() and normalize(sidecar.read_text().strip()) != digest:
+    if sidecar.exists() and normalize(sidecar.read_text().strip(), str(sidecar)) != digest:
         raise RuntimeError(f'{identity}: restored bytes differ from the cached archive hash.')
     return artifact, {'id': package_id, 'version': version, 'artifactHash': digest,
                       'assetsHash': assets_hash, 'cacheContentHash': content_hash}, data
@@ -146,7 +155,11 @@ def warm_nuget_overlay(repo: Path, overlay: Path, feed: Path, env: dict) -> Path
     # path spelling might alias a different warm entry under NuGet normalization.
     excluded = set()
     for candidate in (path for path in feed.iterdir() if path.is_file() and path.suffix.casefold() == '.nupkg'):
-        package_id, version = (part.casefold() for part in package_identity(candidate))
+        try:
+            package_id, version = (part.casefold() for part in package_identity(candidate))
+        except (VectorError, RuntimeError):
+            # An unknown feed identity could collide with any cached package.
+            return overlay
         if package_id in ('.', '..') or not re.fullmatch(r'[a-z0-9_.-]+', package_id):
             return overlay
         package = warm / package_id

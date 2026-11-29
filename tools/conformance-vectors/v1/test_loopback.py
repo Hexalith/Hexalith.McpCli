@@ -9,6 +9,7 @@ import io
 import json
 import sys
 import tempfile
+import threading
 import unittest
 import zipfile
 from contextlib import redirect_stderr
@@ -427,6 +428,39 @@ class Story411CompatibilityTests(unittest.TestCase):
             self.assertEqual(str(Path(directory) / 'mcpcli.json'), head.env['MCPCLI_CONFORMANCE_PROFILE_PATH'])
 
 class ProductionReplayOrderingTests(unittest.TestCase):
+    def test_retained_vector_changed_after_core_preflight_cannot_start_a_gateway(self):
+        import subprocess
+        from unittest.mock import Mock
+        from run_loopback import run_catalog
+
+        operation = 'sample.get-item'
+        catalog_operation = {'name': operation, 'kind': 'read'}
+        head = Mock(_base=Mock(return_value=[]), env={}, timeout=15)
+        listings = [{'modules': [{'name': 'sample'}]}, {'operations': [catalog_operation]}, {'name': operation}]
+        head.cli.side_effect = [(0, item) for item in listings]
+        head.mcp.side_effect = [(False, item) for item in listings]
+        malformed = subprocess.CompletedProcess([], 2, '{"error":{"code":"invalid_arguments"}}', '')
+
+        with tempfile.TemporaryDirectory() as directory:
+            vector = Path(directory) / 'approved.vector.json'
+            approved = (HERE / 'sample-query.json').read_bytes()
+            vector.write_bytes(approved)
+
+            def change_retained_vector(*_):
+                vector.write_bytes(approved + b'\n')
+
+            with patch('run_loopback._verify_artifact_in_host'), patch('run_loopback.validate_vectors', return_value=[]), \
+                    patch('run_loopback._manifest_operations', return_value={operation: 'query'}), \
+                    patch('run_loopback._manifest_shapes', return_value={operation: 'opaque-shape'}), \
+                    patch('run_loopback.HeadProcess', return_value=head), \
+                    patch('run_loopback.ReplayGateway', side_effect=AssertionError('Unapproved vector reached the Gateway.')) as gateway, \
+                    patch('run_loopback._preflight_vectors', side_effect=change_retained_vector), \
+                    patch('run_loopback.subprocess.run', return_value=malformed), \
+                    self.assertRaisesRegex(VectorError, 'retained vector bytes differ from the recorded verification hash at replay'):
+                run_catalog(Path('Host.dll'), [(Path('module.nupkg'), ('Sample.Contracts', '1.0.0'), [vector])],
+                            expected_vector_hashes={vector: hashlib.sha256(approved).hexdigest()})
+            gateway.assert_not_called()
+
     def test_unselected_exposed_operation_fails_before_core_preflight_or_gateway(self):
         import subprocess
         from unittest.mock import Mock
@@ -985,6 +1019,70 @@ class GeneratedMessageReuseExecutionTests(unittest.TestCase):
                 with self.assertRaisesRegex(VectorError, 'reused across distinct calls'):
                     run_catalog(Path('Host.dll'), [(Path('module.nupkg'), ('Sample.Contracts', '1.0.0'), [source])])
             self.assertEqual([request, request], gateway.captured)
+
+    def test_two_concurrent_vectors_cannot_reuse_a_generated_request_message(self):
+        import subprocess
+        from unittest.mock import Mock
+        from run_loopback import _assert_fresh_message, run_catalog
+
+        first, second = 'sample.rename-item', 'sample.create-item'
+        operations = {first: 'command', second: 'command'}
+        listings = {'modules': {'modules': [{'name': 'sample'}]},
+                    'operations': {'operations': [{'name': name, 'kind': 'write'} for name in operations]}}
+        head = Mock(_base=Mock(return_value=[]), env={}, timeout=15)
+
+        def cli(args, **_):
+            if args[0] == 'describe':
+                return 0, {'name': args[1]}
+            return 0, listings[args[0]]
+
+        def mcp(tool, args, **_):
+            if tool == 'describe_operation':
+                return False, {'name': args['operation']}
+            return False, listings[tool.removeprefix('list_')]
+
+        head.cli.side_effect = cli
+        head.mcp.side_effect = mcp
+        registered = threading.Event()
+        message = '01J9MZHXT3RKM0VWXRXGSJDATP'
+
+        class Gateway:
+            def __init__(self, _):
+                self.captured = []
+                self.url = self
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                pass
+
+            def assert_consumed(self, _):
+                raise AssertionError('Fixture stops after the first command in each vector.')
+
+        def run_step(_head, step, gateway, _label, **_):
+            if step['kind'] != 'command':
+                raise AssertionError('Fixture stops after the first command in each vector.')
+            if step['operation'] == first:
+                self.assertTrue(registered.wait(10), 'The second vector must register its message first.')
+            gateway.captured.append({'body': {'messageId': message}})
+
+        def check_message(request, step, seen, location):
+            _assert_fresh_message(request, step, seen, location)
+            if step['operation'] == second:
+                registered.set()
+
+        malformed = subprocess.CompletedProcess([], 2, '{"error":{"code":"invalid_arguments"}}', '')
+        with patch('run_loopback._verify_artifact_in_host'), patch('run_loopback.validate_vectors', return_value=[]), \
+                patch('run_loopback._manifest_operations', return_value=operations), \
+                patch('run_loopback._manifest_shapes', return_value=dict.fromkeys(operations, 'opaque-shape')), \
+                patch('run_loopback._preflight_vectors'), patch('run_loopback.HeadProcess', return_value=head), \
+                patch('run_loopback.ReplayGateway', Gateway), patch('run_loopback._run_step', side_effect=run_step), \
+                patch('run_loopback._assert_fresh_message', side_effect=check_message), \
+                patch('run_loopback.subprocess.run', return_value=malformed), \
+                self.assertRaisesRegex(VectorError, r'sample-rename\.json:CLI/steps/0/messageId: .*reused'):
+            run_catalog(Path('Host.dll'), [(Path('module.nupkg'), ('Sample.Contracts', '1.0.0'),
+                                          [HERE / 'sample-rename.json', HERE / 'sample-command.json'])])
 
 
 class ReceiptModuleBindingTests(unittest.TestCase):

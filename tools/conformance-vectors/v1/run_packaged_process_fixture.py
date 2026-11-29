@@ -56,6 +56,13 @@ def require_enrolled_replay(report: dict, output: Path) -> Path:
                 or (child / 'artifact.sha512').read_text() != digest_line \
                 or any(check['label'] in ('restore', 'build', 'replay') for check in verified['checks']):
             raise RuntimeError('Enrollment did not seal its package checks after production replay.')
+        for path in verified['retainedInputs']['vectors'].values():
+            operation = json.loads((child / path).read_text())['operation']
+            for label in ('CLI', 'MCP'):
+                for suffix in ('', '.gateway-error'):
+                    observation = observations / f'{operation}.{label}{suffix}.json'
+                    if not observation.is_file():
+                        raise RuntimeError(f'Enrollment did not retain production replay observations for {observation.name}.')
     return observations
 
 

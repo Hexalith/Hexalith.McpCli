@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import copy
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -33,6 +34,7 @@ from evidence_redaction import sanitized_xml
 
 ULID = re.compile(r"^[0-7][0-9A-HJKMNP-TV-Z]{25}$")
 STDERR_LIMIT = 64 * 1024
+REPLAY_WORKERS = 3
 
 
 def _fail(message: str) -> None:
@@ -249,7 +251,8 @@ class ReplayGateway:
 
         self.failure: str | None = None
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        # Every probe owns its server. Keep shutdown from waiting out the default 500 ms poll.
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
 
     def __enter__(self) -> ReplayGateway:
         self.thread.start()
@@ -896,7 +899,8 @@ def run(host: Path, artifact: Path, package: tuple[str, str], vectors: list[Path
 
 def run_catalog(host: Path, selections: list[tuple[Path, tuple[str, str], list[Path]]], timeout: float = 15,
                 assets_path: Path | None = None, complete: bool = True, evidence_dir: Path | None = None,
-                expected_modules: dict[str, str] | None = None) -> dict:
+                expected_modules: dict[str, str] | None = None,
+                expected_vector_hashes: dict[Path, str] | None = None) -> dict:
     reports: list[str] = []
     for artifact, package, vectors in selections:
         _verify_artifact_in_host(host, artifact, package, assets_path)
@@ -956,8 +960,20 @@ def run_catalog(host: Path, selections: list[tuple[Path, tuple[str, str], list[P
             _fail(f"complete production Catalog contains uncovered operations: {sorted(set(catalog) - set(owned))}")
         _preflight_vectors(head, vectors, catalog, evidence_dir / "preflight.json" if evidence_dir is not None else None)
         seen_messages: set[str] = set()
-        for source in vectors:
-            vector = _load_json(source)
+        message_lock = threading.Lock()
+
+        def check_message(request: dict, step: dict, location: str) -> None:
+            with message_lock:
+                _assert_fresh_message(request, step, seen_messages, location)
+
+        def replay_vector(source: Path) -> str:
+            if expected_vector_hashes is None:
+                vector = _load_json(source)
+            else:
+                data = source.read_bytes()
+                if hashlib.sha256(data).hexdigest() != expected_vector_hashes.get(source):
+                    _fail(f"{source}: retained vector bytes differ from the recorded verification hash at replay")
+                vector = _decode_json(data)
             operation = vector["operation"]
             if owned[operation] != vector["kind"]:
                 _fail(f"{source}:/kind: differs from owning flagged package kind {owned[operation]}")
@@ -978,7 +994,7 @@ def run_catalog(host: Path, selections: list[tuple[Path, tuple[str, str], list[P
                             _run_step(head, step, gateway.url, label, evidence=documents, diagnostics=diagnostics)
                             if len(gateway.captured) != index + 1:
                                 _fail(f"{source}:{label}/steps/{index}: expected exactly one Gateway request")
-                            _assert_fresh_message(gateway.captured[index], step, seen_messages, f"{source}:{label}/steps/{index}")
+                            check_message(gateway.captured[index], step, f"{source}:{label}/steps/{index}")
                         gateway.assert_consumed(f"{source}:{label}")
                     finally:
                         if evidence_dir is not None:
@@ -1042,7 +1058,7 @@ def run_catalog(host: Path, selections: list[tuple[Path, tuple[str, str], list[P
                         document, _ = _run_step(head, failure, gateway.url, label, verify_assertions=False,
                                                 evidence=documents, diagnostics=diagnostics)
                         gateway.assert_consumed(f"{source}:{label}/gateway-error")
-                        _assert_fresh_message(gateway.captured[0], failure, seen_messages, f"{source}:{label}/gateway-error")
+                        check_message(gateway.captured[0], failure, f"{source}:{label}/gateway-error")
                         failed[label] = (document, gateway.captured[0])
                     finally:
                         if evidence_dir is not None:
@@ -1065,7 +1081,14 @@ def run_catalog(host: Path, selections: list[tuple[Path, tuple[str, str], list[P
                 normalized_error_requests.append(normalized)
             _assert_request_parity(
                 normalized_error_requests[0], normalized_error_requests[1], f"{source}: Gateway error")
-            print(f"PASS {operation}: discovery, {len(steps)} reset Gateway step(s), documents, requests, validation/Gateway error parity")
+            return f"PASS {operation}: discovery, {len(steps)} reset Gateway step(s), documents, requests, validation/Gateway error parity"
+
+        # Preflight has fixed the profile. Each vector owns its Gateway and evidence files.
+        # Finish the active batch before releasing the profile or reporting a failure.
+        with ThreadPoolExecutor(max_workers=REPLAY_WORKERS) as workers:
+            for offset in range(0, len(vectors), REPLAY_WORKERS):
+                for message in workers.map(replay_vector, vectors[offset:offset + REPLAY_WORKERS]):
+                    print(message)
         return {"modules": sorted(discovered_modules), "packageModules": package_modules, "reported": reports}
 
 

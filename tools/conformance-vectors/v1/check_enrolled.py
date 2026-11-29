@@ -18,6 +18,8 @@ from verify_artifact import (Verification, archive_hash, check_host, read_restor
 from validate import _load_json
 from run_loopback import run_catalog
 
+HOST_PROJECT = Path('tests/Hexalith.McpCli.ConformanceHost')
+
 
 def artifact_for(assets: dict, package_id: str, receipt: dict, reports: list[str] | None = None) -> tuple[Path, dict]:
     """Return the integrity-checked restored package; a receipt version that differs is reported, never failed."""
@@ -111,7 +113,7 @@ def required_scope(path: Path, modules: set[str]) -> list[str]:
 
 
 def production_build(repo: Path) -> tuple[Path, Path, dict[Path, str]]:
-    project = repo / 'tests/Hexalith.McpCli.ConformanceHost'
+    project = repo.resolve() / HOST_PROJECT
     host = project / 'bin/Release/net11.0/Hexalith.McpCli.ConformanceHost.dll'
     assets = project / 'obj/project.assets.json'
     if not host.is_file():
@@ -150,6 +152,7 @@ def production_replay(repo: Path, output: Path, results: list[dict], record_prog
         progress['phase'] = 'production-replay'
         save()
         selections = []
+        vector_hashes = {}
         for receipt in results:
             root = output / receipt['packageId']
             inputs = receipt['retainedInputs']
@@ -157,8 +160,11 @@ def production_replay(repo: Path, output: Path, results: list[dict], record_prog
             if set(inputs['vectors']) != set(receipt['vectors']):
                 raise RuntimeError(f"{receipt['packageId']}: retained vector map differs from recorded verification hashes.")
             for source, path in inputs['vectors'].items():
-                if hashlib.sha256((root / path).read_bytes()).hexdigest() != receipt['vectors'][source]:
-                    raise RuntimeError(f"{root / path}: retained vector bytes differ from recorded verification hash.")
+                retained = root / path
+                expected = receipt['vectors'][source]
+                if hashlib.sha256(retained.read_bytes()).hexdigest() != expected:
+                    raise RuntimeError(f"{retained}: retained vector bytes differ from recorded verification hash.")
+                vector_hashes[retained] = expected
             if archive_hash(artifact.read_bytes()) != receipt['artifactHash']:
                 raise RuntimeError(f'{artifact}: retained artifact bytes differ from recorded verification hash.')
             selections.append((artifact, (receipt['packageId'], receipt['version']),
@@ -169,7 +175,8 @@ def production_replay(repo: Path, output: Path, results: list[dict], record_prog
                 with redirect_stdout(stdout), redirect_stderr(stderr):
                     discovered = run_catalog(host, selections, assets_path=assets,
                                 evidence_dir=output / 'production-observations',
-                                expected_modules={receipt['packageId']: receipt['approvedModule'] for receipt in results})
+                                expected_modules={receipt['packageId']: receipt['approvedModule'] for receipt in results},
+                                expected_vector_hashes=vector_hashes)
             except Exception as error:
                 stderr.write(str(error) + '\n')
                 raise
@@ -219,7 +226,14 @@ def main():
     parser.add_argument('--local', action='store_true', help='collect available-package evidence; never grants full-v1 acceptance')
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[3]
-    args.output.mkdir(parents=True, exist_ok=True)
+    try:
+        args.output = args.output.resolve()
+        if any(args.output.is_relative_to((repo / HOST_PROJECT / name).resolve()) for name in ('bin', 'obj')):
+            raise RuntimeError('Enrollment evidence must be outside the shared ConformanceHost bin and obj trees.')
+        args.output.mkdir(parents=True, exist_ok=True)
+    except (OSError, RuntimeError) as error:
+        print(str(error), file=sys.stderr)
+        return 1
     status = {'result': 'pending', 'fullV1Accepted': False, 'packages': [], 'results': [], 'shapes': [], 'reported': []}
     report = args.output / 'enrolled.json'
 
@@ -236,6 +250,7 @@ def main():
 
     save()
     records = []
+    checking = None
 
     def collect(items, echo):
         """Reports never change the exit code; each appears once in enrolled.json and as a stderr line."""
@@ -280,7 +295,9 @@ def main():
             for package_id in packages:
                 record = Verification(args.output / package_id)
                 records.append(record)
+                checking = record
                 restored.append(check_package(record, repo, host, assets, package_id, env))
+                checking = None
                 result = record.receipt
                 results.append(result)
                 status['shapes'].extend(result['shapes'])
@@ -314,7 +331,8 @@ def main():
     except (RuntimeError, OSError, ValueError, KeyError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         for record in records:
             collect(record.receipt['reported'], echo=False)
-            record.fail(error)
+            if checking is None or record is checking:
+                record.fail(error)
         status.update(result='failed', fullV1Accepted=False, error=str(error))
         save()
         if isinstance(error, subprocess.CalledProcessError):

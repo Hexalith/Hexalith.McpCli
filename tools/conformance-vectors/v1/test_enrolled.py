@@ -485,6 +485,33 @@ class CandidateHostPreparationTests(unittest.TestCase):
         self.assertEqual(['restore', 'build'], [check['label'] for check in receipt['checks']])
         self.assertFalse((self.output / 'artifact.sha512').exists())
 
+    def test_unclassifiable_adjacent_archive_uses_private_fallback_and_verifies_selected_candidate(self):
+        (self.root / 'unclassifiable.nupkg').write_bytes(b'not a NuGet archive')
+        warm = self.root / 'warm'
+        (warm / 'support').mkdir(parents=True)
+        expected = self.artifact.read_bytes()
+
+        def execute(command, cwd, env, **kwargs):
+            if command[1] == 'restore':
+                packages = Path(env['NUGET_PACKAGES'])
+                self.assertNotEqual(warm, packages)
+                self.assertEqual([], list(Path(env['NUGET_FALLBACK_PACKAGES']).iterdir()))
+                feed = Path(command[-1].split('=', 1)[1])
+                self.assertEqual(expected, (feed / self.artifact.name).read_bytes())
+                write_restore_assets(Path(cwd) / 'host', packages, expected)
+            return subprocess.CompletedProcess(command, 0, '', '')
+
+        def check(record, *_):
+            record.receipt['operations'] = []
+
+        with patch.dict(os.environ, {'NUGET_PACKAGES': str(warm)}), \
+             patch('verify_artifact.subprocess.run', side_effect=execute), \
+             patch('verify_artifact.check_host', side_effect=check), redirect_stdout(io.StringIO()):
+            receipt = verify(self.repo, self.artifact, [], self.output, expected_hash=archive_hash(expected))
+        self.assertEqual(('passed', 'Module.Contracts', '1.0.0'),
+                         (receipt['result'], receipt['packageId'], receipt['version']))
+        self.assertEqual(archive_hash(expected), receipt['resolvedPackages'][0]['artifactHash'])
+
 
 class EnrolledPreflightTests(unittest.TestCase):
     def setUp(self):
@@ -879,7 +906,42 @@ class EnrolledPreflightTests(unittest.TestCase):
                 self.replay.assert_not_called()
                 self.assert_invalidated_child()
                 if not self.host.is_symlink():
-                    self.host.symlink_to(elsewhere)
+                    self.make_fixture_symlink(self.host, elsewhere)
+
+    def make_fixture_symlink(self, link, target, *, directory=False):
+        try:
+            link.symlink_to(target, target_is_directory=directory)
+        except OSError as error:
+            if getattr(error, 'winerror', None) != 1314:
+                raise
+            self.skipTest('Creating a Windows symlink requires Developer Mode or the symlink privilege.')
+
+    def test_evidence_inside_a_shared_build_tree_is_refused_before_writes(self):
+        alias = self.root / 'build-alias'
+        self.make_fixture_symlink(alias, self.project, directory=True)
+        before = check_enrolled.production_build(self.repo)[2]
+        for output in (self.host.parent / 'evidence', alias / 'obj/evidence'):
+            with self.subTest(output=output):
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with patch.object(check_enrolled, '__file__', str(self.repo / 'tools/conformance-vectors/v1/check_enrolled.py')), \
+                     patch.object(sys, 'argv', ['check_enrolled.py', '--output', str(output)]), \
+                     patch('check_enrolled.subprocess.run') as execute, redirect_stdout(stdout), redirect_stderr(stderr):
+                    self.assertEqual(1, check_enrolled.main())
+                execute.assert_not_called()
+                self.assertEqual('', stdout.getvalue())
+                self.assertEqual('Enrollment evidence must be outside the shared ConformanceHost bin and obj trees.\n',
+                                 stderr.getvalue())
+                self.assertFalse(output.exists())
+                self.assertEqual(before, check_enrolled.production_build(self.repo)[2])
+
+    def test_build_accepts_a_link_above_the_checkout_but_rejects_links_inside_outputs(self):
+        alias = self.root / 'parent-link'
+        self.make_fixture_symlink(alias, self.root, directory=True)
+        repo = alias / self.repo.name
+        self.assertEqual(check_enrolled.production_build(self.repo), check_enrolled.production_build(repo))
+        self.make_fixture_symlink(self.host.parent / 'linked-output', self.output, directory=True)
+        with self.assertRaisesRegex(RuntimeError, 'requires regular built outputs and restored assets'):
+            check_enrolled.production_build(repo)
 
     def test_changed_or_added_build_outputs_prevent_replay_and_sealing(self):
         assets = self.project / 'obj/project.assets.json'
@@ -909,7 +971,7 @@ class EnrolledPreflightTests(unittest.TestCase):
         self.assertIn('changed the shared build outputs or restored assets', diagnostic)
         self.assert_invalidated_child()
 
-    def test_combined_host_limits_lint_findings_to_the_package_manifest(self):
+    def enroll_later_package(self):
         package_id = 'Later.Contracts'
         archive = self.root / f'{package_id}.1.0.0.nupkg'
         with zipfile.ZipFile(archive, 'w') as package:
@@ -924,6 +986,10 @@ class EnrolledPreflightTests(unittest.TestCase):
             'packageId': package_id, 'module': 'later',
             'vectorFilesSha256': {vector.name: hashlib.sha256(vector.read_bytes()).hexdigest()}}))
         shutil.copy2(self.inventory, self.inventory.with_name('later-approved.json'))
+        return package_id
+
+    def test_combined_host_limits_lint_findings_to_the_package_manifest(self):
+        package_id = self.enroll_later_package()
 
         def lint(arguments):
             if arguments == ['describe', 'later.read', '--lint', '--strict']:
@@ -932,16 +998,39 @@ class EnrolledPreflightTests(unittest.TestCase):
         code, report, diagnostic, _ = self.invoke(packages=[self.package_id, package_id], host_reply=lint)
         self.assertEqual(1, code)
         self.assertEqual('failed', report['result'])
+        self.assertFalse(report['fullV1Accepted'])
         self.assertEqual(1, len(report['results']))
-        self.assertEqual(['module.read'], report['results'][0]['operations'])
+        earlier = report['results'][0]
+        self.assertEqual(['module.read'], earlier['operations'])
+        self.assertEqual('pending', earlier['result'])
+        self.assertNotIn('error', earlier)
+        self.assertEqual(['catalog', 'manifest-catalog', 'operations-module', 'modules', 'module.read', 'inventory'],
+                         [check['label'] for check in earlier['checks']])
+        self.assertEqual(earlier, json.loads((self.child / 'verification.json').read_text()))
         later = json.loads((self.output / package_id / 'verification.json').read_text())
         self.assertEqual(['later.read'], later['operations'])
+        self.assertEqual('failed', later['result'])
         self.assertIn("unapproved=[('later.read', 'missing_description', '/properties/Name')]", diagnostic)
+        self.assertEqual('RuntimeError: ' + diagnostic.rstrip('\n'), later['error'])
         self.assertEqual([[str(self.host), 'describe', f'{module}.read', '--lint', '--strict'] for module in ('module', 'later')],
                          [command[1:] for command in self.commands if 'describe' in command])
         self.replay.assert_not_called()
         self.assert_invalidated_child()
         self.assertFalse((self.output / package_id / 'artifact.sha512').exists())
+
+    def test_combined_replay_failure_invalidates_every_unsealed_child(self):
+        packages = [self.package_id, self.enroll_later_package()]
+        code, report, diagnostic, _ = self.invoke(packages=packages,
+            production_error=RuntimeError('combined replay failed'))
+        self.assertEqual((1, 'failed', False, 'combined replay failed\n'),
+                         (code, report['result'], report['fullV1Accepted'], diagnostic))
+        self.replay.assert_called_once()
+        self.assertEqual(packages, [result['packageId'] for result in report['results']])
+        for result in report['results']:
+            child = self.output / result['packageId']
+            self.assertEqual(('failed', 'RuntimeError: combined replay failed'), (result['result'], result['error']))
+            self.assertEqual(result, json.loads((child / 'verification.json').read_text()))
+            self.assertFalse((child / 'artifact.sha512').exists())
 
 
 class FrozenArtifactInputTests(unittest.TestCase):
@@ -1168,6 +1257,24 @@ class ResolvedPackageEvidenceTests(unittest.TestCase):
 class SignedPackageHashTests(unittest.TestCase):
     setUp = EnrolledArtifactTests.setUp
 
+    def test_non_string_hashes_are_refused_with_their_package_or_metadata_location(self):
+        identity = 'Module.Contracts/1.0.0'
+        library = self.assets['libraries'][identity]
+        metadata = self.artifact.parent / '.nupkg.metadata'
+        for value in (None, 123, [], {}):
+            with self.subTest(source='assets', value=value):
+                library['sha512'] = value
+                with self.assertRaises(RuntimeError) as error:
+                    resolved_packages(self.assets)
+                self.assertEqual(f'project.assets.json library {identity!r} sha512: expected a string hash.',
+                                 str(error.exception))
+                library['sha512'] = self.digest
+            with self.subTest(source='metadata', value=value):
+                metadata.write_text(json.dumps({'contentHash': value}))
+                with self.assertRaises(RuntimeError) as error:
+                    resolved_packages(self.assets)
+                self.assertEqual(f'{metadata}:/contentHash: expected a string hash.', str(error.exception))
+
     def test_matching_content_metadata_without_archive_sidecar_cannot_authorize_signed_bytes(self):
         canonical = 'NuGet canonical restore content hash'
         self.assets['libraries']['Module.Contracts/1.0.0']['sha512'] = canonical
@@ -1243,7 +1350,9 @@ class CombinedConsumptionHashTests(unittest.TestCase):
             host = repo / 'tests/Hexalith.McpCli.ConformanceHost'
             replay.assert_called_once_with(host / 'bin/Release/net11.0/Hexalith.McpCli.ConformanceHost.dll', selections,
                 assets_path=host / 'obj/project.assets.json', evidence_dir=output / 'production-observations',
-                expected_modules={'First.Contracts': 'first', 'Second.Contracts': 'second'})
+                expected_modules={'First.Contracts': 'first', 'Second.Contracts': 'second'},
+                expected_vector_hashes={sources[0]: hashlib.sha256(sources[0].read_bytes()).hexdigest()
+                                        for _, _, sources in selections})
             self.assertEqual('passed', progress['result'])
             self.assertEqual(2, progress['operationCount'])
             self.assertEqual(2, progress['vectorCount'])

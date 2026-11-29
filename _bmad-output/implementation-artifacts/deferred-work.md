@@ -1857,3 +1857,22 @@ failure found during verification adds one open entry, for a total of 53.
   summary: Align the PRD and addendum transport wording with the shipped loopback-IP rule.
   evidence: Low; from code review (`acceptance-auditor`). `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md:335` and `:420`, and `addendum.md:329`, require HTTPS only for a "non-loopback" Gateway. `SettingsResolver.RequiresHttps` (`src/Hexalith.McpCli.Core/Settings/SettingsResolver.cs:163`) also refuses loopback hostnames such as `http://localhost`, which the 2026-11-28 review chose deliberately and `ARCHITECTURE-SPINE.md:186` records as "a loopback IP address". A later audit against the PRD text could read the stricter rule as a regression. To fix, say "a loopback IP address" in all three places. The ledger had no equivalent entry.
   status: open.
+
+## Deferred from: code review of spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md (2026-11-29)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md`
+  summary: Detect an unavailable stderr handle before waiting for private profile token input.
+  evidence: A disposable PTY probe with descriptor 2 closed reached `src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:83`, waited silently, and saved a supplied synthetic token. This is Story 5.16's credential input path.
+  status: open.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md`
+  summary: Automate the credential prompt case where console restoration fails after caller cancellation.
+  evidence: `src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:102` preserves cancellation on terminal I/O failure. Story 5.16 records manual combined fault injection, while its automated tests exercise cancellation and terminal failure separately.
+  status: open.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md`
+  summary: Evaluate an independent dependency check for enrolled packages without rebuilding a host per package.
+  evidence: `tools/conformance-vectors/v1/check_enrolled.py:217` runs each package's checks in the combined host graph. A library present only through a sibling package may satisfy an undeclared reference in that graph. `tools/conformance-vectors/v1/verify_artifact.py:351` retains isolated candidate verification.
+  status: open.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md`
+  summary: Correct the synchronized agent instructions for the sample loopback's private build tree.
+  evidence: `AGENTS.md:109` and `AGENTS.md:125` still require a restore or rebuild after the sample. `tools/conformance-vectors/v1/run-sample-loopback.sh:18` prepares a private source copy and redirects restore and build outputs. Apply the guidance correction to the three synchronized entry points in an agent-context refresh.
+  status: open.

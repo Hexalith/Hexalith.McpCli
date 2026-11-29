@@ -43,12 +43,16 @@ SOURCE_PACKAGE_VERSIONS = {
 }
 
 TOOL = r'''#!/usr/bin/env python3
-import hashlib, json, os, pathlib, subprocess, sys
+import hashlib, json, os, pathlib, shutil, sys
 name = pathlib.Path(sys.argv[0]).name
 args = sys.argv[1:]
 root = pathlib.Path(os.environ['FIXTURE_ROOT'])
-with (root / 'calls.jsonl').open('a') as log:
-    log.write(json.dumps([name, str(pathlib.Path.cwd()), *args]) + '\n')
+
+def log_call(name, args):
+    with (root / 'calls.jsonl').open('a') as log:
+        log.write(json.dumps([name, os.getcwd(), *args]) + '\n')
+
+log_call(name, args)
 mode = os.environ.get('FIXTURE_MODE', '')
 if name == 'timeout':
     command = args[3:]
@@ -77,7 +81,15 @@ if name == 'timeout':
         with patch('pathlib.Path.home', return_value=root / 'home'):
             runpy.run_path(command[1], run_name='__main__')
         sys.exit(0)
-    os.execvp(command[0], command)
+    # The synthetic tools share this script. Preserve both call records while
+    # avoiding a second interpreter startup for unchanged fixture executables.
+    executable = shutil.which(command[0])
+    if (executable is None or pathlib.Path(executable).resolve().parent != root / 'stub-bin'
+            or pathlib.Path(executable).read_bytes() != pathlib.Path(__file__).read_bytes()):
+        os.execvp(command[0], command)
+    name = pathlib.Path(executable).name
+    args = command[1:]
+    log_call(name, args)
 if name == 'dotnet':
     with (root / 'dotnet-package-caches.jsonl').open('a') as caches:
         caches.write(json.dumps({'args': args, 'cache': os.environ.get('NUGET_PACKAGES'),
@@ -119,7 +131,7 @@ if name == 'dotnet':
         print('Microsoft.NETCore.App ' + version + ' [fixture/shared/Microsoft.NETCore.App]')
         if mode != 'missing-managed-aspnet': print('Microsoft.AspNetCore.App ' + version + ' [fixture/shared/Microsoft.AspNetCore.App]')
     elif args[0] == 'restore':
-        import xml.etree.ElementTree as ET, shutil
+        import xml.etree.ElementTree as ET
         if mode == 'advisory-nu1902-failure' and 'Hexalith.Tenants' in args[1]:
             print("src/Hexalith.Tenants/Hexalith.Tenants.csproj : error NU1902: Package 'Hexalith.EventStore.Gateway' 5.7.1 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-example", file=sys.stderr)
             sys.exit(1)
@@ -205,7 +217,6 @@ elif name == 'aspire':
     else:
         print('16.0.0+unqualified' if mode == 'wrong-aspire' else '17.0.0+qualified')
 elif name == 'curl':
-    import shutil
     destination = pathlib.Path(args[args.index('-o') + 1])
     if mode == 'corrupted-aspire-archive': destination.write_bytes(b'unqualified archive')
     elif any('vulnerabilities/' in value for value in args):
@@ -265,7 +276,6 @@ elif name == 'git':
     drift = json.loads(drift_path.read_text()) if drift_path.exists() else {}
     source_mode = drift.get('mode') if pathlib.Path.cwd().name == drift.get('source') else ''
     if args[0] == 'clone':
-        import shutil
         shutil.copytree(args[-2],args[-1])
     elif args == ['ls-files','-z']:
         for path in pathlib.Path.cwd().rglob('*'):
@@ -285,7 +295,6 @@ elif name == 'git':
     elif args[0] == 'checkout':
         cwd = pathlib.Path.cwd()
         if cwd.name == 'Hexalith.Projects':
-            import shutil
             for project in ('Hexalith.Projects.Server', 'Hexalith.Projects.Workers'):
                 source = root / 'references/Hexalith.Projects/src' / project
                 destination = cwd / 'src' / project
@@ -1452,12 +1461,11 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertFalse(any(call[0] == 'dotnet' and call[2] == 'build' for call in self.calls()))
 
     def test_after_preparation_source_and_selection_drift_refuse_before_vectors(self):
+        self.prepare()
         selection_path = self.tools / 'native-runtime-current.json'
         original = selection_path.read_bytes()
         for mode in ('moved-source', 'dirty-source', 'foreign-source', 'selection'):
             with self.subTest(mode=mode):
-                self.fresh_evidence()
-                self.prepare()
                 if mode == 'selection':
                     selection = json.loads(original)
                     selection['sources']['Hexalith.Parties']['commit'] = 'e' * 40
@@ -1527,10 +1535,9 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertFalse((self.root / 'runner-gateway-environment.jsonl').exists())
 
     def test_actual_composition_and_client_public_tenants_bytes_are_sealed(self):
+        self.prepare()
         for project, package in [('AppHost', 'Aspire'), ('ConformanceHost', 'Contracts')]:
             with self.subTest(project=project):
-                self.fresh_evidence()
-                self.prepare()
                 path = self.root / 'tests' / ('Hexalith.McpCli.' + project) / 'bin/Release/net11.0' / ('Hexalith.Tenants.' + package + '.dll')
                 original = path.read_bytes()
                 try:
@@ -1549,17 +1556,18 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertFalse(any(call[0] == 'dotnet' and call[2] == 'build' for call in self.calls()))
 
     def test_actual_domain_asset_version_and_project_mutations_refuse_prepare_and_execute(self):
-        for module in ('Tenants', 'Parties'):
-            asset = self.root / f'references/Hexalith.{module}/src/Hexalith.{module}/obj/project.assets.json'
-            original = asset.read_text()
-            for phase in ('prepare', 'run'):
+        for phase in ('prepare', 'run'):
+            self.fresh_evidence()
+            source = self.root / 'references'
+            if phase == 'run':
+                source = Path(self.prepare()['sourceFixtureRoot'])
+            for module in ('Tenants', 'Parties'):
+                asset = source / f'Hexalith.{module}/src/Hexalith.{module}/obj/project.assets.json'
+                original = asset.read_bytes()
                 for defect in ('transitive-version', 'project-type'):
                     with self.subTest(module=module, phase=phase, defect=defect):
-                        self.fresh_evidence()
-                        selected_asset = asset
-                        if phase == 'run':
-                            prepared = self.prepare()
-                            selected_asset = Path(prepared['sourceFixtureRoot']) / f'Hexalith.{module}/src/Hexalith.{module}/obj/project.assets.json'
+                        if phase == 'prepare':
+                            self.fresh_evidence()
                         (self.root / 'runner-gateway-environment.jsonl').unlink(missing_ok=True)
                         changed = json.loads(original)
                         identity = 'Hexalith.EventStore.Contracts/5.7.1'
@@ -1567,14 +1575,14 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                             changed['libraries']['Hexalith.EventStore.Contracts/4.0.3'] = changed['libraries'].pop(identity)
                         else:
                             changed['libraries'][identity]['type'] = 'project'
-                        selected_asset.write_text(json.dumps(changed))
+                        asset.write_text(json.dumps(changed))
                         try:
                             result = self.invoke('prepare-ci.sh' if phase == 'prepare' else 'run-ci.sh')
                             self.assertNotEqual(0, result.returncode)
                             self.assertIn('restored assets must contain only the exact published EventStore package cohort' if phase == 'prepare' else 'source fixture bytes changed', result.stderr)
                             self.assertFalse((self.root / 'runner-gateway-environment.jsonl').exists())
                         finally:
-                            selected_asset.write_text(original)
+                            asset.write_bytes(original)
 
     def test_archive_extracted_deployed_and_configuration_mutations_refuse_before_runners(self):
         package = self.root / 'package-cache/hexalith.eventstore.gateway/5.7.1'
@@ -1587,10 +1595,13 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                  deployed.parents[2] / 'Configuration/appsettings.gateway.json',
                  deployed.parents[2] / 'Properties/launchSettings.json']
         for phase in ('prepare', 'run'):
+            if phase == 'run':
+                self.fresh_evidence()
+                self.prepare()
             for path in cases:
                 with self.subTest(phase=phase, path=str(path.relative_to(self.root))):
-                    self.fresh_evidence()
-                    if phase == 'run': self.prepare()
+                    if phase == 'prepare':
+                        self.fresh_evidence()
                     original = path.read_bytes()
                     path.write_bytes(original + b'changed')
                     try:
@@ -1696,10 +1707,13 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         cases = [('eventStoreVersion', '4.0.3'), ('sourceCommit', 'not-a-commit'),
                  ('sourceRepository', 'https://example.invalid/forged'), ('profile', 'native')]
         for phase in ('prepare', 'run'):
+            if phase == 'run':
+                self.fresh_evidence()
+                self.prepare()
             for key, value in cases:
                 with self.subTest(phase=phase, field=key):
-                    self.fresh_evidence()
-                    if phase == 'run': self.prepare()
+                    if phase == 'prepare':
+                        self.fresh_evidence()
                     changed = json.loads(original)
                     changed[key] = value
                     manifest.write_text(json.dumps(changed))
@@ -2341,11 +2355,10 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                     self.env[key] = old
 
     def test_runner_contract_mismatch_refuses_live_after_preparation(self):
+        self.prepare()
         for key, value, message in [('ASPIRE_TEST_PROJECT', 'other-tests', 'ASPIRE_TEST_PROJECT must be tests/Hexalith.McpCli.Integration.Tests.'),
                                    ('TEST_PLATFORM', 'vstest', 'TEST_PLATFORM must be microsoft-testing-platform.')]:
             with self.subTest(key=key, value=value):
-                self.fresh_evidence()
-                self.prepare()
                 (self.root / 'calls.jsonl').unlink()
                 self.env[key] = value
                 try:
