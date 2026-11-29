@@ -1,0 +1,50 @@
+{
+  "formatVersion": 1,
+  "packageId": "Hexalith.Projects.Contracts",
+  "version": "2.1.0",
+  "approvingMaintainer": "Requesting Projects maintainer",
+  "approval": {
+    "date": "2026-11-29",
+    "source": "McpCli maintenance session",
+    "decision": "I approve 2.1.0 upgrade",
+    "scope": "Enroll Projects Contracts 2.1.0 and qualify the v2 Projects list read with envelope paging."
+  },
+  "vectorRepository": "https://github.com/Hexalith/Hexalith.McpCli",
+  "vectorRevision": "8f45af06db8b80a16189289d97383f0a563d822b",
+  "vectorFilesSha256": {
+    "describe.vector.json": "678161829cbc9a9f4aa84bcc4b719206f857e5558261d8f5f26a3691dafe4aba",
+    "list.vector.json": "9439a3db9bead3f145b540a546f5b185cea29fc88220a7fa191f0ad77016410e",
+    "trace-attachments.vector.json": "988784315fa6ba7c0ee635befcc577aa0bd4bb95083d434f5762236554693933",
+    "trace-conversation.vector.json": "78a9781ae39dbc61fcbc9e75cc4b217df26995dc64b580e8a2db1789fb995969"
+  },
+  "validatorRevision": "a8de0e2ec05e8c89bf21c580634267f4505bfd7a",
+  "publishedArtifact": {
+    "url": "https://api.nuget.org/v3-flatcontainer/hexalith.projects.contracts/2.1.0/hexalith.projects.contracts.2.1.0.nupkg",
+    "repositoryRevision": "e2490842fffba312e1d6caf13cc883ce4e828bde",
+    "sha512": "sha512-nuDmbH2SCwG1H/ClcQ5IhpqnXlBuWnh/j9hxk+hEleG0S+KT3d0YGBek1Bc6UBCxmk4j+COQ5zdIP+KvQ5lK6g==",
+    "repositorySignatureVerified": true
+  },
+  "validation": {
+    "command": [
+      "python3",
+      "tools/conformance-vectors/v1/validate.py",
+      "--artifact",
+      "${NUPKG}",
+      "--expected-package-id",
+      "Hexalith.Projects.Contracts",
+      "--expected-package-version",
+      "2.1.0",
+      "tools/conformance-vectors/v1/current/modules/Hexalith.Projects.Contracts/describe.vector.json",
+      "tools/conformance-vectors/v1/current/modules/Hexalith.Projects.Contracts/list.vector.json",
+      "tools/conformance-vectors/v1/current/modules/Hexalith.Projects.Contracts/trace-attachments.vector.json",
+      "tools/conformance-vectors/v1/current/modules/Hexalith.Projects.Contracts/trace-conversation.vector.json"
+    ],
+    "exitCode": 0,
+    "output": [
+      "reported: tools/conformance-vectors/v1/current/modules/Hexalith.Projects.Contracts/describe.vector.json:/package/version: vector Hexalith.Projects.Contracts@2.0.0-story66.3 differs from release artifact version 2.1.0; reported, not failed",
+      "reported: tools/conformance-vectors/v1/current/modules/Hexalith.Projects.Contracts/trace-attachments.vector.json:/package/version: vector Hexalith.Projects.Contracts@2.0.0-story66.3 differs from release artifact version 2.1.0; reported, not failed",
+      "reported: tools/conformance-vectors/v1/current/modules/Hexalith.Projects.Contracts/trace-conversation.vector.json:/package/version: vector Hexalith.Projects.Contracts@2.0.0-story66.3 differs from release artifact version 2.1.0; reported, not failed",
+      "Validated 4 vector(s) against ${NUPKG}"
+    ]
+  }
+}
