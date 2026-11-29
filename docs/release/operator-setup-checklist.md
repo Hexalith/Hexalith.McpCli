@@ -2,7 +2,9 @@
 
 ## Current central release acceptance procedure (recorded 2026-11-28)
 
-The nightly orchestrator dispatches the delivered `.github/workflows/release.yml`. A manual dispatch accepts the optional `delivered-sha`. Follow the [central release procedure](../../README.md#central-package-release) from exact-commit CI through the Builds draft, local verification, `hexalith-release` approval and the post-publish inventory. The `hexalith-release` environment has no required reviewer, so publication does not wait for that approval. Until Hexalith.CiCd and the repository owners add the reviewer rule, the verification steps run as a post-publication audit, and a failure follows [When verification fails after publication](../../README.md#when-verification-fails-after-publication).
+Before a nightly or manual stable release dispatch, confirm successful CI for the exact source commit, the recorded joint release track and a required reviewer on the `hexalith-release` environment. The environment currently has no required reviewer, so publication can start as soon as Builds creates the draft. For an authorized dispatch, follow the central procedure through the Builds draft, candidate verification, environment approval and the post-publish inventory. [Central release procedure](../../README.md#central-package-release)
+
+For already-public versions, signature and inventory checks establish the identity of the downloaded archives. Candidate acceptance still requires a human decision that binds the final unsigned pair to the exact source and its CI receipt. Use the available evidence for a post-publication audit. [When verification fails after publication](../../README.md#when-verification-fails-after-publication)
 
 > **AD-17 / Platform AD-11 hold:** Stable `Hexalith.McpCli` tool promotion requires Platform, McpCli, and CiCd owners to record the joint release track first. No such record exists. Stable 4.0.0, 4.0.1 and 4.0.2 were published on 2026-11-28 without it and without central acceptance. They are recorded deviations from the hold, not accepted releases.
 
