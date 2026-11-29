@@ -4,6 +4,7 @@ import copy
 import hashlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -16,10 +17,29 @@ import unittest
 import xml.etree.ElementTree as ET
 import check_enrolled
 from check_enrolled import artifact_for, approved_vectors
-from verify_artifact import check_lint, manifest_shapes, resolved_packages, resolve_builds_props, stderr_reports, verify
+from verify_artifact import (archive_hash, check_lint, manifest_shapes, resolved_packages, resolve_builds_props,
+                             stderr_reports, verify)
 
 MANIFEST = json.dumps([{'packageId': 'Module.Contracts', 'assemblyName': 'Module.Contracts',
                         'operations': [{'name': 'module.read', 'kind': 'query', 'shape': 'opaque-shape'}]}])
+
+
+def write_restore_assets(project, cache, data, package_id='Module.Contracts', version='1.0.0', primary=None):
+    relative = Path(package_id.lower()) / version.lower()
+    archive = cache / relative / f'{package_id.lower()}.{version.lower()}.nupkg'
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    archive.write_bytes(data)
+    assets = project / 'obj/project.assets.json'
+    assets.parent.mkdir(parents=True, exist_ok=True)
+    document = json.loads(assets.read_text()) if assets.exists() else {'libraries': {}, 'packageFolders': {}}
+    document['libraries'][f'{package_id}/{version}'] = {
+        'type': 'package', 'path': relative.as_posix(), 'sha512': archive_hash(data),
+    }
+    if primary is not None:
+        document['packageFolders'][str(primary)] = {}
+    document['packageFolders'][str(cache)] = {}
+    assets.write_text(json.dumps(document))
+    return archive
 
 
 class BuildsPropsResolutionTests(unittest.TestCase):
@@ -260,6 +280,7 @@ class VerifierFailureTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).resolve()
         self.repo = self.root / 'repo'
+        self.enterContext(patch.dict(os.environ, {'NUGET_PACKAGES': str(self.root / 'missing-warm-cache')}))
         for name in ['src', 'references/Hexalith.Builds/Props', 'tests/Hexalith.McpCli.ConformanceHost', 'tests/Hexalith.McpCli.Core.Tests']:
             (self.repo / name).mkdir(parents=True, exist_ok=True)
         self.enterContext(patch('verify_artifact.resolve_builds_props',
@@ -377,20 +398,17 @@ class CandidateHostPreparationTests(unittest.TestCase):
                 expected = ['-p:HexalithEventStoreVersion=3.125.1', '-p:HexalithCommonsVersion=2.30.2'] if align else []
                 def execute(command, cwd, **kwargs):
                     if command[1] == 'restore':
-                        assets = Path(cwd) / 'host/obj/project.assets.json'
-                        assets.parent.mkdir()
-                        assets.write_text('{}')
+                        write_restore_assets(Path(cwd) / 'host', Path(cwd) / 'packages', self.artifact.read_bytes())
                         feed = command[-1]
                         self.assertTrue(feed.startswith('-p:RestoreAdditionalProjectSources='))
                         self.assertEqual(['dotnet', 'restore', 'host/ArtifactHost.csproj', *expected, feed], command)
                         return subprocess.CompletedProcess(command, 0, '', '')
                     self.assertEqual(['dotnet', 'build', 'host/ArtifactHost.csproj', '--no-restore', '-c',
-                                      'Release', '-m:1', '-warnaserror', *expected], command)
+                                      'Release', '-warnaserror', *expected], command)
                     return subprocess.CompletedProcess(command, 7, '', '')
                 # Omitting the true flag also pins the documented default candidate path.
                 options = {} if align else {'align_candidate_dependencies': False}
-                with patch('verify_artifact.subprocess.run', side_effect=execute) as run, \
-                     patch('verify_artifact.resolved_packages', return_value=[]):
+                with patch('verify_artifact.subprocess.run', side_effect=execute) as run:
                     with self.assertRaisesRegex(RuntimeError, 'build failed with exit 7'):
                         verify(self.repo, self.artifact, [], self.output, **options)
                 self.assertEqual(2, run.call_count)
@@ -465,15 +483,12 @@ class EnrolledPreflightTests(unittest.TestCase):
         self.inventory = self.repo / 'tools/inventory-coverage/v1/module-approved.json'
         self.inventory.parent.mkdir(parents=True)
         self.inventory.write_text('{"purpose":"fixture"}')
-        cached = self.root / 'packages/module.contracts/1.0.0/module.contracts.1.0.0.nupkg'
-        cached.parent.mkdir(parents=True)
-        shutil.copy2(self.artifact, cached)
-        digest = base64.b64encode(hashlib.sha512(cached.read_bytes()).digest()).decode('ascii')
-        project = self.repo / 'src/Hexalith.McpCli/Hexalith.McpCli.csproj'
-        (project.parent / 'obj').mkdir(parents=True)
-        (project.parent / 'obj/project.assets.json').write_text(json.dumps({
-            'libraries': {'Module.Contracts/1.0.0': {'type': 'package', 'path': 'module.contracts/1.0.0', 'sha512': digest}},
-            'packageFolders': {str(self.root / 'packages'): {}}}))
+        self.project = self.repo / 'tests/Hexalith.McpCli.ConformanceHost'
+        self.host = self.project / 'bin/Release/net11.0/Hexalith.McpCli.ConformanceHost.dll'
+        self.host.parent.mkdir(parents=True)
+        self.host.write_bytes(b'already-built host')
+        self.cache = self.root / 'packages'
+        self.cached = write_restore_assets(self.project, self.cache, self.artifact.read_bytes())
         self.receipt = {'packageId': self.package_id, 'version': '1.0.0', 'module': 'module',
                         'approvalReference': 'test-only fixture',
                         'inventorySha256': hashlib.sha256(self.inventory.read_bytes()).hexdigest(),
@@ -486,77 +501,121 @@ class EnrolledPreflightTests(unittest.TestCase):
         (self.child / 'verification.json').write_text('{"result":"passed","checks":[{"label":"replay","exitCode":0}]}')
         (self.child / 'artifact.sha512').write_text('previous successful artifact')
 
-    def invoke(self, verifier=None, evaluation_error=None, contracts_metadata='HexalithContracts', local=False, missing=None, required=None,
-               production_error=None, verified=None, production=None, packages=None):
+    def invoke(self, evaluation_error=None, contracts_metadata='HexalithContracts', local=False,
+               required=('module',), production_error=None, production=None, packages=None,
+               host_reply=None, inventory_stderr='', diagnostics=()):
         (self.directory / 'approval.json').write_text(json.dumps(self.receipt))
-        evaluation = subprocess.CompletedProcess([], 0, json.dumps({'Items': {'PackageReference': [
-            {'Identity': package, contracts_metadata: 'true'} for package in (packages or [self.package_id])]}}), '')
+        scope = self.repo / 'tools/conformance-vectors/v1/v1-scope.json'
+        scope.write_text(json.dumps({'requiredModules': list(required)}))
+        self.commands = []
+        manifest = json.loads(MANIFEST)
+        if packages and 'Later.Contracts' in packages:
+            manifest.append({'packageId': 'Later.Contracts', 'operations': [{'name': 'later.read', 'shape': 'other-shape'}]})
+
+        def execute(command, **kwargs):
+            self.commands.append(command)
+            _, target, *arguments = command
+            output, error, code = '{}', '', 0
+            if target == 'msbuild':
+                if evaluation_error is not None:
+                    raise evaluation_error
+                output = json.dumps({'Items': {'PackageReference': [
+                    {'Identity': package, contracts_metadata: 'true'} for package in (packages or [self.package_id])]}})
+            else:
+                self.assertEqual(str(self.host), target)
+                if host_reply:
+                    reply = host_reply(arguments)
+                    if reply is not None:
+                        return subprocess.CompletedProcess(command, *reply)
+                if '--full-catalog' in arguments:
+                    output = json.dumps({'diagnostics': list(diagnostics), 'modules': [
+                        {'name': entry['operations'][0]['name'].split('.')[0], 'operations': entry['operations']}
+                        for entry in manifest]})
+                elif '--manifest-catalog' in arguments:
+                    output = json.dumps(manifest)
+                elif arguments[0] == 'describe':
+                    output = '{"lintFindings":[]}'
+                elif '--inventory' in arguments:
+                    output, error = '[]', inventory_stderr
+            return subprocess.CompletedProcess(command, code, output, error)
+
+        def replay(repo, output, results, record_progress):
+            for candidate in results:
+                child = output / candidate['packageId']
+                self.assertFalse((child / 'artifact.sha512').exists())
+                self.assertEqual('pending', json.loads((child / 'verification.json').read_text())['result'])
+            if production_error is not None:
+                raise production_error
+            return production or {'result': 'passed', 'modules': ['module']}
+
         captured = io.StringIO()
         with patch.object(check_enrolled, '__file__', str(self.repo / 'tools/conformance-vectors/v1/check_enrolled.py')), \
              patch.object(sys, 'argv', ['check_enrolled.py', '--output', str(self.output)] + (['--local'] if local else [])), \
-             patch('check_enrolled.subprocess.run', side_effect=evaluation_error, return_value=evaluation), \
-             patch('check_enrolled.verify', side_effect=verifier, return_value=verified or {'result': 'passed'}) as mocked, \
-             patch('check_enrolled.production_replay', side_effect=production_error,
-                   return_value=production or {'result': 'passed', 'modules': ['module']}), \
-             patch('check_enrolled.required_scope', side_effect=lambda path, modules: sorted(set(required) - modules) if required is not None else missing or []), \
+             patch('check_enrolled.subprocess.run', side_effect=execute), \
+             patch('check_enrolled.check_host', wraps=check_enrolled.check_host) as checked, \
+             patch('verify_artifact.validate_vectors', return_value=[]), \
+             patch('check_enrolled.production_replay', side_effect=replay) as self.replay, \
              redirect_stderr(captured), redirect_stdout(io.StringIO()):
             code = check_enrolled.main()
-        return code, json.loads((self.output / 'enrolled.json').read_text()), captured.getvalue(), mocked
+        return code, json.loads((self.output / 'enrolled.json').read_text()), captured.getvalue(), checked
 
     def assert_invalidated_child(self):
         self.assertNotEqual('passed', json.loads((self.child / 'verification.json').read_text())['result'])
         self.assertFalse((self.child / 'artifact.sha512').exists())
 
-    def test_strict_success_records_full_v1_acceptance_without_missing_modules(self):
-        code, report, diagnostic, verifier = self.invoke()
-        self.assertEqual(0, code)
+    def test_strict_success_reuses_release_host_and_seals_receipt_after_full_replay(self):
+        code, report, diagnostic, checked = self.invoke()
+        self.assertEqual(0, code, diagnostic)
         self.assertEqual('passed', report['result'])
         self.assertIs(True, report['fullV1Accepted'])
         self.assertEqual([], report['missingRequiredModules'])
         self.assertEqual([], report['reported'])
-        self.assertEqual([], report['shapes'])
         self.assertEqual('', diagnostic)
-        verifier.assert_called_once()
-        self.assertNotIn('expected_hash', verifier.call_args.kwargs)
-        self.assertEqual(5, len(verifier.call_args.args))
+        checked.assert_called_once()
+        self.replay.assert_called_once()
+        result = report['results'][0]
+        self.assertEqual([{'module': 'module', 'shape': 'opaque-shape',
+                           'operations': ['module.read'], 'vectors': ['module.read']}], report['shapes'])
+        self.assertEqual(['catalog', 'manifest-catalog', 'operations-module', 'modules', 'module.read', 'inventory'],
+                         [check['label'] for check in result['checks']])
+        self.assertEqual(1, sum(cmd[1] == 'msbuild' for cmd in self.commands))
+        self.assertTrue(all(command[1] in ('msbuild', str(self.host)) for command in self.commands))
+        self.assertEqual('passed', result['result'])
+        self.assertEqual(result, json.loads((self.child / 'verification.json').read_text()))
+        self.assertEqual(archive_hash(self.artifact.read_bytes()) + '  Module.Contracts.1.0.0.nupkg\n',
+                         (self.child / 'artifact.sha512').read_text())
+        self.assertEqual('passed', report['productionReplay']['result'])
 
     def test_receipt_version_difference_is_reported_and_verification_still_runs(self):
         self.receipt['version'] = '0.9.0'
-        code, report, diagnostic, verifier = self.invoke()
+        code, report, diagnostic, checked = self.invoke()
         message = 'Module.Contracts: approval receipt version 0.9.0 differs from restored package version 1.0.0; reported, not failed.'
         self.assertEqual(0, code)
         self.assertEqual('passed', report['result'])
         self.assertEqual([message], report['reported'])
         self.assertEqual(f'reported: {message}\n', diagnostic)
-        verifier.assert_called_once()
+        checked.assert_called_once()
 
-    def test_receipt_artifact_hash_binding_is_refused_before_verification(self):
+    def test_receipt_artifact_hash_binding_is_refused_before_host_checks(self):
         self.receipt['artifactHash'] = 'sha512-previously-bound'
-        code, report, diagnostic, verifier = self.invoke()
+        code, report, diagnostic, checked = self.invoke()
         message = ('Module.Contracts: approval receipt must not bind an artifact hash; '
                    'it binds only the inventory and vector hashes.')
         self.assertEqual(1, code)
         self.assertEqual('failed', report['result'])
         self.assertEqual(message, report['error'])
         self.assertEqual(message + '\n', diagnostic)
-        verifier.assert_not_called()
+        checked.assert_not_called()
         self.assert_invalidated_child()
 
-    def test_verification_shapes_and_every_report_reach_enrolled_json_once(self):
-        shape = {'module': 'module', 'shape': 'opaque-shape', 'operations': ['module.read'], 'vectors': ['module.read']}
-        verified = {'result': 'passed', 'shapes': [shape], 'reported': ['inventory report', 'vector version report']}
-        production = {'result': 'passed', 'modules': ['module'], 'reported': ['vector version report', 'replay-only report']}
-        code, report, diagnostic, _ = self.invoke(verified=verified, production=production)
+    def test_inventory_and_production_reports_reach_enrolled_json_once(self):
+        production = {'result': 'passed', 'modules': ['module'], 'reported': ['inventory report', 'replay-only report']}
+        code, report, diagnostic, _ = self.invoke(inventory_stderr='reported: inventory report\n', production=production)
         self.assertEqual(0, code)
-        self.assertEqual([shape], report['shapes'])
-        self.assertEqual(['inventory report', 'vector version report', 'replay-only report'], report['reported'])
-        # The verifier prints its own reports; the enrollment gate echoes only the reports it adds.
-        self.assertEqual('reported: replay-only report\n', diagnostic)
+        self.assertEqual(['inventory report', 'replay-only report'], report['reported'])
+        self.assertEqual('reported: inventory report\nreported: replay-only report\n', diagnostic)
 
     def test_first_package_progress_is_written_before_a_later_package_fails(self):
-        shape = {'module': 'module', 'shape': 'opaque-shape', 'operations': ['module.read'], 'vectors': ['module.read']}
-        verified = {'result': 'passed', 'shapes': [shape], 'reported': ['inventory report']}
-        expected_result = dict(verified, approvedModule='module')
         package_ids = [self.package_id, 'Later.Contracts']
         locate = check_enrolled.approval_directory
 
@@ -564,36 +623,37 @@ class EnrolledPreflightTests(unittest.TestCase):
             if package == package_ids[1]:
                 partial = json.loads((self.output / 'enrolled.json').read_text())
                 self.assertEqual('pending', partial['result'])
-                self.assertEqual([expected_result], partial['results'])
-                self.assertEqual([shape], partial['shapes'])
+                self.assertEqual(['module.read'], partial['results'][0]['operations'])
+                self.assertEqual('pending', partial['results'][0]['result'])
+                self.assertEqual(1, len(partial['shapes']))
                 self.assertFalse(partial['fullV1Accepted'])
                 raise RuntimeError('later package failed')
             return locate(modules, package)
 
         with patch('check_enrolled.approval_directory', side_effect=fail_later):
-            code, report, diagnostic, verifier = self.invoke(verified=verified, packages=package_ids)
+            code, report, diagnostic, checked = self.invoke(packages=package_ids)
         self.assertEqual(1, code)
         self.assertEqual('failed', report['result'])
         self.assertFalse(report['fullV1Accepted'])
         self.assertEqual('later package failed\n', diagnostic)
         self.assertEqual(package_ids, report['packages'])
-        self.assertEqual([expected_result], report['results'])
-        self.assertEqual([shape], report['shapes'])
-        self.assertEqual(['inventory report'], report['reported'])
+        self.assertEqual(['module.read'], report['results'][0]['operations'])
+        self.assertEqual(1, len(report['shapes']))
         self.assertNotIn('productionReplay', report)
-        verifier.assert_called_once()
+        checked.assert_called_once()
+        self.assert_invalidated_child()
 
     def test_empty_production_manifest_fails_even_in_local_mode(self):
-        code, report, diagnostic, verifier = self.invoke(contracts_metadata='Unmarked', local=True)
+        code, report, diagnostic, checked = self.invoke(contracts_metadata='Unmarked', local=True)
         self.assertEqual(1, code)
         self.assertEqual('failed', report['result'])
         self.assertFalse(report['fullV1Accepted'])
         self.assertEqual([], report['packages'])
         self.assertEqual('Production manifest has no enrolled Contracts packages.', report['error'])
         self.assertEqual('Production manifest has no enrolled Contracts packages.\n', diagnostic)
-        verifier.assert_not_called()
+        checked.assert_not_called()
 
-    def test_failed_production_rerun_removes_previous_observations_and_all_production_logs(self):
+    def test_failed_production_rerun_removes_previous_observations_logs_and_child_success(self):
         observations = self.output / 'production-observations'
         observations.mkdir()
         stale = observations / 'old.json'
@@ -602,17 +662,18 @@ class EnrolledPreflightTests(unittest.TestCase):
                 for phase in ['restore', 'build', 'replay'] for stream in ['stdout', 'stderr']]
         for log in logs:
             log.write_text('PASS previous production run')
-        code, report, diagnostic, verifier = self.invoke(production_error=RuntimeError('production restore failed'))
+        code, report, diagnostic, checked = self.invoke(production_error=RuntimeError('production replay failed'))
         self.assertEqual(1, code)
         self.assertEqual('failed', report['result'])
         self.assertFalse(report['fullV1Accepted'])
-        self.assertEqual('production restore failed', report['error'])
-        self.assertEqual('production restore failed\n', diagnostic)
+        self.assertEqual('production replay failed', report['error'])
+        self.assertEqual('production replay failed\n', diagnostic)
         self.assertFalse(stale.exists())
         self.assertEqual([], [log.name for log in logs if log.exists()])
-        verifier.assert_called_once()
+        self.assert_invalidated_child()
+        checked.assert_called_once()
 
-    def test_inventory_requires_the_exact_approved_digest_before_verification(self):
+    def test_inventory_requires_the_exact_approved_digest_before_host_checks(self):
         for mutation in ['changed bytes', 'missing digest', 'wrong digest', 'malformed digest']:
             with self.subTest(mutation=mutation):
                 self.seed_successful_child()
@@ -623,11 +684,11 @@ class EnrolledPreflightTests(unittest.TestCase):
                     self.receipt.pop('inventorySha256')
                 else:
                     self.receipt['inventorySha256'] = '0' * 64 if mutation == 'wrong digest' else []
-                code, report, diagnostic, verifier = self.invoke()
+                code, report, diagnostic, checked = self.invoke()
                 self.assertEqual(1, code)
                 self.assertEqual('failed', report['result'])
                 self.assertIn('inventorySha256', diagnostic)
-                verifier.assert_not_called()
+                checked.assert_not_called()
                 self.assert_invalidated_child()
                 self.receipt = original
                 self.inventory.write_text('{"purpose":"fixture"}')
@@ -637,20 +698,20 @@ class EnrolledPreflightTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.seed_successful_child()
                 self.receipt = value
-                code, report, diagnostic, verifier = self.invoke()
+                code, report, diagnostic, checked = self.invoke()
                 self.assertEqual(1, code)
                 self.assertEqual('failed', report['result'])
                 self.assertIn('approval receipt must be a JSON object', diagnostic)
                 self.assertNotIn('AttributeError', diagnostic)
-                verifier.assert_not_called()
+                checked.assert_not_called()
                 self.assert_invalidated_child()
 
     def test_evaluation_failure_invalidates_old_child_success_before_preflight(self):
-        code, report, diagnostic, verifier = self.invoke(evaluation_error=subprocess.CalledProcessError(9, ['dotnet'], stderr='specific evaluation failure'))
+        code, report, diagnostic, checked = self.invoke(evaluation_error=subprocess.CalledProcessError(9, ['dotnet'], stderr='specific evaluation failure'))
         self.assertEqual(1, code)
         self.assertEqual('failed', report['result'])
         self.assertIn('specific evaluation failure', diagnostic)
-        verifier.assert_not_called()
+        checked.assert_not_called()
         self.assert_invalidated_child()
 
     def test_existing_approval_directory_and_package_id_ignore_case(self):
@@ -658,26 +719,26 @@ class EnrolledPreflightTests(unittest.TestCase):
         self.receipt['packageId'] = 'MODULE.contracts'
         self.directory = self.directory.rename(self.directory.with_name('mOdUlE.cOnTrAcTs'))
         self.vector = self.directory / self.vector.name
-        code, report, _, verifier = self.invoke()
-        self.assertEqual(0, code)
+        code, report, diagnostic, checked = self.invoke()
+        self.assertEqual(0, code, diagnostic)
         self.assertEqual('passed', report['result'])
-        self.assertIs(False, verifier.call_args.kwargs['align_candidate_dependencies'])
-        self.assertEqual(self.receipt['inventorySha256'], verifier.call_args.kwargs['expected_inventory_hash'])
+        self.assertEqual(self.package_id, report['results'][0]['packageId'])
+        self.assertEqual(self.receipt['inventorySha256'], report['results'][0]['approvalInputs']['inventory']['sha256'])
         self.assertEqual({str(self.vector.resolve()): self.receipt['vectorFilesSha256'][self.vector.name]},
-                         verifier.call_args.kwargs['expected_vector_hashes'])
+                         report['results'][0]['vectors'])
+        checked.assert_called_once()
 
     def test_enrollment_metadata_name_is_case_insensitive(self):
         for metadata in ['HexalithContracts', 'hexalithcontracts', 'hexalithContracts', 'HEXALITHCONTRACTS']:
             with self.subTest(metadata=metadata):
-                code, report, diagnostic, verifier = self.invoke(contracts_metadata=metadata)
+                code, report, diagnostic, checked = self.invoke(contracts_metadata=metadata)
                 self.assertEqual(0, code)
-                self.assertEqual('passed', report['result'])
                 self.assertEqual([self.package_id], report['packages'])
-                self.assertEqual([{'result': 'passed', 'approvedModule': 'module'}], report['results'])
+                self.assertEqual('passed', report['results'][0]['result'])
                 self.assertEqual('', diagnostic)
-                verifier.assert_called_once()
-                self.assertEqual(self.artifact.read_bytes(), verifier.call_args.args[1].read_bytes())
-                self.assertIs(False, verifier.call_args.kwargs['align_candidate_dependencies'])
+                checked.assert_called_once()
+                retained = self.child / report['results'][0]['retainedInputs']['artifact']
+                self.assertEqual(self.artifact.read_bytes(), retained.read_bytes())
 
     def test_ambiguous_case_variant_directories_fail(self):
         entries = [Mock(), Mock()]
@@ -685,74 +746,92 @@ class EnrolledPreflightTests(unittest.TestCase):
             entry.name = name
             entry.is_dir.return_value = True
         with patch('check_enrolled.Path.iterdir', return_value=iter(entries)):
-            code, report, diagnostic, verifier = self.invoke()
+            code, report, diagnostic, checked = self.invoke()
         self.assertEqual(1, code)
         self.assertEqual('failed', report['result'])
         self.assertIn('expected one approval directory', diagnostic)
-        verifier.assert_not_called()
+        checked.assert_not_called()
 
-    def test_missing_approval_directory_fails_before_verification(self):
-        with patch('check_enrolled.Path.iterdir', return_value=iter([])):
-            code, report, diagnostic, verifier = self.invoke()
+    def test_missing_approval_directory_fails_before_host_checks(self):
+        self.directory = self.directory.rename(self.directory.with_name('Unrelated.Contracts'))
+        code, report, diagnostic, checked = self.invoke()
         self.assertEqual(1, code)
         self.assertEqual('failed', report['result'])
         self.assertEqual('Module.Contracts: expected one approval directory (package IDs are case-insensitive).\n', diagnostic)
-        verifier.assert_not_called()
+        checked.assert_not_called()
         self.assert_invalidated_child()
 
-    def test_missing_or_invalid_module_names_fail_before_verification(self):
+    def test_missing_or_invalid_module_names_fail_before_host_checks(self):
         for value in [None, '', 7, 'module/name', 'module\\name']:
             with self.subTest(module=value):
                 self.seed_successful_child()
                 self.receipt['module'] = value
-                code, report, diagnostic, verifier = self.invoke()
+                code, report, diagnostic, checked = self.invoke()
                 self.assertEqual(1, code)
                 self.assertEqual('failed', report['result'])
                 self.assertEqual('Module.Contracts: receipt requires a canonical module name.\n', diagnostic)
-                verifier.assert_not_called()
+                checked.assert_not_called()
                 self.assert_invalidated_child()
 
-    def test_vector_mutation_between_preflight_and_capture_cannot_pass(self):
-        def mutate(*args, **kwargs):
-            self.vector.write_text('{"changed":"between preflight and verification"}')
-            return verify(*args, **kwargs)
-        code, report, diagnostic, _ = self.invoke(verifier=mutate)
-        self.assertEqual(1, code)
-        self.assertEqual('failed', report['result'])
-        self.assertIn('Vector files differ from approval during snapshot capture', diagnostic)
-        self.assert_invalidated_child()
+    def test_vector_and_inventory_mutation_before_capture_cannot_pass(self):
+        snapshot = check_enrolled.snapshot_inputs
+        for path, message in [(self.vector, 'Vector files differ from approval during snapshot capture'),
+                              (self.inventory, 'approved inventorySha256 during snapshot capture')]:
+            with self.subTest(path=path):
+                original = path.read_bytes()
+                def mutate(*args, **kwargs):
+                    path.write_bytes(b'{"changed":"before input capture"}')
+                    return snapshot(*args, **kwargs)
+                with patch('check_enrolled.snapshot_inputs', side_effect=mutate):
+                    code, report, diagnostic, checked = self.invoke()
+                self.assertEqual(1, code)
+                self.assertEqual('failed', report['result'])
+                self.assertIn(message, diagnostic)
+                self.assert_invalidated_child()
+                checked.assert_not_called()
+                path.write_bytes(original)
 
-    def test_inventory_mutation_between_preflight_and_capture_cannot_pass(self):
-        def mutate(*args, **kwargs):
-            self.inventory.write_text('{"changed":"between preflight and verification"}')
-            return verify(*args, **kwargs)
-        code, report, diagnostic, _ = self.invoke(verifier=mutate)
-        self.assertEqual(1, code)
-        self.assertEqual('failed', report['result'])
-        self.assertIn('approved inventorySha256 during snapshot capture', diagnostic)
-        self.assert_invalidated_child()
-
+    def test_enrolled_reads_original_artifact_vectors_and_inventory_once_before_host_checks(self):
+        sources = {path: path.read_bytes() for path in [self.cached, self.vector, self.inventory]}
+        reads = []
+        read = Path.read_bytes
+        def count(path):
+            if path in sources:
+                reads.append(path)
+            return read(path)
+        def mutate(arguments):
+            if arguments == ['--full-catalog']:
+                self.vector.write_bytes(b'{"operation":"mutated.vector"}')
+                self.inventory.write_bytes(b'{"purpose":"mutated inventory"}')
+        with patch.object(Path, 'read_bytes', count):
+            code, report, diagnostic, _ = self.invoke(host_reply=mutate)
+        self.assertEqual(0, code, diagnostic)
+        self.assertCountEqual(sources, reads)
+        result = report['results'][0]
+        self.assertEqual(sources[self.cached], (self.child / result['retainedInputs']['artifact']).read_bytes())
+        self.assertEqual(sources[self.vector], (self.child / result['retainedInputs']['vectors'][str(self.vector)]).read_bytes())
+        self.assertEqual(sources[self.inventory], (self.child / result['approvalInputs']['inventory']['retainedInput']).read_bytes())
 
     def test_missing_required_module_fails_full_gate_after_available_replay(self):
-        code, report, diagnostic, verifier = self.invoke(missing=['tenants'])
+        code, report, diagnostic, checked = self.invoke(required=['module', 'tenants'])
         self.assertEqual(1, code)
         self.assertEqual('failed', report['result'])
         self.assertFalse(report['fullV1Accepted'])
         self.assertEqual(['tenants'], report['missingRequiredModules'])
         self.assertEqual({'result': 'passed', 'modules': ['module']}, report['productionReplay'])
         self.assertIn('Full-v1 gate: missing required production module(s): tenants', diagnostic)
-        verifier.assert_called_once()
+        self.assert_invalidated_child()
+        checked.assert_called_once()
 
     def test_local_evidence_cannot_grant_full_acceptance_even_when_scope_is_present(self):
         for missing in [[], ['tenants']]:
             with self.subTest(missing=missing):
-                code, report, diagnostic, _ = self.invoke(local=True, missing=missing)
+                code, report, diagnostic, _ = self.invoke(local=True, required=['module', *missing])
                 self.assertEqual(0, code)
                 self.assertEqual('local-only', report['result'])
                 self.assertFalse(report['fullV1Accepted'])
                 self.assertEqual(missing, report['missingRequiredModules'])
                 self.assertEqual('', diagnostic)
-
 
     def test_full_scope_comes_from_combined_discovery_instead_of_receipt_labels(self):
         self.receipt['module'] = 'tenants'
@@ -762,6 +841,81 @@ class EnrolledPreflightTests(unittest.TestCase):
         self.assertFalse(report['fullV1Accepted'])
         self.assertEqual(['tenants'], report['missingRequiredModules'])
         self.assertIn('missing required production module(s): tenants', diagnostic)
+
+    def test_nonempty_full_catalog_diagnostics_prevent_replay_and_sealing(self):
+        code, report, diagnostic, _ = self.invoke(diagnostics=['unexpected diagnostic'])
+        self.assertEqual(1, code)
+        self.assertFalse(report['fullV1Accepted'])
+        self.assertEqual('Catalog diagnostics are not empty.\n', diagnostic)
+        self.replay.assert_not_called()
+        self.assert_invalidated_child()
+
+    def test_missing_or_linked_host_is_rejected_before_checks(self):
+        elsewhere = self.root / 'host.dll'
+        self.host.rename(elsewhere)
+        for diagnostic in ['already built production ConformanceHost', 'requires regular built outputs']:
+            with self.subTest(diagnostic=diagnostic):
+                code, report, error, checked = self.invoke()
+                self.assertEqual(1, code)
+                self.assertEqual('production-inputs', report['productionReplay']['phase'])
+                self.assertIn(diagnostic, error)
+                checked.assert_not_called()
+                self.replay.assert_not_called()
+                self.assert_invalidated_child()
+                if not self.host.is_symlink():
+                    self.host.symlink_to(elsewhere)
+
+    def test_changed_or_added_build_outputs_prevent_replay_and_sealing(self):
+        assets = self.project / 'obj/project.assets.json'
+        original = assets.read_bytes()
+        new = self.host.parent / 'another.dll'
+        for path in [assets, new]:
+            with self.subTest(path=path):
+                def mutate(arguments):
+                    if arguments == ['--full-catalog']:
+                        path.write_bytes(b'changed shared build output')
+                code, report, diagnostic, _ = self.invoke(host_reply=mutate)
+                self.assertEqual(1, code)
+                self.assertEqual('failed', report['result'])
+                self.assertIn('changed the shared build outputs or restored assets', diagnostic)
+                self.replay.assert_not_called()
+                self.assert_invalidated_child()
+                assets.write_bytes(original)
+                new.unlink(missing_ok=True)
+
+    def test_combined_host_limits_lint_findings_to_the_package_manifest(self):
+        package_id = 'Later.Contracts'
+        archive = self.root / f'{package_id}.1.0.0.nupkg'
+        with zipfile.ZipFile(archive, 'w') as package:
+            package.writestr(f'{package_id}.nuspec',
+                             f'<package><metadata><id>{package_id}</id><version>1.0.0</version></metadata></package>')
+        write_restore_assets(self.project, self.cache, archive.read_bytes(), package_id)
+        other = self.directory.with_name(package_id)
+        other.mkdir()
+        vector = other / self.vector.name
+        vector.write_text('{"operation":"later.read"}')
+        (other / 'approval.json').write_text(json.dumps(self.receipt | {
+            'packageId': package_id, 'module': 'later',
+            'vectorFilesSha256': {vector.name: hashlib.sha256(vector.read_bytes()).hexdigest()}}))
+        shutil.copy2(self.inventory, self.inventory.with_name('later-approved.json'))
+
+        def lint(arguments):
+            if arguments == ['describe', 'later.read', '--lint', '--strict']:
+                output = json.dumps({'lintFindings': [{'code': 'missing_description', 'property': '/properties/Name'}]})
+                return 1, output, ''
+        code, report, diagnostic, _ = self.invoke(packages=[self.package_id, package_id], host_reply=lint)
+        self.assertEqual(1, code)
+        self.assertEqual('failed', report['result'])
+        self.assertEqual(1, len(report['results']))
+        self.assertEqual(['module.read'], report['results'][0]['operations'])
+        later = json.loads((self.output / package_id / 'verification.json').read_text())
+        self.assertEqual(['later.read'], later['operations'])
+        self.assertIn("unapproved=[('later.read', 'missing_description', '/properties/Name')]", diagnostic)
+        self.assertEqual([[str(self.host), 'describe', f'{module}.read', '--lint', '--strict'] for module in ('module', 'later')],
+                         [command[1:] for command in self.commands if 'describe' in command])
+        self.replay.assert_not_called()
+        self.assert_invalidated_child()
+        self.assertFalse((self.output / package_id / 'artifact.sha512').exists())
 
 
 class FrozenArtifactInputTests(unittest.TestCase):
@@ -793,12 +947,7 @@ class FrozenArtifactInputTests(unittest.TestCase):
                 self.assertNotEqual(self.artifact.parent, feed)
                 self.assertEqual([expected_filename], [path.name for path in feed.glob('*.nupkg')])
                 self.assertEqual(artifact_bytes, (feed / expected_filename).read_bytes())
-                cached = cwd / 'packages/module.contracts/1.0.0/module.contracts.1.0.0.nupkg'
-                cached.parent.mkdir(parents=True)
-                cached.write_bytes(artifact_bytes)
-                assets = cwd / 'host/obj/project.assets.json'
-                assets.parent.mkdir()
-                assets.write_text('{}')
+                write_restore_assets(cwd / 'host', cwd / 'packages', artifact_bytes)
             elif '--full-catalog' in command:
                 stdout = json.dumps({'diagnostics': [], 'modules': [{'name': 'module', 'operations': [{'name': 'module.read'}]}]})
             elif '--manifest-catalog' in command:
@@ -822,7 +971,6 @@ class FrozenArtifactInputTests(unittest.TestCase):
             self.assertEqual([], reports)
             return []
         with patch('verify_artifact.subprocess.run', side_effect=execute), \
-             patch('verify_artifact.resolved_packages', return_value=[]), \
              patch('verify_artifact.validate_vectors', side_effect=validate) as validation, \
              patch.object(Path, 'read_bytes', count_reads), redirect_stdout(io.StringIO()):
             receipt = verify(self.repo, self.artifact, [vector], self.output, inventory=inventory)
@@ -852,12 +1000,7 @@ class FrozenArtifactInputTests(unittest.TestCase):
             cwd = Path(cwd)
             stdout, exit_code = '{}', 0
             if command[1] == 'restore':
-                cached = cwd / 'packages/module.contracts/1.0.0/module.contracts.1.0.0.nupkg'
-                cached.parent.mkdir(parents=True)
-                cached.write_bytes(artifact_bytes)
-                assets = cwd / 'host/obj/project.assets.json'
-                assets.parent.mkdir()
-                assets.write_text('{}')
+                write_restore_assets(cwd / 'host', cwd / 'packages', artifact_bytes)
             elif '--full-catalog' in command:
                 stdout = json.dumps({'diagnostics': [], 'modules': [{'name': 'module', 'operations': [{'name': 'module.read'}]}]})
             elif '--manifest-catalog' in command:
@@ -869,7 +1012,6 @@ class FrozenArtifactInputTests(unittest.TestCase):
             with self.subTest(accepted=accepted_lint is not None):
                 (self.output / 'artifact.sha512').write_text('old successful hash')
                 with patch('verify_artifact.subprocess.run', side_effect=execute), \
-                     patch('verify_artifact.resolved_packages', return_value=[]), \
                      patch('verify_artifact.validate_vectors', return_value=[]) as validation, redirect_stdout(io.StringIO()):
                     if accepted_lint is None:
                         with self.assertRaisesRegex(RuntimeError, 'Description lint differs from exact approvals: unapproved='):
@@ -901,12 +1043,7 @@ class VerificationReportTests(unittest.TestCase):
             cwd = Path(cwd)
             stdout, stderr = '{}', ''
             if command[1] == 'restore':
-                cached = cwd / 'packages/module.contracts/1.0.0/module.contracts.1.0.0.nupkg'
-                cached.parent.mkdir(parents=True)
-                cached.write_bytes(artifact_bytes)
-                assets = cwd / 'host/obj/project.assets.json'
-                assets.parent.mkdir()
-                assets.write_text('{}')
+                write_restore_assets(cwd / 'host', cwd / 'packages', artifact_bytes)
             elif '--full-catalog' in command:
                 stdout = json.dumps({'diagnostics': [], 'modules': [{'name': 'module', 'operations': [{'name': 'module.read'}]}]})
             elif '--manifest-catalog' in command:
@@ -930,7 +1067,6 @@ class VerificationReportTests(unittest.TestCase):
                             'reported: vector version report\nreported: inventory internal report\n')
         captured = io.StringIO()
         with patch('verify_artifact.subprocess.run', side_effect=self.execute(inventory_stderr)), \
-             patch('verify_artifact.resolved_packages', return_value=[]), \
              patch('verify_artifact.validate_vectors', side_effect=validate), \
              redirect_stdout(io.StringIO()), redirect_stderr(captured):
             receipt = verify(self.repo, self.artifact, [vector], self.output, inventory=inventory)
@@ -952,8 +1088,10 @@ class VerificationReportTests(unittest.TestCase):
             return ["module: Operation Shape 'uncovered' has no approved vector (operations: module.write)."]
         run = self.execute('')
         with patch('verify_artifact.subprocess.run', side_effect=lambda command, cwd, **kwargs:
-                       subprocess.CompletedProcess(command, 0, manifest, '') if '--manifest-catalog' in command else run(command, cwd, **kwargs)), \
-             patch('verify_artifact.resolved_packages', return_value=[]), \
+                       subprocess.CompletedProcess(command, 0, manifest, '') if '--manifest-catalog' in command else
+                       subprocess.CompletedProcess(command, 0, json.dumps({'diagnostics': [], 'modules': [
+                           {'name': 'module', 'operations': [{'name': 'module.read'}, {'name': 'module.write'}]}]}), '')
+                       if '--full-catalog' in command else run(command, cwd, **kwargs)), \
              patch('verify_artifact.validate_vectors', side_effect=validate), redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(RuntimeError, "^module: Operation Shape 'uncovered' has no approved vector \\(operations: module.write\\)\\.$"):
                 verify(self.repo, self.artifact, [vector], self.output)
@@ -1068,7 +1206,7 @@ class CombinedConsumptionHashTests(unittest.TestCase):
                 vector = retained / 'read.vector.json'
                 vector.write_text(json.dumps({'operation': module + '.read'}))
                 receipts.append({'packageId': package_id, 'version': '1.0.0', 'approvedModule': module,
-                    'operations': [module + '.read'], 'retainedInputs': {
+                    'operations': [module + '.read'], 'artifactHash': archive_hash(artifact.read_bytes()), 'retainedInputs': {
                         'artifact': 'inputs-retained/contracts.nupkg',
                         'vectors': {'original/read.json': 'inputs-retained/read.vector.json'}},
                     'vectors': {'original/read.json': hashlib.sha256(vector.read_bytes()).hexdigest()}})
@@ -1082,6 +1220,7 @@ class CombinedConsumptionHashTests(unittest.TestCase):
                 expected_modules={'First.Contracts': 'first', 'Second.Contracts': 'second'})
             self.assertEqual('passed', progress['result'])
             self.assertEqual(2, progress['operationCount'])
+            self.assertEqual(2, progress['vectorCount'])
 
     def test_retained_vector_mutation_before_production_replay_is_refused(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1109,52 +1248,30 @@ class ProductionProgressTests(unittest.TestCase):
     def test_missing_built_host_and_replay_failures_retain_structured_progress(self):
         for failed_phase in ['production-inputs', 'production-replay']:
             with self.subTest(phase=failed_phase), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
+                root = Path(directory).resolve()
                 output = root / 'evidence'
                 package = output / 'Module.Contracts'
                 package.mkdir(parents=True)
+                artifact = package / 'module.nupkg'
+                artifact.write_bytes(b'approved artifact')
                 vector = package / 'read.vector.json'
                 vector.write_text('{"operation":"module.read"}')
-                receipt = {'result': 'passed', 'packageId': 'Module.Contracts', 'version': '1.0.0',
-                           'operations': ['module.read'], 'retainedInputs': {
-                               'artifact': 'module.nupkg', 'vectors': {'original.json': vector.name}},
+                receipt = {'result': 'pending', 'packageId': 'Module.Contracts', 'version': '1.0.0', 'approvedModule': 'module',
+                           'operations': ['module.read'], 'artifactHash': archive_hash(artifact.read_bytes()),
+                           'retainedInputs': {'artifact': artifact.name, 'vectors': {'original.json': vector.name}},
                            'vectors': {'original.json': hashlib.sha256(vector.read_bytes()).hexdigest()}}
-                source = root / 'src/Hexalith.McpCli/obj/project.assets.json'
-                source.parent.mkdir(parents=True)
-                source.write_text('{}')
                 if failed_phase == 'production-replay':
                     CombinedConsumptionHashTests().built_host(root)
-                commands = []
-                def execute(command, **kwargs):
-                    commands.append(command)
-                    if command[1] != 'msbuild':
-                        raise AssertionError('Production replay repeated restore/build.')
-                    return subprocess.CompletedProcess(command, 0, json.dumps({'Items': {'PackageReference': [
-                        {'Identity': 'Module.Contracts', 'HexalithContracts': 'true'}]}}), '')
-                with patch.object(check_enrolled, '__file__', str(root / 'tools/conformance-vectors/v1/check_enrolled.py')), \
-                        patch.object(sys, 'argv', ['check_enrolled.py', '--output', str(output)]), \
-                        patch('check_enrolled.required_scope', return_value=[]), \
-                        patch('check_enrolled.approval_directory', return_value=root), \
-                        patch('check_enrolled._load_json', return_value={'module': 'module', 'vectorFilesSha256': {}}), \
-                        patch('check_enrolled.artifact_for', return_value=(root / 'module.nupkg', {})), \
-                        patch('check_enrolled.approved_vectors', return_value=[]), \
-                        patch('check_enrolled.approved_inventory', return_value='0' * 64), \
-                        patch('check_enrolled.verify', return_value=receipt), \
-                        patch('check_enrolled.subprocess.run', side_effect=execute), \
-                        patch('check_enrolled.run_catalog', side_effect=RuntimeError('specific replay failure')) as catalog, \
-                        redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                    self.assertEqual(1, check_enrolled.main())
-                result = json.loads((output / 'enrolled.json').read_text())
-                progress = result['productionReplay']
-                self.assertEqual('failed', result['result'])
-                self.assertFalse(result['fullV1Accepted'])
-                self.assertEqual('failed', progress['result'])
-                self.assertEqual(failed_phase, progress['phase'])
-                self.assertEqual([], progress['checks'])
-                self.assertEqual(1, len(commands))
+                progress = []
+                expected = 'specific replay failure' if failed_phase == 'production-replay' else 'already built production ConformanceHost'
+                with patch('check_enrolled.run_catalog', side_effect=RuntimeError('specific replay failure')) as catalog:
+                    with self.assertRaisesRegex(RuntimeError, expected):
+                        check_enrolled.production_replay(root, output, [receipt], lambda item: progress.append(dict(item)))
+                self.assertEqual('failed', progress[-1]['result'])
+                self.assertEqual(failed_phase, progress[-1]['phase'])
+                self.assertEqual([], progress[-1]['checks'])
                 if failed_phase == 'production-replay':
-                    self.assertIn('specific replay failure', progress['error'])
-                    self.assertIn('specific replay failure', (output / 'production-replay.stderr.txt').read_text())
+                    catalog.assert_called_once()
+                    self.assertIn(expected, (output / 'production-replay.stderr.txt').read_text())
                 else:
                     catalog.assert_not_called()
-                    self.assertIn('already built production ConformanceHost', progress['error'])

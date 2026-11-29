@@ -144,22 +144,22 @@ def warm_nuget_overlay(repo: Path, overlay: Path, feed: Path, env: dict) -> Path
 
     # Use the .nuspec rather than the filename. A version outside the canonical
     # path spelling might alias a different warm entry under NuGet normalization.
-    collisions = set()
-    for candidate in feed.glob('*.nupkg'):
+    excluded = set()
+    for candidate in (path for path in feed.iterdir() if path.is_file() and path.suffix.casefold() == '.nupkg'):
         package_id, version = (part.casefold() for part in package_identity(candidate))
+        if package_id in ('.', '..') or not re.fullmatch(r'[a-z0-9_.-]+', package_id):
+            return overlay
         package = warm / package_id
-        if not package.is_dir():
-            continue
         cached = package / version / f'{package_id}.{version}.nupkg'
         canonical = re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-[a-z0-9-]+(?:\.[a-z0-9-]+)*)?', version)
         if not canonical or not cached.is_file() or archive_hash(cached.read_bytes()) != archive_hash(candidate.read_bytes()):
-            collisions.add(package_id)
-    if not collisions:
+            excluded.add(package_id)
+    if not excluded:
         return warm.resolve()
     if os.name != 'posix':
         return overlay
     for package in warm.iterdir():
-        if package.is_dir() and package.name.casefold() not in collisions:
+        if package.is_dir() and package.name.casefold() not in excluded:
             (overlay / package.name).symlink_to(package.resolve(), target_is_directory=True)
     return overlay
 
@@ -171,102 +171,167 @@ def isolated_nuget_environment(repo: Path, packages: Path, feed: Path, env: dict
             'RestoreAdditionalProjectFallbackFolders': ''}
 
 
+class Verification:
+    """Keep diagnostics and retained inputs for one artifact verification."""
+
+    def __init__(self, output: Path):
+        self.output = output.resolve()
+        self.output.mkdir(parents=True, exist_ok=True)
+        (self.output / 'artifact.sha512').unlink(missing_ok=True)
+        self.receipt = {'result': 'pending', 'checks': [], 'reported': [],
+                        'approvalInputs': {'inventory': None, 'acceptedLint': None},
+                        'evidenceLimit': 'Scripted Gateway replay proves head routing and result parity; it does not prove live authorization or domain effects.'}
+        self.save()
+
+    def save(self):
+        (self.output / 'verification.json').write_text(json.dumps(self.receipt, indent=2) + '\n')
+
+    def report(self, items):
+        for item in items:
+            if item not in self.receipt['reported']:
+                self.receipt['reported'].append(item)
+                print(f'reported: {item}', file=sys.stderr)
+        self.save()
+
+    def run(self, command, cwd, env, label, expected_exit_codes=(0,)):
+        command = list(map(str, command))
+        result = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True)
+        (self.output / (label + '.stdout.txt')).write_text(result.stdout)
+        (self.output / (label + '.stderr.txt')).write_text(result.stderr)
+        self.receipt['checks'].append({'label': label, 'command': command, 'exitCode': result.returncode})
+        self.save()
+        if result.returncode not in expected_exit_codes:
+            for channel, captured in [('stdout', result.stdout), ('stderr', result.stderr)]:
+                if captured:
+                    print(f'{label} {channel} (full output retained in {self.output / (label + "." + channel + ".txt")}):', file=sys.stderr)
+                    print(captured[-16000:], end='' if captured.endswith('\n') else '\n', file=sys.stderr)
+            raise RuntimeError(f'{label} failed with exit {result.returncode}; see {self.output}.')
+        return result.stdout
+
+    def seal(self):
+        self.receipt['result'] = 'passed'
+        self.save()
+        artifact = Path(self.receipt['retainedInputs']['artifact']).name
+        (self.output / 'artifact.sha512').write_text(self.receipt['artifactHash'] + '  ' + artifact + '\n')
+
+    def fail(self, error):
+        (self.output / 'artifact.sha512').unlink(missing_ok=True)
+        self.receipt.update(result='failed', error=f'{type(error).__name__}: {error}')
+        self.save()
+
+
+def snapshot_inputs(record: Verification, artifact: Path, artifact_bytes: bytes, vectors: list[Path],
+                    inventory: Path | None, accepted_lint: Path | None,
+                    expected_hash: str | None = None, expected_inventory_hash: str | None = None,
+                    expected_vector_hashes: dict[str, str] | None = None):
+    """Bind the exact input bytes retained for both host checks and replay."""
+    output, receipt = record.output, record.receipt
+    digest = archive_hash(artifact_bytes)
+    vector_paths = [path.resolve() for path in vectors]
+    if len(set(vector_paths)) != len(vectors):
+        raise RuntimeError('Duplicate vector paths are not allowed.')
+    vector_bytes = {path: path.read_bytes() for path in vector_paths}
+    vector_hashes = {str(path): hashlib.sha256(data).hexdigest() for path, data in vector_bytes.items()}
+    input_root = Path(tempfile.mkdtemp(prefix='inputs-', dir=output))
+    frozen_feed = input_root / 'artifacts'
+    frozen_feed.mkdir()
+    frozen_artifact = input_root / 'artifact.nupkg'
+    frozen_artifact.write_bytes(artifact_bytes)
+    package_id, version = package_identity(frozen_artifact)
+    filename = f'{package_id}.{version}.nupkg'
+    if re.fullmatch(r'[A-Za-z0-9_.+-]+', filename) is None or re.match(r'(?i)(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)', filename):
+        raise RuntimeError('Artifact package identity must form a single safe filename.')
+    frozen_artifact = frozen_artifact.rename(frozen_feed / filename)
+    receipt.update(packageId=package_id, version=version, artifactHash=digest,
+                   vectors=vector_hashes, artifactSource=str(artifact),
+                   retainedInputs={'artifact': frozen_artifact.relative_to(output).as_posix(), 'vectors': {}})
+    record.save()
+    if expected_hash is not None and digest != expected_hash:
+        raise RuntimeError('Artifact hash differs from --expected-hash.')
+    if expected_vector_hashes is not None and vector_hashes != expected_vector_hashes:
+        raise RuntimeError('Vector files differ from approval during snapshot capture.')
+    frozen_vectors = []
+    for index, (source, data) in enumerate(vector_bytes.items()):
+        frozen = input_root / 'vectors' / str(index) / source.name
+        frozen.parent.mkdir(parents=True)
+        frozen.write_bytes(data)
+        frozen_vectors.append(frozen)
+        receipt['retainedInputs']['vectors'][str(source)] = frozen.relative_to(output).as_posix()
+    frozen_inputs = {}
+    for key, source in [('inventory', inventory), ('acceptedLint', accepted_lint)]:
+        if source is not None:
+            data = source.read_bytes()
+            frozen = output / (key + '.input.json')
+            frozen.write_bytes(data)
+            frozen_inputs[key] = frozen
+            receipt['approvalInputs'][key] = {'path': str(source.resolve()), 'sha256': hashlib.sha256(data).hexdigest(), 'retainedInput': frozen.name}
+    record.save()
+    if expected_inventory_hash is not None and receipt['approvalInputs']['inventory']['sha256'] != expected_inventory_hash:
+        raise RuntimeError('Inventory bytes differ from the approved inventorySha256 during snapshot capture.')
+    return frozen_artifact, frozen_vectors, frozen_inputs
+
+
+def check_host(record: Verification, host: Path, cwd: Path, env: dict, artifact: Path,
+               package: tuple[str, str], vectors: list[Path], inputs: dict[str, Path],
+               accepted_lint: Path | None) -> None:
+    receipt = record.receipt
+    command = ['dotnet', host]
+    snapshot = json.loads(record.run([*command, '--full-catalog'], cwd, env, 'catalog'))
+    if snapshot['diagnostics']:
+        raise RuntimeError('Catalog diagnostics are not empty.')
+    manifest = json.loads(record.run([*command, '--manifest-catalog'], cwd, env, 'manifest-catalog'))
+    shapes = manifest_shapes(manifest, package[0])
+    operations = sorted(shapes)
+    receipt['operations'] = operations
+    scoped = set()
+    for module in snapshot['modules']:
+        defined = set(shapes).intersection(o['name'] for o in module['operations'])
+        if defined:
+            scoped.update(defined)
+            record.run([*command, 'operations', module['name'], '--strict'], cwd, env, 'operations-' + module['name'])
+    if scoped != shapes.keys():
+        raise RuntimeError(f'{package[0]}: manifest operations differ from the full Catalog.')
+    record.run([*command, 'modules', '--strict'], cwd, env, 'modules')
+    findings = []
+    for operation in operations:
+        description = json.loads(record.run([*command, 'describe', operation, '--lint', '--strict'], cwd, env, operation, (0, 1)))
+        findings.extend(dict(finding, operation=operation) for finding in description['lintFindings'])
+    check_lint(findings, _load_json(inputs['acceptedLint']) if accepted_lint is not None else [])
+    receipt['acceptedLint'] = str(accepted_lint) if accepted_lint is not None else None
+    reports = []
+    findings = validate_vectors(vectors, artifact, package, shapes, reports)
+    record.report(reports)
+    if findings:
+        raise RuntimeError('\n'.join(findings))
+    receipt['shapes'] = shape_coverage({_load_json(path)['operation'] for path in vectors}, shapes)
+    record.save()
+    if 'inventory' in inputs:
+        record.run([*command, '--inventory', inputs['inventory']], cwd, env, 'inventory')
+        record.report(stderr_reports((record.output / 'inventory.stderr.txt').read_text()))
+
+
 def verify(repo: Path, artifact: Path, vectors: list[Path], output: Path,
            inventory: Path | None = None, expected_hash: str | None = None, accepted_lint: Path | None = None,
            align_candidate_dependencies: bool = True, expected_inventory_hash: str | None = None,
            expected_vector_hashes: dict[str, str] | None = None) -> dict:
-    output = output.resolve()
-    output.mkdir(parents=True, exist_ok=True)
-    # Invalidate stale success before even resolving the new artifact or reading inputs.
-    (output / 'artifact.sha512').unlink(missing_ok=True)
-    receipt = {'result': 'pending', 'checks': [], 'reported': [],
-               'approvalInputs': {'inventory': None, 'acceptedLint': None},
-               'evidenceLimit': 'Scripted Gateway replay proves head routing and result parity; it does not prove live authorization or domain effects.'}
-
-    def save():
-        (output / 'verification.json').write_text(json.dumps(receipt, indent=2) + '\n')
-
-    def report(items):
-        """Record and print each new non-failing report; reports never change the result."""
-        for item in items:
-            if item not in receipt['reported']:
-                receipt['reported'].append(item)
-                print(f'reported: {item}', file=sys.stderr)
-        save()
-
-    save()
-
-    def run(command, cwd, env, label, expected_exit_codes=(0,)):
-        result = subprocess.run(list(map(str, command)), cwd=cwd, env=env, capture_output=True, text=True)
-        (output / (label + '.stdout.txt')).write_text(result.stdout)
-        (output / (label + '.stderr.txt')).write_text(result.stderr)
-        receipt['checks'].append({'label': label, 'command': list(map(str, command)), 'exitCode': result.returncode})
-        save()
-        if result.returncode not in expected_exit_codes:
-            for channel, captured in [('stdout', result.stdout), ('stderr', result.stderr)]:
-                if captured:
-                    print(f'{label} {channel} (full output retained in {output / (label + "." + channel + ".txt")}):', file=sys.stderr)
-                    print(captured[-16000:], end='' if captured.endswith('\n') else '\n', file=sys.stderr)
-            raise RuntimeError(f'{label} failed with exit {result.returncode}; see {output}.')
-        return result.stdout
-
+    record = Verification(output)
+    output, receipt = record.output, record.receipt
     try:
-        artifact = artifact.resolve(strict=True)
-        original_artifact = artifact
-        artifact_bytes = artifact.read_bytes()
-        digest = 'sha512-' + base64.b64encode(hashlib.sha512(artifact_bytes).digest()).decode('ascii')
-        vector_bytes = {path.resolve(): path.read_bytes() for path in vectors}
-        if len(vector_bytes) != len(vectors):
-            raise RuntimeError('Duplicate vector paths are not allowed.')
-        vector_hashes = {str(path): hashlib.sha256(data).hexdigest() for path, data in vector_bytes.items()}
-        input_root = Path(tempfile.mkdtemp(prefix='inputs-', dir=output))
-        frozen_feed = input_root / 'artifacts'
-        frozen_feed.mkdir(parents=True, exist_ok=True)
-        artifact = input_root / 'artifact.nupkg'
-        artifact.write_bytes(artifact_bytes)
-        package_id, version = package_identity(artifact)
-        filename = f'{package_id}.{version}.nupkg'
-        if re.fullmatch(r'[A-Za-z0-9_.+-]+', filename) is None or re.match(r'(?i)(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)', filename):
-            raise RuntimeError('Artifact package identity must form a single safe filename.')
-        artifact = artifact.rename(frozen_feed / filename)
-        receipt.update(packageId=package_id, version=version, artifactHash=digest,
-                       vectors=vector_hashes,
-                       artifactSource=str(original_artifact),
-                       retainedInputs={'artifact': artifact.relative_to(output).as_posix(), 'vectors': {}})
-        save()
-        if expected_hash is not None and digest != expected_hash:
-            raise RuntimeError('Artifact hash differs from --expected-hash.')
-        if expected_vector_hashes is not None and vector_hashes != expected_vector_hashes:
-            raise RuntimeError('Vector files differ from approval during snapshot capture.')
-        vectors = []
-        for index, (source, data) in enumerate(vector_bytes.items()):
-            frozen = input_root / 'vectors' / str(index) / source.name
-            frozen.parent.mkdir(parents=True, exist_ok=True)
-            frozen.write_bytes(data)
-            vectors.append(frozen)
-            receipt['retainedInputs']['vectors'][str(source)] = frozen.relative_to(output).as_posix()
-        # Retain other packages in a local candidate feed, without rereading the selected artifact.
+        original_artifact = artifact.resolve(strict=True)
+        artifact, vectors, frozen_inputs = snapshot_inputs(
+            record, original_artifact, original_artifact.read_bytes(), vectors, inventory, accepted_lint,
+            expected_hash, expected_inventory_hash, expected_vector_hashes)
+        package_id, version = receipt['packageId'], receipt['version']
+        # Retain other packages from the local candidate feed for the standalone build.
         for source in original_artifact.parent.glob('*.nupkg'):
             if source != original_artifact and source.name.casefold() != artifact.name.casefold():
-                (frozen_feed / source.name).write_bytes(source.read_bytes())
-        frozen_inputs = {}
-        for key, source in [('inventory', inventory), ('acceptedLint', accepted_lint)]:
-            if source is not None:
-                data = source.read_bytes()
-                frozen = output / (key + '.input.json')
-                frozen.write_bytes(data)
-                frozen_inputs[key] = frozen
-                receipt['approvalInputs'][key] = {'path': str(source.resolve()), 'sha256': hashlib.sha256(data).hexdigest(), 'retainedInput': frozen.name}
-        save()
-        if expected_inventory_hash is not None and receipt['approvalInputs']['inventory']['sha256'] != expected_inventory_hash:
-            raise RuntimeError('Inventory bytes differ from the approved inventorySha256 during snapshot capture.')
+                (artifact.parent / source.name).write_bytes(source.read_bytes())
         with tempfile.TemporaryDirectory(prefix='mcpcli-artifact-') as temporary:
             scratch = Path(temporary) / 'module'
             scratch.mkdir()
             env = {k: v for k, v in os.environ.items() if not k.startswith(('MCPCLI_', 'EVENTSTORE_'))}
             env['MCPCLI_CONFORMANCE_PROFILE_PATH'] = str(scratch / 'profile.json')
-            env['NUGET_PACKAGES'] = str(scratch / 'packages')
-            env['NUGET_HTTP_CACHE_PATH'] = str(scratch / 'http-cache')
+            env = isolated_nuget_environment(repo, scratch / 'packages', artifact.parent, env)
             shutil.copytree(repo / 'src', scratch / 'src', ignore=shutil.ignore_patterns('bin', 'obj', '.git'))
             shutil.copytree(resolve_builds_props(repo), scratch.parent / 'Hexalith.Builds/Props')
             for name in ['Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'global.json', '.editorconfig']:
@@ -314,59 +379,43 @@ def verify(repo: Path, artifact: Path, vectors: list[Path], output: Path,
             ET.SubElement(group, 'PackageReference', Include=package_id, HexalithContracts='true')
             ET.SubElement(project, 'Import', Project='../src/Hexalith.McpCli/Build/ModuleAssemblyManifest.targets')
             ET.ElementTree(project).write(host / 'ArtifactHost.csproj', encoding='unicode')
-            run(['dotnet', 'restore', 'host/ArtifactHost.csproj', *common, f'-p:RestoreAdditionalProjectSources={artifact.parent}'], scratch, env, 'restore')
-            receipt['resolvedPackages'] = resolved_packages(_load_json(host / 'obj/project.assets.json'))
-            save()
-            run(['dotnet', 'build', 'host/ArtifactHost.csproj', '--no-restore', '-c', 'Release', '-m:1', '-warnaserror', *common], scratch, env, 'build')
-            cached = scratch / 'packages' / package_id.lower() / version.lower() / (package_id.lower() + '.' + version.lower() + '.nupkg')
-            if not cached.exists() or hashlib.sha512(cached.read_bytes()).digest() != hashlib.sha512(artifact.read_bytes()).digest():
+            record.run(['dotnet', 'restore', 'host/ArtifactHost.csproj', *common, f'-p:RestoreAdditionalProjectSources={artifact.parent}'],
+                       scratch, env, 'restore')
+            assets_path = host / 'obj/project.assets.json'
+            assets = _load_json(assets_path)
+            receipt['resolvedPackages'] = resolved_packages(assets)
+            record.save()
+            record.run(['dotnet', 'build', 'host/ArtifactHost.csproj', '--no-restore', '-c', 'Release', '-warnaserror', *common],
+                       scratch, env, 'build')
+            restored = [item for item in receipt['resolvedPackages']
+                        if item['id'].casefold() == package_id.casefold() and item['version'] == version]
+            if len(restored) != 1 or restored[0]['artifactHash'] != receipt['artifactHash']:
                 raise RuntimeError('Restored package bytes do not match the supplied artifact.')
-            command = ['dotnet', host / 'bin/Release/net11.0/ArtifactHost.dll']
-            snapshot = json.loads(run([*command, '--full-catalog'], scratch, env, 'catalog'))
-            if snapshot['diagnostics']:
-                raise RuntimeError('Catalog diagnostics are not empty.')
-            operations = sorted(o['name'] for m in snapshot['modules'] for o in m['operations'])
-            receipt['operations'] = operations
-            for module in snapshot['modules']:
-                run([*command, 'operations', module['name'], '--strict'], scratch, env, 'operations-' + module['name'])
-            run([*command, 'modules', '--strict'], scratch, env, 'modules')
-            findings = []
-            for operation in operations:
-                description = json.loads(run([*command, 'describe', operation, '--lint', '--strict'], scratch, env, operation, (0, 1)))
-                findings.extend(dict(finding, operation=operation) for finding in description['lintFindings'])
-            check_lint(findings, _load_json(frozen_inputs['acceptedLint']) if accepted_lint is not None else [])
-            receipt['acceptedLint'] = str(accepted_lint) if accepted_lint is not None else None
-            shapes = manifest_shapes(json.loads(run([*command, '--manifest-catalog'], scratch, env, 'manifest-catalog')), package_id)
-            reports = []
-            findings = validate_vectors(vectors, artifact, (package_id, version), shapes, reports)
-            report(reports)
-            if findings:
-                raise RuntimeError('\n'.join(findings))
-            receipt['shapes'] = shape_coverage({_load_json(path)['operation'] for path in vectors}, shapes)
-            save()
-            if inventory is not None:
-                run([*command, '--inventory', frozen_inputs['inventory']], scratch, env, 'inventory')
-                report(stderr_reports((output / 'inventory.stderr.txt').read_text()))
-            observations = input_root / 'replay-observations'
+            binary = host / 'bin/Release/net11.0/ArtifactHost.dll'
+            check_host(record, binary, scratch, env, artifact, (package_id, version), vectors, frozen_inputs, accepted_lint)
+            observations = artifact.parent.parent / 'replay-observations'
             receipt['replayObservations'] = observations.relative_to(output).as_posix()
-            run([sys.executable, repo / 'tools/conformance-vectors/v1/run_loopback.py', '--host', command[1],
-                 '--assets', host / 'obj/project.assets.json', '--artifact', artifact,
-                 '--expected-package-id', package_id, '--expected-package-version', version,
-                 '--evidence-dir', observations, *vectors], repo, env, 'replay')
-        receipt['result'] = 'passed'
-        save()
-        (output / 'artifact.sha512').write_text(digest + '  ' + artifact.name + '\n')
-        print(f'Verified {package_id}@{version}: {len(operations)} operations; complete vector replay passed.')
+            record.run([sys.executable, repo / 'tools/conformance-vectors/v1/run_loopback.py', '--host', binary,
+                        '--assets', assets_path, '--artifact', artifact,
+                        '--expected-package-id', package_id, '--expected-package-version', version,
+                        '--evidence-dir', observations, *vectors], repo, env, 'replay')
+        record.seal()
+        print(f'Verified {package_id}@{version}: {len(receipt["operations"])} operations; complete vector replay passed.')
         return receipt
     except Exception as error:
-        (output / 'artifact.sha512').unlink(missing_ok=True)
-        receipt['result'] = 'failed'
-        receipt['error'] = f'{type(error).__name__}: {error}'
-        save()
+        record.fail(error)
         raise
 
 
 def main():
+    if sys.argv[1:2] == ['--nuget-fallback-overlay']:
+        parser = argparse.ArgumentParser(description='Prepare an isolated NuGet package fallback.')
+        parser.add_argument('--nuget-fallback-overlay', type=Path, required=True)
+        parser.add_argument('feed', type=Path)
+        args = parser.parse_args()
+        print(warm_nuget_overlay(Path.cwd(), args.nuget_fallback_overlay, args.feed, os.environ))
+        return 0
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--artifact', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)

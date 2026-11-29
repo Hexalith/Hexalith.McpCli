@@ -101,9 +101,18 @@ The reusable entry point `validate_vectors(paths, artifact, expected_package, ex
 
 **Story 4.11** implements production restored-package rechecks and deterministic cross-head parity. Before execution, the runner supplies the restored flagged production package ID and version to the shared validator (`--expected-package-id` and `--expected-package-version` on the CLI), checks shape coverage and kinds against the owning Catalog, and checks Payload compatibility. A different package ID fails; a different version is reported. The runner also verifies that the immutable artifact matches the package restored into the host.
 
-The existing sample parity gate remains available independently as `bash tools/conformance-vectors/v1/run-sample-loopback.sh`, and CI retains it in the separate `conformance-vector-loopback` job. It packs the sample and Abstractions into a temporary feed, restores the test-only host into an isolated NuGet cache, builds it, runs the validator tests, and executes all three vectors through separate CLI and MCP stdio processes. The generated manifest contains only the flagged sample package; production source and its package manifest stay unchanged. The test host invokes the actual CLI/MCP composition through a reflection adapter because the sample package is intentionally absent from the production tool. The runner compares the immutable artifact's SHA-512 with the package restored into that host.
+The Linux conformance lane runs the sample parity gate, which is also available as `bash tools/conformance-vectors/v1/run-sample-loopback.sh`. It packs the sample and Abstractions into a temporary feed, generates nuspecs in that workspace, and restores and builds the test-only host with private build outputs. It validates all three vectors and executes each through separate CLI and MCP stdio processes. The generated manifest contains only the flagged sample package. The test host invokes the actual CLI/MCP composition through a reflection adapter. The runner compares the immutable artifact's SHA-512 with the package restored into that host.
 
-`run_loopback.py` drives both Heads out of process. For every vector it compares discovery documents, invokes each prerequisite, invocation, and postcondition against separately reset HTTP response scripts, checks semantic result assertions, compares complete captured Gateway requests and their required fields, and checks malformed-Payload error parity without a Gateway request. Only generated Command message and correlation ULIDs are masked; caller-supplied values remain exact. The single-package entry point still verifies each owning package independently. Enrollment additionally invokes `run_catalog` against the complete production manifest with every approved vector and no sample injection. All prerequisite, invocation and postcondition kinds, payload schemas, envelope arguments and complete expected requests pass Core validation before a replay gateway starts. Payload JSON has Core's depth limit of 64, counted independently of the vector framing. An isolated profile allowlists only the vector extension keys. Required success/error result fields, supplied identifiers and key omission are checked independently of head equality. Passing offline author approval does not require running this parity gate.
+Sample, process-fixture and standalone candidate restores write into a private
+`NUGET_PACKAGES` directory and reuse the configured global package cache as a
+NuGet fallback. The normal HTTP cache and dependency audit settings apply. If a
+local feed package would collide with a cached archive of different bytes, the
+POSIX fallback overlay omits the entire package ID. Platforms without the
+symlink overlay can restore entirely into the private cache. A missing global
+cache also uses private restore. A byte-identical archive can be resolved from
+the fallback and must pass the same assets, metadata and archive hash checks.
+
+`run_loopback.py` drives both Heads out of process. For every vector it compares discovery documents, invokes each prerequisite, invocation, and postcondition against separately reset HTTP response scripts, checks semantic result assertions, compares complete captured Gateway requests and their required fields, and checks malformed-Payload error parity without a Gateway request. Only generated Command message and correlation ULIDs are masked; caller-supplied values remain exact. The single-package entry point supports standalone candidate replay. Enrollment invokes `run_catalog` once against the complete production manifest with every approved vector. All prerequisite, invocation and postcondition kinds, payload schemas, envelope arguments and complete expected requests pass Core validation before a replay gateway starts. Payload JSON has Core's depth limit of 64, counted independently of the vector framing. An isolated profile allowlists only the vector extension keys. Required success/error result fields, supplied identifiers and key omission are checked independently of head equality. Passing offline author approval does not require running this parity gate.
 
 **Story 4.13** owns the separate live EventStore/Aspire semantic lane. It rechecks the approved vectors against the restored owning package using the shared validator, runs each approved live vector (one with a companion plan) once, and verifies actual Query contents and persistent Command effects. Each module needs at least one plan-backed live vector per declared Operation kind; a vector without a plan runs in loopback only, and a plan without an approved vector fails the live preflight. The synthetic sample's scripted Query response illustrates assertions; it does not prove a real handler's persistent effect. Live Commands are not submitted twice solely for cross-head byte equality.
 
@@ -200,11 +209,12 @@ differ from the restore content hash; each retains its own meaning. When they
 differ, the cached archive must also have an independently matching `.nupkg.sha512`
 sidecar. Content metadata alone cannot authorize changed signed archive bytes.
 
-Artifact and vector bytes are captured once into retained input snapshots before
-restore/build. Restore, validation and replay consume those snapshots; receipts
-retain original paths, filenames and hashes. Enrolled vector digests are checked
-again during capture so changes after enrollment preflight cannot pass. The
-verification output retains local archive copies named by `retainedInputs.artifact`;
+Artifact, vector, inventory and lint input bytes are captured into retained
+snapshots before host checks. Standalone candidate restore and build also use
+the frozen feed. Receipts retain original paths, filenames and hashes.
+Enrollment checks the captured vector and inventory bytes against their approved
+digests before using them. The verification output retains local archive copies
+named by `retainedInputs.artifact`;
 `.gitignore` excludes these `.nupkg` files from committed evidence. Git evidence
 retains artifact hashes and published package IDs/versions instead. Every
 enrollment attempt invalidates previous child success/hash receipts before its
@@ -216,8 +226,9 @@ It creates a temporary repository with one flagged packaged sample and synthetic
 fixture-only inventory/receipt, exercises nonempty enrollment through complete
 verification/replay, verifies offline Core rejection of incompatible steps in every
 position, then combines the real production enrollment with the temporary sample
-and proves complete combined-manifest replay. A pending inventory decision is rejected by the
-real C# checker before replay. A structurally valid vector with a false semantic assertion
+and proves complete combined-manifest replay using each fixture's own build.
+Standalone verification rejects a pending inventory decision through the real C#
+checker before replay. A structurally valid vector with a false semantic assertion
 fails with replay diagnostics and invalidates stale success.
 Synthetic authority and enrollment data never enter the production repository.
 
@@ -234,12 +245,15 @@ MCPCLI_BENCHMARK_REQUIRE_V1=true MCPCLI_BENCHMARK_OUTPUT=/tmp/mcpcli-story411-ev
   -class Hexalith.McpCli.Core.Tests.CatalogPerformanceTests
 ```
 
-`check_enrolled.py` preserves each independent artifact gate, builds the production
-ConformanceHost, and repeats replay against the combined shipped manifest. The host
-defaults to `ConformanceProduction=true` and reads the tool's generated manifest.
-Only the sample script explicitly builds it with `ConformanceProduction=false`.
-Production replay consumes retained artifact/vector snapshots, rechecks their
-identity and bytes against the production host restore, and records complete
+`check_enrolled.py` uses the already-built Release ConformanceHost and its
+`obj/project.assets.json`. For each package it checks the restored archive,
+full-Catalog diagnostics, strict discovery, the owning manifest's description
+lint and Operation Shapes, and the approved inventory. It verifies shared
+`bin/` and `obj/` contents remain identical. The host defaults to
+`ConformanceProduction=true` and reads the tool's generated manifest. The
+sample script explicitly builds its fixture with `ConformanceProduction=false`.
+Production replay consumes the retained artifact and vector snapshots, rechecks
+their identity and bytes against the production host restore, and records complete
 success documents and captured requests under `production-observations/`, including
 partial observations when an assertion fails. Each head's `stderr` array preserves
 redacted diagnostics in call order, including MCP startup messages from the process
@@ -250,9 +264,11 @@ It rejects duplicate object members at any depth in a captured Gateway request
 before the request can consume a scripted response.
 Standalone `run_loopback.py --evidence-dir <directory>` produces the same observations
 in a new or empty directory.
-Independent artifact verification records its observation directory as
-`replayObservations` in `verification.json`. The root `enrolled.json` retains each
-completed package result and its shapes if a later package fails.
+Standalone artifact verification records its observation directory as
+`replayObservations` in `verification.json`. The root `enrolled.json` retains
+completed package checks and shapes if a later package fails. Enrollment writes
+the child `result: passed` and `artifact.sha512` after combined replay and the
+applicable scope checks pass.
 
 `v1-scope.json` requires `parties` and `tenants`. A missing required module fails
 the default production replay command and the strict benchmark even if all

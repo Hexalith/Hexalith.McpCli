@@ -15,7 +15,7 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
-from verify_artifact import copy_host_sources, resolve_builds_props
+from verify_artifact import copy_host_sources, isolated_nuget_environment, resolve_builds_props
 
 
 def run(command, cwd, env, expected=0):
@@ -39,6 +39,24 @@ def enroll_fixture(project: ET.Element, package_id: str, preserve_existing: bool
                     parent.remove(item)
     ET.SubElement(ET.SubElement(project, 'ItemGroup'), 'PackageReference',
                   Include=package_id, HexalithContracts='true')
+
+
+def require_enrolled_replay(report: dict, output: Path) -> Path:
+    observations = output / 'production-observations'
+    replay = report['productionReplay']
+    if replay['result'] != 'passed' or replay['packageCount'] != len(report['results']) \
+            or replay['vectorCount'] != sum(len(result['vectors']) for result in report['results']) \
+            or not observations.is_dir():
+        raise RuntimeError('Enrollment did not finish production replay or retain its observations.')
+    for verified in report['results']:
+        child = output / verified['packageId']
+        artifact = Path(verified['retainedInputs']['artifact']).name
+        digest_line = verified['artifactHash'] + '  ' + artifact + '\n'
+        if verified['result'] != 'passed' or json.loads((child / 'verification.json').read_text()) != verified \
+                or (child / 'artifact.sha512').read_text() != digest_line \
+                or any(check['label'] in ('restore', 'build', 'replay') for check in verified['checks']):
+            raise RuntimeError('Enrollment did not seal its package checks after production replay.')
+    return observations
 
 
 def sdk_response_cases(repo: Path, root: Path, host: Path, artifact: Path, env: dict) -> None:
@@ -211,12 +229,11 @@ def fixture(repo: Path, artifact: Path):
         tree = ET.parse(props)
         ET.SubElement(ET.SubElement(tree.getroot(), 'ItemGroup'), 'PackageVersion', Include=package_id, Version=version)
         tree.write(props, encoding='unicode')
-        env = {key: value for key, value in os.environ.items() if not key.startswith(('MCPCLI_', 'EVENTSTORE_'))}
-        env['NUGET_PACKAGES'] = str(root / 'packages')
-        env['NUGET_HTTP_CACHE_PATH'] = str(root / 'http-cache')
+        base_env = {key: value for key, value in os.environ.items() if not key.startswith(('MCPCLI_', 'EVENTSTORE_'))}
+        env = isolated_nuget_environment(repo, root / 'packages', artifact.parent, base_env)
         host_project = host / 'Hexalith.McpCli.ConformanceHost.csproj'
         run(['dotnet', 'restore', host_project, '-p:Configuration=Release', f'-p:RestoreAdditionalProjectSources={artifact.parent}'], root, env)
-        run(['dotnet', 'build', host_project, '--no-restore', '--configuration', 'Release', '-warnaserror', '-m:1'], root, env)
+        run(['dotnet', 'build', host_project, '--no-restore', '--configuration', 'Release', '-warnaserror'], root, env)
         directory = root / 'tools/conformance-vectors/v1/current/modules' / package_id
         directory.mkdir(parents=True)
         vectors = []
@@ -252,14 +269,14 @@ def fixture(repo: Path, artifact: Path):
         verified = report['results'][0]
         if verified['candidateDependencyOverrides'] != []:
             raise RuntimeError('Enrolled verification must use the shipped dependency pins without candidate overrides.')
+        if verified['artifactHash'] != digest:
+            raise RuntimeError('Sample enrollment did not use the supplied archive.')
         if not verified['resolvedPackages'] or any(item['cacheContentHash'] != item['assetsHash'] or not item['artifactHash'].startswith('sha512-') for item in verified['resolvedPackages']):
             raise RuntimeError('Actual restored package identities/hashes were not retained.')
         for kind, source in [('inventory', inventory), ('acceptedLint', accepted)]:
             if verified['approvalInputs'][kind]['sha256'] != hashlib.sha256(source.read_bytes()).hexdigest():
                 raise RuntimeError(f'{kind} input bytes were not bound to the verification receipt.')
-        if not any(check['label'] == 'replay' and check['exitCode'] == 0 for check in verified['checks']):
-            raise RuntimeError('Nonempty orchestration did not execute complete replay.')
-        observations = output / package_id / verified['replayObservations']
+        observations = require_enrolled_replay(report, output)
         for label in ['CLI', 'MCP']:
             for suffix in ['', '.gateway-error']:
                 evidence = json.loads((observations / f'sample.get-item.{label}{suffix}.json').read_text())
@@ -316,15 +333,15 @@ def fixture(repo: Path, artifact: Path):
 
         # The combined population is a distinct fixture with independent outputs and caches.
         combined_root = root.parent / 'combined-module'
-        shutil.copytree(root, combined_root, ignore=shutil.ignore_patterns('bin', 'obj', 'packages', 'http-cache', 'positive', 'sdk-response-cases'))
-        combined_env = {**env, 'NUGET_PACKAGES': str(combined_root / 'packages'), 'NUGET_HTTP_CACHE_PATH': str(combined_root / 'http-cache')}
+        shutil.copytree(root, combined_root, ignore=shutil.ignore_patterns('bin', 'obj', 'packages', 'packages-fallback', 'positive', 'sdk-response-cases'))
+        combined_env = isolated_nuget_environment(repo, combined_root / 'packages', artifact.parent, base_env)
         combined_tool = combined_root / 'src/Hexalith.McpCli/Hexalith.McpCli.csproj'
         combined_host = combined_root / 'tests/Hexalith.McpCli.ConformanceHost/Hexalith.McpCli.ConformanceHost.csproj'
         combined_project = ET.parse(repo / 'src/Hexalith.McpCli/Hexalith.McpCli.csproj')
         enroll_fixture(combined_project.getroot(), package_id, preserve_existing=True)
         combined_project.write(combined_tool, encoding='unicode')
         run(['dotnet', 'restore', combined_host, '-p:Configuration=Release', f'-p:RestoreAdditionalProjectSources={artifact.parent}'], combined_root, combined_env)
-        run(['dotnet', 'build', combined_host, '--no-restore', '--configuration', 'Release', '-warnaserror', '-m:1'], combined_root, combined_env)
+        run(['dotnet', 'build', combined_host, '--no-restore', '--configuration', 'Release', '-warnaserror'], combined_root, combined_env)
         combined_output = combined_root / 'combined'
         run([sys.executable, combined_root / 'tools/conformance-vectors/v1/check_enrolled.py', '--output', combined_output], combined_root, combined_env)
         combined = json.loads((combined_output / 'enrolled.json').read_text())
@@ -334,7 +351,10 @@ def fixture(repo: Path, artifact: Path):
         if combined['result'] != 'passed' or set(combined['packages']) != set(expected_packages) \
                 or len(expected_packages) < 2 or combined['productionReplay']['packageCount'] != len(expected_packages):
             raise RuntimeError('Combined production manifest was not completely replayed.')
-        print('PASS combined manifest: all production packages plus the explicit temporary sample pass independent artifact and complete Catalog replay.', flush=True)
+        require_enrolled_replay(combined, combined_output)
+        if next(result['artifactHash'] for result in combined['results'] if result['packageId'] == package_id) != digest:
+            raise RuntimeError('Combined enrollment did not use the supplied sample archive.')
+        print('PASS combined manifest: all production packages plus the temporary sample passed artifact checks and complete Catalog replay.', flush=True)
 
         # Reach the real C# inventory adapter with valid vectors and a rejected decision.
         pending_inventory = inventories / 'sample-pending.json'
@@ -347,7 +367,7 @@ def fixture(repo: Path, artifact: Path):
         (rejected_output / 'artifact.sha512').write_text('stale successful artifact receipt')
         result = run([sys.executable, root / 'tools/conformance-vectors/v1/verify_artifact.py', '--artifact', artifact,
                       '--output', rejected_output, '--inventory', pending_inventory, '--accepted-lint', accepted,
-                      '--expected-hash', digest, *vectors], root, env, expected=1)
+                      '--expected-hash', digest, *vectors], root, base_env, expected=1)
         rejected = json.loads((rejected_output / 'verification.json').read_text())
         expected_diagnostic = str(rejected_output / 'inventory.input.json') + ":row L01: approval.status must be 'approved'; actual 'pending'."
         findings = json.loads((rejected_output / 'inventory.stdout.txt').read_text())
@@ -371,7 +391,7 @@ def fixture(repo: Path, artifact: Path):
         (failed_output / 'verification.json').write_text('{"result":"passed"}')
         (failed_output / 'artifact.sha512').write_text('stale successful artifact receipt')
         result = run([sys.executable, root / 'tools/conformance-vectors/v1/verify_artifact.py', '--artifact', artifact,
-                      '--output', failed_output, '--inventory', inventory, '--accepted-lint', accepted, '--expected-hash', digest, *vectors], root, env, expected=1)
+                      '--output', failed_output, '--inventory', inventory, '--accepted-lint', accepted, '--expected-hash', digest, *vectors], root, base_env, expected=1)
         failed = json.loads((failed_output / 'verification.json').read_text())
         if failed['result'] != 'failed' or (failed_output / 'artifact.sha512').exists():
             raise RuntimeError('A failed semantic replay retained stale success evidence.')

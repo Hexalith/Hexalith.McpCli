@@ -9,19 +9,26 @@ cd "$repo_root"
 artifact_dir="$task_dir/feed"
 mkdir -p "$artifact_dir"
 dotnet pack src/Hexalith.McpCli.Abstractions/Hexalith.McpCli.Abstractions.csproj \
-    --configuration Release --no-build --no-restore -p:Version=1.0.0 --output "$artifact_dir" -m:1
+    --configuration Release --no-build --no-restore -p:Version=1.0.0 \
+    -p:NuspecOutputPath="$task_dir/nuspec" --output "$artifact_dir" -m:1
 dotnet pack tests/Hexalith.McpCli.Sample.Contracts/Hexalith.McpCli.Sample.Contracts.csproj \
-    --configuration Release --no-build --no-restore -p:IsPackable=true -p:Version=1.0.0 --output "$artifact_dir" -m:1
+    --configuration Release --no-build --no-restore -p:IsPackable=true -p:Version=1.0.0 \
+    -p:NuspecOutputPath="$task_dir/nuspec" --output "$artifact_dir" -m:1
 
 # Compile only this distinct sample-mode fixture. Its copied sources, outputs
 # and package cache cannot change the shared production host or its assets.
 fixture_root="$task_dir/sample"
 python3 tools/conformance-vectors/v1/prepare_sample_fixture.py "$repo_root" "$fixture_root"
 host_project="$fixture_root/tests/Hexalith.McpCli.ConformanceHost/Hexalith.McpCli.ConformanceHost.csproj"
-NUGET_PACKAGES="$task_dir/packages" NUGET_HTTP_CACHE_PATH="$task_dir/http-cache" dotnet restore "$host_project" \
-    -p:ConformanceProduction=false -p:RestoreAdditionalProjectSources="$artifact_dir"
-NUGET_PACKAGES="$task_dir/packages" NUGET_HTTP_CACHE_PATH="$task_dir/http-cache" dotnet build "$host_project" \
-    --configuration Release --no-restore -m:1 -warnaserror -p:ConformanceProduction=false
+fallback="$(python3 tools/conformance-vectors/v1/verify_artifact.py \
+    --nuget-fallback-overlay "$task_dir/packages-fallback" "$artifact_dir")"
+(
+    export NUGET_PACKAGES="$task_dir/packages" RestorePackagesPath="$task_dir/packages"
+    export NUGET_FALLBACK_PACKAGES="$fallback" RestoreFallbackFolders="$fallback"
+    export RestoreAdditionalProjectFallbackFolders=""
+    dotnet restore "$host_project" -p:ConformanceProduction=false -p:RestoreAdditionalProjectSources="$artifact_dir"
+    dotnet build "$host_project" --configuration Release --no-restore -warnaserror -p:ConformanceProduction=false
+)
 
 artifact="$artifact_dir/Hexalith.McpCli.Sample.Contracts.1.0.0.nupkg"
 vectors=(tools/conformance-vectors/v1/sample-command.json

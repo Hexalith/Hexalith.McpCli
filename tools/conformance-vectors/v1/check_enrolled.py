@@ -6,19 +6,26 @@ import argparse
 from contextlib import redirect_stdout, redirect_stderr
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
 
-from verify_artifact import restored_package, verify
+from verify_artifact import (Verification, archive_hash, check_host, read_restored_package,
+                             resolved_packages, snapshot_inputs)
 from validate import _load_json
 from run_loopback import run_catalog
 
 
 def artifact_for(assets: dict, package_id: str, receipt: dict, reports: list[str] | None = None) -> tuple[Path, dict]:
     """Return the integrity-checked restored package; a receipt version that differs is reported, never failed."""
+    artifact, restored, _ = approved_artifact(assets, package_id, receipt, reports)
+    return artifact, restored
+
+
+def approved_artifact(assets: dict, package_id: str, receipt: dict, reports: list[str] | None) -> tuple[Path, dict, bytes]:
     if not isinstance(receipt, dict):
         raise RuntimeError(f'{package_id}: approval receipt must be a JSON object.')
     if receipt.get('status') not in (None, 'approved-published-artifact'):
@@ -40,20 +47,27 @@ def artifact_for(assets: dict, package_id: str, receipt: dict, reports: list[str
     if not isinstance(receipt.get('approvalReference'), str) or not receipt['approvalReference'].strip():
         raise RuntimeError(f'{package_id}: missing owning-maintainer approval reference.')
     # Restored-package integrity (assets content hash, cached archive hash) stays the artifact binding.
-    artifact, restored = restored_package(assets, identity, library)
+    artifact, restored, data = read_restored_package(assets, identity, library)
     if approved_version != version and reports is not None:
         reports.append(f'{package_id}: approval receipt version {approved_version} differs from restored package version '
                        f'{version}; reported, not failed.')
-    return artifact, restored
+    return artifact, restored, data
 
 
-def approved_vectors(directory: Path, receipt: dict) -> list[Path]:
+def vector_paths(directory: Path, receipt: dict) -> list[Path]:
     vectors = sorted(directory.rglob('*.vector.json'))
     expected = receipt.get('vectorFilesSha256')
     if not vectors or not isinstance(expected, dict) or not expected:
         raise RuntimeError('Missing complete approved vector filename/SHA256 map.')
+    if {path.relative_to(directory).as_posix() for path in vectors} != set(expected):
+        raise RuntimeError('Vector files differ from approval: added, removed or changed vector bytes.')
+    return vectors
+
+
+def approved_vectors(directory: Path, receipt: dict) -> list[Path]:
+    vectors = vector_paths(directory, receipt)
     actual = {p.relative_to(directory).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in vectors}
-    if actual != expected:
+    if actual != receipt['vectorFilesSha256']:
         raise RuntimeError('Vector files differ from approval: added, removed or changed vector bytes.')
     return vectors
 
@@ -65,10 +79,15 @@ def approval_directory(modules: Path, package_id: str) -> Path:
     return matches[0]
 
 
-def approved_inventory(inventory: Path, receipt: dict) -> str:
+def inventory_digest(receipt: dict) -> str:
     expected = receipt.get('inventorySha256')
     if not isinstance(expected, str) or re.fullmatch('[0-9a-f]{64}', expected) is None:
         raise RuntimeError('Approval receipt requires inventorySha256 as a lowercase SHA256 digest.')
+    return expected
+
+
+def approved_inventory(inventory: Path, receipt: dict) -> str:
+    expected = inventory_digest(receipt)
     if hashlib.sha256(inventory.read_bytes()).hexdigest() != expected:
         raise RuntimeError('Inventory bytes differ from the approved inventorySha256.')
     return expected
@@ -91,9 +110,33 @@ def required_scope(path: Path, modules: set[str]) -> list[str]:
     return sorted(set(required) - modules)
 
 
+def production_build(repo: Path) -> tuple[Path, Path, dict[Path, str]]:
+    project = repo / 'tests/Hexalith.McpCli.ConformanceHost'
+    host = project / 'bin/Release/net11.0/Hexalith.McpCli.ConformanceHost.dll'
+    assets = project / 'obj/project.assets.json'
+    if not host.is_file():
+        raise RuntimeError('The already built production ConformanceHost is required.')
+    if not assets.is_file():
+        raise RuntimeError('Production verification requires the restored ConformanceHost assets.')
+
+    built = {}
+    for directory in [project / 'bin', project / 'obj']:
+        if directory.resolve() != directory:
+            raise RuntimeError('Production verification requires regular built outputs and restored assets.')
+        for path in directory.rglob('*'):
+            if path.is_symlink() or not (path.is_file() or path.is_dir()):
+                raise RuntimeError('Production verification requires regular built outputs and restored assets.')
+            built[path] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else 'directory'
+    return host, assets, built
+
+
+def require_unchanged_build(repo: Path, before: dict[Path, str]) -> None:
+    if production_build(repo)[2] != before:
+        raise RuntimeError('Production verification changed the shared build outputs or restored assets.')
+
+
 def production_replay(repo: Path, output: Path, results: list[dict], record_progress=None) -> dict:
-    """Exercise the real combined manifest; independent artifact hosts remain a separate gate."""
-    project = repo / 'tests/Hexalith.McpCli.ConformanceHost/Hexalith.McpCli.ConformanceHost.csproj'
+    """Exercise all approved vectors together through the real combined manifest."""
     progress = {'result': 'pending', 'phase': 'production-inputs', 'checks': []}
 
     def save():
@@ -103,41 +146,36 @@ def production_replay(repo: Path, output: Path, results: list[dict], record_prog
     try:
         # The caller supplies the ordinary production Release build. Replay
         # must never change its restore graph, package cache or output bytes.
-        host = project.parent / 'bin/Release/net11.0/Hexalith.McpCli.ConformanceHost.dll'
-        if not host.is_file():
-            raise RuntimeError('The already built production ConformanceHost is required.')
-        built = [project.parent / 'obj/project.assets.json',
-                 *(path for path in host.parent.iterdir() if path.suffix in ('.dll', '.json'))]
-        if any(not path.is_file() or path.is_symlink() for path in built):
-            raise RuntimeError('Production replay requires regular built outputs and restored assets.')
-        before = {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in built}
+        host, assets, before = production_build(repo)
         progress['phase'] = 'production-replay'
         save()
         selections = []
         for receipt in results:
             root = output / receipt['packageId']
             inputs = receipt['retainedInputs']
-            selections.append((root / inputs['artifact'], (receipt['packageId'], receipt['version']),
-                               [root / path for path in inputs['vectors'].values()]))
+            artifact = root / inputs['artifact']
             if set(inputs['vectors']) != set(receipt['vectors']):
                 raise RuntimeError(f"{receipt['packageId']}: retained vector map differs from recorded verification hashes.")
             for source, path in inputs['vectors'].items():
                 if hashlib.sha256((root / path).read_bytes()).hexdigest() != receipt['vectors'][source]:
                     raise RuntimeError(f"{root / path}: retained vector bytes differ from recorded verification hash.")
+            if archive_hash(artifact.read_bytes()) != receipt['artifactHash']:
+                raise RuntimeError(f'{artifact}: retained artifact bytes differ from recorded verification hash.')
+            selections.append((artifact, (receipt['packageId'], receipt['version']),
+                               [root / path for path in inputs['vectors'].values()]))
         with (output / 'production-replay.stdout.txt').open('w') as stdout, \
                 (output / 'production-replay.stderr.txt').open('w') as stderr:
             try:
                 with redirect_stdout(stdout), redirect_stderr(stderr):
-                    discovered = run_catalog(host, selections, assets_path=project.parent / 'obj/project.assets.json',
+                    discovered = run_catalog(host, selections, assets_path=assets,
                                 evidence_dir=output / 'production-observations',
                                 expected_modules={receipt['packageId']: receipt['approvedModule'] for receipt in results})
             except Exception as error:
                 stderr.write(str(error) + '\n')
                 raise
-        if any(not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest
-               for path, digest in before.items()):
-            raise RuntimeError('Production replay changed the shared build outputs or restored assets.')
+        require_unchanged_build(repo, before)
         progress.update(result='passed', packageCount=len(selections),
+                        vectorCount=sum(len(vectors) for _, _, vectors in selections),
                         operationCount=sum(len(result['operations']) for result in results), **discovered)
         save()
         return progress
@@ -145,6 +183,34 @@ def production_replay(repo: Path, output: Path, results: list[dict], record_prog
         progress.update(result='failed', error=str(error))
         save()
         raise
+
+
+def check_package(record: Verification, repo: Path, host: Path, assets: dict, package_id: str, env: dict) -> dict:
+    tools = repo / 'tools'
+    directory = approval_directory(tools / 'conformance-vectors/v1/current/modules', package_id)
+    approval = _load_json(directory / 'approval.json')
+    reports = []
+    artifact, restored, data = approved_artifact(assets, package_id, approval, reports)
+    record.report(reports)
+    module = approval.get('module')
+    if not isinstance(module, str) or not module or '/' in module or '\\' in module:
+        raise RuntimeError(f'{package_id}: receipt requires a canonical module name.')
+    vectors = vector_paths(directory, approval)
+    vector_hashes = {str((directory / name).resolve()): digest for name, digest in approval['vectorFilesSha256'].items()}
+    inventories = tools / 'inventory-coverage/v1'
+    inventory_hash = inventory_digest(approval)
+    accepted = inventories / (module + '-accepted-lint.json')
+    accepted = accepted if accepted.exists() else None
+    artifact, vectors, inputs = snapshot_inputs(record, artifact, data, vectors,
+        inventories / (module + '-approved.json'), accepted,
+        expected_inventory_hash=inventory_hash, expected_vector_hashes=vector_hashes)
+    package = (package_id, restored['version'])
+    receipt = record.receipt
+    if (receipt['packageId'].casefold(), receipt['version']) != (package_id.casefold(), restored['version']):
+        raise RuntimeError(f'{package_id}: restored package archive identity differs from the ConformanceHost assets.')
+    receipt.update(packageId=package_id, approvedModule=module, candidateDependencyOverrides=[])
+    check_host(record, host, repo, env, artifact, package, vectors, inputs, accepted)
+    return restored
 
 
 def main():
@@ -169,6 +235,7 @@ def main():
             staged.unlink(missing_ok=True)
 
     save()
+    records = []
 
     def collect(items, echo):
         """Reports never change the exit code; each appears once in enrolled.json and as a stderr line."""
@@ -194,51 +261,61 @@ def main():
                            for name, value in p.items())]
         status['packages'] = packages
         save()
-        assets = json.loads((project.parent / 'obj/project.assets.json').read_text())
-        results = status['results']
-        for package_id in packages:
-            directory = approval_directory(repo / 'tools/conformance-vectors/v1/current/modules', package_id)
-            receipt = _load_json(directory / 'approval.json')
-            receipt_reports = []
-            artifact, _ = artifact_for(assets, package_id, receipt, receipt_reports)
-            collect(receipt_reports, echo=True)
-            module = receipt.get('module')
-            if not isinstance(module, str) or not module or '/' in module or '\\' in module:
-                raise RuntimeError(f'{package_id}: receipt requires a canonical module name.')
-            vectors = approved_vectors(directory, receipt)
-            inventory = repo / 'tools/inventory-coverage/v1' / (module + '-approved.json')
-            inventory_hash = approved_inventory(inventory, receipt)
-            vector_hashes = {str((directory / name).resolve()): digest for name, digest in receipt['vectorFilesSha256'].items()}
-            accepted = repo / 'tools/inventory-coverage/v1' / (module + '-accepted-lint.json')
-            result = verify(repo, artifact, vectors, args.output.resolve() / package_id,
-                            inventory, accepted_lint=accepted if accepted.exists() else None,
-                            align_candidate_dependencies=False, expected_inventory_hash=inventory_hash,
-                            expected_vector_hashes=vector_hashes)
-            result['approvedModule'] = module
-            results.append(result)
-            status['shapes'].extend(result.get('shapes', []))
-            # The verifier already printed its own reports.
-            collect(result.get('reported', []), echo=False)
-            save()
         if not packages:
             raise RuntimeError('Production manifest has no enrolled Contracts packages.')
+        try:
+            host, assets_path, before = production_build(repo)
+        except (RuntimeError, OSError) as error:
+            status['productionReplay'] = {'result': 'failed', 'phase': 'production-inputs', 'checks': [], 'error': str(error)}
+            raise
+        assets = _load_json(assets_path)
+        enrolled_ids = {package.casefold() for package in packages}
+        support = {identity: library for identity, library in assets['libraries'].items()
+                   if identity.rsplit('/', 1)[0].casefold() not in enrolled_ids}
+        restored = resolved_packages({**assets, 'libraries': support})
+        results = status['results']
+        env = {key: value for key, value in os.environ.items() if not key.startswith(('MCPCLI_', 'EVENTSTORE_'))}
+        with tempfile.TemporaryDirectory(prefix='mcpcli-enrolled-') as temporary:
+            env['MCPCLI_CONFORMANCE_PROFILE_PATH'] = str(Path(temporary) / 'profile.json')
+            for package_id in packages:
+                record = Verification(args.output / package_id)
+                records.append(record)
+                restored.append(check_package(record, repo, host, assets, package_id, env))
+                result = record.receipt
+                results.append(result)
+                status['shapes'].extend(result['shapes'])
+                collect(result['reported'], echo=False)
+                save()
+        restored.sort(key=lambda item: (item['id'], item['version']))
+        for record in records:
+            record.receipt['resolvedPackages'] = restored
+            record.save()
+        require_unchanged_build(repo, before)
 
         def record_production(progress):
             status['productionReplay'] = progress
             save()
 
         status['productionReplay'] = production_replay(repo, args.output.resolve(), results, record_production)
+        if status['productionReplay']['result'] != 'passed':
+            raise RuntimeError('Production replay must pass before enrolled artifacts are sealed.')
+        require_unchanged_build(repo, before)
         collect(status['productionReplay'].get('reported', []), echo=True)
         missing = required_scope(repo / 'tools/conformance-vectors/v1/v1-scope.json', set(status['productionReplay']['modules']))
         status.update(missingRequiredModules=missing, fullV1Accepted=not missing and not args.local)
         if missing and not args.local:
             raise RuntimeError('Full-v1 gate: missing required production module(s): ' + ', '.join(missing))
+        for record in records:
+            record.seal()
         status['result'] = 'local-only' if args.local else 'passed'
         save()
         print(f'Validated {len(packages)} enrolled production package(s) covering {len(status["shapes"])} Operation Shape(s); '
               f'{len(status["reported"])} reported; full-v1 acceptance: {status["fullV1Accepted"]}.')
     except (RuntimeError, OSError, ValueError, KeyError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-        status.update(result='failed', error=str(error))
+        for record in records:
+            collect(record.receipt['reported'], echo=False)
+            record.fail(error)
+        status.update(result='failed', fullV1Accepted=False, error=str(error))
         save()
         if isinstance(error, subprocess.CalledProcessError):
             for captured in [error.stdout, error.stderr]:

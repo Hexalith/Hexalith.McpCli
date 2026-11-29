@@ -15,7 +15,7 @@ cd "$repo_root"
 artifact_dir="$task_dir/feed"
 dotnet pack tests/Hexalith.McpCli.Sample.Contracts/Hexalith.McpCli.Sample.Contracts.csproj \
     --configuration "$configuration" --no-build --no-restore \
-    -p:IsPackable=true -p:Version=1.0.0 --output "$artifact_dir" -m:1
+    -p:IsPackable=true -p:Version=1.0.0 -p:NuspecOutputPath="$task_dir/nuspec" --output "$artifact_dir" -m:1
 
 env -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_OUTPUT -u GITHUB_STATE -u GITHUB_STEP_SUMMARY \
     python3 -m unittest discover -s tools/conformance-vectors/v1 -p 'test_*.py'

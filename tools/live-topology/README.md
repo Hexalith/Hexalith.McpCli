@@ -66,6 +66,14 @@ python3 -m pip install -r tools/conformance-vectors/v1/requirements.txt
 python3 -m unittest discover -v -s tools/live-topology -p 'test_*.py'
 ```
 
+The default Python suite checks the generated build props and targets as XML.
+Run the eight checks that evaluate those props and targets through the installed
+.NET SDK separately from the repository root.
+
+```sh
+python3 -m unittest -v tools/live-topology/msbuild_evaluation_tests.py
+```
+
 ## Complete semantic lane
 
 After successful qualified preparation, `run-ci.sh` invokes `run-vectors.py`
