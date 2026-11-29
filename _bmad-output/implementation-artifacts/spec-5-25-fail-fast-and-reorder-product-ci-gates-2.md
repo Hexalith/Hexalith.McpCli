@@ -2,7 +2,7 @@
 title: '5.25 Close the fail-fast CI review findings'
 type: 'bugfix'
 created: '2026-11-27'
-status: 'in-review'
+status: 'in-progress'
 baseline_commit: '4aa663a9ed7a1c1b8066a7c26c857914a90d033f'
 story_key: '5-25-fail-fast-and-reorder-product-ci-gates'
 route: 'dispatch'
@@ -87,6 +87,30 @@ Given one clean checkout and complete passing evidence, when boundary, conforman
 | VG3 | medium | A stat error inside optional receipt loading had no regression test. Remove the redundant stat and cover receipt read failures. |
 | VG4 | high | The test fixture granted acceptance after changing the SHA in the preparation during boundary. Patch the same snapshot binding as BH1. |
 | VG5 | high | A symlink swapped in during the read was followed by the subsequent write. Patch the same write path as BH5. |
+
+### Review Findings
+
+Code review of `4aa663a9..14b2ffb4` (15 files, verified against current `HEAD` `bb1cf41b`). All four review layers reported (`blind-hunter`, `edge-case-hunter`, `verification-gap`, `acceptance-auditor`).
+
+- [ ] [Review][Patch] **Medium** Bind standalone `ci.py run` (`run-ci.sh`) to the sealed root checkout SHA [tools/live-topology/ci.py:1766,1786] — Resolved from Decision 1: remove the `bind_source` toggle so `load_prepared_context` always enforces `require_prepared_source`, recheck `require_prepared_source` in `run()` before setting `fullLiveAccepted: true`, update `tools/live-topology/README.md`, and add standalone drift coverage in `test_ci.py`. (`blind-hunter+edge-case-hunter`)
+- [ ] [Review][Patch] **High** Isolate `copy_diagnostics` and `redact_generation` in `run_remaining` `finally` [tools/live-topology/ci.py:1742-1745] — When `copy_diagnostics` raises, `redact_generation` is skipped inside the same `try` block, leaving retained child logs and `tests.xml` unredacted before `if: always()` artifact upload. (`blind-hunter+edge-case-hunter+verification-gap`)
+- [ ] [Review][Patch] **High** Adopt error preservation, guaranteed redaction, and guaranteed `save_live_report` in `run_boundary` and `run` `finally` blocks [tools/live-topology/ci.py:1690-1697] — Neither `run_boundary` nor `run` isolates `copy_diagnostics`/`redact_generation` or wraps `save_live_report` in an inner `finally`; a diagnostics copy failure skips redaction, masks the primary failure, and leaves `ci-live.json` stuck at `result: "running"`. (`blind-hunter+verification-gap`)
+- [ ] [Review][Patch] **Medium** Preserve primary `report['error']` on `BaseException` (`SIGTERM`/`KeyboardInterrupt`) during `run_remaining` cleanup [tools/live-topology/ci.py:1750-1756] — When `report['result'] == 'failed'` and a non-`Exception` interrupt arrives during cleanup, the `else` branch overwrites `report['error']` instead of recording `diagnosticsError` before re-raising. (`blind-hunter`)
+- [ ] [Review][Patch] **Medium** Write `boundary-receipt.json` atomically without following symlinks and hash the written bytes [tools/live-topology/ci.py:1682-1685] — `run_boundary` writes `boundary-receipt.json` via symlink-following `save()` up to 960s after the entry check and re-reads disk to hash `boundaryReceipt.sha256`. (`blind-hunter`)
+- [ ] [Review][Patch] **Medium** Read boundary artifacts once via `read_receipt_bytes` and catch `RecursionError` on `boundary-receipt.json` in `verify_boundary_receipt` [tools/live-topology/ci.py:1536-1595] — `result.json`, `outside.json`, and `tests.xml` are double-read without `O_NOFOLLOW | O_NONBLOCK` or size caps (TOCTOU between validation and hashing), and deeply nested JSON in `boundary-receipt.json` escapes as `RecursionError`. (`blind-hunter`)
+- [ ] [Review][Patch] **Medium** Harden `read_json_with_digest` against symlink/FIFO/size-cap/recursion hazards and tighten `sealed_live_source` preparation checks [scripts/product_packages.py:48-56] — `read_json_with_digest` uses racy `is_symlink()`/`is_file()` pre-checks followed by unbounded `read_bytes()` without `O_NOFOLLOW | O_NONBLOCK`, `fstat` `S_ISREG`, size cap, or `RecursionError` handling; `sealed_live_source` also omits `preparation_path.name == 'preparation.json'` and 40-hex `source_sha` format validation. (`blind-hunter+edge-case-hunter`)
+- [ ] [Review][Patch] **Medium** Catch `RecursionError` and use safe capped reads in `classify_immediate_fail_fast` [tools/live-topology/run-vectors.py:152-176] — Deeply nested JSON in `result.json` escapes `classify_immediate_fail_fast` (leaving remaining vectors `not-run` with no fail-fast reason), and both `result.json` and `tests.xml` lack `O_NOFOLLOW`/`O_NONBLOCK`/size-cap guards. (`blind-hunter`)
+- [ ] [Review][Patch] **Medium** Add removal-sensitive tests for `--live-preparation` phase restriction, relative paths, and `sealed_live_source` / `read_json_with_digest` rejection paths [scripts/tests/test_product_ci.py:449-525] — Removing the `--live-preparation requires linux-conformance` guard, `boundaryReceipt` digest check, status/flag checks, or symlink checks leaves the suite passing. (`blind-hunter+verification-gap`)
+- [ ] [Review][Patch] **Medium** Add a real-Git regression test for `product_packages.source_changes` staged-gitlink detection [scripts/product_packages.py:24-27] — No test exercises the new `git diff --cached --name-only --ignore-submodules=none` guard against a real Git repository alongside allowed unstaged submodule drift (`assume-unchanged`/`skip-worktree` remains owned by `verify-central-release.py:_require_visible_index` per `test_central_release.py:1739`). (`blind-hunter`)
+- [ ] [Review][Patch] **Medium** Add regression tests for `read_receipt_bytes` symlink (`O_NOFOLLOW`) and FIFO (`O_NONBLOCK` / `S_ISREG`) refusal [tools/live-topology/ci.py:172-182] — Removing `O_NOFOLLOW | O_NONBLOCK` and `S_ISREG` from `read_receipt_bytes` leaves all of `test_ci.py` passing. (`verification-gap`)
+- [ ] [Review][Patch] **Medium** Add regression tests for `save_live_report` on `ci.run` (`run-ci.sh`) and on `finally` report writes in `run_boundary`/`run_remaining` [tools/live-topology/ci.py:1697] — Reverting `save_live_report` back to `save` on `run` and on `finally` writes leaves all of `test_ci.py` passing. (`verification-gap`)
+- [ ] [Review][Patch] **Medium** Add a regression test verifying `cwd=ROOT` propagation in `scripts/product_ci.py` [scripts/product_ci.py:39] — Removing `cwd=ROOT` from `require_source`, `stage_packages`, and `linux_conformance` leaves `test_product_ci.py` and `test_ci.py` passing. (`verification-gap`)
+
+**Rejected**
+
+- **Low** `save_live_report` temp-file `0o600` permissions and temp-file creation before `live_report_path` check (`tools/live-topology/ci.py:159-169`). A single runner user owns `evidence`, `finally` unlinks the staged temp file on failure, and adding permission/precheck logic adds complexity with negligible everyday benefit. (`blind-hunter`)
+- **False / Low** Claimed startup race in `FailedInitializationCancelsReadinessAndDisposesAllOwners` and missing delayed-watcher non-terminal test (`tests/Hexalith.McpCli.Manifest.Tests/IsolatedTopologyLifecycleTests.cs:279-305`). The race claim is false: `createBuilder`, `BuildAsync`, and `startApplication` all return completed tasks, so `InitializeAsync` runs synchronously past `ThrowIfDeclaredResourceFailed` into `WaitForResourceAsync`/`WaitForEndpointCoreAsync` before `AsTask()` returns. The delayed-watcher non-terminal case is low: `NonTerminalOperationExceptionPropagatesWhenNoResourceFailed` already exercises line 223 (`ThrowIfDeclaredResourceFailed`) with a non-terminal `Running` snapshot. (`blind-hunter`)
+- **Low** `HttpClient` leak in `IsolatedTopologyLifecycle.InitializeAsync` if `new Uri(endpoint)`, `ClientTimeout`, or `_clients.Add` throws (`tests/Hexalith.McpCli.Integration.Tests/IsolatedTopologyLifecycle.cs:90-93`). Production `Resources` are hardcoded valid descriptors and Aspire supplies valid endpoint URLs; fixing adds `try/catch` guard complexity for an unreachable everyday case. (`blind-hunter`)
 
 ## Verification
 

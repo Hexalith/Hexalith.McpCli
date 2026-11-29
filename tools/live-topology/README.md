@@ -432,8 +432,28 @@ smoke. A symbolic link at `ci-live.json` causes the live phase to refuse the
 run and preserve the link and its destination.
 Both independent wrappers, `GatewaySmokeTests` and `SharedHeadBoundaryTests`, get 960 seconds with `-failSkips`. Each owns a separate isolated runtime; the expected runtime count is derived from the vector inventory plus the independent-case registry.
 The vector runner's 960-second child and wrapper's 900-second command limits
-remain enforced. The 360-minute hosted job budget includes preparation, testing,
-setup and upload. The vector aggregate may time out before the sum of every
+remain enforced. The active monolithic `ci` job (`after-unit-tests`) has a
+360-minute hosted budget covering preparation, census, conformance, live
+testing, setup, and upload. Under the staged parallel split proposed in
+[Hexalith/Hexalith.CiCd#12](https://github.com/Hexalith/Hexalith.CiCd/issues/12),
+`.github/actions/linux-live/action.yml` checks `HEXALITH_CI_PYTHON` upfront and
+runs `prepare-ci.sh` (2280 seconds), `ci.py run-boundary` (1080 seconds), and
+`ci.py run-remaining` (12840 seconds) under a 300-minute `custom-linux-live`
+job budget (~277.5 minutes including Builds prepare and 30-second kill graces),
+preserving clean root-checkout SHA binding (`bind_source=True`) and guarded
+`finally` sealing with all five live-topology direct submodules
+(`Hexalith.EventStore`, `Hexalith.Tenants`, `Hexalith.Parties`,
+`Hexalith.Projects`, and `Hexalith.Platform`) initialized so
+`native_cohort.select_sources()` does not fall into `GITLINK_ONLY`;
+`.github/actions/linux-conformance/action.yml` runs `linux-census` (900 seconds)
+and `linux-conformance` (3300 seconds, clean `HEAD`) independently under a
+90-minute `custom-linux-conformance` budget (~77 minutes including Builds
+prepare and kill graces), and `.github/actions/linux-packages/action.yml` runs
+`linux-packages` (300 seconds) under a 20-minute `custom-linux-packages` budget.
+`.github/actions/after-unit-tests/action.yml` remains intact until
+`Hexalith/Hexalith.CiCd#12` delivers the switched workflow and a green six-job
+parallel run completes, after which `after-unit-tests/action.yml` is retired.
+The vector aggregate may time out before the sum of every
 child's maximum budget; that is a failed lane, with partial evidence retained.
 Each hook's 30-second kill grace fits inside its Actions step deadline.
 On cancellation, detached-child cleanup waits at most 25 seconds after TERM,
