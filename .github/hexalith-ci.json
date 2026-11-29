@@ -2,7 +2,7 @@
   "aspire": true,
   "browsers": false,
   "buildProjects": [],
-  "buildsTag": "v6.11.2",
+  "buildsTag": "v6.11.3",
   "ciTimeoutMinutes": 360,
   "codeql": [
     "csharp"
