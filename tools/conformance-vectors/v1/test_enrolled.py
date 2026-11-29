@@ -471,6 +471,20 @@ class CandidateHostPreparationTests(unittest.TestCase):
                         verify(self.repo, self.artifact, [], self.output)
                 run.assert_called_once()
 
+    def test_candidate_rejects_restore_with_consistent_metadata_for_different_archive_bytes(self):
+        def execute(command, cwd, **kwargs):
+            if command[1] == 'restore':
+                scratch = Path(cwd)
+                write_restore_assets(scratch / 'host', scratch / 'packages', b'a different restored archive')
+            return subprocess.CompletedProcess(command, 0, '', '')
+        with patch('verify_artifact.subprocess.run', side_effect=execute):
+            with self.assertRaisesRegex(RuntimeError, r'^Restored package bytes do not match the supplied artifact\.$'):
+                verify(self.repo, self.artifact, [], self.output)
+        receipt = json.loads((self.output / 'verification.json').read_text())
+        self.assertEqual('failed', receipt['result'])
+        self.assertEqual(['restore', 'build'], [check['label'] for check in receipt['checks']])
+        self.assertFalse((self.output / 'artifact.sha512').exists())
+
 
 class EnrolledPreflightTests(unittest.TestCase):
     def setUp(self):
@@ -503,7 +517,7 @@ class EnrolledPreflightTests(unittest.TestCase):
 
     def invoke(self, evaluation_error=None, contracts_metadata='HexalithContracts', local=False,
                required=('module',), production_error=None, production=None, packages=None,
-               host_reply=None, inventory_stderr='', diagnostics=()):
+               host_reply=None, inventory_stderr='', diagnostics=(), during_replay=None):
         (self.directory / 'approval.json').write_text(json.dumps(self.receipt))
         scope = self.repo / 'tools/conformance-vectors/v1/v1-scope.json'
         scope.write_text(json.dumps({'requiredModules': list(required)}))
@@ -544,6 +558,8 @@ class EnrolledPreflightTests(unittest.TestCase):
                 child = output / candidate['packageId']
                 self.assertFalse((child / 'artifact.sha512').exists())
                 self.assertEqual('pending', json.loads((child / 'verification.json').read_text())['result'])
+            if during_replay is not None:
+                during_replay()
             if production_error is not None:
                 raise production_error
             return production or {'result': 'passed', 'modules': ['module']}
@@ -882,6 +898,16 @@ class EnrolledPreflightTests(unittest.TestCase):
                 self.assert_invalidated_child()
                 assets.write_bytes(original)
                 new.unlink(missing_ok=True)
+
+    def test_changed_build_during_replay_cannot_seal_artifacts(self):
+        code, report, diagnostic, _ = self.invoke(
+            during_replay=lambda: self.host.write_bytes(b'mutated during replay'))
+        self.assertEqual(1, code)
+        self.replay.assert_called_once()
+        self.assertEqual('failed', report['result'])
+        self.assertFalse(report['fullV1Accepted'])
+        self.assertIn('changed the shared build outputs or restored assets', diagnostic)
+        self.assert_invalidated_child()
 
     def test_combined_host_limits_lint_findings_to_the_package_manifest(self):
         package_id = 'Later.Contracts'
