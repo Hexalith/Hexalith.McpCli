@@ -33,8 +33,8 @@ class PlanTests(unittest.TestCase):
             execution_selection(selections + [selections[0]], 'fixture.first')
 
     def setUp(self):
-        self.vector = ROOT / 'tools/conformance-vectors/v1/current/modules/Hexalith.Tenants.Contracts/get-tenant-users.vector.json'
-        self.path = ROOT / 'tools/live-topology/plans-current/tenants.get-tenant-users.json'
+        self.vector = ROOT / 'tools/conformance-vectors/v1/current/modules/Hexalith.Tenants.Contracts/list-tenants.vector.json'
+        self.path = ROOT / 'tools/live-topology/plans-current/tenants.list-tenants.json'
         self.plan = json.loads(self.path.read_text())
 
     def reject(self, mutate, message):
@@ -46,16 +46,18 @@ class PlanTests(unittest.TestCase):
             with self.assertRaisesRegex(VectorError, message):
                 load_plan(path, self.vector)
 
-    def test_all_21_v1_companion_plans_and_every_plan_are_valid_for_approved_vectors(self):
-        # Only companion plans are counted and loaded; an approved vector without a plan is loopback-only.
+    def test_current_companion_plans_cover_the_approved_live_set(self):
         vectors = {json.loads(path.read_text())['operation']: path
                    for path in (ROOT / 'tools/conformance-vectors/v1/current/modules').rglob('*.vector.json')}
-        plans = sorted((ROOT / 'tools/live-topology/plans-current').glob('*.json'))
-        # The pin counts only the v1 modules' plans, so a new enrollment's plans never move it.
-        v1_modules = set(json.loads((ROOT / 'tools/conformance-vectors/v1/v1-scope.json').read_text())['requiredModules'])
-        self.assertEqual(21, len([plan for plan in plans if plan.name.split('.', 1)[0] in v1_modules]))
-        for plan in plans:
-            operation = plan.name.removesuffix('.json')
+        plans = {path.stem: path for path in (ROOT / 'tools/live-topology/plans-current').glob('*.json')}
+        expected = {
+            'parties.get-party', 'parties.list-parties', 'parties.update-party', 'projects.list',
+            'tenants.get-tenant', 'tenants.get-tenant-audit', 'tenants.list-tenants', 'tenants.update-tenant',
+        }
+        cohort = {operation.split('.', 1)[0] for operation in expected}
+        self.assertEqual(25, sum(operation.split('.', 1)[0] in cohort for operation in vectors))
+        self.assertEqual(expected, {operation for operation in plans if operation.split('.', 1)[0] in cohort})
+        for operation, plan in plans.items():
             with self.subTest(operation=operation):
                 self.assertIn(operation, vectors)
                 load_plan(plan, vectors[operation])
@@ -230,7 +232,8 @@ class PlanTests(unittest.TestCase):
     def test_negative_party_predicates_and_complete_update_observation_are_retained(self):
         for name, fields in [('list-parties', {'Type', 'Active', 'CreatedAfter'}),
                              ('search-parties', {'Query', 'Type', 'Active'})]:
-            plan = json.loads((ROOT / 'tools/live-topology/plans-current' / ('parties.' + name + '.json')).read_text())
+            directory = 'plans-current' if name == 'list-parties' else 'plans'
+            plan = json.loads((ROOT / 'tools/live-topology' / directory / ('parties.' + name + '.json')).read_text())
             negatives = [action for action in plan['actions'] if action.get('label', '').startswith('nonmatching-')]
             self.assertEqual({field.lower() for field in fields}, {action['label'].removeprefix('nonmatching-') for action in negatives})
             for action in negatives:
@@ -244,7 +247,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(expected, {key: actual[key] for key in expected})
 
     def test_create_party_observation_retains_complete_submitted_content(self):
-        plan = json.loads((ROOT / 'tools/live-topology/plans-current/parties.create-party.json').read_text())
+        plan = json.loads((ROOT / 'tools/live-topology/plans/parties.create-party.json').read_text())
         observation = next(action['query'] for action in plan['actions'] if action.get('label') == 'persisted-invocation')
         expected = {('/document/id', 'equals'): 'party-story49', ('/document/type', 'equals'): 'Person',
                     ('/document/isActive', 'equals'): True, ('/document/isErased', 'equals'): False,
@@ -354,11 +357,11 @@ class PlanTests(unittest.TestCase):
         host = ROOT / 'tests/Hexalith.McpCli.ConformanceHost/bin/Release/net11.0/Hexalith.McpCli.ConformanceHost.dll'
         with tempfile.TemporaryDirectory() as home:
             head = HeadProcess(host, home, 30)
-            for name in ['parties.create-party', 'parties.list-parties', 'parties.search-parties', 'parties.update-party']:
-                plan = json.loads((ROOT / 'tools/live-topology/plans-current' / (name + '.json')).read_text())
+            for path in sorted((ROOT / 'tools/live-topology/plans-current').glob('*.json')):
+                plan = json.loads(path.read_text())
                 for action in plan['actions']:
                     if 'query' in action:
-                        with self.subTest(operation=name, label=action['label']):
+                        with self.subTest(operation=path.stem, label=action['label']):
                             validate_call(head, action['query'])
 
 

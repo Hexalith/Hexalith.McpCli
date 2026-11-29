@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using Hexalith.EventStore.Contracts.Routing;
 using Hexalith.McpCli.AppHost;
@@ -68,6 +69,37 @@ public sealed class NativeCatalogEvidenceTests : IDisposable
         Assert.Equal(selection.RootElement.GetProperty("eventStoreVersion").GetString(),
             evidence.RootElement.GetProperty("sdkVersion").GetString());
         Assert.Contains("sdk-hash", evidence.RootElement.GetProperty("inputs").GetRawText(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Configured native runs must prove the exact prepared manifest before persisting acceptance.</summary>
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("mismatched")]
+    [InlineData("matching")]
+    public async Task NativeAcceptanceRequiresConfiguredBundleDigest(string proof)
+    {
+        string coordinates = Path.Combine(_root, "native-catalog-coordinates.json");
+        string expectedDigest = new('a', 64);
+        if (proof != "missing")
+        {
+            JsonNode document = JsonNode.Parse(File.ReadAllText(coordinates))!;
+            document["inputs"]!["nativeCatalogBundleSha256"] = proof == "matching" ? expectedDigest : new string('b', 64);
+            File.WriteAllText(coordinates, document.ToJsonString());
+        }
+        if (proof == "matching")
+        {
+            await NativeCatalogEvidence.RequireAsync(Receipt, TestContext.Current.CancellationToken, expectedDigest);
+            using JsonDocument evidence = JsonDocument.Parse(File.ReadAllBytes(Evidence));
+            Assert.Equal(expectedDigest, evidence.RootElement.GetProperty("inputs").GetProperty("nativeCatalogBundleSha256").GetString());
+        }
+        else
+        {
+            File.WriteAllText(Evidence, "stale success");
+            InvalidDataException error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+                NativeCatalogEvidence.RequireAsync(Receipt, TestContext.Current.CancellationToken, expectedDigest));
+            Assert.Equal("Native catalog evidence does not identify the prepared bundle manifest.", error.Message);
+            Assert.False(File.Exists(Evidence));
+        }
     }
 
     private RouteCatalogGenerationReadback Readback() => new(1, 1, "actual-root", "routes", "admission", "Development",

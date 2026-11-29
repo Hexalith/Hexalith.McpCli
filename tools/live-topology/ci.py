@@ -182,6 +182,53 @@ def read_receipt_bytes(path: Path) -> bytes:
         return data
 
 
+def native_catalog_bundle_receipt(path: Path) -> dict:
+    """Bind the exact bundle manifest and verify its closed, regular file tree."""
+    def unique_object(entries: list[tuple[str, object]]) -> dict:
+        value = dict(entries)
+        if len(value) != len(entries):
+            raise ValueError('The prepared native catalog bundle manifest contains duplicate keys.')
+        return value
+
+    if not path.is_absolute() or not path.is_dir() or any(folder.is_symlink() for folder in (path, *path.parents)):
+        raise ValueError('The prepared native catalog bundle must use existing unlinked directories.')
+    manifest = read_receipt_bytes(path / 'manifest.json')
+    document = json.loads(manifest, object_pairs_hook=unique_object)
+    if not isinstance(document, dict) or set(document) != {'schemaVersion', 'files'} \
+            or type(document['schemaVersion']) is not int or document['schemaVersion'] != 1 or not isinstance(document['files'], dict):
+        raise ValueError('The prepared native catalog bundle manifest schema is invalid.')
+    files = document['files'].copy()
+    if 'evidence.json' not in files or not all(any(name.startswith(owner + '/') for name in files)
+                                                 for owner in ('tenants', 'parties', 'projects')):
+        raise ValueError('The prepared native catalog bundle is missing required owners or evidence.')
+
+    def verify_directory(directory: Path) -> None:
+        entries = list(directory.iterdir())
+        if not entries:
+            raise ValueError('The prepared native catalog bundle contains an unsealed empty directory.')
+        for entry in entries:
+            mode = entry.lstat().st_mode
+            relative = entry.relative_to(path).as_posix()
+            if stat.S_ISDIR(mode):
+                verify_directory(entry)
+            elif not stat.S_ISREG(mode):
+                raise ValueError('The prepared native catalog bundle contains a linked or non-regular entry.')
+            elif relative != 'manifest.json':
+                expected = files.pop(relative, None)
+                if expected is None or (relative != 'evidence.json' and relative.split('/')[0]
+                                        not in ('tenants', 'parties', 'projects')):
+                    raise ValueError('The prepared native catalog bundle contains an extra file: ' + relative)
+                with entry.open('rb') as stream:
+                    actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+                if actual != expected:
+                    raise ValueError('The prepared native catalog bundle file hash differs: ' + relative)
+
+    verify_directory(path)
+    if files:
+        raise ValueError('The prepared native catalog bundle is missing files from its manifest.')
+    return {'path': str(path), 'sha256': hashlib.sha256(manifest).hexdigest()}
+
+
 def read_command_channel(stream, environment=None, *, sanitize=sanitized) -> tuple[str, int]:
     content, size = read_capped(stream, COMMAND_CHANNEL_LIMIT)
     if content is not None:
@@ -790,7 +837,8 @@ def prepare(evidence: Path) -> None:
         temporary_root = Path(os.environ.get('RUNNER_TEMP') or tempfile.gettempdir()).resolve()
         if temporary_root.is_relative_to(evidence.resolve()):
             raise RuntimeError('RUNNER_TEMP must be outside the evidence upload directory; no private directory was created.')
-        private = Path(tempfile.mkdtemp(prefix='mcpcli-live-ci-', dir=temporary_root)).resolve()
+        # Leave room for Aspire's Unix logging socket below each private run's temp directory.
+        private = Path(tempfile.mkdtemp(prefix='live-', dir=temporary_root)).resolve()
         receipt['privateDirectory'] = str(private)
         save(evidence / 'preparation.json', receipt)
         tools['aspire'] = bounded(['aspire', '--version'], 30, evidence / 'aspire-version')
@@ -1159,6 +1207,21 @@ def prepare(evidence: Path) -> None:
         audit_path = evidence / 'native-reader-audit.json'
         save(audit_path, reader_audit_provenance(receipt))
         receipt['readerAudit'] = {'path': str(audit_path.resolve()), 'sha256': hashlib.sha256(audit_path.read_bytes()).hexdigest()}
+        catalog_bundle = private / 'native-catalog-bundle'
+        catalog_tmp = private / 'catalog-preparation-tmp'
+        catalog_tmp.mkdir(mode=0o700)
+        bounded(['dotnet', str(ROOT / 'tests/Hexalith.McpCli.AppHost/bin/Release/net11.0/Hexalith.McpCli.AppHost.dll'),
+                 '--environment=Development', '--Topology:UsePackagedGateway=true', '--Topology:PrepareNativeCatalog=true',
+                 '--Topology:NativeCatalogBundlePath=' + str(catalog_bundle)], 510, evidence / 'native-catalog-preparation',
+                environment=dict(source_environment, McpCliCurrentNativeProfile='true', UseHexalithProjectReferences='false',
+                                 UseNuGetDeps='true', HexalithEventStoreFromSource='false', HexalithEventStoreVersion=EVENTSTORE_COHORT,
+                                 MCPCLI_NATIVE_SOURCE_FIXTURES=receipt['sourceFixtures']['path'],
+                                 MCPCLI_NATIVE_SOURCE_FIXTURES_SHA256=receipt['sourceFixtures']['sha256'],
+                                 MCPCLI_NATIVE_READER_AUDIT_PATH=str(audit_path),
+                                 MCPCLI_NATIVE_READER_AUDIT_SHA256=receipt['readerAudit']['sha256'],
+                                 TMPDIR=str(catalog_tmp), TEMP=str(catalog_tmp), TMP=str(catalog_tmp)))
+        receipt['nativeCatalogBundle'] = native_catalog_bundle_receipt(catalog_bundle)
+        native_sources.require(json.loads(source_path.read_text()))
         python = Path(os.environ.get('HEXALITH_CI_PYTHON', ''))
         if not python.is_file():
             raise RuntimeError('The shared environment must supply its prepared Python interpreter.')
@@ -1292,6 +1355,9 @@ def load_prepared_context(evidence: Path, *, bind_source: bool = False) -> tuple
         if hashlib.sha256(binary.read_bytes()).hexdigest() != row['sha256']:
             raise ValueError(f'Prepared runtime binary hash mismatch: {binary.name}')
     private_root = Path(prepared['privateDirectory']).resolve()
+    catalog_bundle = private_root / 'native-catalog-bundle'
+    if prepared.get('nativeCatalogBundle') != native_catalog_bundle_receipt(catalog_bundle):
+        raise ValueError('The prepared native catalog bundle no longer matches its preparation receipt.')
     raw_packages = prepared.get('nugetPackages')
     raw_http_cache = prepared.get('nugetHttpCache', str(source_overrides.with_name('source-http')))
     if not isinstance(raw_packages, str) or not raw_packages:
@@ -1326,6 +1392,8 @@ def load_prepared_context(evidence: Path, *, bind_source: bool = False) -> tuple
                        MCPCLI_EVENTSTORE_PACKAGE_SOURCE_COMMIT=gateway['sourceCommit'],
                        MCPCLI_NATIVE_READER_AUDIT_PATH=str(reader_audit),
                        MCPCLI_NATIVE_READER_AUDIT_SHA256=prepared['readerAudit']['sha256'],
+                       MCPCLI_NATIVE_CATALOG_BUNDLE_PATH=str(catalog_bundle),
+                       MCPCLI_NATIVE_CATALOG_BUNDLE_SHA256=prepared['nativeCatalogBundle']['sha256'],
                        PATH=str(python.parent) + os.pathsep + prepared['path'])
     return prepared, prepared_runtime, python, environment, ownership_id, hashlib.sha256(preparation_bytes).hexdigest()
 
@@ -1410,10 +1478,13 @@ def execute_vectors_and_post_cases(*, generation: Path, prepared: dict, python: 
             lane = json.loads(read_receipt_bytes(lane_path))
             lane_error = lane.get('error')
             fail_fast_reason = lane.get('failFastReason')
+            def interrupted_worker(item):
+                return item.get('result') == 'running' or (
+                    item.get('result') == 'failed' and item.get('exitCode') == 143)
             failures = [{key: item.get(key) for key in ('operation', 'result', 'error')}
-                        for item in lane.get('vectors', []) if item.get('result') == 'failed']
+                        for item in lane.get('vectors', []) if item.get('result') == 'failed' and not interrupted_worker(item)]
             interrupted = [{key: item.get(key) for key in ('operation', 'result', 'error')}
-                           for item in lane.get('vectors', []) if item.get('result') == 'running']
+                           for item in lane.get('vectors', []) if interrupted_worker(item)]
             skipped_fail_fast = [item.get('operation') for item in lane.get('vectors', [])
                                  if item.get('result') == 'skipped-fail-fast']
         except (OSError, ValueError, AttributeError, TypeError, RecursionError):

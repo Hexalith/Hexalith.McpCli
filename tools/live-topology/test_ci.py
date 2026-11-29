@@ -97,6 +97,23 @@ if name == 'dotnet':
                                  'afterDirectory': os.environ.get('CustomAfterDirectoryBuildTargets'),
                                  'restoreConfig': os.environ.get('RestoreConfigFile'),
                                  'httpCache': os.environ.get('NUGET_HTTP_CACHE_PATH')}) + '\n')
+    if '--Topology:PrepareNativeCatalog=true' in args:
+        if mode == 'catalog-bundle-preparation-failure':
+            print('selected owner preparation refused', file=sys.stderr)
+            sys.exit(23)
+        assert os.environ['MCPCLI_NATIVE_SOURCE_FIXTURES_SHA256']
+        assert os.environ['MCPCLI_NATIVE_READER_AUDIT_SHA256']
+        assert os.environ['McpCliCurrentNativeProfile'] == 'true'
+        bundle = pathlib.Path(next(arg.split('=', 1)[1] for arg in args if arg.startswith('--Topology:NativeCatalogBundlePath=')))
+        bundle.mkdir()
+        files = {}
+        for relative in ('tenants/owner.dll', 'parties/owner.dll', 'projects/owner.dll', 'evidence.json'):
+            path = bundle / relative
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(relative)
+            files[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+        (bundle / 'manifest.json').write_text(json.dumps({'schemaVersion': 1, 'files': files}))
+        sys.exit(0)
     if '-list' in args and args[-1] == 'tests':
         modules = root / 'tools/conformance-vectors/v1/current/modules'
         plans = root / 'tools/live-topology/plans-current'
@@ -840,6 +857,46 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         # Preparation exports nothing; the run step reads the current evidence receipt by default.
         self.assertFalse((self.root / 'github-env').exists())
         self.assertNotIn('fixture-secret-token', json.dumps(prepared))
+
+    def test_preparation_seals_bundle_once_and_exports_it_to_every_live_child(self):
+        prepared = self.prepare()
+        receipt = prepared['nativeCatalogBundle']
+        bundle = Path(receipt['path'])
+        manifest = (bundle / 'manifest.json').read_bytes()
+        self.assertEqual(Path(prepared['privateDirectory']) / 'native-catalog-bundle', bundle)
+        self.assertEqual(hashlib.sha256(manifest).hexdigest(), receipt['sha256'])
+        prepared_calls = [args for name, _, *args in self.calls()
+                          if name == 'dotnet' and '--Topology:PrepareNativeCatalog=true' in args]
+        self.assertEqual(1, len(prepared_calls))
+        self.assertTrue(prepared_calls[0][0].endswith('/Hexalith.McpCli.AppHost.dll'))
+        self.assertEqual(0, (result := self.invoke('run-ci.sh')).returncode, result.stderr)
+        inherited = [json.loads(line) for line in (self.root / 'runner-catalog-bundle.jsonl').read_text().splitlines()]
+        self.assertEqual([receipt] * 3, inherited)
+        self.assertEqual(1, sum('--Topology:PrepareNativeCatalog=true' in call for call in self.calls()
+                                if call[0] == 'dotnet'))
+
+    def test_tampered_manifest_or_bundle_tree_refuses_before_a_live_child(self):
+        prepared = self.prepare()
+        bundle = Path(prepared['nativeCatalogBundle']['path'])
+        manifest = bundle / 'manifest.json'
+        owner = bundle / 'tenants/owner.dll'
+        original_manifest, original_owner = manifest.read_bytes(), owner.read_bytes()
+        for change, error in [('missing', 'manifest.json'), ('manifest', 'no longer matches'),
+                              ('owner', 'file hash differs'), ('extra', 'contains an extra file'),
+                              ('symlink', 'linked or non-regular')]:
+            with self.subTest(change=change):
+                if change == 'missing': manifest.unlink()
+                if change == 'manifest': manifest.write_bytes(original_manifest + b' ')
+                if change == 'owner': owner.write_bytes(b'tampered')
+                if change == 'extra': (bundle / 'extra').write_bytes(b'unapproved')
+                if change == 'symlink': (bundle / 'extra').symlink_to(owner)
+                result = self.invoke('run-ci.sh')
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(error, result.stderr)
+                self.assertFalse((self.root / 'runner-catalog-bundle.jsonl').exists())
+                manifest.write_bytes(original_manifest)
+                owner.write_bytes(original_owner)
+                (bundle / 'extra').unlink(missing_ok=True)
 
     def test_preparation_binds_the_hosted_head_catalog_and_capture_failure_stops_it(self):
         prepared = self.prepare()
@@ -2725,7 +2782,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                 result = self.invoke('prepare-ci.sh')
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn('RUNNER_TEMP must be outside', result.stderr)
-                self.assertFalse(any(self.evidence.rglob('mcpcli-live-ci-*')))
+                self.assertFalse(any(self.evidence.rglob('live-*')))
                 self.assertNotIn('privateDirectory', json.loads((self.evidence / 'preparation.json').read_text()))
 
     def test_failed_preparation_retains_owned_private_location(self):
@@ -3571,6 +3628,33 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
 
 
 class IndependentCaseTests(unittest.TestCase):
+    def test_vector_interruption_retains_pending_and_sealed_worker_identities(self):
+        for worker in ({'operation': 'fixture.interrupted', 'result': 'running'},
+                       {'operation': 'fixture.interrupted', 'result': 'failed', 'exitCode': 143, 'error': 'worker canceled'}):
+            with self.subTest(worker=worker), tempfile.TemporaryDirectory() as directory:
+                generation = Path(directory)
+                report = {}
+
+                def interrupt(command, *args, **kwargs):
+                    output = Path(command[-1])
+                    output.mkdir()
+                    (output / 'live-lane.json').write_text(json.dumps({'vectors': [
+                        {'operation': 'fixture.failed', 'result': 'failed', 'exitCode': 1, 'error': 'semantic failure'}, worker,
+                    ]}))
+                    raise SystemExit(143)
+
+                with patch.object(ci, 'require_prepared_provenance'), patch.object(ci, 'bounded', side_effect=interrupt), \
+                        contextlib.redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as error:
+                    ci.execute_vectors_and_post_cases(generation=generation, prepared={}, python=Path(sys.executable),
+                                                     runtime=generation, environment={}, report=report,
+                                                     independent_receipts=[], independent_errors=[])
+                self.assertEqual(143, error.exception.code)
+                details = report['vectors']
+                self.assertEqual([{'operation': 'fixture.interrupted', 'result': worker['result'], 'error': worker.get('error')}],
+                                 details['interrupted'])
+                self.assertEqual([{'operation': 'fixture.failed', 'result': 'failed', 'error': 'semantic failure'}], details['failures'])
+                self.assertIn('interrupted Operations: fixture.interrupted;', stderr.getvalue())
+
     def test_case_identity_counts_skips_errors_and_budgets_are_enforced(self):
         import ci as module
         budget = module.RUN_TIMEOUT_SECONDS - len(module.INDEPENDENT_CASES) * module.INDEPENDENT_CASE_TIMEOUT - module.CLEANUP_HEADROOM_SECONDS

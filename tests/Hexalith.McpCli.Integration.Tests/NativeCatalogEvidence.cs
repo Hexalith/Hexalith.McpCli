@@ -13,11 +13,12 @@ internal static class NativeCatalogEvidence
     {
         string backup = Environment.GetEnvironmentVariable("MCPCLI_ISOLATED_REDIS_BACKUP_RECEIPT")
             ?? throw new InvalidOperationException("Native catalog evidence requires the isolated genesis backup.");
-        await RequireAsync(backup, cancellationToken).ConfigureAwait(false);
+        await RequireAsync(backup, cancellationToken,
+            Environment.GetEnvironmentVariable("MCPCLI_NATIVE_CATALOG_BUNDLE_SHA256")).ConfigureAwait(false);
     }
 
     /// <summary>Validates the actual SDK readbacks associated with one verified wrapper-owned backup.</summary>
-    internal static async Task RequireAsync(string backup, CancellationToken cancellationToken)
+    internal static async Task RequireAsync(string backup, CancellationToken cancellationToken, string? expectedBundleSha256 = null)
     {
         string backupReference = TopologyConfiguration.VerifyFreshBackup(backup);
         string run = Path.GetDirectoryName(backup)!;
@@ -27,6 +28,11 @@ internal static class NativeCatalogEvidence
         string coordinatesPath = Path.Combine(run, "native-catalog-coordinates.json");
         while (!File.Exists(coordinatesPath)) await Task.Delay(100, deadline.Token).ConfigureAwait(false);
         using JsonDocument coordinates = JsonDocument.Parse(await File.ReadAllBytesAsync(coordinatesPath, deadline.Token).ConfigureAwait(false));
+        JsonElement inputs = coordinates.RootElement.GetProperty("inputs");
+        if (expectedBundleSha256 is not null
+            && (!inputs.TryGetProperty("nativeCatalogBundleSha256", out JsonElement bundle)
+                || bundle.ValueKind != JsonValueKind.String || bundle.GetString() != expectedBundleSha256))
+            throw new InvalidDataException("Native catalog evidence does not identify the prepared bundle manifest.");
         string directory = coordinates.RootElement.GetProperty("directory").GetString()!;
         string root = coordinates.RootElement.GetProperty("rootDigest").GetString()!;
         string[] hosts = coordinates.RootElement.GetProperty("hosts").EnumerateArray().Select(value => value.GetString()!).ToArray();
@@ -54,7 +60,7 @@ internal static class NativeCatalogEvidence
         await File.WriteAllTextAsync(Path.Combine(run, "native-catalog.json"), JsonSerializer.Serialize(new
         {
             result = "passed", backupReference, sdkVersion = "5.7.1", rootDigest = root,
-            hosts, inputs = coordinates.RootElement.GetProperty("inputs").Clone(), readback = readbacks[0], eventStoreSourceCommit = Environment.GetEnvironmentVariable("MCPCLI_EVENTSTORE_PACKAGE_SOURCE_COMMIT"),
+            hosts, inputs = inputs.Clone(), readback = readbacks[0], eventStoreSourceCommit = Environment.GetEnvironmentVariable("MCPCLI_EVENTSTORE_PACKAGE_SOURCE_COMMIT"),
         }), deadline.Token).ConfigureAwait(false);
     }
 }

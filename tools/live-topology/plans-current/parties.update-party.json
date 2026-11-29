@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "operation": "parties.update-party",
-  "vectorSha256": "88f498b1133a1769f24d6a27d4dfd570309b4448bcf111a01592ca10d73430a8",
+  "vectorSha256": "bc238d7b54be8856a0da987ffdb20b596bc605fd0b53a90e7ea98acd06cc82a8",
   "deadlineSeconds": 45,
   "pollSeconds": 0.5,
   "actions": [

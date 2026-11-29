@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import hashlib
 import json
 import os
 from pathlib import Path
 import signal
+import tempfile
+from threading import Event, Lock
+import time
 import subprocess
 import sys
 import uuid
@@ -19,6 +23,7 @@ from retained_output import OUTPUT_LIMIT, read_capped
 from validate import VectorError, _load_json
 
 ROOT = Path(__file__).resolve().parents[2]
+STOP_GROUP_GRACE_SECONDS = 20
 
 
 def path_argument(value: str) -> Path:
@@ -77,21 +82,55 @@ def verified_backup_reference(backup: dict, run_directory: Path) -> str:
     return f'sha256:{actual};file:{path}'
 
 
-def bounded_child(command: list[str], environment: dict, output: Path, timeout: float) -> int:
+def default_workers() -> int:
+    if sys.platform != 'linux':
+        return 1
+    cpu_count = getattr(os, 'process_cpu_count', os.cpu_count)()
+    if hasattr(os, 'sched_getaffinity'):
+        affinity = len(os.sched_getaffinity(0))
+        cpu_count = min(cpu_count, affinity) if cpu_count is not None else affinity
+    return 2 if (cpu_count or 1) >= 4 else 1
+
+
+def bounded_child(command: list[str], environment: dict, output: Path, timeout: float, *, cancel: Event | None = None) -> int | None:
     with (output / 'child.stdout.txt').open('w') as stdout, (output / 'child.stderr.txt').open('w') as stderr:
+        if cancel is not None and cancel.is_set():
+            return None
         child = subprocess.Popen(command, cwd=ROOT, env=environment, stdout=stdout, stderr=stderr, start_new_session=True)
+        deadline = time.monotonic() + timeout
         try:
-            return child.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            return 124
-        finally:
-            if child.poll() is None:
-                os.killpg(child.pid, signal.SIGTERM)
+            while True:
+                if cancel is not None and cancel.is_set():
+                    return 143
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return 124
                 try:
-                    child.wait(timeout=20)
+                    return child.wait(timeout=min(remaining, .1) if cancel is not None else remaining)
                 except subprocess.TimeoutExpired:
-                    os.killpg(child.pid, signal.SIGKILL)
-                    child.wait(timeout=5)
+                    continue
+        finally:
+            # A reaped launcher can leave the namespace supervisor in the owned group.
+            child.poll()
+            try:
+                os.killpg(child.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            else:
+                stop_deadline = time.monotonic() + STOP_GROUP_GRACE_SECONDS
+                while time.monotonic() < stop_deadline:
+                    child.poll()
+                    try:
+                        os.killpg(child.pid, 0)
+                    except ProcessLookupError:
+                        break
+                    time.sleep(.05)
+                else:
+                    try:
+                        os.killpg(child.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+            child.wait(timeout=5)
 
 
 def classify_immediate_fail_fast(output: Path, exit_code: int | None) -> str | None:
@@ -120,7 +159,7 @@ def classify_immediate_fail_fast(output: Path, exit_code: int | None) -> str | N
         return 'child process timed out (exit 124)'
     if owned.get('prerequisitesReady') is not True:
         return 'wrapper initialization failed: prerequisitesReady is not true'
-    if owned.get('error'):
+    if owned.get('error') or owned.get('cleanupErrors'):
         return 'wrapper initialization failed: runtime receipt reported error'
     stopped = owned.get('ownedInfrastructureStopped')
     if (not isinstance(stopped, dict)
@@ -153,12 +192,57 @@ def classify_immediate_fail_fast(output: Path, exit_code: int | None) -> str | N
     return None
 
 
+def run_vector(item: dict, outcome: dict, environment: dict, output: Path, timeout: float, cancel: Event) -> dict:
+    operation = item['operation']
+    outcome = outcome.copy()
+    try:
+        code = bounded_child(outcome['command'], environment, output, timeout, cancel=cancel)
+        if code is None:
+            return dict(outcome, result='skipped-fail-fast')
+        outcome['exitCode'] = code
+        if code != 0:
+            raise VectorError(f'{operation}: isolated child exited {code}; see {output}')
+        require_case(output / 'tests.xml', operation)
+        live = json.loads((output / 'live-result.json').read_text())
+        if live.get('operation') != operation or live.get('result') != 'passed' \
+                or live.get('binding') != selection_binding(item):
+            raise VectorError(f'{operation}: missing, stale or unsuccessful semantic receipt')
+        require_phases(item, live.get('phases', []))
+        # Verify the wrapper's ownership receipt, including successful private infrastructure cleanup.
+        with (output / 'child.stdout.txt').open('rb') as stream:
+            stdout, omitted = read_capped(stream, OUTPUT_LIMIT)
+        if stdout is None:
+            raise VectorError(f'{operation}: isolated child stdout exceeded {OUTPUT_LIMIT} bytes ({omitted} bytes observed)')
+        lines = stdout.decode('utf-8', errors='replace').splitlines()
+        runs = [Path(line.removeprefix('Isolated run: ')) for line in lines if line.startswith('Isolated run: ')]
+        if len(runs) != 1:
+            raise VectorError(f'{operation}: missing isolated runtime receipt')
+        owned = json.loads((runs[0] / 'result.json').read_text())
+        if owned.get('commandExitCode') != 0 or not owned.get('prerequisitesReady') \
+                or set(owned.get('ownedInfrastructureStopped', {})) != {'sentry', 'redis', 'placement', 'scheduler'} \
+                or any(value is None for value in owned['ownedInfrastructureStopped'].values()):
+            raise VectorError(f'{operation}: private runtime did not prove successful cleanup')
+        bootstrap = json.loads((output / 'writer-bootstrap.json').read_text())
+        backup = owned.get('initialRedisBackup', {})
+        reference = verified_backup_reference(backup, runs[0])
+        if bootstrap.get('result') != 'passed' or bootstrap.get('activationCount') != 1 \
+                or bootstrap.get('readinessObserved') is not True or bootstrap.get('backupReference') != reference \
+                or len(bootstrap.get('sourceCommit', '')) != 40:
+            raise VectorError(f'{operation}: private writer bootstrap is missing or not bound to its genesis backup')
+        outcome.update(result='passed', isolatedReceipt=str(runs[0] / 'result.json'))
+    except Exception as error:
+        outcome.update(result='failed', error=f'{type(error).__name__}: {error}')
+    return outcome
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=path_argument, required=True)
     parser.add_argument('--host', type=path_argument, default=ROOT / 'tests/Hexalith.McpCli.ConformanceHost/bin/Release/net11.0/Hexalith.McpCli.ConformanceHost.dll')
     parser.add_argument('--tests', type=path_argument, default=ROOT / 'tests/Hexalith.McpCli.Integration.Tests/bin/Release/net11.0/Hexalith.McpCli.Integration.Tests.dll')
     parser.add_argument('--child-timeout', type=float, default=960)
+    parser.add_argument('--max-workers', type=int, default=default_workers(),
+                        help='Maximum concurrent isolated vectors (default: 2 on Linux with at least 4 CPUs, else 1).')
     parser.add_argument('--max-failures', type=int, default=2,
                         help='Abort remaining vectors after this many failures (0 disables fail-fast).')
     parser.add_argument('--operation', help='Diagnostic subset; never grants full live acceptance.')
@@ -169,32 +253,50 @@ def main(argv=None) -> int:
     except ShortEvidenceCredentialError as error:
         print(sanitized(f'Live vector lane refused: {error}'), file=sys.stderr)
         return 1
-    args.output = args.output.resolve()
-    args.output.mkdir(parents=True, exist_ok=True)
     report = {'runId': uuid.uuid4().hex, 'result': 'pending', 'fullLiveAccepted': False,
               'skipped': 0, 'failFastTriggered': False, 'failFastReason': None, 'vectors': [], 'reported': []}
     receipt = args.output / 'live-lane.json'
-    # Invalidate the public receipt before any fallible preflight. Child outputs use a unique generation.
-    receipt.write_text(json.dumps(report, indent=2) + '\n')
-    generation = args.output / report['runId']
-    generation.mkdir()
-    previous_handler = signal.getsignal(signal.SIGTERM)
-    def terminate(*_):
-        raise SystemExit(143)
-    signal.signal(signal.SIGTERM, terminate)
+    receipt_lock = Lock()
 
     def save():
-        receipt.write_text(json.dumps(report, indent=2) + '\n')
+        with receipt_lock, tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=receipt.parent, delete=False) as stream:
+            staged = Path(stream.name)
+            try:
+                stream.write(sanitized(json.dumps(report, indent=2)) + '\n')
+                stream.close()
+                staged.replace(receipt)
+            finally:
+                staged.unlink(missing_ok=True)
 
-    def launch(command: list[str], environment: dict, output: Path, outcome: dict) -> int:
-        """Record the exact child argv in the receipt, then start that same argv."""
-        outcome['command'] = list(command)
-        save()
-        return bounded_child(command, environment, output, args.child_timeout)
+    previous_handler = signal.getsignal(signal.SIGTERM)
+    terminating = False
+    sealing = True
+    cancel = None
+
+    def terminate(*_):
+        nonlocal terminating
+        if not terminating:
+            terminating = True
+            if cancel is None and not sealing:
+                raise SystemExit(143)
+
+    signal.signal(signal.SIGTERM, terminate)
 
     try:
+        args.output = args.output.resolve()
+        receipt = args.output / 'live-lane.json'
+        args.output.mkdir(parents=True, exist_ok=True)
+        # Invalidate any prior receipt while the signal handler is active.
+        save()
+        sealing = False
+        if terminating:
+            raise SystemExit(143)
+        generation = args.output / report['runId']
+        generation.mkdir()
         if not 1 <= args.child_timeout <= 960:
             raise VectorError('--child-timeout must be between 1 and 960 seconds.')
+        if args.max_workers < 1:
+            raise VectorError('--max-workers must be at least 1.')
         if args.max_failures < 0:
             raise VectorError('--max-failures must be 0 or greater.')
         if not args.preflight_only and not os.environ.get('MCPCLI_ISOLATED_RUNTIME_DIR', '').strip():
@@ -216,101 +318,134 @@ def main(argv=None) -> int:
         if args.preflight_only:
             report['result'] = 'preflight-only'
         else:
-            fail_fast_triggered = False
-            fail_fast_reason = None
+            pending = iter(zip(selections, report['vectors']))
+            active = {}
+            cancel = Event()
+            running = None
+            exhausted = False
             failed_count = 0
-            for index, (item, outcome) in enumerate(zip(selections, report['vectors'])):
-                operation = item['operation']
-                output = generation / operation
-                output.mkdir()
-                outcome.update(result='running', output=str(output.relative_to(args.output)))
-                environment = os.environ.copy()
-                for key in list(environment):
-                    if key.startswith(('MCPCLI_LIVE_', 'EVENTSTORE_')):
-                        del environment[key]
-                host = str(args.host.resolve())
-                binding = json.dumps(selection_binding(item))
-                environment.update(MCPCLI_LIVE_OPERATION=operation, MCPCLI_LIVE_OUTPUT=str(output),
-                                   MCPCLI_LIVE_HOST=host, MCPCLI_LIVE_BINDING=binding)
-                try:
-                    code = launch([sys.executable, str(ROOT / 'tools/live-topology/run-isolated.py'), '--',
-                                   'dotnet', str(args.tests.resolve()), '-class', 'Hexalith.McpCli.Integration.Tests.LiveVectorTests',
-                                   '-trait', 'Operation=' + operation, '-preEnumerateTheories', '-failSkips', '-result-xml', str(output / 'tests.xml')],
-                                  environment, output, outcome)
-                    outcome['exitCode'] = code
-                    if code != 0:
-                        raise VectorError(f'{operation}: isolated child exited {code}; see {output}')
-                    require_case(output / 'tests.xml', operation)
-                    live = json.loads((output / 'live-result.json').read_text())
-                    if live.get('operation') != operation or live.get('result') != 'passed' \
-                            or live.get('binding') != selection_binding(item):
-                        raise VectorError(f'{operation}: missing, stale or unsuccessful semantic receipt')
-                    require_phases(item, live.get('phases', []))
-                    # Verify the wrapper's ownership receipt, including successful private infrastructure cleanup.
-                    with (output / 'child.stdout.txt').open('rb') as stream:
-                        stdout, omitted = read_capped(stream, OUTPUT_LIMIT)
-                    if stdout is None:
-                        raise VectorError(f'{operation}: isolated child stdout exceeded {OUTPUT_LIMIT} bytes ({omitted} bytes observed)')
-                    lines = stdout.decode('utf-8', errors='replace').splitlines()
-                    runs = [Path(line.removeprefix('Isolated run: ')) for line in lines if line.startswith('Isolated run: ')]
-                    if len(runs) != 1:
-                        raise VectorError(f'{operation}: missing isolated runtime receipt')
-                    owned = json.loads((runs[0] / 'result.json').read_text())
-                    if owned.get('commandExitCode') != 0 or not owned.get('prerequisitesReady') \
-                            or set(owned.get('ownedInfrastructureStopped', {})) != {'sentry', 'redis', 'placement', 'scheduler'} \
-                            or any(value is None for value in owned['ownedInfrastructureStopped'].values()):
-                        raise VectorError(f'{operation}: private runtime did not prove successful cleanup')
-                    bootstrap = json.loads((output / 'writer-bootstrap.json').read_text())
-                    backup = owned.get('initialRedisBackup', {})
-                    reference = verified_backup_reference(backup, runs[0])
-                    if bootstrap.get('result') != 'passed' or bootstrap.get('activationCount') != 1 \
-                            or bootstrap.get('readinessObserved') is not True or bootstrap.get('backupReference') != reference \
-                            or len(bootstrap.get('sourceCommit', '')) != 40:
-                        raise VectorError(f'{operation}: private writer bootstrap is missing or not bound to its genesis backup')
-                    outcome.update(result='passed', isolatedReceipt=str(runs[0] / 'result.json'))
-                except Exception as error:
-                    outcome.update(result='failed', error=f'{type(error).__name__}: {error}')
+            host = str(args.host.resolve())
+            tests = str(args.tests.resolve())
+            base_environment = {key: value for key, value in os.environ.items()
+                                if not key.startswith(('MCPCLI_LIVE_', 'EVENTSTORE_'))}
+
+            def cancel_remaining(reason: str) -> None:
+                cancel.set()
+                report.update(failFastTriggered=True, failFastReason=reason)
+                for outcome in report['vectors']:
+                    if outcome['result'] == 'not-run':
+                        outcome['result'] = 'skipped-fail-fast'
+
+            def collect_completed() -> bool:
+                nonlocal failed_count
+                completed = [future for future in active if future.done()]
+                for future in completed:
+                    outcome, output = active.pop(future)
+                    outcome.update(future.result())
+                    if outcome['result'] != 'failed':
+                        continue
                     failed_count += 1
-                    if args.max_failures > 0 and index + 1 < len(report['vectors']):
+                    if args.max_failures > 0 and not cancel.is_set() and (active or any(
+                            other['result'] == 'not-run' for other in report['vectors'])):
+                        operation = outcome['operation']
                         immediate = classify_immediate_fail_fast(output, outcome.get('exitCode'))
                         if immediate is not None:
-                            fail_fast_triggered = True
-                            fail_fast_reason = f'{operation}: {immediate}'
+                            cancel_remaining(f'{operation}: {immediate}')
                         elif failed_count >= args.max_failures:
-                            fail_fast_triggered = True
-                            fail_fast_reason = f'reached --max-failures {args.max_failures} after {operation}'
-                        if fail_fast_triggered:
-                            report['failFastTriggered'] = True
-                            report['failFastReason'] = fail_fast_reason
-                            for remaining in report['vectors'][index + 1:]:
-                                remaining['result'] = 'skipped-fail-fast'
-                            report['skipped'] = sum(entry['result'] == 'skipped-fail-fast' for entry in report['vectors'])
-                report['skipped'] = sum(entry['result'] == 'skipped-fail-fast' for entry in report['vectors'])
-                save()
-                if fail_fast_triggered:
-                    break
-            report['passed'] = sum(item['result'] == 'passed' for item in report['vectors'])
-            report['failed'] = sum(item['result'] == 'failed' for item in report['vectors'])
-            report['skipped'] = sum(item['result'] == 'skipped-fail-fast' for item in report['vectors'])
-            report['failFastTriggered'] = fail_fast_triggered
-            report['failFastReason'] = fail_fast_reason
+                            cancel_remaining(f'reached --max-failures {args.max_failures} after {operation}')
+                if completed:
+                    save()
+                return bool(completed)
+
+            try:
+                running = ThreadPoolExecutor(max_workers=args.max_workers)
+                while True:
+                    if terminating:
+                        raise SystemExit(143)
+                    if collect_completed():
+                        continue
+                    if not exhausted and not cancel.is_set() and len(active) < args.max_workers:
+                        task = next(pending, None)
+                        if task is None:
+                            exhausted = True
+                            continue
+                        item, outcome = task
+                        operation = item['operation']
+                        output = generation / operation
+                        output.mkdir()
+                        environment = dict(base_environment, MCPCLI_LIVE_OPERATION=operation, MCPCLI_LIVE_OUTPUT=str(output),
+                                           MCPCLI_LIVE_HOST=host, MCPCLI_LIVE_BINDING=json.dumps(selection_binding(item)))
+                        command = [sys.executable, str(ROOT / 'tools/live-topology/run-isolated.py'), '--', 'dotnet', tests,
+                                   '-class', 'Hexalith.McpCli.Integration.Tests.LiveVectorTests', '-trait', 'Operation=' + operation,
+                                   '-preEnumerateTheories', '-failSkips', '-result-xml', str(output / 'tests.xml')]
+                        outcome.update(output=str(output.relative_to(args.output)), command=command)
+                        save()
+                        # A worker can finish while the next command is being published.
+                        while not terminating and collect_completed():
+                            pass
+                        if terminating or cancel.is_set():
+                            outcome['result'] = 'skipped-fail-fast'
+                            continue
+                        outcome['result'] = 'running'
+                        try:
+                            future = running.submit(run_vector, item, outcome, environment, output, args.child_timeout, cancel)
+                        except BaseException:
+                            outcome['result'] = 'not-run'
+                            raise
+                        active[future] = (outcome, output)
+                        save()
+                        continue
+                    if not active:
+                        break
+                    wait(active, timeout=.1, return_when=FIRST_COMPLETED)
+            except BaseException:
+                cancel_remaining('Live vector execution was interrupted.')
+                raise
+            finally:
+                if running is not None:
+                    running.shutdown(wait=True, cancel_futures=True)
+                for future, (outcome, _) in active.items():
+                    if future.cancelled():
+                        outcome['result'] = 'skipped-fail-fast'
+                    elif future.exception() is None:
+                        outcome.update(future.result())
+                for outcome in report['vectors']:
+                    if outcome['result'] == 'running':
+                        outcome.update(result='failed', error='Live vector execution was interrupted.')
+            if terminating:
+                raise SystemExit(143)
+
+            all_passed = all(item['result'] == 'passed' for item in report['vectors'])
             report['fullLiveAccepted'] = (
-                not args.operation
-                and not fail_fast_triggered
-                and report['failed'] == 0
-                and report['skipped'] == 0
-                and report['passed'] == len(report['coverage'])
+                not args.operation and not report['failFastTriggered'] and all_passed
+                and len(report['vectors']) == len(report['coverage'])
             )
-            report['result'] = (
-                'passed' if report['fullLiveAccepted']
-                else 'partial' if not report['failed'] and not report['skipped'] and not fail_fast_triggered
-                else 'failed'
-            )
-    except Exception as error:
-        report.update(result='failed', error=f'{type(error).__name__}: {error}')
+            report['result'] = 'passed' if report['fullLiveAccepted'] else 'partial' if all_passed else 'failed'
+    except BaseException as error:
+        report.update(result='failed', fullLiveAccepted=False, error=f'{type(error).__name__}: {error}')
+        if isinstance(error, SystemExit) and error.code == 143:
+            terminating = True
+        if not isinstance(error, Exception):
+            raise
     finally:
-        save()
-        signal.signal(signal.SIGTERM, previous_handler)
+        sealing = True
+        try:
+            report.update(passed=sum(item['result'] == 'passed' for item in report['vectors']),
+                          failed=sum(item['result'] == 'failed' for item in report['vectors']),
+                          skipped=sum(item['result'] == 'skipped-fail-fast' for item in report['vectors']))
+            if not terminating:
+                save()
+            if terminating:
+                for item in report['vectors']:
+                    if item['result'] == 'not-run':
+                        item['result'] = 'skipped-fail-fast'
+                report.update(result='failed', fullLiveAccepted=False, error='SystemExit: 143',
+                              failFastTriggered=True, failFastReason='Live vector runner received SIGTERM.',
+                              skipped=sum(item['result'] == 'skipped-fail-fast' for item in report['vectors']))
+                save()
+                raise SystemExit(143)
+        finally:
+            signal.signal(signal.SIGTERM, previous_handler)
     print(f"{report['result'].upper()}: full live acceptance={report['fullLiveAccepted']}; receipt: {receipt}")
     return 0 if report['result'] in ('passed', 'partial', 'preflight-only') else 1
 

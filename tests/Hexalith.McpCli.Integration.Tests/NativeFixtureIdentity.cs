@@ -15,10 +15,8 @@ internal static class NativeFixtureIdentity
         {
             ["iss"] = "mcpcli-live-tests", ["aud"] = "hexalith-eventstore", ["sub"] = nonmember ? NonmemberId : TopologyConfiguration.BootstrapAdministratorId,
             ["eventstore:surface"] = "agent",
-            ["eventstore:tenant"] = live ? new[] { "tenant-a", "vector-audit", "vector-users", "vector-removal", "vector-enable",
-                "vector-members", "vector-disable", "vector-config-removal", "vector-config", "vector-read", "vector-roles",
-                "vector-create", "vector-update", "vector-list-a", "vector-list-b", "vector-list-c",
-                "vector-membership-a", "vector-membership-b", "vector-membership-c" } : Array.Empty<string>(),
+            ["eventstore:tenant"] = live ? new[] { "tenant-a", "vector-audit", "vector-read", "vector-update",
+                "vector-list-a", "vector-list-b", "vector-list-c", NativeAdministratorBoundary.TargetTenant } : Array.Empty<string>(),
             ["eventstore:domain"] = live ? new[] { "tenants", "party", "global-administrators" } : new[] { "tenants" },
             ["eventstore:permission"] = live ? new[] { "command:submit", "query:read", "tenants:read", "global-administrators:read",
                 "tenants:create", "tenants:update", "tenants:disable", "tenants:enable", "tenants:add-user", "tenants:remove-user",

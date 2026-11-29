@@ -7,19 +7,25 @@ namespace Hexalith.McpCli.Manifest.Tests;
 /// <summary>Protects native signed scope grants without starting an application.</summary>
 public sealed class NativeFixtureIdentityTests
 {
-    /// <summary>Every immutable vector/plan normal scope has one exact grant; reserved and wildcard scopes are absent.</summary>
+    /// <summary>Every live scenario has its exact normal tenant grants.</summary>
     [Fact]
     public void LiveIdentityGrantsExactlyTheRequiredNormalTenants()
     {
         string root = FindRepositoryRoot();
-        var expected = new HashSet<string>(StringComparer.Ordinal);
-        foreach (string directory in new[] { "tools/conformance-vectors/v1/current/modules", "tools/live-topology/plans-current" })
+        var expected = new HashSet<string>(StringComparer.Ordinal) { NativeAdministratorBoundary.TargetTenant };
+        var liveOperations = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string file in Directory.EnumerateFiles(Path.Combine(root, "tools/live-topology/plans-current"), "*.json"))
         {
-            foreach (string file in Directory.EnumerateFiles(Path.Combine(root, directory), "*.json", SearchOption.AllDirectories))
-            {
-                using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(file));
-                Visit(document.RootElement);
-            }
+            using JsonDocument plan = JsonDocument.Parse(File.ReadAllBytes(file));
+            liveOperations.Add(plan.RootElement.GetProperty("operation").GetString()!);
+            Visit(plan.RootElement);
+        }
+        foreach (string file in Directory.EnumerateFiles(Path.Combine(root, "tools/conformance-vectors/v1/current/modules"),
+                     "*.vector.json", SearchOption.AllDirectories))
+        {
+            using JsonDocument vector = JsonDocument.Parse(File.ReadAllBytes(file));
+            if (liveOperations.Contains(vector.RootElement.GetProperty("operation").GetString()!))
+                Visit(vector.RootElement);
         }
         IReadOnlyDictionary<string, object> claims = NativeFixtureIdentity.CreateClaims(1000, live: true);
         Assert.Equal(expected.Order(StringComparer.Ordinal), ((string[])claims["eventstore:tenant"]).Order(StringComparer.Ordinal));

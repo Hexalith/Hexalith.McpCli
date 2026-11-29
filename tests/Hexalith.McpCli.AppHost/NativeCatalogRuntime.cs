@@ -49,58 +49,39 @@ internal sealed class NativeCatalogRuntime : IAsyncDisposable
         string directory = Path.Combine(Path.GetDirectoryName(backup)!, "native-catalog-reader");
         string owner = Guid.NewGuid().ToString("N");
         string custodyDirectory = Path.Combine(Path.GetDirectoryName(backup)!, "native-catalog-custody");
-        DevelopmentRouteCatalogPreparedOwner? tenantOwner = null;
-        DevelopmentRouteCatalogPreparedOwner? projectsOwner = null;
+        NativeCatalogPreparation? preparation = null;
+        NativeCatalogBundle? bundle = null;
         DevelopmentRouteCatalogComposition? catalog = null;
         try
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(projects is null ? 4 : 8));
-            IResourceBuilder<ProjectResource> catalogSource = PreparationSource(builder, tenants);
-            tenantOwner = await catalogSource.PrepareEventStoreDevelopmentOwnerAsync("Hexalith.Tenants.Contracts.dll",
-                "Hexalith.Tenants.Server.dll", TimeSpan.FromMinutes(3), deadline.Token).ConfigureAwait(false);
-            DevelopmentRouteCatalogOwner tenantCatalog = BindOwner(tenantOwner.Owner, tenants);
-            string adapter = Path.Combine(NativeSourceFixtures.ModuleRoot(root, "Hexalith.Parties"), "src", "Hexalith.Parties.EventStoreExtensions",
-                "bin", "Release", "net11.0", "Hexalith.Parties.EventStoreExtensions.dll");
-            string contracts = Path.Combine(Path.GetDirectoryName(adapter)!, "Hexalith.Parties.Contracts.dll");
-            // Parties deliberately supplies its adapter as a separate artifact. The Platform reader
-            // validates its actual compiled factory and complete declaration/policy inventory.
-            JsonElement partyArtifacts = default;
-            await NativeCatalogTool.RunOwnedPreparationAsync(directory, owner, async () =>
-            {
-                using JsonDocument receipt = await NativeCatalogTool.GenerateAsync(new DirectoryInfo(root), directory,
-                    owner, "eventstore", "5.7.1", [(contracts, adapter, "parties")], deadline.Token).ConfigureAwait(false);
-                partyArtifacts = receipt.RootElement.GetProperty("loadedArtifacts").Clone();
-                foreach (JsonElement artifact in partyArtifacts.EnumerateArray())
-                {
-                    string path = artifact.GetProperty("path").GetString()!;
-                    if (artifact.GetProperty("sha256").GetString() != Digest(File.ReadAllBytes(path)))
-                        throw new InvalidDataException("The Platform reader's actual loaded artifact changed after preparation.");
-                }
-            }).ConfigureAwait(false);
-            string output = Path.Combine(directory, "reader", "output");
-            // Share only byte-identical SDK images with the AppHost. No adapter is added to
-            // the Parties server's dependency graph, and no SDK host loader guard is bypassed.
-            foreach (Assembly shared in AppDomain.CurrentDomain.GetAssemblies().Where(assembly =>
-                assembly.GetName().Name?.StartsWith("Hexalith.EventStore.", StringComparison.Ordinal) == true))
-            {
-                string path = Path.Combine(output, shared.GetName().Name + ".dll");
-                if (File.Exists(path) && (!File.ReadAllBytes(path).AsSpan().SequenceEqual(File.ReadAllBytes(shared.Location))
-                    || AssemblyName.GetAssemblyName(path).FullName != shared.FullName))
-                    throw new InvalidDataException("The separately prepared reader SDK differs from the actual AppHost SDK.");
-            }
-            Assembly declarationAssembly = Assembly.LoadFrom(Path.Combine(output, "Hexalith.Parties.Contracts.dll"));
-            Assembly adapterAssembly = Assembly.LoadFrom(Path.Combine(output, "Hexalith.Parties.EventStoreExtensions.dll"));
+            bundle = NativeCatalogBundle.LoadConfigured(tenants, parties, projects,
+                Environment.GetEnvironmentVariable("MCPCLI_NATIVE_CATALOG_BUNDLE_PATH"),
+                Environment.GetEnvironmentVariable("MCPCLI_NATIVE_CATALOG_BUNDLE_SHA256"));
+            if (bundle is null)
+                preparation = await NativeCatalogPreparation.CreateAsync(builder, tenants, projects, directory, owner, deadline.Token)
+                    .ConfigureAwait(false);
+            DevelopmentRouteCatalogOwner tenantCatalog = bundle?.Tenants ?? BindOwner(preparation!.Tenants.Owner, tenants);
+            DevelopmentRouteCatalogOwner partyCatalog = bundle?.Parties ?? new(parties,
+                Assembly.LoadFrom(Path.Combine(preparation!.PartyOutput, "Hexalith.Parties.Contracts.dll")),
+                Assembly.LoadFrom(Path.Combine(preparation.PartyOutput, "Hexalith.Parties.EventStoreExtensions.dll")));
+            var preparations = bundle?.Preparations ?? preparation!.CaptureEvidence();
+            JsonElement partyArtifacts = bundle?.PartyArtifacts ?? preparation!.PartyArtifacts;
             NativeCatalogTool.CreatePrivateDirectory(custodyDirectory);
             File.WriteAllText(Path.Combine(custodyDirectory, ".owner"), owner);
             var custody = new DevelopmentRouteCatalogCompositionOptions(custodyDirectory,
                 "mcpcli-routing", "mcpcli-routing", "isolated-v1",
                 new Dictionary<string, string> { ["isolated-v1"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) }, "isolated-v1");
-            Assembly sdk = AssemblyLoadContext.GetLoadContext(tenantOwner.Owner.Adapters)!.LoadFromAssemblyName(new AssemblyName("Hexalith.EventStore.DomainService"));
+            const string domainSdk = "Hexalith.EventStore.DomainService";
+            AssemblyLoadContext tenantContext = AssemblyLoadContext.GetLoadContext(tenantCatalog.Adapters)!;
+            Assembly sdk = tenantContext is NativeCatalogBundleLoadContext preparedContext
+                ? preparedContext.LoadArtifact(domainSdk)
+                : tenantContext.LoadFromAssemblyName(new AssemblyName(domainSdk));
             IEnumerable operational = (IEnumerable)sdk.GetType("Hexalith.EventStore.DomainService.EventStoreDomainServiceRoutes", throwOnError: true)!
                 .GetProperty("Operational")!.GetValue(null)!;
             DevelopmentRouteCatalogInvocation[] domainCalls = operational.Cast<object>()
                 .Select(route => new DevelopmentRouteCatalogInvocation(gateway, (string)route.GetType().GetProperty("Route")!.GetValue(route)!, ["POST"])).ToArray();
-            List<DevelopmentRouteCatalogOwner> owners = [tenantCatalog, new(parties, declarationAssembly, adapterAssembly)];
+            List<DevelopmentRouteCatalogOwner> owners = [tenantCatalog, partyCatalog];
             List<DevelopmentRouteCatalogInvocation> gatewayCalls =
             [
                 new(tenants, "/api/v1/commands/bound/workload", ["POST"]),
@@ -116,11 +97,7 @@ internal sealed class NativeCatalogRuntime : IAsyncDisposable
             ];
             if (projects is not null)
             {
-                IResourceBuilder<ProjectResource> projectsSource = PreparationSource(builder, projects);
-                projectsOwner = await projectsSource.PrepareEventStoreDevelopmentOwnerAsync(
-                    "Hexalith.Projects.Contracts.dll", "Hexalith.Projects.EventStoreExtensions.dll",
-                    TimeSpan.FromMinutes(3), deadline.Token).ConfigureAwait(false);
-                owners.Add(BindOwner(projectsOwner.Owner, projects));
+                owners.Add(bundle?.Projects ?? BindOwner(preparation!.Projects!.Owner, projects));
                 gatewayCalls.Add(new(projects, "/api/v1/queries", ["POST"]));
                 receivers[0] = new(gateway, gatewayCalls) { TechnicalHttp = true };
                 receivers.Add(new(projects, domainCalls));
@@ -154,19 +131,18 @@ internal sealed class NativeCatalogRuntime : IAsyncDisposable
                     inputs = new
                     {
                         sourceSelectionSha256 = Digest(File.ReadAllBytes(Path.Combine(root, "tools", "live-topology", "native-runtime-current.json"))),
-                        preparations = NativeCatalogPreparationEvidence.Capture(Path.Combine(tenantOwner.Directory, "preparation.json"),
-                            Path.Combine(directory, "reader", "preparation.json"),
-                            projectsOwner is null ? null : Path.Combine(projectsOwner.Directory, "preparation.json")),
+                        nativeCatalogBundleSha256 = bundle?.ManifestSha256,
+                        preparations,
                         partyArtifacts,
                     } }), deadline.Token).ConfigureAwait(false);
-            return new(tenantOwner, projectsOwner, catalog, directory, owner, custodyDirectory);
+            return new(bundle is null ? preparation!.Tenants : bundle, preparation?.Projects, catalog, directory, owner, custodyDirectory);
         }
         catch (Exception failure)
         {
             await NativeCatalogCleanup.RunAsync(failure,
                 () => catalog?.DisposeAsync() ?? ValueTask.CompletedTask,
-                () => tenantOwner?.DisposeAsync() ?? ValueTask.CompletedTask,
-                () => projectsOwner?.DisposeAsync() ?? ValueTask.CompletedTask,
+                () => bundle?.DisposeAsync() ?? ValueTask.CompletedTask,
+                () => preparation?.DisposeAsync() ?? ValueTask.CompletedTask,
                 () =>
                 {
                     if (!failure.Data.Contains("CatalogOwnedProcessStillRunning")) NativeCatalogTool.DeleteOwnedDirectory(directory, owner);

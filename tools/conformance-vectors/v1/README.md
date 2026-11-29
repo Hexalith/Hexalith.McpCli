@@ -63,13 +63,13 @@ python3 -m unittest discover -s tools/conformance-vectors/v1 -p 'test_*.py'
 ## Module author approval
 
 1. Store the vector set in the owning Module repository and name the owning Contracts package ID, and the version you authored against, in every vector. Use postcondition Queries to assert a Command's observable effect without submitting that live Command twice.
-2. Cover every Operation Shape your Catalog uses, and give each Operation kind you declare at least one live vector with a companion plan in `tools/live-topology/plans/<operation>.json`. Test each Operation's handler semantics, routing strings and wire types in your Module repository. Decorate only Operations you consent to expose to agents and operators without human confirmation; never decorate UI-only or confirmation-required operations.
+2. Cover every Operation Shape your Catalog uses, and give each Operation kind you declare at least one live vector with a companion plan in `tools/live-topology/plans-current/<operation>.json`. Test each Operation's handler semantics, routing strings and wire types in your Module repository. Decorate only Operations you consent to expose to agents and operators without human confirmation; never decorate UI-only or confirmation-required operations.
 3. For a new enrollment, the live Command vector must:
    - create an aggregate in a prerequisite;
    - submit a second Command to it with a caller-supplied idempotency key;
    - read the effect back with a postcondition Query.
 
-   The CI gate checks only that each declared kind has a plan-backed live vector; this scenario is an authoring and approval rule. The Parties and Tenants vectors and plans approved before 2026-11-10 keep running unchanged until their next vector amendment.
+   The CI gate checks that each declared kind has a plan-backed live vector. The second-Command scenario is an authoring and approval rule. The current `parties.update-party` and `tenants.update-tenant` vectors use canonical caller-supplied ULIDs and assert the exact key in the Gateway request and both heads' results.
 4. Obtain that immutable artifact and run the shared validator against it. No Head, Catalog assembly loading, Gateway, or AppHost is required for author approval:
 
    ```sh
@@ -92,6 +92,10 @@ python3 -m unittest discover -s tools/conformance-vectors/v1 -p 'test_*.py'
 
 5. Resolve every finding and rerun until exit 0. Invalid or incompatible vectors exit 1, with source, location, and reason diagnostics; reports print as `reported: …` stderr lines without changing the exit code. CLI usage errors exit 2. Package identity comes from the artifact's root `.nuspec`, never a project file.
 6. Record maintainer approval with `formatVersion: 1`, the vector repository revision, validator revision, owning package ID and the version the vectors were authored against, the validated artifact location and NuGet-compatible `sha512-` base64 hash, exact validation command, successful output/exit code, and approving maintainer. That hash is author evidence only: McpCli's `approval.json` binds the inventory and vector hashes and must not bind an artifact hash. Re-approval is needed only when vector bytes or the inventory change. The temporary sample artifact is illustrative evidence only.
+
+The current Parties and Tenants receipts retain their initial owner approval
+references and link to the approved Story 5.27 scope for the two keyed vector
+amendments.
 
 Approval establishes format, script consistency, and artifact identity compatibility. It does not establish that an Operation exists in the owning Catalog, that its kind or Payload matches the decorated Contracts schema, or that a handler produces the scripted semantic result. Those checks belong to the downstream gates below.
 
@@ -117,6 +121,8 @@ the fallback and must pass the same assets, metadata and archive hash checks.
 After preflight, replay runs up to three independent vectors at a time. Each vector owns its Gateway scripts and evidence files. Generated Command message IDs must be unique across the full replay, and success lines follow input order.
 
 **Story 4.13** owns the separate live EventStore/Aspire semantic lane. It rechecks the approved vectors against the restored owning package using the shared validator, runs each approved live vector (one with a companion plan) once, and verifies actual Query contents and persistent Command effects. Each module needs at least one plan-backed live vector per declared Operation kind; a vector without a plan runs in loopback only, and a plan without an approved vector fails the live preflight. The synthetic sample's scripted Query response illustrates assertions; it does not prove a real handler's persistent effect. Live Commands are not submitted twice solely for cross-head byte equality.
+
+The active cohort replays all 25 approved vectors through both heads. Eight of those vectors have [current live companion plans](../../live-topology/README.md#complete-semantic-lane).
 
 ## Exact artifact and enrolled-module gates
 

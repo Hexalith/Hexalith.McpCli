@@ -118,7 +118,8 @@
     },
     "envelope": {
       "tenant": "tenant-a",
-      "correlationId": "01J9MZHXT3RKM0VWXRXGSJDATK"
+      "correlationId": "01J9MZHXT3RKM0VWXRXGSJDATK",
+      "idempotencyKey": "01J9MZHXT3RKM0VWXRXGSJDATM"
     },
     "expectedGateway": {
       "method": "POST",
@@ -146,7 +147,8 @@
             "external-story49"
           ]
         },
-        "correlationId": "01J9MZHXT3RKM0VWXRXGSJDATK"
+        "correlationId": "01J9MZHXT3RKM0VWXRXGSJDATK",
+        "idempotencyKey": "01J9MZHXT3RKM0VWXRXGSJDATM"
       },
       "maskGenerated": [
         "/messageId"
@@ -165,6 +167,11 @@
         "path": "/status",
         "operator": "equals",
         "value": "accepted"
+      },
+      {
+        "path": "/idempotencyKey",
+        "operator": "equals",
+        "value": "01J9MZHXT3RKM0VWXRXGSJDATM"
       }
     ]
   },

@@ -19,9 +19,10 @@
     "remove-tenant-configuration.vector.json": "5651ef2b9726db850c741a95383732759d1d43934f820a4117d34434b32daf15",
     "remove-user-from-tenant.vector.json": "7bd3c0f1f161ed0703a3a737bea9bf8bdd49cd032bc52b75d65147f9231c343a",
     "set-tenant-configuration.vector.json": "8b8253721b2129a84e4a9b17c98862289488b857366077cd0897dff461e6b9a4",
-    "update-tenant.vector.json": "d8c8ab541d5447aac8f316b351e168e629a075987e75822c1d407c155e2288d9"
+    "update-tenant.vector.json": "73ce26c2c8f21a4d172578900c792a6d41ab03bf0ac48442897d4ce95c8d619f"
   },
   "approvalReference": "evidence/release-maintenance-20261112/current-cohort/authorization.json",
+  "vectorAmendmentReference": "_bmad-output/implementation-artifacts/spec-5-27-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution.md",
   "publication": "https://github.com/Hexalith/Hexalith.Tenants/releases/tag/v7.0.7",
   "sourceCommit": "d88aef6b52d7e8a2e2d81132b1d76b7e1d1f0f35",
   "historicalCandidate": {

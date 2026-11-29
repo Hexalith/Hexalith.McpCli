@@ -20,6 +20,7 @@ string? signingKey = builder.Configuration["Authentication:JwtBearer:SigningKey"
 int gatewayPort;
 bool preflightOnly;
 bool inspectComposition;
+bool prepareNativeCatalog;
 bool usePackagedGateway;
 string gatewayProject;
 string sourceRoot;
@@ -31,8 +32,9 @@ try
     gatewayPort = builder.Configuration.GetValue("Dapr:GatewayHttpPort", TopologyConfiguration.GatewaySidecarHttpPort);
     preflightOnly = builder.Configuration.GetValue<bool>("Topology:PreflightOnly");
     inspectComposition = builder.Configuration.GetValue<bool>("Topology:InspectComposition");
+    prepareNativeCatalog = builder.Configuration.GetValue<bool>("Topology:PrepareNativeCatalog");
     usePackagedGateway = builder.Configuration.GetValue<bool>("Topology:UsePackagedGateway") && !builder.ExecutionContext.IsPublishMode;
-    if (!preflightOnly && !inspectComposition && Environment.GetEnvironmentVariable("MCPCLI_ISOLATED_TOPOLOGY") != "1")
+    if (!preflightOnly && !inspectComposition && !prepareNativeCatalog && Environment.GetEnvironmentVariable("MCPCLI_ISOLATED_TOPOLOGY") != "1")
         throw new InvalidOperationException("Live topology tests require tools/live-topology/run-isolated.py; refusing to use host Dapr or Redis.");
     foreach (IConfigurationSection route in builder.Configuration.GetSection("Gateway:Routes").GetChildren())
     {
@@ -55,10 +57,12 @@ try
     TopologyConfiguration.ValidateWorkspace(sourceRoot);
     gatewayProject = TopologyConfiguration.ResolveGatewayProject(sourceRoot,
         usePackagedGateway, builder.ExecutionContext.IsPublishMode);
-    TopologyConfiguration.ValidateSigningKey(signingKey);
+    if (prepareNativeCatalog && (preflightOnly || inspectComposition || !usePackagedGateway || !NativeSourceFixtures.Enabled))
+        throw new InvalidOperationException("Native catalog preparation requires the current packaged fixture in Development run mode.");
+    if (!prepareNativeCatalog) TopologyConfiguration.ValidateSigningKey(signingKey);
     TopologyConfiguration.ValidateBootstrap(builder.Configuration.GetValue<bool>("Tenants:BootstrapGlobalAdminEnabled"),
         builder.Configuration["Tenants:BootstrapGlobalAdminUserId"]);
-    TopologyConfiguration.EnsureNoConflictingTopology(gatewayPort);
+    if (!prepareNativeCatalog) TopologyConfiguration.EnsureNoConflictingTopology(gatewayPort);
 }
 catch (Exception exception) when (exception is InvalidOperationException or TimeoutException
     or System.ComponentModel.Win32Exception or System.Text.Json.JsonException)
@@ -74,6 +78,16 @@ string components = Path.Combine(builder.AppHostDirectory, "DaprComponents");
 string access = Path.Combine(components, usePackagedGateway ? "accesscontrol.published.yaml" : "accesscontrol.yaml");
 string? placement = builder.Configuration["Dapr:PlacementHostAddress"];
 string? scheduler = builder.Configuration["Dapr:SchedulerHostAddress"];
+if (prepareNativeCatalog)
+{
+    var preparationTenants = builder.AddProject<PreparedTenantsProject>("tenants");
+    var preparationProjects = builder.AddProject<PreparedProjectsProject>("projects");
+    await NativeCatalogBundle.PrepareAsync(builder, preparationTenants, preparationProjects,
+        builder.Configuration["Topology:NativeCatalogBundlePath"]
+            ?? throw new InvalidOperationException("Topology:NativeCatalogBundlePath is required.")).ConfigureAwait(false);
+    return 0;
+}
+
 IResourceBuilder<ParameterResource> key = builder.AddParameter("live-test-signing-key", () => signingKey!, secret: true);
 
 // Load the test-owned settings instead of the source host's sample Development registrations.

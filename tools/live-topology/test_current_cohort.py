@@ -1,4 +1,4 @@
-"""Current routing is a bounded compatibility-selector update; historical evidence stays immutable."""
+"""Current vector amendments are bounded and historical evidence stays immutable."""
 from __future__ import annotations
 import copy
 import hashlib
@@ -22,7 +22,7 @@ class CurrentCohortTests(unittest.TestCase):
             (ROOT / 'tools/live-topology/native-runtime.json').read_bytes()).hexdigest())
         self.assertIs(False, authority['runtimeAcceptance'])
 
-    def test_current_vectors_only_change_package_versions_and_exact_deprecated_party_hints(self):
+    def test_current_vectors_only_change_package_versions_party_hints_and_two_command_keys(self):
         legacy = ROOT / 'tools/conformance-vectors/v1/modules'
         current = ROOT / 'tools/conformance-vectors/v1/current/modules'
         legacy_vectors = {p.relative_to(legacy) for p in legacy.rglob('*.vector.json')}
@@ -31,6 +31,11 @@ class CurrentCohortTests(unittest.TestCase):
                                   if p.relative_to(current).parts[0] in legacy_packages}
         self.assertEqual(legacy_vectors, current_legacy_vectors)
         changes = []
+        keyed_commands = {
+            'parties.update-party': '01J9MZHXT3RKM0VWXRXGSJDATM',
+            'tenants.update-tenant': '01JAT0V8M4XQ4K3W5Z6Y7B8C9E',
+        }
+
         def transform(value, package):
             if isinstance(value, dict):
                 if value.get('id') == package and 'version' in value:
@@ -47,7 +52,29 @@ class CurrentCohortTests(unittest.TestCase):
             with self.subTest(vector=path.name):
                 expected = json.loads(path.read_bytes())
                 transform(expected, expected['package']['id'])
-                self.assertEqual(expected, json.loads((current / path.relative_to(legacy)).read_bytes()))
+                vector = current / path.relative_to(legacy)
+                operation = expected['operation']
+                if operation in keyed_commands:
+                    key = keyed_commands[operation]
+                    self.assertRegex(key, r'\A[0-7][0-9A-HJKMNP-TV-Z]{25}\Z')
+                    invocation = expected['invocation']
+                    invocation['envelope']['idempotencyKey'] = key
+                    invocation['expectedGateway']['body']['idempotencyKey'] = key
+                    invocation['assertions'].append({'path': '/idempotencyKey', 'operator': 'equals', 'value': key})
+
+                    approval = json.loads(vector.with_name('approval.json').read_bytes())
+                    amendment = ROOT / approval['vectorAmendmentReference']
+                    self.assertTrue(amendment.is_file())
+                    approved_scope = amendment.read_text().split('<frozen-after-approval', 1)[1].split(
+                        '</frozen-after-approval>', 1)[0]
+                    self.assertIn(operation, approved_scope)
+                    plan = json.loads((ROOT / f'tools/live-topology/plans-current/{operation}.json').read_bytes())
+                    digest = hashlib.sha256(vector.read_bytes()).hexdigest()
+                    self.assertEqual(digest, approval['vectorFilesSha256'][vector.name])
+                    self.assertEqual(digest, plan['vectorSha256'])
+                    self.assertEqual('command', expected['prerequisites'][0]['kind'])
+                    self.assertEqual('query', expected['postconditions'][0]['kind'])
+                self.assertEqual(expected, json.loads(vector.read_bytes()))
         self.assertTrue(changes)
 
     def test_manifest_accepts_retained_sdk42_tenants707_tuple(self):

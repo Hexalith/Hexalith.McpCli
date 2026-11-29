@@ -123,6 +123,9 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
             child = json.loads((run_dir / 'command.stdout.txt').read_text())
             expected = {
+                'TMPDIR': str(run_dir / 'tmp'),
+                'TEMP': str(run_dir / 'tmp'),
+                'TMP': str(run_dir / 'tmp'),
                 'MCPCLI_ISOLATED_TOPOLOGY': '1',
                 'HEXALITH_EVENTSTORE_TEST_REDIS_PORT': '6379',
                 'HEXALITH_EVENTSTORE_TEST_PLACEMENT_PORT': '6050',
@@ -135,6 +138,7 @@ class RuntimeTests(unittest.TestCase):
                 'DAPR_CONTROLPLANE_NAMESPACE': 'default',
             }
             self.assertEqual(expected, {key: child[key] for key in expected})
+            self.assertEqual(0o700, (run_dir / 'tmp').stat().st_mode & 0o777)
             for key in ('DAPR_TRUST_ANCHORS', 'DAPR_CERT_CHAIN', 'DAPR_CERT_KEY'):
                 self.assertTrue(child[key], key)
             self.assertEqual('private-test-credential', child['DAPR_CERT_KEY'])
@@ -306,6 +310,39 @@ os.execv(sys.executable, [sys.executable, os.environ['MCPCLI_TEST_WRAPPER_FIXTUR
             self.assertEqual([], json.loads((run_dir / 'keys-at-shutdown.json').read_text()))
             self.assertFalse((run_dir / 'sentry-certificates/issuer.key').exists())
 
+    def test_child_stop_failure_preserves_sigterm_and_cleans_the_remaining_runtime(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = Path(directory)
+            process = self.wrapper_process(run_dir, 'child-stop-failure')
+            self.assertEqual(143, process.returncode, process.stdout + process.stderr)
+            self.assertEqual([], json.loads((run_dir / 'keys-at-command-stop.json').read_text()))
+            self.assertFalse((run_dir / 'sentry-certificates/issuer.key').exists())
+            receipt = json.loads((run_dir / 'result.json').read_text())
+            self.assertEqual(143, receipt['commandExitCode'])
+            self.assertEqual({'command': 'TimeoutExpired'}, receipt['cleanupErrors'])
+            self.assertEqual({'sentry': 0, 'redis': 0, 'placement': 0, 'scheduler': 0}, receipt['ownedInfrastructureStopped'])
+
+    def test_stop_owned_reaps_a_child_that_exits_before_forced_kill(self):
+        with patch.object(wrapper.subprocess, 'Popen') as popen, \
+                patch.object(wrapper.os, 'killpg', side_effect=[None, ProcessLookupError()]) as kill:
+            child = popen.return_value
+            child.pid = 42
+            child.poll.return_value = None
+            child.wait.side_effect = [subprocess.TimeoutExpired('child', wrapper.STOP_GRACE_SECONDS), 0]
+            with patch.object(wrapper.time, 'monotonic', side_effect=[104, 111]):
+                wrapper.stop_owned(child, 100 + wrapper.STOP_GRACE_SECONDS)
+            self.assertEqual([(42, signal.SIGTERM), (42, signal.SIGKILL)], [call.args for call in kill.call_args_list])
+            self.assertEqual([6, 4], [call.kwargs['timeout'] for call in child.wait.call_args_list])
+
+    def test_wrapper_stops_command_and_daemons_with_one_cleanup_deadline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = Path(directory)
+            process = self.wrapper_process(run_dir, 'shared-cleanup-window')
+            self.assertEqual(0, process.returncode, process.stdout + process.stderr)
+            deadlines = [json.loads(line) for line in (run_dir / 'stop-deadlines.jsonl').read_text().splitlines()]
+            self.assertEqual(5, len(deadlines))
+            self.assertEqual(1, len(set(deadlines)))
+
     def test_wrapper_forces_a_sigterm_ignoring_child_to_exit_at_its_deadline(self):
         with tempfile.TemporaryDirectory() as directory:
             run_dir = Path(directory)
@@ -427,6 +464,9 @@ def wrapper_fixture(run_dir, mode, supplied_command=None):
     fixture_assertions = unittest.TestCase()
     expected_daemon_environment = os.environ.copy()
     expected_daemon_environment.update({
+        'TMPDIR': str(run_dir / 'tmp'),
+        'TEMP': str(run_dir / 'tmp'),
+        'TMP': str(run_dir / 'tmp'),
         'MCPCLI_ISOLATED_TOPOLOGY': '1',
         'GOMAXPROCS': '2',
         'DOTNET_PROCESSOR_COUNT': '2',
@@ -528,10 +568,17 @@ def wrapper_fixture(run_dir, mode, supplied_command=None):
             raise OSError('Controlled unreachable private port')
         return Connection()
 
-    def stop(process):
+    def stop(process, term_deadline):
+        if mode == 'shared-cleanup-window':
+            with (run_dir / 'stop-deadlines.jsonl').open('a') as deadlines:
+                deadlines.write(json.dumps(term_deadline) + '\n')
         if isinstance(process, real_popen):
             try:
-                return real_stop(process)
+                if mode == 'child-stop-failure':
+                    (run_dir / 'keys-at-command-stop.json').write_text(json.dumps(
+                        [file.name for file in (run_dir / 'sentry-certificates').glob('*.key')]))
+                    raise subprocess.TimeoutExpired('test command', 1)
+                return real_stop(process, term_deadline)
             finally:
                 # A broken forced-stop guard must fail without leaving the test child alive.
                 if process.poll() is None:
@@ -547,7 +594,7 @@ def wrapper_fixture(run_dir, mode, supplied_command=None):
             process.returncode = 0
 
     real_stop = wrapper.stop_owned
-    child_variables = ['MCPCLI_ISOLATED_TOPOLOGY', 'HEXALITH_EVENTSTORE_TEST_REDIS_PORT',
+    child_variables = ['TMPDIR', 'TEMP', 'TMP', 'MCPCLI_ISOLATED_TOPOLOGY', 'HEXALITH_EVENTSTORE_TEST_REDIS_PORT',
                        'HEXALITH_EVENTSTORE_TEST_PLACEMENT_PORT', 'HEXALITH_EVENTSTORE_TEST_SCHEDULER_PORT',
                        'Dapr__PlacementHostAddress', 'Dapr__SchedulerHostAddress', 'Dapr__GatewayHttpPort',
                        'NAMESPACE', 'DAPR_CONTROLPLANE_TRUST_DOMAIN', 'DAPR_CONTROLPLANE_NAMESPACE',
@@ -564,6 +611,8 @@ def wrapper_fixture(run_dir, mode, supplied_command=None):
         child = [sys.executable, '-c',
                  "import pathlib,signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
                  "pathlib.Path('child-started').touch(); time.sleep(60)"]
+    if mode == 'child-stop-failure':
+        child = [sys.executable, '-c', 'import os,signal,time; time.sleep(.1); os.kill(os.getppid(),signal.SIGTERM); time.sleep(60)']
     if mode == 'empty-command':
         child = []
     if supplied_command is not None:

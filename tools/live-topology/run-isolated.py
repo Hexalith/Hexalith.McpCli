@@ -2,7 +2,6 @@
 """Run topology tests with private PIDs, networking and Dapr state."""
 from __future__ import annotations
 
-import datetime
 import hashlib
 import json
 import os
@@ -11,8 +10,8 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
-import uuid
 
 
 RUNTIME_DIR = Path(os.environ.get('MCPCLI_ISOLATED_RUNTIME_DIR', Path(__file__).resolve().parent)).resolve()
@@ -25,18 +24,21 @@ def namespaces() -> dict[str, str]:
     return {name: os.readlink('/proc/self/ns/' + name) for name in ('user', 'pid', 'net', 'mnt')}
 
 
-def stop_owned(process: subprocess.Popen) -> None:
+def stop_owned(process: subprocess.Popen, term_deadline: float) -> None:
     if process.poll() is None:
         try:
             os.killpg(process.pid, signal.SIGTERM)
         except ProcessLookupError:
-            process.wait(timeout=5)
+            process.wait(timeout=max(0, term_deadline + 5 - time.monotonic()))
             return
         try:
-            process.wait(timeout=STOP_GRACE_SECONDS)
+            process.wait(timeout=max(0, term_deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait(timeout=5)
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait(timeout=max(0, term_deadline + 5 - time.monotonic()))
 
 
 def backup_empty_redis(run_dir: Path) -> dict:
@@ -72,7 +74,17 @@ def inside(run_dir: Path, command: list[str]) -> int:
         raise RuntimeError('The supervisor must own this private PID namespace.')
     if any(current[key] == outside['namespaces'][key] for key in current):
         raise RuntimeError('The supervisor requires private user, PID, network and mount namespaces.')
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    terminating = False
+    cleaning = False
+
+    def terminate(*_):
+        nonlocal terminating
+        if not terminating:
+            terminating = True
+            if not cleaning:
+                raise SystemExit(143)
+
+    signal.signal(signal.SIGTERM, terminate)
     # The private veth pair supplies multicast-capable networking for the topology.
     for arguments in (
         ['ip', 'link', 'set', 'lo', 'up'],
@@ -83,8 +95,13 @@ def inside(run_dir: Path, command: list[str]) -> int:
     ):
         subprocess.run(arguments, check=True, capture_output=True)
 
+    temporary = run_dir / 'tmp'
+    temporary.mkdir(mode=0o700)
     environment = os.environ.copy()
     environment.update({
+        'TMPDIR': str(temporary),
+        'TEMP': str(temporary),
+        'TMP': str(temporary),
         # Set only after proving all four namespaces differ from the caller.
         'MCPCLI_ISOLATED_TOPOLOGY': '1',
         'GOMAXPROCS': '2',
@@ -128,6 +145,7 @@ def inside(run_dir: Path, command: list[str]) -> int:
                       '--trust-anchors-file', str(certificate_dir / 'ca.crt')],
     }
     processes: dict[str, subprocess.Popen] = {}
+    child = None
     logs = []
     result = {'namespaces': current, 'supervisorPid': os.getpid(), 'services': {}, 'command': command,
               'environmentOverrides': {key: environment[key] for key in environment if key in (
@@ -135,7 +153,7 @@ def inside(run_dir: Path, command: list[str]) -> int:
                   'HEXALITH_EVENTSTORE_TEST_PLACEMENT_PORT',
                   'HEXALITH_EVENTSTORE_TEST_SCHEDULER_PORT', 'Dapr__PlacementHostAddress',
                   'Dapr__SchedulerHostAddress', 'Dapr__GatewayHttpPort', 'NAMESPACE',
-                  'DAPR_CONTROLPLANE_TRUST_DOMAIN', 'DAPR_CONTROLPLANE_NAMESPACE')}}
+                  'DAPR_CONTROLPLANE_TRUST_DOMAIN', 'DAPR_CONTROLPLANE_NAMESPACE', 'TMPDIR', 'TEMP', 'TMP')}}
     try:
         for name, arguments in commands.items():
             log = (run_dir / (name + '.log')).open('wb')
@@ -204,7 +222,6 @@ def inside(run_dir: Path, command: list[str]) -> int:
             try:
                 result['commandExitCode'] = child.wait(timeout=COMMAND_TIMEOUT_SECONDS)
             except subprocess.TimeoutExpired:
-                stop_owned(child)
                 result['commandExitCode'] = 124
             result['commandElapsedSeconds'] = round(time.monotonic() - started, 3)
         if result['commandExitCode'] == 0:
@@ -212,21 +229,44 @@ def inside(run_dir: Path, command: list[str]) -> int:
                 if process.poll() is not None:
                     raise RuntimeError(f'{name} exited while the command ran: {process.returncode}')
         print(f"Command completed: exit {result['commandExitCode']}; logs: {run_dir}", flush=True)
-        return result['commandExitCode']
     except Exception as exception:
         result['error'] = {'type': type(exception).__name__, 'message': str(exception)}
         result['commandExitCode'] = 1
         print(f'Private environment failed: {type(exception).__name__}: {exception}', flush=True)
-        return 1
+    except SystemExit as interrupted:
+        result['commandExitCode'] = interrupted.code
+        raise
     finally:
+        cleaning = True
+        cleanup_errors = {}
+
+        def cleanup(name, action, *args, **kwargs):
+            try:
+                action(*args, **kwargs)
+            except SystemExit as interrupted:
+                result['commandExitCode'] = interrupted.code
+                cleanup_errors[name] = type(interrupted).__name__
+            except Exception as error:
+                cleanup_errors[name] = type(error).__name__
+
         for private_key in certificate_dir.glob('*.key'):
-            private_key.unlink()
-        for process in reversed(list(processes.values())):
-            stop_owned(process)
+            cleanup(private_key.name, private_key.unlink, missing_ok=True)
+        term_deadline = time.monotonic() + STOP_GRACE_SECONDS
+        if child is not None:
+            cleanup('command', stop_owned, child, term_deadline)
+        for name, process in reversed(list(processes.items())):
+            cleanup(name, stop_owned, process, term_deadline)
         for log in logs:
-            log.close()
+            cleanup(Path(log.name).name, log.close)
+        if cleanup_errors:
+            result['cleanupErrors'] = cleanup_errors
+            if result['commandExitCode'] == 0:
+                result['commandExitCode'] = 1
+        if terminating:
+            result['commandExitCode'] = 143
         result['ownedInfrastructureStopped'] = {name: process.poll() for name, process in processes.items()}
         (run_dir / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
+    return result['commandExitCode']
 
 
 if __name__ == '__main__':
@@ -239,9 +279,9 @@ if __name__ == '__main__':
         command = command[1:]
     if not command:
         sys.exit('A command to execute is required.')
-    run_id = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:8]
-    run_dir = RUNTIME_DIR / 'runs' / run_id
-    run_dir.mkdir(parents=True)
+    runs = RUNTIME_DIR / 'runs'
+    runs.mkdir(parents=True, exist_ok=True)
+    run_dir = Path(tempfile.mkdtemp(prefix='case-', dir=runs))
     (run_dir / 'outside.json').write_text(json.dumps({'namespaces': namespaces(), 'cwd': os.getcwd()}, indent=2) + '\n')
     print('Isolated run:', run_dir, flush=True)
     completed = subprocess.run(['unshare', '--user', '--map-root-user', '--net', '--pid', '--mount',

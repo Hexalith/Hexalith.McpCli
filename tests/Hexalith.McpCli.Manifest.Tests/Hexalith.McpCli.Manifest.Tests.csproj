@@ -6,9 +6,12 @@
     <PackageReference Include="Aspire.Hosting.Testing" />
     <PackageReference Include="Hexalith.EventStore.Testing.Integration" />
     <Compile Include="../Hexalith.McpCli.AppHost/NativeCatalogAudit.cs" Link="NativeCatalogAudit.cs" />
+    <Compile Include="../Hexalith.McpCli.AppHost/NativeCatalogBundle.cs" Link="NativeCatalogBundle.cs" />
+    <Compile Include="../Hexalith.McpCli.AppHost/NativeCatalogBundleLoadContext.cs" Link="NativeCatalogBundleLoadContext.cs" />
     <Compile Include="../Hexalith.McpCli.AppHost/NativeCatalogTool.cs" Link="NativeCatalogTool.cs" />
     <Compile Include="../Hexalith.McpCli.AppHost/NativeCatalogCleanup.cs" Link="NativeCatalogCleanup.cs" />
     <Compile Include="../Hexalith.McpCli.AppHost/NativeCatalogDiagnostics.cs" Link="NativeCatalogDiagnostics.cs" />
+    <Compile Include="../Hexalith.McpCli.AppHost/NativeCatalogPreparation.cs" Link="NativeCatalogPreparation.cs" />
     <Compile Include="../Hexalith.McpCli.AppHost/NativeCatalogPreparationEvidence.cs" Link="NativeCatalogPreparationEvidence.cs" />
     <Compile Include="../Hexalith.McpCli.AppHost/NativeCatalogRuntime.cs" Link="NativeCatalogRuntime.cs" />
     <Compile Include="../Hexalith.McpCli.AppHost/NativeSourceFixtures.cs" Link="NativeSourceFixtures.cs" />

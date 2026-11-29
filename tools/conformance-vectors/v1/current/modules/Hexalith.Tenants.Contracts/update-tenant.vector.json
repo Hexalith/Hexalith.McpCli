@@ -80,7 +80,8 @@
       "Description": null
     },
     "envelope": {
-      "tenant": "platform:tenants"
+      "tenant": "platform:tenants",
+      "idempotencyKey": "01JAT0V8M4XQ4K3W5Z6Y7B8C9E"
     },
     "expectedGateway": {
       "method": "POST",
@@ -96,7 +97,8 @@
           "Name": "Vector Update Renamed",
           "Description": null
         },
-        "correlationId": "<generated>"
+        "correlationId": "<generated>",
+        "idempotencyKey": "01JAT0V8M4XQ4K3W5Z6Y7B8C9E"
       },
       "maskGenerated": [
         "/messageId",
@@ -131,6 +133,11 @@
         "path": "/aggregateId",
         "operator": "equals",
         "value": "vector-update"
+      },
+      {
+        "path": "/idempotencyKey",
+        "operator": "equals",
+        "value": "01JAT0V8M4XQ4K3W5Z6Y7B8C9E"
       }
     ]
   },

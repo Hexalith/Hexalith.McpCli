@@ -81,6 +81,23 @@ with the inherited native profile and fresh package cache. It preflights the ent
 production-enrolled set, runs the shared-head boundary in a fresh isolated process,
 then launches one new isolated process per approved live vector and the independent smoke.
 A failed early boundary stops before the vector sweep. Each case runs once.
+The current live plans cover `tenants.update-tenant`, `tenants.get-tenant-audit`,
+`tenants.list-tenants`, `tenants.get-tenant`, `parties.update-party`,
+`parties.get-party`, `parties.list-parties` and `projects.list`. The Tenants
+audit and list plans exercise the FR-20 filters and paging. The Tenants and
+Parties update plans create an aggregate, submit an update with a caller-supplied
+canonical ULID idempotency key and read back the persisted change. The
+[loopback gate](../conformance-vectors/v1/README.md) replays all 25 approved vectors.
+
+On Linux with at least four available CPUs, `run-vectors.py` defaults to two
+workers. Other hosts default to one. Use `--max-workers 1` for a serial
+diagnostic run or set another positive limit. Each wrapper puts `TMPDIR`,
+`TEMP` and `TMP` in its own runtime directory so fixture locks are private
+to that run. Use a short path for `RUNNER_TEMP` when overriding it so that
+Aspire can create its Unix logging socket in the case's temporary directory.
+The boundary and smoke keep separate runtimes and execute before
+and after the vector sweep respectively.
+
 Use the bounded preparation/execution hooks
 below; direct default/native launches do not establish the canonical profile.
 If Aspire reports the private Gateway proxy as `localhost`, the vector runner
@@ -163,6 +180,9 @@ default `--max-failures 2` aborts the remaining sweep after two normal vector
 failures (or immediately on exit `124` or wrapper/fixture initialization
 failure), marking remaining entries `skipped-fail-fast` with
 `fullLiveAccepted: false` and exit `1` (`--max-failures 0` disables fail-fast).
+The lane stops scheduling on fail-fast or SIGTERM and terminates its active
+process groups. Receipt updates are serialized and atomic. SIGTERM seals a
+non-accepting receipt and makes the vector supervisor exit `143`.
 `live-result.json` retains the Operation, phase,
 assertion path, query attempts, sanitized documents and immutable input bindings;
 credentials are excluded. Failed vectors also print their sanitized phase and
@@ -276,8 +296,20 @@ Preparation requires low-level auditing without advisory exclusions or NU19xx wa
 `native-reader-audit.json` binds both NuGet content hashes and actual archive SHA512 values, plus exact project, Program.cs and every other CatalogBuilder compile source present in the frozen Platform revision (including OwnerPackageLock.cs and any PublishedCatalogArtifactCohort.cs) input hashes, before the vector lane and each independent case. The private reader also binds the actual direct root-declared Builds catalog, forces that path without sibling fallback, disables reader-only automatic Directory.Build/Packages imports and the inherited source-host post-import hook, and preserves that hook for source owners. Expected project/bindings/source/SDK-policy digests come from sealed in-memory bytes before writing. It copies the audited source files present in the frozen Platform revision, refuses extra source files regardless of extension case, and rechecks seals before compilation, immediately after build before generation, and after generation. Safe preparation evidence retains separate original and copied source digests. Each private reader restores first,
 checks every package archive and extracted asset against that proof, then builds with
 `--no-restore`. Only the isolated advisory-feed refresh is disabled; native evidence
-retains the exact audited graph. No server dependency edge or loader exception is added. The source
-catalog retains the pinned root-declared Builds revision and every validated root
+retains the exact audited graph.
+
+The preparation hook exports Tenants and Projects owner metadata and runs the
+Platform reader for Parties once. It seals the resulting bundle's location and
+manifest SHA-256 as `nativeCatalogBundle` in `preparation.json`. The live hooks
+pass both `MCPCLI_NATIVE_CATALOG_BUNDLE_PATH` and
+`MCPCLI_NATIVE_CATALOG_BUNDLE_SHA256` to each AppHost. Each AppHost verifies
+the manifest and complete file inventory, checks SDK byte equality, and loads
+the prepared metadata. A partial environment binding, changed bundle file,
+symlink or unexpected file fails startup. When both variables are absent, a
+direct local run prepares the metadata in-process. Every live run still
+creates its own route catalog, custody keys and genesis Redis backup.
+
+The source catalog retains the pinned root-declared Builds revision and every validated root
 package selection, including the Google.Protobuf and gRPC transitive pins. The
 post-import hook adds missing selections and updates existing ones so later owner
 rebuilds use the same graph as the isolated reader. The selected owners use their native .NET 11 framework and

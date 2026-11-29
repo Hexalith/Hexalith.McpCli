@@ -12,9 +12,15 @@ from contextlib import redirect_stderr, redirect_stdout
 from live_plans import VectorError, BINDING_KEYS, selection_binding
 
 lane = importlib.import_module('run-vectors')
+DEFAULT_WORKERS = lane.default_workers
 
 
 class LaneTests(unittest.TestCase):
+    def setUp(self):
+        workers = patch.object(lane, 'default_workers', return_value=1)
+        workers.start()
+        self.addCleanup(workers.stop)
+
     def test_short_credentials_preserve_a_prior_receipt_and_refuse_a_new_generation(self):
         with tempfile.TemporaryDirectory() as directory, \
                 patch.dict('os.environ', {'X_TOKEN_TTL': '12'}), \
@@ -32,7 +38,7 @@ class LaneTests(unittest.TestCase):
         operation = 'fixture.operation'
         selected = {'operation': operation, **{key: key for key in BINDING_KEYS}}
 
-        def child(_command, _environment, output, _timeout):
+        def child(_command, _environment, output, _timeout, *, cancel):
             (output / 'tests.xml').write_text(self.xml())
             (output / 'live-result.json').write_text(json.dumps({
                 'operation': operation, 'result': 'passed', 'binding': selection_binding(selected)}))
@@ -228,6 +234,23 @@ lane.main(['--output',sys.argv[2],'--preflight-only'])
                 self.assertEqual('failed', report['result'])
                 self.assertIn('--child-timeout must be between 1 and 960 seconds.', report['error'])
 
+    def test_worker_default_respects_linux_cpu_count_and_affinity(self):
+        for platform, cpus, affinity, expected in [('linux', 4, 4, 2), ('linux', 8, 3, 1), ('darwin', 8, 8, 1)]:
+            with self.subTest(platform=platform, cpus=cpus, affinity=affinity), \
+                    patch.object(lane.sys, 'platform', platform), \
+                    patch.object(lane.os, 'process_cpu_count', return_value=cpus, create=True), \
+                    patch.object(lane.os, 'sched_getaffinity', return_value=range(affinity), create=True):
+                self.assertEqual(expected, DEFAULT_WORKERS())
+
+    def test_nonpositive_worker_limit_refuses_before_preflight(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(lane, 'preflight') as preflight:
+            self.assertEqual(1, lane.main(['--output', directory, '--max-workers', '0', '--preflight-only']))
+            preflight.assert_not_called()
+            report = json.loads((Path(directory) / 'live-lane.json').read_text())
+            self.assertEqual('VectorError: --max-workers must be at least 1.', report['error'])
+            self.assertEqual('failed', report['result'])
+            self.assertFalse(report['fullLiveAccepted'])
+
     def test_preflight_only_prints_summary_and_never_starts_children(self):
         with tempfile.TemporaryDirectory() as directory, \
                 patch.object(lane, 'preflight', return_value=[{'operation': 'fixture.operation'}]), \
@@ -278,7 +301,7 @@ lane.main(['--output',sys.argv[2],'--preflight-only'])
                 vector = Path(directory) / 'vector.json'
                 vector.write_text(json.dumps({'prerequisites': [], 'invocation': {'operation': 'fixture.operation', 'kind': 'command'}, 'postconditions': []}))
                 selection.update(vector=vector, plan={'actions': [{'step': '/invocation'}]})
-                def child(command, environment, output, timeout):
+                def child(command, environment, output, timeout, *, cancel):
                     (output / 'tests.xml').write_text(self.xml())
                     binding = selection_binding(selection)
                     if broken == 'binding': binding['planSha256'] = 'stale-plan'
@@ -354,6 +377,44 @@ lane.main(['--output',sys.argv[2],'--preflight-only'])
             pid = int((output / 'child.stdout.txt').read_text())
             with self.assertRaises(ProcessLookupError): os.kill(pid, 0)
 
+    def test_exited_launcher_still_has_its_surviving_group_stopped(self):
+        import os
+        import sys
+
+        script = """
+import os, pathlib, signal, sys, time
+marker = pathlib.Path(sys.argv[1])
+if os.fork():
+    while not marker.exists():
+        time.sleep(.01)
+    sys.exit(0)
+def stop(*_):
+    marker.with_suffix('.stopped').write_text(str(os.getpid()))
+    sys.exit(0)
+signal.signal(signal.SIGTERM, stop)
+stage = marker.with_suffix('.writing')
+stage.write_text(str(os.getpid()))
+stage.replace(marker)
+time.sleep(60)
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            marker = output / 'ready'
+            with patch.object(lane, 'STOP_GROUP_GRACE_SECONDS', .3):
+                try:
+                    self.assertEqual(0, lane.bounded_child([sys.executable, '-c', script, str(marker)],
+                                                           os.environ.copy(), output, 5))
+                    self.assertEqual(marker.read_text(), marker.with_suffix('.stopped').read_text())
+                    status = Path('/proc') / marker.read_text() / 'stat'
+                    if status.exists():
+                        self.assertEqual('Z', status.read_text().split(') ', 1)[1].split()[0])
+                finally:
+                    if marker.exists() and not marker.with_suffix('.stopped').exists():
+                        try:
+                            os.kill(int(marker.read_text()), 9)
+                        except ProcessLookupError:
+                            pass
+
     def test_outer_termination_stops_the_running_session_child_and_never_accepts(self):
         import os
         import signal
@@ -368,37 +429,194 @@ sys.path.insert(0,sys.argv[1])
 spec=importlib.util.spec_from_file_location('lane',pathlib.Path(sys.argv[1])/'run-vectors.py')
 lane=importlib.util.module_from_spec(spec); spec.loader.exec_module(lane)
 from live_plans import BINDING_KEYS
-selection={'operation':'fixture.operation',**{key:key for key in BINDING_KEYS}}
-lane.preflight=lambda *args, **kwargs:[selection]
-lane.expected_operations=lambda:['fixture.operation']
-sleeper=[sys.executable,'-c','import os,pathlib,sys,time; pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(60)',str(pathlib.Path(sys.argv[2])/'child.pid')]
+operations=['fixture.first', 'fixture.second', 'fixture.unstarted']
+selections=[{'operation':operation,**{key:key for key in BINDING_KEYS}} for operation in operations]
+lane.preflight=lambda *args, **kwargs:selections
+lane.expected_operations=lambda:operations
 bounded_child=lane.bounded_child
-lane.bounded_child=lambda command,environment,output,timeout: bounded_child(sleeper,environment,output,timeout)
-lane.main(['--output',sys.argv[2]])
+def launch(command,environment,output,timeout,*,cancel):
+    pid=pathlib.Path(sys.argv[2]) / (environment['MCPCLI_LIVE_OPERATION'] + '.pid')
+    sleeper=[sys.executable,'-c','import os,pathlib,sys,time; pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(60)',str(pid)]
+    return bounded_child(sleeper,environment,output,timeout,cancel=cancel)
+lane.bounded_child=launch
+lane.main(['--output',sys.argv[2],'--max-workers','2'])
 '''
             process = subprocess.Popen([sys.executable, '-c', script, str(Path(__file__).resolve().parent), directory],
                                        env={**os.environ, 'MCPCLI_ISOLATED_RUNTIME_DIR': '/private/test-runtime'},
                                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-            pid = None
+            pids = []
             try:
                 deadline = time.monotonic() + 10
-                while not (output / 'child.pid').exists() and process.poll() is None and time.monotonic() < deadline:
+                while len(list(output.glob('*.pid'))) < 2 and process.poll() is None and time.monotonic() < deadline:
                     time.sleep(.01)
-                pid = int((output / 'child.pid').read_text())
+                pids = [int(path.read_text()) for path in output.glob('*.pid')]
+                self.assertEqual(2, len(pids))
+                receipt = output / 'live-lane.json'
+                deadline = time.monotonic() + 2
+                while True:
+                    rows = [row['result'] for row in json.loads(receipt.read_text())['vectors']]
+                    if rows == ['running', 'running', 'not-run'] or time.monotonic() >= deadline:
+                        break
+                    time.sleep(.01)
+                self.assertEqual(['running', 'running', 'not-run'], rows)
                 process.send_signal(signal.SIGTERM)
                 process.communicate(timeout=30)
                 self.assertEqual(143, process.returncode)
-                with self.assertRaises(ProcessLookupError): os.kill(pid, 0)
+                for pid in pids:
+                    with self.assertRaises(ProcessLookupError): os.kill(pid, 0)
                 result = json.loads((output / 'live-lane.json').read_text())
+                self.assertEqual('failed', result['result'])
                 self.assertFalse(result['fullLiveAccepted'])
-                self.assertEqual(['fixture.operation'], [item['operation'] for item in result['vectors']])
-                self.assertNotIn('passed', [item['result'] for item in result['vectors']])
+                self.assertTrue(result['failFastTriggered'])
+                self.assertEqual(['fixture.first', 'fixture.second', 'fixture.unstarted'],
+                                 [item['operation'] for item in result['vectors']])
+                self.assertEqual(['failed', 'failed', 'skipped-fail-fast'],
+                                 [item['result'] for item in result['vectors']])
             finally:
                 if process.poll() is None: process.kill()
                 process.communicate(timeout=5)
-                if pid is not None:
+                for pid in pids:
                     try: os.kill(pid, signal.SIGKILL)
                     except ProcessLookupError: pass
+
+    def test_two_workers_stop_active_and_unstarted_cases_on_immediate_failure(self):
+        from threading import Barrier
+
+        with tempfile.TemporaryDirectory() as directory:
+            operations = [f'fixture.operation-{index}' for index in range(5)]
+            selections = [{'operation': operation, **{key: key for key in BINDING_KEYS}} for operation in operations]
+            receipt = Path(directory) / 'live-lane.json'
+            rendezvous = Barrier(2)
+
+            def failing_worker(command, environment, output, timeout, *, cancel):
+                running = json.loads(receipt.read_text())
+                operation = environment['MCPCLI_LIVE_OPERATION']
+                self.assertEqual(command, next(row['command'] for row in running['vectors'] if row['operation'] == operation))
+                rendezvous.wait(timeout=5)
+                if operation == operations[0]:
+                    return 124
+                self.assertTrue(cancel.wait(timeout=5))
+                return 143
+
+            with patch.object(lane, 'preflight', return_value=selections), \
+                    patch.object(lane, 'expected_operations', return_value=operations), \
+                    patch.dict('os.environ', {'MCPCLI_ISOLATED_RUNTIME_DIR': '/private/test-runtime'}), \
+                    patch.object(lane, 'bounded_child', side_effect=failing_worker) as child:
+                self.assertEqual(1, lane.main(['--output', directory, '--max-workers', '2']))
+            self.assertEqual(2, child.call_count)
+            report = json.loads(receipt.read_text())
+            self.assertEqual('failed', report['result'])
+            self.assertFalse(report['fullLiveAccepted'])
+            self.assertEqual('fixture.operation-0: child process timed out (exit 124)', report['failFastReason'])
+            self.assertEqual([124, 143, None, None, None], [row.get('exitCode') for row in report['vectors']])
+            self.assertEqual(['failed', 'failed', *['skipped-fail-fast'] * 3], [row['result'] for row in report['vectors']])
+
+    def test_worker_failure_completed_during_publication_stops_refill(self):
+        from concurrent.futures import Future
+
+        operations = ['fixture.first', 'fixture.second', 'fixture.unstarted']
+        selections = [{'operation': operation, **{key: key for key in BINDING_KEYS}} for operation in operations]
+        first, second = Future(), Future()
+        replace = Path.replace
+
+        def publish(staged, path):
+            rows = json.loads(staged.read_text())['vectors']
+            if rows and rows[0]['result'] == 'passed' and not second.done():
+                second.set_result({'result': 'failed', 'exitCode': 124})
+            return replace(staged, path)
+
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(lane, 'preflight', return_value=selections), \
+                patch.object(lane, 'expected_operations', return_value=operations), \
+                patch.dict('os.environ', {'MCPCLI_ISOLATED_RUNTIME_DIR': '/private/test-runtime'}), \
+                patch.object(lane, 'ThreadPoolExecutor') as executor, \
+                patch.object(lane, 'wait', side_effect=lambda *args, **kwargs:
+                             (first.set_result({'result': 'passed'}) or {first}, {second})), \
+                patch.object(Path, 'replace', autospec=True, side_effect=publish):
+            executor.return_value.submit.side_effect = [first, second]
+            self.assertEqual(1, lane.main(['--output', directory, '--max-workers', '2']))
+            self.assertEqual(2, executor.return_value.submit.call_count)
+            receipt = json.loads((Path(directory) / 'live-lane.json').read_text())
+            self.assertEqual(['passed', 'failed', 'skipped-fail-fast'], [row['result'] for row in receipt['vectors']])
+            self.assertEqual('fixture.second: child process timed out (exit 124)', receipt['failFastReason'])
+
+    def test_scheduler_failure_seals_counts_from_its_outcomes(self):
+        operations = ['fixture.first', 'fixture.second', 'fixture.third']
+        selections = [{'operation': operation, **{key: key for key in BINDING_KEYS}} for operation in operations]
+        for phase in ('construct', 'submit'):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as directory, \
+                    patch.object(lane, 'preflight', return_value=selections), \
+                    patch.object(lane, 'expected_operations', return_value=operations), \
+                    patch.dict('os.environ', {'MCPCLI_ISOLATED_RUNTIME_DIR': '/private/test-runtime'}), \
+                    patch.object(lane, 'ThreadPoolExecutor') as executor:
+                failing = executor if phase == 'construct' else executor.return_value.submit
+                failing.side_effect = RuntimeError(phase + ' failed')
+                self.assertEqual(1, lane.main(['--output', directory]))
+                receipt = json.loads((Path(directory) / 'live-lane.json').read_text())
+                self.assertFalse(receipt['fullLiveAccepted'])
+                self.assertEqual(f'RuntimeError: {phase} failed', receipt['error'])
+                self.assertEqual((0, 0, 3), (receipt['passed'], receipt['failed'], receipt['skipped']))
+                self.assertEqual(['skipped-fail-fast'] * 3, [row['result'] for row in receipt['vectors']])
+
+    def test_term_during_initial_invalidation_seals_refusal_before_preflight(self):
+        import signal
+
+        previous_handler = signal.signal(signal.SIGTERM, lambda *_: None)
+        self.addCleanup(signal.signal, signal.SIGTERM, previous_handler)
+        replace = Path.replace
+        initial = True
+
+        def publish(staged, receipt):
+            nonlocal initial
+            if initial:
+                initial = False
+                signal.raise_signal(signal.SIGTERM)
+            return replace(staged, receipt)
+
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(lane, 'preflight') as preflight, \
+                patch.object(Path, 'replace', autospec=True, side_effect=publish):
+            receipt = Path(directory) / 'live-lane.json'
+            receipt.write_text('{"result":"passed","fullLiveAccepted":true}')
+            with self.assertRaises(SystemExit) as error:
+                lane.main(['--output', directory, '--preflight-only'])
+            self.assertEqual(143, error.exception.code)
+            preflight.assert_not_called()
+            self.assertFalse(json.loads(receipt.read_text())['fullLiveAccepted'])
+
+    def test_sigterm_during_final_receipt_publication_seals_refusal(self):
+        import signal
+
+        leaked_signals = []
+        previous_handler = signal.signal(signal.SIGTERM, lambda *_: leaked_signals.append(signal.SIGTERM))
+        self.addCleanup(signal.signal, signal.SIGTERM, previous_handler)
+        operations = ['fixture.first', 'fixture.second']
+        selections = [{'operation': operation, **{key: key for key in BINDING_KEYS}} for operation in operations]
+        replace = Path.replace
+
+        def interrupt_publication(staged, receipt):
+            accepted = json.loads(staged.read_text())['fullLiveAccepted']
+            published = replace(staged, receipt)
+            signal_before_seal = accepted or json.loads(receipt.read_text()).get('error') == 'SystemExit: 143'
+            if signal_before_seal:
+                signal.raise_signal(signal.SIGTERM)
+            return published
+
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(lane, 'preflight', return_value=selections), \
+                patch.object(lane, 'expected_operations', return_value=operations), \
+                patch.dict('os.environ', {'MCPCLI_ISOLATED_RUNTIME_DIR': '/private/test-runtime'}), \
+                patch.object(lane, 'run_vector', side_effect=lambda _, outcome, *args: dict(outcome, result='passed')), \
+                patch.object(Path, 'replace', autospec=True, side_effect=interrupt_publication):
+            with self.assertRaises(SystemExit) as error:
+                lane.main(['--output', directory, '--max-workers', '2'])
+            self.assertEqual(143, error.exception.code)
+            receipt = json.loads((Path(directory) / 'live-lane.json').read_text())
+            self.assertEqual('failed', receipt['result'])
+            self.assertFalse(receipt['fullLiveAccepted'])
+            self.assertEqual('Live vector runner received SIGTERM.', receipt['failFastReason'])
+            self.assertEqual([], leaked_signals)
+            self.assertEqual(['passed', 'passed'], [row['result'] for row in receipt['vectors']])
 
     def test_child_selector_lists_exactly_its_operation_case_from_built_tests(self):
         import subprocess
@@ -465,7 +683,7 @@ lane.main(['--output',sys.argv[2]])
         with tempfile.TemporaryDirectory() as directory:
             selections = [{'operation': f'fixture.operation-{i}', **{key: key for key in BINDING_KEYS}} for i in range(5)]
 
-            def normal_failure(_command, environment, output, _timeout):
+            def normal_failure(_command, environment, output, _timeout, *, cancel):
                 operation = environment['MCPCLI_LIVE_OPERATION']
                 self.write_wrapper_receipt(output, prerequisites_ready=True, command_exit_code=1)
                 (output / 'tests.xml').write_text(
@@ -490,7 +708,7 @@ lane.main(['--output',sys.argv[2]])
                              [item['result'] for item in report['vectors']])
 
     def test_immediate_fail_fast_aborts_on_timeout_wrapper_or_fixture_init_failure(self):
-        modes = ('exit-124', 'wrapper-missing-receipt', 'wrapper-prerequisites-false', 'wrapper-error',
+        modes = ('exit-124', 'wrapper-missing-receipt', 'wrapper-prerequisites-false', 'wrapper-error', 'wrapper-cleanup-error',
                  'fixture-missing-xml', 'fixture-malformed-xml', 'fixture-unknown-encoding',
                  'fixture-unsupported-encoding', 'fixture-xml-errors')
         encodings = {'fixture-unknown-encoding': 'unknown-encoding', 'fixture-unsupported-encoding': 'cp932'}
@@ -498,7 +716,7 @@ lane.main(['--output',sys.argv[2]])
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
                 selections = [{'operation': f'fixture.operation-{i}', **{key: key for key in BINDING_KEYS}} for i in range(4)]
 
-                def failing_child(_command, environment, output, _timeout):
+                def failing_child(_command, environment, output, _timeout, *, cancel):
                     operation = environment['MCPCLI_LIVE_OPERATION']
                     if mode == 'exit-124':
                         return 124
@@ -512,7 +730,15 @@ lane.main(['--output',sys.argv[2]])
                         self.write_wrapper_receipt(output, prerequisites_ready=True,
                                                    error={'type': 'RuntimeError', 'message': 'private sentry failed'})
                         return 1
-                    self.write_wrapper_receipt(output, prerequisites_ready=True)
+                    runtime = self.write_wrapper_receipt(output, prerequisites_ready=True)
+                    if mode == 'wrapper-cleanup-error':
+                        receipt = runtime / 'result.json'
+                        owned = json.loads(receipt.read_text())
+                        owned['cleanupErrors'] = {'command': 'TimeoutExpired'}
+                        receipt.write_text(json.dumps(owned))
+                        (output / 'tests.xml').write_text(
+                            self.xml(total='1', passed='0', failed='1', skipped='0', errors='0', result='Fail', operation=operation))
+                        return 1
                     if mode == 'fixture-missing-xml':
                         return 1
                     if mode == 'fixture-malformed-xml':
@@ -550,7 +776,7 @@ lane.main(['--output',sys.argv[2]])
         with tempfile.TemporaryDirectory() as directory:
             selections = [{'operation': f'fixture.operation-{i}', **{key: key for key in BINDING_KEYS}} for i in range(4)]
 
-            def mixed_failures(_command, environment, output, _timeout):
+            def mixed_failures(_command, environment, output, _timeout, *, cancel):
                 op = environment['MCPCLI_LIVE_OPERATION']
                 if op.endswith('-0'):
                     return 124
@@ -591,7 +817,7 @@ lane.main(['--output',sys.argv[2]])
                 operations = lane.expected_operations()[:3]
                 selections = [{'operation': op, **{key: key for key in BINDING_KEYS}} for op in operations]
 
-                def failing_child(command, environment, output, _timeout):
+                def failing_child(command, environment, output, _timeout, *, cancel):
                     op = environment['MCPCLI_LIVE_OPERATION']
                     if mode == 'real-xunit-initialize-async':
                         self.write_wrapper_receipt(output, prerequisites_ready=True, command_exit_code=1)
@@ -648,7 +874,7 @@ lane.main(['--output',sys.argv[2]])
         # 1. --max-failures 1 aborts after first normal failure
         with tempfile.TemporaryDirectory() as directory:
             selections = [{'operation': f'fixture.operation-{i}', **{key: key for key in BINDING_KEYS}} for i in range(3)]
-            def normal_fail(_command, environment, output, _timeout):
+            def normal_fail(_command, environment, output, _timeout, *, cancel):
                 self.write_wrapper_receipt(output, prerequisites_ready=True, command_exit_code=1)
                 (output / 'tests.xml').write_text(
                     self.xml(total='1', passed='0', failed='1', skipped='0', errors='0', result='Fail',
@@ -673,7 +899,7 @@ lane.main(['--output',sys.argv[2]])
                 selections.append({'operation': f'fixture.op-{i}', 'vector': vector, 'plan': {'actions': [{'step': '/invocation'}]},
                                    **{key: f'bound-{key}' for key in BINDING_KEYS}})
             by_op = {item['operation']: item for item in selections}
-            def fail_pass_fail(_command, environment, output, _timeout):
+            def fail_pass_fail(_command, environment, output, _timeout, *, cancel):
                 op = environment['MCPCLI_LIVE_OPERATION']
                 if op == 'fixture.op-1':
                     (output / 'tests.xml').write_text(self.xml(operation=op))

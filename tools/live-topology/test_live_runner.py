@@ -335,12 +335,15 @@ class RunnerTests(unittest.TestCase):
 
 
 class ExecutionTests(unittest.TestCase):
-    def selection(self, operation='parties.deactivate-party'):
+    def selection(self, operation, *, historical=False):
         from live_plans import ROOT, load_plan
-        vector = next(path for path in (ROOT / 'tools/conformance-vectors/v1/current/modules').rglob('*.vector.json')
+        vectors = ROOT / 'tools/conformance-vectors/v1'
+        if not historical:
+            vectors /= 'current'
+        vector = next(path for path in (vectors / 'modules').rglob('*.vector.json')
                       if json.loads(path.read_text())['operation'] == operation)
-        plan = load_plan(ROOT / 'tools/live-topology/plans-current' / (operation + '.json'), vector)
-        return {'operation': operation, 'vector': vector, 'plan': plan}
+        plan_path = ROOT / 'tools/live-topology' / ('plans' if historical else 'plans-current') / (operation + '.json')
+        return {'operation': operation, 'vector': vector, 'plan': load_plan(plan_path, vector), 'plan_path': plan_path}
 
     @staticmethod
     def put(document, pointer, value):
@@ -430,7 +433,7 @@ class ExecutionTests(unittest.TestCase):
         host = ROOT / 'tests/Hexalith.McpCli.ConformanceHost/bin/Release/net11.0/Hexalith.McpCli.ConformanceHost.dll'
         first = '2026-10-20T12:34:56.123456+00:00'
         last = '2026-10-20T12:35:57.654321+00:00'
-        for operation in ['tenants.get-tenant-users', 'tenants.get-tenant-audit']:
+        for operation in ['tenants.list-tenants', 'tenants.get-tenant-audit']:
             with self.subTest(operation=operation), tempfile.TemporaryDirectory() as home:
                 selection = self.selection(operation)
                 _, documents = self.documents(selection)
@@ -497,7 +500,7 @@ class ExecutionTests(unittest.TestCase):
 
     def test_intentional_repeated_noop_is_submitted_and_only_delayed_reads_repeat(self):
         from live_plans import require_phases
-        selection = self.selection()
+        selection = self.selection('parties.deactivate-party', historical=True)
         calls, documents = self.documents(selection)
         delayed = dict(documents[1], document={})
         head, report = self.execute(selection, [documents[0], delayed, *documents[1:]])
@@ -510,9 +513,9 @@ class ExecutionTests(unittest.TestCase):
         require_phases(selection, report['phases'])
 
     def test_parties_offset_probes_reject_a_server_that_repeats_the_first_page(self):
-        for operation in ['parties.list-parties', 'parties.search-parties']:
+        for operation, historical in [('parties.list-parties', False), ('parties.search-parties', True)]:
             with self.subTest(operation=operation):
-                selection = self.selection(operation)
+                selection = self.selection(operation, historical=historical)
                 calls, documents = self.documents(selection)
                 invocation_index = next(i for i, action in enumerate(selection['plan']['actions'])
                                         if action.get('step') == '/invocation')
@@ -527,7 +530,7 @@ class ExecutionTests(unittest.TestCase):
                 self.assertEqual('failed', report['phases'][-1]['result'])
 
     def test_reused_message_identity_fails_repeated_noop_phase(self):
-        selection = self.selection()
+        selection = self.selection('parties.deactivate-party', historical=True)
         calls, documents = self.documents(selection)
         indices = [i for i, call in enumerate(calls) if call['kind'] == 'command']
         documents[indices[-1]]['messageId'] = documents[indices[-2]]['messageId']
@@ -537,7 +540,7 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual('failed', report['phases'][-1]['result'])
 
     def test_failed_mcp_read_retains_the_successful_cli_phase(self):
-        selection = self.selection()
+        selection = self.selection('parties.deactivate-party', historical=True)
         _, documents = self.documents(selection)
         report = {'phases': []}
         with patch.object(Head, 'mcp', return_value=(True, {'error': {'code': 'gateway_error', 'status': 403}})):
@@ -548,7 +551,7 @@ class ExecutionTests(unittest.TestCase):
         self.assertNotIn('error', report['phases'][1])
 
     def test_ordinary_failed_observation_marks_its_phase_failed(self):
-        selection = self.selection()
+        selection = self.selection('parties.deactivate-party', historical=True)
         _, documents = self.documents(selection)
         report = {'phases': []}
         with self.assertRaisesRegex(VectorError, 'CLI exit 2'):
@@ -600,12 +603,12 @@ class Head:
 run_live.HeadProcess=Head
 sys.exit(run_live.main(['--operation','parties.deactivate-party','--output',sys.argv[4]]))
 '''
-            selection = self.selection()
+            selection = self.selection('parties.deactivate-party', historical=True)
             environment = os.environ.copy()
             environment.update(MCPCLI_ISOLATED_TOPOLOGY='1', MCPCLI_LIVE_URL='http://127.0.0.1:1234/',
                                MCPCLI_LIVE_TOKEN='private-kill-token', MCPCLI_LIVE_BINDING=json.dumps(binding))
             process = subprocess.Popen([sys.executable, '-c', script, str(ROOT / 'tools/live-topology'),
-                                        str(selection['vector']), str(ROOT / 'tools/live-topology/plans-current/parties.deactivate-party.json'), directory],
+                                        str(selection['vector']), str(selection['plan_path']), directory],
                                        env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             try:
                 deadline = time.monotonic() + 10
