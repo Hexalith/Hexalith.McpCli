@@ -1,0 +1,178 @@
+{
+  "schema": "mcpcli-census-amendment-approval/v2",
+  "decision": "approved",
+  "owner": "Requesting maintainer via explicit delegated CI repair",
+  "approvedOn": "2026-11-29",
+  "approvalLabel": "Current explicit maintainer Story 15 approval; automated source classification with human validation waived",
+  "reason": "Renew six existing exact-file exclusions at the committed McpCli Builds v6.11.0 gitlink 388e2f73887dbac852fac21cd7f917ef38726eab after automated comparison with their 1.0.15 bodies. Five helper bodies are byte-identical; the captured package-version audit remains schemaVersion 2 with 336 package rows (same top-level key set) and a refreshed catalog digest. All prior evidence and scanner rules are preserved. Automated exact-source classification under the requesting maintainer explicit Story 15 CI repair approval; no individual human source review, runtime, migration or publication acceptance is claimed.",
+  "authority": [
+    {
+      "path": "tools/proprietary-surfaces/v1/amendments/1.0.16-approval.json",
+      "sha256": "a144973a8270e912d7b4b5cf97db0bee109c51266b63935476e34689e92f6873"
+    }
+  ],
+  "currentDelegation": {
+    "date": "2026-11-29",
+    "source": "Requesting maintainer instruction in the current Story 15 interactive session",
+    "instruction": "apply recommended (Option 2A: author amendments/1.0.17.json in Hexalith.McpCli to renew the 6 Hexalith.Builds v6.11.0 census exclusions)",
+    "scope": "Only these six existing exact-file census exclusions; retain all previous authority, mutation-scope and source refusal checks.",
+    "humanValidationWaived": true,
+    "automatedChecksRequired": true
+  },
+  "authorization": {
+    "addAllowances": [],
+    "removeAllowances": [],
+    "addExceptions": [],
+    "removeExceptions": [],
+    "addExclusions": [
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": ".github/workflows/domain-release.yml",
+        "row": "PE01",
+        "classification": "existing-generic-publication-helper",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Body is byte-identical to the previous exact approved shared generic domain-release workflow. Renew only the inspected source revision. Automated exact-source classification under the requesting maintainer explicit Story 15 CI repair approval; no individual human source review, runtime, migration or publication acceptance is claimed.",
+        "scope": "file",
+        "sourceRevision": "388e2f73887dbac852fac21cd7f917ef38726eab",
+        "sha256": "b81d3e0c423d96c077bfb501579f10a1cc633df284da5b81800062f04bdf37bd"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Github/publish-containers/publish-containers.sh",
+        "row": "PE01",
+        "classification": "existing-generic-publication-helper",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Body is byte-identical to the previous exact approved generic container publication helper. Renew only the inspected source revision. Automated exact-source classification under the requesting maintainer explicit Story 15 CI repair approval; no individual human source review, runtime, migration or publication acceptance is claimed.",
+        "scope": "file",
+        "sourceRevision": "388e2f73887dbac852fac21cd7f917ef38726eab",
+        "sha256": "eb4ce27ac04294b10d8171b60eb7c7f04ed1b9169834c9adcb7174e3590065ae"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Tools/package-version-audit.json",
+        "row": "PE07",
+        "classification": "captured-evidence",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Structured schema-v2 audit data has 336 package rows (up from 335) and the same key set; generatedFromRevision and catalogSha256 were refreshed with the Builds v6.11.0 pin. This renews only captured data classification, not dependency compatibility or acceptance. Automated exact-source classification under the requesting maintainer explicit Story 15 CI repair approval; no individual human source review, runtime, migration or publication acceptance is claimed.",
+        "scope": "file",
+        "sourceRevision": "388e2f73887dbac852fac21cd7f917ef38726eab",
+        "sha256": "5a315926cd2500a8bdb4d451e0f463f6b9019e47e88f8b69207e54a79ccf833e"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Tools/test-g4-packaged-platform-loader.ps1",
+        "row": "PE05",
+        "classification": "qualification-evidence-tooling",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Body is byte-identical to the previous exact approved loader regression helper. Renew only the inspected source revision. Automated exact-source classification under the requesting maintainer explicit Story 15 CI repair approval; no individual human source review, runtime, migration or publication acceptance is claimed.",
+        "scope": "file",
+        "sourceRevision": "388e2f73887dbac852fac21cd7f917ef38726eab",
+        "sha256": "6361d83f4f26cf3b851e51556408eced8f0e8b7b6df0b5d830313797c2976755"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Tools/test-g4-tool-package-contracts.ps1",
+        "row": "PE05",
+        "classification": "qualification-evidence-tooling",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Body is byte-identical to the previous exact approved tool-package regression helper. Renew only the inspected source revision. Automated exact-source classification under the requesting maintainer explicit Story 15 CI repair approval; no individual human source review, runtime, migration or publication acceptance is claimed.",
+        "scope": "file",
+        "sourceRevision": "388e2f73887dbac852fac21cd7f917ef38726eab",
+        "sha256": "872a3eeb47212977308384a5a34aaa2e2398d7e4d093550b2a22f879b4971d89"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Tools/test-platform-version-catalog.ps1",
+        "row": "PE05",
+        "classification": "qualification-evidence-tooling",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Body is byte-identical to the previous exact approved catalog regression helper. Renew only the inspected source revision. Automated exact-source classification under the requesting maintainer explicit Story 15 CI repair approval; no individual human source review, runtime, migration or publication acceptance is claimed.",
+        "scope": "file",
+        "sourceRevision": "388e2f73887dbac852fac21cd7f917ef38726eab",
+        "sha256": "74cf73a9173967a0ddb61d53b6ffe5521a5fcb79ffefcaaf445a30d040209889"
+      }
+    ]
+  },
+  "sourceParentRevision": "9b164e41a340abb277af81dfd9b59797cf9f4624",
+  "sourcePins": {
+    "references/Hexalith.Builds": "388e2f73887dbac852fac21cd7f917ef38726eab"
+  },
+  "sourceBindings": [
+    {
+      "repository": "references/Hexalith.Builds",
+      "path": ".github/workflows/domain-release.yml",
+      "revision": "388e2f73887dbac852fac21cd7f917ef38726eab",
+      "sha256": "b81d3e0c423d96c077bfb501579f10a1cc633df284da5b81800062f04bdf37bd",
+      "bytes": 109271,
+      "previousRevision": "bb38c3e42f48f37de76c77983e4de83d99f619b7",
+      "previousSha256": "b81d3e0c423d96c077bfb501579f10a1cc633df284da5b81800062f04bdf37bd",
+      "bodyUnchanged": true,
+      "inspection": "Body is byte-identical to the previous exact approved shared generic domain-release workflow. Renew only the inspected source revision."
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "path": "Github/publish-containers/publish-containers.sh",
+      "revision": "388e2f73887dbac852fac21cd7f917ef38726eab",
+      "sha256": "eb4ce27ac04294b10d8171b60eb7c7f04ed1b9169834c9adcb7174e3590065ae",
+      "bytes": 10913,
+      "previousRevision": "bb38c3e42f48f37de76c77983e4de83d99f619b7",
+      "previousSha256": "eb4ce27ac04294b10d8171b60eb7c7f04ed1b9169834c9adcb7174e3590065ae",
+      "bodyUnchanged": true,
+      "inspection": "Body is byte-identical to the previous exact approved generic container publication helper. Renew only the inspected source revision."
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "path": "Tools/package-version-audit.json",
+      "revision": "388e2f73887dbac852fac21cd7f917ef38726eab",
+      "sha256": "5a315926cd2500a8bdb4d451e0f463f6b9019e47e88f8b69207e54a79ccf833e",
+      "bytes": 19331844,
+      "previousRevision": "bb38c3e42f48f37de76c77983e4de83d99f619b7",
+      "previousSha256": "2ab7ed08c21c6a51235bb4a22c390b65f18e319d64513fb098fc25bdae14c8c4",
+      "bodyUnchanged": false,
+      "inspection": "Structured schema-v2 audit data has 336 package rows (up from 335) and the same key set; generatedFromRevision and catalogSha256 were refreshed with the Builds v6.11.0 pin. This renews only captured data classification, not dependency compatibility or acceptance."
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "path": "Tools/test-g4-packaged-platform-loader.ps1",
+      "revision": "388e2f73887dbac852fac21cd7f917ef38726eab",
+      "sha256": "6361d83f4f26cf3b851e51556408eced8f0e8b7b6df0b5d830313797c2976755",
+      "bytes": 15474,
+      "previousRevision": "bb38c3e42f48f37de76c77983e4de83d99f619b7",
+      "previousSha256": "6361d83f4f26cf3b851e51556408eced8f0e8b7b6df0b5d830313797c2976755",
+      "bodyUnchanged": true,
+      "inspection": "Body is byte-identical to the previous exact approved loader regression helper. Renew only the inspected source revision."
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "path": "Tools/test-g4-tool-package-contracts.ps1",
+      "revision": "388e2f73887dbac852fac21cd7f917ef38726eab",
+      "sha256": "872a3eeb47212977308384a5a34aaa2e2398d7e4d093550b2a22f879b4971d89",
+      "bytes": 77918,
+      "previousRevision": "bb38c3e42f48f37de76c77983e4de83d99f619b7",
+      "previousSha256": "872a3eeb47212977308384a5a34aaa2e2398d7e4d093550b2a22f879b4971d89",
+      "bodyUnchanged": true,
+      "inspection": "Body is byte-identical to the previous exact approved tool-package regression helper. Renew only the inspected source revision."
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "path": "Tools/test-platform-version-catalog.ps1",
+      "revision": "388e2f73887dbac852fac21cd7f917ef38726eab",
+      "sha256": "74cf73a9173967a0ddb61d53b6ffe5521a5fcb79ffefcaaf445a30d040209889",
+      "bytes": 34790,
+      "previousRevision": "bb38c3e42f48f37de76c77983e4de83d99f619b7",
+      "previousSha256": "74cf73a9173967a0ddb61d53b6ffe5521a5fcb79ffefcaaf445a30d040209889",
+      "bodyUnchanged": true,
+      "inspection": "Body is byte-identical to the previous exact approved catalog regression helper. Renew only the inspected source revision."
+    }
+  ],
+  "sourceChecker": {
+    "path": "tools/proprietary-surfaces/v1/check.py",
+    "sha256": "976e05bc1386f197d933594764e74e50c18969a096059868f00ac1db20fea9fc"
+  },
+  "validationScope": "Full census unit test suite plus local Hexalith.Builds root check and shared check.py. Full 18-root committed-source census runs in hosted CI.",
+  "automatedSourceInspectionOnly": true,
+  "individualHumanReviewClaimed": false,
+  "runtimeAcceptance": false,
+  "migrationAcceptance": false,
+  "publicationAcceptance": false
+}
