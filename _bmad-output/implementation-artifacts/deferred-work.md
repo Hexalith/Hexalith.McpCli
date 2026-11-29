@@ -1818,6 +1818,11 @@ failure found during verification adds one open entry, for a total of 53.
   evidence: Story 5.15 review (BH9-10). The configuration smoke in `scripts/smoke-paired-tool.py` exercises profile creation with the legacy argument. An installed-tool regression in Story 5.16's private input or rotation could pass that smoke.
   status: open. Owner: Story 5.16.
 
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
+  summary: Ignore modified navigation and function keys without poisoning hidden token prompt input in Story 5.16.
+  evidence: Story 5.15 review (BH11-8). `src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:120` ignores `KeyChar == '\0'` only when `key.Key != 0 && key.Modifiers == 0`, so modified navigation/function keys (such as Shift+Arrow or Ctrl+Arrow) fall through to `Append(value, '\0')` and fail validation on Enter. Ignore non-character navigation/function keys regardless of modifiers while continuing to reject control-NUL chords (such as Ctrl+@ / Ctrl+2 / Ctrl+Space).
+  status: open. Owner: Story 5.16.
+
 ## Deferred from: code review of spec-5-18-reject-non-ascii-public-tenant-input-before-normalization.md (2026-11-28)
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-18-reject-non-ascii-public-tenant-input-before-normalization.md`

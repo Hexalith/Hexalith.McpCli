@@ -2,7 +2,7 @@
 title: 'Bind paired release acceptance to the published candidates'
 type: 'feature'
 created: '2026-11-28'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 'd51aa81c069b779a29c99b558ebd1cf3e8e3563c'
 review_loop_iteration: 0
@@ -389,6 +389,71 @@ Rejected:
 | VG9-2 | verification-gap | `scripts/tests/test_central_release.py:1224` | medium | patch | Removing the inventory schema-value guard passed the suite and accepted a publication inventory in an unsupported format. |
 | VG9-3 | verification-gap | `scripts/tests/test_central_release.py:1099` | medium | patch | Swapping signed hashes between package filenames passed the suite. Assert the exact mapping in the serialized receipt. |
 
+### Pass 11 (2026-11-28)
+
+Three review layers (`blind-hunter`, `edge-case-hunter`, `verification-gap`) inspected the full baseline diff after applying the Pass 10 Chunk 1 patches.
+
+| ID | Layer | Location | Verdict | Route | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| VG11-1 | verification-gap | `scripts/product_ci.py:171-189` | medium | defer | carried — independent commit `8b81ee03` omitted `tools/live-topology` unit tests from `linux_conformance`; already tracked under Story 5.26 (`deferred-work.md:1770`). |
+| VG11-2 | verification-gap | `src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:70-90`, `tests/Hexalith.McpCli.Cli.Tests/profile-token-terminal.py` | medium | defer | carried — PTY no-echo regression belongs to Story 5.16; already tracked (`deferred-work.md:1790`). |
+| BH11-1 | blind-hunter | `scripts/verify-central-release.py:956-980`, `scripts/product_process.py:158-195` | high | patch | `check_archives` passes credential-scrubbed `child_env` as `environment` to `product_process.run`, which reuses that same mapping for `sanitized(...)`, disabling ambient credential redaction across all nine probe outputs. |
+| BH11-2 | blind-hunter | `scripts/verify-central-release.py:193-198` | medium | patch | `payload_map_from_nupkg` checks `safe_archive_path` on `entry.filename`, which `zipfile` sanitizes from `\` to `/` on Windows while `entry.orig_filename` keeps raw bytes; reject `entry.orig_filename != entry.filename`. |
+| BH11-3 | blind-hunter | `scripts/verify-central-release.py:723-795` | medium | patch | `check_project_packaging` checks `solution` only against `root` (not `resolved_root`), rejecting valid absolute paths under symlinked root ancestors, and lets `<Project Path>` traverse `..` over missing intermediate directories without checking `is_dir()`. |
+| BH11-4 | blind-hunter | `scripts/verify-central-release.py:987` | medium | patch | `check_archives` ignores `smoke_doc['preparation_sha256']` instead of binding it to `digest(prepared)` for the retained `final-prepared.json`. |
+| BH11-5 | blind-hunter | `scripts/verify-central-release.py:423-431` | medium | patch | `validate_timing_exception` (`superseded-by-fresh-measurement`) ignores `attempts` when root timing keys are present and ignores root `assistance` when selecting `attempts[-1]`. |
+| BH11-6 | blind-hunter | `scripts/verify-central-release.py:244-249,1051-1055` | medium | patch | `verify_candidate` validates `README.md` only from working-tree bytes when `require_clean_git=True` instead of also verifying it against the committed Git blob at `source_sha`. |
+| BH11-7 | blind-hunter | `scripts/smoke-paired-tool.py:211-284` | medium | patch | `mcp_smoke` calls `require_evidence_credentials()` only in `finally:` after spawning the tool process and writing `mcp.stdout.jsonl`; gate before `subprocess.Popen`. |
+| BH11-8 | blind-hunter | `src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:120` | medium | defer | Modified navigation/function keys (`KeyChar == '\0'`, `Modifiers != 0`) append `'\0'` and poison the hidden token buffer; belongs to Story 5.16 and appended to `deferred-work.md`. |
+| BH11-9 | blind-hunter | `src/Hexalith.McpCli.Core/Settings/ProfileFileTransaction.cs:47`, `tests/Hexalith.McpCli.Core.Tests/ProfileStoreTests.cs:88` | medium | defer | carried — post-replacement Windows `RestrictFile` and cancelled Windows ACL coverage belong to Story 5.16; already tracked (`deferred-work.md:1785`, `deferred-work.md:1813`). |
+| BH11-10 | blind-hunter | `scripts/product_ci.py:171-189` | medium | defer | carried — same independent Story 5.26 omission as `VG11-1`; already tracked (`deferred-work.md:1770`). |
+| BH11-11 | blind-hunter | `README.md:143-160` | medium | patch | Step 3 requires initializing `references/Hexalith.Builds` before `dotnet restore` and checking `release` artifact ID and SHA-256 against `hexalith-release-artifact` before `gh run download`, without showing those commands. |
+| BH11-12 | blind-hunter | `README.md:139-211`, `AGENTS.md:85` | medium | defer | carried — post-release Builds catalog bump (`deferred-work.md:1780`) and agent-instruction ASCII-first tenant rule (`deferred-work.md:1826`) are both already tracked. |
+| BH11-13 | blind-hunter | `tests/Hexalith.McpCli.Cli.Tests/profile-token-terminal.py` | medium | defer | carried — same Story 5.16 PTY no-echo gap as `VG11-2`; already tracked (`deferred-work.md:1790`). |
+| BH11-14 | blind-hunter | `scripts/tests/test_paired_smoke.py:404`, `scripts/smoke-paired-tool.py:153` | medium | defer | carried — `config_smoke` Story 5.16 coverage is already tracked (`deferred-work.md:1818`); Windows skip on POSIX fake-tool fixtures was an intentional Pass 2 choice (`low` / non-trivial `.exe` rewrite). |
+| EC11-1 | edge-case-hunter | `scripts/smoke-paired-tool.py:283-284` | low | reject | Reproduced when a JSON string contains both `\ud800` and a redactable secret, but unlikely in offline `hexalith mcp` stderr and fixing adds a new surrogate-stripping regex guard. |
+| EC11-2 | edge-case-hunter | `scripts/verify-central-release.py:731-733` | medium | patch | Valid absolute `solution` under `resolved_root` rejected when `root` has a symlink ancestor; grouped with `BH11-3`. |
+| EC11-3 | edge-case-hunter | `scripts/verify-central-release.py:957-980` | high | patch | Ambient credential redaction disabled in `run_owned` when passed scrubbed `child_env`; grouped with `BH11-1`. |
+| EC11-4 | edge-case-hunter | `scripts/smoke-paired-tool.py:23-35` | low | reject | carried — `System.Text.Json` never emits bare `NaN`/`Infinity`, and adding `parse_constant` adds a new guard (Pass 10 Chunk 1). |
+| EC11-5 | edge-case-hunter | `scripts/smoke-paired-tool.py:110-114` | low | reject | carried — non-string module fields already fail loudly with no `smoke.json`, unlikely in `MCPCLI001`-checked assemblies (Pass 10 Chunk 1). |
+| EC11-6 | edge-case-hunter | `scripts/verify-central-release.py:751-756` | low | reject | Committed `tools/release-packages.json` is validated by `Manifest.Tests` and malformed entries already exit 1 via `main()` catching `KeyError`/`TypeError`. |
+| EC11-7 | edge-case-hunter | `scripts/verify-central-release.py:205-210` | low | reject | carried — maintainer-owned Builds `.nupkg` artifacts are unlikely to carry forged-header DEFLATE bombs (Passes 6, 8, and 10). |
+| EC11-8 | edge-case-hunter | `scripts/verify-central-release.py:423-431` | medium | patch | Fresh timing JSON mixing root timing/assistance fields with `attempts` bypasses assistance check; grouped with `BH11-5`. |
+| EC11-9 | edge-case-hunter | `scripts/verify-central-release.py:945` | low | reject | carried — `BUILD_PREREQUISITE_PATHS` are freshly built `obj/` outputs cross-checked against `source_sha` by `validate-release-packages.py` (Pass 10 Chunk 1). |
+| EC11-10 | edge-case-hunter | `scripts/product_ci.py:183-189` | medium | defer | carried — same Story 5.26 omission as `VG11-1`; already tracked (`deferred-work.md:1770`). |
+| EC11-11 | edge-case-hunter | `README.md:139-211` | medium | defer | carried — post-release Builds catalog bump already tracked (`deferred-work.md:1780`). |
+
+### Pass 10 code review (2026-11-28, Chunk 1)
+
+Scope: Chunk 1 of Story 5.15 (`d51aa81c..47b76b7c`, 24 core verifier, smoke, packaging, and legacy script files; 1,878 diff lines). All four review layers returned (`blind-hunter`, `edge-case-hunter`, `verification-gap`, `acceptance-auditor`).
+
+- [x] [Review][Patch] Scrub ambient credential variables (`is_credential_variable`) in `check_archives` after calling `require_evidence_credentials()` and pass the scrubbed environment to `run_owned(...)` for `validate-release-packages.py`, `smoke-paired-tool.py`, and `smoke_bootstrap_consumer.py` so ambient tokens cannot reach unverified candidate builds or stay unredacted in `consumer/build.log`, with a removal-sensitive regression test [`scripts/verify-central-release.py:913`]
+- [x] [Review][Patch] Stop the `ShortEvidenceCredentialError` handler in `main()` from routing its static error message through ambient `sanitized(...)` (which replaces matching short substrings in the error text with `[REDACTED]`), with a removal-sensitive test [`scripts/verify-central-release.py:1328`]
+- [x] [Review][Patch] Call `require_evidence_credentials()` in `smoke()` before writing `mcp.stderr.txt` and catch `ShortEvidenceCredentialError` in `main()` without routing it through `failure_detail`/`sanitized`, with removal-sensitive tests [`scripts/smoke-paired-tool.py:281`]
+- [x] [Review][Patch] Reject `..` path segments and non-files for `solution`, and reject empty/directory paths, per-component symlinks inside the repository, and missing files for `.slnx` `<Project Path>` entries in `check_project_packaging`, with removal-sensitive refusal tests [`scripts/verify-central-release.py:719`]
+- [x] [Review][Patch] Add a failing CLI test for `verify-published --readme` with a mismatched README in `test_cli_dispatches_all_subcommands_and_refuses_credentials` asserting exit code 1, stderr diagnostic, and no output file created [`scripts/tests/test_central_release.py:1407`]
+- [x] [Review][Patch] Add removal-sensitive symlink-target refusal tests in `scripts/tests/test_central_release.py` covering `read_strict_json`, `inspect_final_archives(readme_path=...)`, and `check_archives` (`consumer/build.log`) [`scripts/tests/test_central_release.py:1680`]
+- [x] [Review][Patch] Add an `IsCrossTargetingBuild='true'` with empty `TargetFrameworks` refusal case to `test_check_project_packaging_enforces_flags_booleans_cross_targeting_and_manifest` [`scripts/tests/test_central_release.py:2195`]
+
+- [x] [Review][Defer] Match the release build flags (`-noAutoResponse`, `-tl:off`, `ContinuousIntegrationBuild=true`, `UseHexalithProjectReferences=false`, timeout) when `validate-release-packages.py` queries effective MSBuild properties [`scripts/validate-release-packages.py:252`] — deferred: pre-existing; already tracked (`deferred-work.md:1800`).
+
+Rejected:
+
+- Unbounded decompressed ZIP reads past `MAX_ARCHIVE_BYTES` (`blind-hunter`, `edge-case-hunter`) — `low`: maintainer-owned Builds `.nupkg` artifacts are unlikely to carry forged-header DEFLATE bombs in everyday use, cannot cause a false pass, and fixing adds streaming-budget parameters and guards (consistent with Passes 6 and 8).
+- Concurrent file growth between `stat()` and `digest()` in `product_packages.packages` (`edge-case-hunter`) — `low`: narrow concurrent-edit race unlikely in everyday use, and fixing adds a new streaming `max_bytes` parameter and guard.
+- Missing JSON file-size cap in `read_strict_json` (`blind-hunter`) — `low`: local release receipts/inventories are small, cannot cause a false pass, and fixing adds a new constant and guard (consistent with Passes 2, 6, and 8).
+- Unbound `preparation_sha256`, discovery filenames, and consumer sidecars in `validate_smoke_receipt` / `validate_consumer_receipt` (`blind-hunter`) — `low`: `smoke-paired-tool.py` and `check_archives` validate and bind these at creation; adding sidecar path-layout obligations in `verify_candidate` was rejected in Passes 2, 3, 4, 6, 7, 8, and 9.
+- Re-parsing `consumer/build.log` warnings and `consumer-check.command.json` fields in `check_archives` (`blind-hunter`) — `low`: `smoke_bootstrap_consumer.py:88-93` and `product_process.run:174-200` already enforce exact `MCPCLI001`/`1 Warning(s)`/`CS8032`/`CS9057`/timeout/cleanup checks before `check_archives` reaches line 934 (consistent with Pass 8).
+- Unredacted `execute_command` files, `surrogateescape` on `mcp.stderr.txt`, and missing `parse_constant` in `json_document` (`blind-hunter`) — `low`: `execute_command` runs in a credential-scrubbed env with only the synthetic `staged-private-token` canary (Pass 3 `BH3-8`); `surrogateescape` safely preserves non-UTF-8 bytes; `System.Text.Json` never emits bare `NaN`/`Infinity`.
+- Outer-build `IsPackable` check, `HexalithPublishContainer` check, and `check-projects --output` clean-Git/root checks (`blind-hunter`) — `false` / `low`: outer-build `IsPackable` is disproved by `references/Hexalith.Builds/Github/lib/release_build.py:155-167` (Passes 6 and 8); `HexalithPublishContainer` and `check-projects --output` are `low` because `inspect_final_archives` already refuses `containers != []` and `check-projects` is a standalone inspection utility (Passes 2 and 8).
+- Case-sensitive `PackAsTool != 'true'` in `validate-release-packages.py:265` (`blind-hunter`) — `low`: pre-existing and `Hexalith.McpCli.csproj` sets lowercase `true`.
+- Missing `.nuspec` `<readme>` element check, `verify_published` future `decided_at_utc`, duplicate `payload_map_from_nupkg`, and optional `verify-published --readme` (`blind-hunter`) — `low` / `false`: `Hexalith.Package.props` sets `<PackageReadmeFile>README.md</PackageReadmeFile>` centrally; future `decided_at_utc`, duplicate hashing, and optional `--readme` were already decided/rejected in Passes 2, 4, and 8.
+- `verify_candidate` default `check_projects=False`, post-read Git/README blob re-check, `BUILD_PREREQUISITE_PATHS` symlink check, and `.csproj` path check in `validate_candidate_project_packaging` (`blind-hunter`, `edge-case-hunter`) — `low`: `check_projects=False` default is intentional for unit tests per Pass 2 decision while CLI unconditionally passes `check_projects=True` and `verify_published` fails closed; concurrent mid-run edits and duplicate manifest-path checks were rejected in Passes 4, 6, and 8.
+- Optional `release_run_id`/`artifact_digest` in `verify_published` and unbound `tool_version` in `validate_ci_fixture_prepared` (`blind-hunter`) — `low`: already decided and rejected in Passes 2, 4, 6, 7, 8, and 9.
+- Timing-record extra fields, `_git_tree_entry` whitespace stripping, missing `git()` timeout, and legacy `verify-paired-publication.py` duplicate-key checks (`blind-hunter`) — `false` / `low`: `_git_tree_entry` trailing-whitespace stripping is `false` because `git ls-tree -z` terminates with `\0` (not stripped by `str.strip()`); extra timing fields were rejected in Passes 4 and 8; `git()` timeout and legacy internal-file reads are `low`.
+- Passing `str` instead of `Path` to `check_archives` (`edge-case-hunter`) — `false`: CLI converts via `type=Path`, signature annotates `Path`, and contract-violating direct calls fail loudly with `AttributeError`.
+- Non-string `name`/`description` in `table_cell` (`edge-case-hunter`) — `low`: fails loudly with exit code 1 and no `smoke.json`, unlikely in `MCPCLI001`-checked assemblies, and fixing adds a type guard.
+
 ## Verification
 
 **Commands:**
@@ -452,3 +517,16 @@ Rejected:
 - The Release solution build with `-warnaserror` passed with zero warnings and errors. Manifest.Tests passed 435/435.
 - The non-publishing Linux rehearsal reran on freshly packed real archives from `744464f75a20c8acded74f69bc7109e9d2a0e1a5` with the pinned Builds release flags and the working-tree verifier and smoke script. Archive checks, candidate verification and publication inventory verification passed with six distinct archive hashes, using synthetic CI, approval and signed-public evidence. All 11 negative cases exited 1 without a success receipt.
 - `run-with-temp python3 references/Hexalith.Builds/check.py` exited 1 at the clean-checkout requirement. The patch remains uncommitted. Retro item 6 remains complete.
+
+**Verification results after Pass 10 Chunk 1 (2026-11-28)**
+
+- `python3 -m unittest discover -v -s scripts/tests -p 'test_*.py'` passed 146/146; `python3 -m unittest discover -v -s tools/manual-release-tests -p 'test_*.py'` passed 24/24; `python3 scripts/verify-central-release.py check-projects` exited 0.
+- Focused in-memory mutation checks killed all 16/16 targeted mutants across all seven Pass 10 Chunk 1 patches (credential scrubbing and short-credential gating in `check_archives`, unredacted `ShortEvidenceCredentialError` handling in `verify-central-release.py` and `smoke-paired-tool.py`, `check_project_packaging` solution/project path and symlink guards, `verify-published --readme` mismatch forwarding, symlink-target guards for `read_strict_json`/`inspect_final_archives`/`check_archives`, and `IsCrossTargetingBuild=true` with empty `TargetFrameworks`).
+- `dotnet restore Hexalith.McpCli.slnx && dotnet build Hexalith.McpCli.slnx --no-restore --configuration Release -warnaserror` succeeded with 0 warnings and 0 errors; `dotnet test tests/Hexalith.McpCli.Manifest.Tests --no-build --configuration Release` passed 435/435.
+- `python3 references/Hexalith.Builds/check.py` requires a clean committed checkout (deferred until commit per the story's non-committing build boundary).
+
+**Verification results after Pass 11 (2026-11-28)**
+
+- `python3 -m unittest discover -v -s scripts/tests -p 'test_*.py'` passed 148/148; `python3 -m unittest discover -v -s tools/manual-release-tests -p 'test_*.py'` passed 24/24; `python3 scripts/verify-central-release.py check-projects` exited 0; all 4 `README.md` release procedure shell blocks passed `bash -n`.
+- `dotnet restore Hexalith.McpCli.slnx && dotnet build Hexalith.McpCli.slnx --no-restore --configuration Release -warnaserror` succeeded with 0 warnings and 0 errors; `dotnet test tests/Hexalith.McpCli.Manifest.Tests --no-build --configuration Release` passed 435/435.
+- `python3 references/Hexalith.Builds/check.py` stopped at its clean-checkout prerequisite (`commit all staged, modified and untracked inputs before checking`); the tree remains uncommitted per Story 5.15's non-committing build boundary.
