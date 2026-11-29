@@ -92,13 +92,15 @@ The FR-22 migration-instruction prerequisite (authoritative `main` containing th
 
 The central `Hexalith.CiCd` nightly orchestrator dispatches `.github/workflows/release.yml`, which uses the delivered `Hexalith.Builds` release workflow. Manual dispatch takes one optional input, `delivered-sha`, for the exact validated delivered-state commit. An empty value selects the live delivered `main` tip.
 
-> **AD-17 / Platform AD-11 hold:** Stable `Hexalith.McpCli` tool promotion remains held until Platform, McpCli, and CiCd owners record the joint release track. Non-publishing rehearsals and candidate verifications below never publish packages, tags, or GitHub releases.
+> **AD-17 / Platform AD-11 hold:** Stable `Hexalith.McpCli` tool promotion requires Platform, McpCli, and CiCd owners to record the joint release track first. No such record exists. On 2026-11-28 the central release published stable `Hexalith.McpCli` 4.0.0, 4.0.1 and 4.0.2 without it and without central acceptance. These versions are recorded deviations from the hold, not accepted releases. Non-publishing rehearsals and candidate verifications below never publish packages, tags, or GitHub releases.
+
+> **Approval gate not enforced:** This procedure requires a human `hexalith-release` approval before publication, but that environment has no required reviewer. The `publish` job runs as soon as Builds creates the draft, so candidate verification can only run after publication. Until Hexalith.CiCd and the repository owners add the reviewer rule, run steps 3 to 5 as a post-publication audit, and follow [When verification fails after publication](#when-verification-fails-after-publication) if any check fails.
 
 ### Single end-to-end release procedure
 
 1. Require a successful `.github/workflows/ci.yml` run on the exact release commit. Linux validates the build, unit tests, live Aspire topology, census, conformance vectors and CI package fixtures. The Windows and macOS product jobs verify those same fixtures. Retain `prepared.json` from that run's `mcpcli-product-packages` artifact.
 2. Use the nightly dispatch or dispatch `Release` with `delivered-sha`. Hexalith.Builds resolves the source, selects the version, builds on `ubuntu-latest` with `ContinuousIntegrationBuild=true` and creates the draft. The original `release` artifact contains `release-manifest.json` beside `packages/`, with the final unsigned `Hexalith.McpCli.Abstractions` and `Hexalith.McpCli` archives at the same version. Both opt in to `IsPackable` and `HexalithVerifyPublishedPackage`.
-3. Before `hexalith-release` approval, read Builds' trailers in the draft release notes. Set `RELEASE_RUN_ID` from `hexalith-release-run`. Confirm that the `release` artifact in that run matches the artifact ID and SHA-256 digest in `hexalith-release-artifact`. A resumed draft still uses that original run and artifact. Set `CI_RUN_ID` to the successful exact-commit CI run from step 1 and set `RELEASE_DIR` and `EVIDENCE_DIR` to new absolute directories outside the checkout. Download the original release artifact and the CI fixture receipt.
+3. Before `hexalith-release` approval, read Builds' trailers in the draft release notes. While the approval is not enforced, read them from the published release notes, which keep the same trailers. Set `RELEASE_RUN_ID` from `hexalith-release-run`. Confirm that the `release` artifact in that run matches the artifact ID and SHA-256 digest in `hexalith-release-artifact`. A resumed draft still uses that original run and artifact. Set `CI_RUN_ID` to the successful exact-commit CI run from step 1 and set `RELEASE_DIR` and `EVIDENCE_DIR` to new absolute directories outside the checkout. Download the original release artifact and the CI fixture receipt.
 
    ```sh
    gh api "repos/Hexalith/Hexalith.McpCli/actions/runs/$RELEASE_RUN_ID/artifacts" \
@@ -137,7 +139,7 @@ The central `Hexalith.CiCd` nightly orchestrator dispatches `.github/workflows/r
      --output "$EVIDENCE_DIR/verified.json"
    ```
 
-4. After candidate verification passes and the AD-17 / Platform AD-11 hold is lifted for the target track, approve the `hexalith-release` environment. The Hexalith.Builds publisher pushes the authenticated original archives to nuget.org, verifies their public signatures and payloads, and attaches `hexalith-package-publication.v1.json` to the GitHub release.
+4. After candidate verification passes and the AD-17 / Platform AD-11 hold is lifted for the target track, approve the `hexalith-release` environment. The environment does not yet enforce this approval, so publication currently proceeds without it. The Hexalith.Builds publisher pushes the authenticated original archives to nuget.org, verifies their public signatures and payloads, and attaches `hexalith-package-publication.v1.json` to the GitHub release.
 5. Download that inventory into `EVIDENCE_DIR` and verify it against the candidate receipt and the original archives.
 
    ```sh
@@ -173,6 +175,14 @@ The central `Hexalith.CiCd` nightly orchestrator dispatches `.github/workflows/r
    | `hexalith-package-publication.v1.json` | `EVIDENCE_DIR` |
    | `published.json` | `EVIDENCE_DIR` |
 
+### When verification fails after publication
+
+When `check-archives`, `verify-candidate` or `verify-published` fails for a version that is already on nuget.org:
+
+1. Do not reuse, repack or republish that version. NuGet versions and the repository's GitHub releases are immutable.
+2. Record the failing command, its exit code and its stderr message. The verifiers write no receipt on failure. Remove credentials and private paths before sharing the record.
+3. Report the version, release run, failing check and record to the McpCli and Hexalith.CiCd owners before the next release, so they can decide on deprecation and further publication.
+
 ### Recorded release decisions (2026-11-28)
 
 - **Platform checks:** Exact-commit 3-OS CI (`ci.yml`) validates CI fixture packages; McpCli's local final-archive verifier/rehearsal gate validates final `ContinuousIntegrationBuild=true` `.nupkg`s; both packable projects set `HexalithVerifyPublishedPackage=true`. This supersedes historical `stage-paired` 3-OS final-archive staging (any central post-`build` 3-OS hook is an upstream `Hexalith.CiCd` follow-up).
@@ -193,7 +203,7 @@ Hexalith Contracts repositories use central package management. Their Builds cat
 <PackageReference Include="Hexalith.McpCli.Abstractions" />
 ```
 
-To verify a published Abstractions version from nuget.org against a fresh target directory, run:
+To verify a published Abstractions version from nuget.org against a fresh target directory, run from the repository root:
 
 ```sh
 python3 scripts/smoke_bootstrap_consumer.py 3.0.0 https://api.nuget.org/v3/index.json "$(mktemp -d)/consumer"

@@ -1838,6 +1838,11 @@ failure found during verification adds one open entry, for a total of 53.
   evidence: Story 5.15 review Pass 15 (BH15-14). `src/Hexalith.McpCli/Cli/CliRunner.cs:588-630` returns early before `RunManagementAsync` / `EVENTSTORE_READ_ONLY` validation on `config profile add` non-ASCII `--tenant` and invalid `--token-input`, and on `config profile rotate-token` (`--url`, operator flags, missing `name`, missing `--token-input`/`--token` conflict, invalid `--token-input`), while `README.md:603` lists only `config profile add`'s refusal of `--tenant`, `--actor`, or `--allow-tenant-override`. Not caused by Story 5.15.
   status: open. Owner: Story 5.16 / Story 5.18 CLI docs.
 
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
+  summary: Add a required reviewer to the `hexalith-release` environment so central publication waits for the human acceptance that `README.md` and `docs/release/operator-setup-checklist.md` require.
+  evidence: Story 5.15 review Pass 16 (2026-11-29, decision option 3). `gh api repos/Hexalith/Hexalith.McpCli/environments` shows `hexalith-release` with only a branch policy and no reviewers, while `production` requires `jpiquot`. The `publish` job in `.github/workflows/release.yml:27-31` uses that environment and needs only `release`. Release run 46182267674 has an empty approvals list, and its `publish` job started at 22:46:39Z, five seconds after the release job ended. Runs 46152779622, 46163026732 and 46182267674 published stable `Hexalith.McpCli` 4.0.0, 4.0.1 and 4.0.2 on 2026-11-28 without central acceptance or the AD-17 joint decision. This sharpens the existing `verified.json` gate entry under this heading, which assumed the approval step exists. McpCli cannot change the environment or the CiCd-owned workflow.
+  status: open. Owner: Hexalith.CiCd and repository owners.
+
 ## Deferred from: code review of spec-5-18-reject-non-ascii-public-tenant-input-before-normalization.md (2026-11-28)
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-18-reject-non-ascii-public-tenant-input-before-normalization.md`
