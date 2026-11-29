@@ -3309,7 +3309,8 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                 patch.object(product_ci.signal, 'signal'), patch('importlib.metadata.version', return_value='4.26.0'), \
                 patch.object(product_ci, 'execute') as conformance:
             self.assertEqual(0, product_ci.main())
-        self.assertEqual(6, conformance.call_count)
+        self.assertEqual(5, conformance.call_count)
+        self.assertIn('--preflight-only', conformance.call_args.args[0])
 
         remaining_result = self.invoke_ci('run-remaining')
         self.assertEqual(0, remaining_result.returncode, remaining_result.stdout + remaining_result.stderr)
