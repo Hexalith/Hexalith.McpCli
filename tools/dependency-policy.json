@@ -62,7 +62,7 @@
   "modules": {
     "Hexalith.Parties.Contracts": "4.0.3",
     "Hexalith.Tenants.Contracts": "8.1.1",
-    "Hexalith.Projects.Contracts": "2.0.0"
+    "Hexalith.Projects.Contracts": "2.1.0"
   },
   "aspireHelperSupportPackages": {
     "Hexalith.Commons.UniqueIds": "3.0.4",

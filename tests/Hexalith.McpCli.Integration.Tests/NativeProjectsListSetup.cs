@@ -39,8 +39,11 @@ internal static class NativeProjectsListSetup
         string identity = fixture.CreateProjectsListIdentity();
         using var reader = CreateClient(fixture.GatewayEndpoint, identity);
         IEventStoreGatewayClient projects = new EventStoreGatewayClient(reader, Options.Create(new EventStoreGatewayClientOptions()));
-        var list = new SubmitQueryRequest(TenantId, "projects", "projects", "Hexalith.Projects.Queries.ListProjects.v1",
-            Payload: JsonSerializer.SerializeToElement(new { pageSize = 50 }));
+        var list = new SubmitQueryRequest(TenantId, "projects", "projects", "Hexalith.Projects.Queries.ListProjects.v2",
+            Payload: JsonSerializer.SerializeToElement(new { }))
+        {
+            Paging = new QueryPagingOptions(PageSize: 50),
+        };
         await RequireQueryAsync(projects, list, 403, deadline.Token).ConfigureAwait(false);
         return identity;
 

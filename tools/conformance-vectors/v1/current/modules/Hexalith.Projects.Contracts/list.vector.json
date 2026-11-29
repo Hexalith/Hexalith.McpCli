@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "package": {
     "id": "Hexalith.Projects.Contracts",
-    "version": "2.0.0-story66.3"
+    "version": "2.1.0"
   },
   "operation": "projects.list",
   "kind": "query",
@@ -10,11 +10,10 @@
   "invocation": {
     "operation": "projects.list",
     "kind": "query",
-    "payload": {
-      "pageSize": 50
-    },
+    "payload": {},
     "envelope": {
-      "tenant": "tenant-a"
+      "tenant": "tenant-a",
+      "pageSize": 50
     },
     "expectedGateway": {
       "method": "POST",
@@ -23,8 +22,9 @@
         "tenant": "tenant-a",
         "domain": "projects",
         "aggregateId": "projects",
-        "queryType": "Hexalith.Projects.Queries.ListProjects.v1",
-        "payload": {
+        "queryType": "Hexalith.Projects.Queries.ListProjects.v2",
+        "payload": {},
+        "paging": {
           "pageSize": 50
         }
       },
@@ -36,14 +36,13 @@
         "success": true,
         "payload": {
           "items": [],
-          "cursor": null,
           "snapshot": {
             "responseState": "Unavailable",
             "asOf": "2026-11-15T00:00:00+00:00",
             "projectVersion": 0,
             "components": [
               {
-                "name": "Project",
+                "name": "Enumeration",
                 "included": false,
                 "freshness": "Unavailable",
                 "reason": "ProjectionUnavailable"
@@ -52,10 +51,14 @@
             "recoveryActions": [
               "Retry"
             ]
-          },
-          "hasMore": false
+          }
         },
-        "correlationId": "01J9MZHXT3RKM0VWXRXGSJDATK"
+        "correlationId": "01J9MZHXT3RKM0VWXRXGSJDATK",
+        "metadata": {
+          "paging": {
+            "pageSize": 50
+          }
+        }
       },
       "echoRequestFields": []
     },
@@ -79,6 +82,16 @@
         "path": "/document/snapshot/components/0/freshness",
         "operator": "equals",
         "value": "Unavailable"
+      },
+      {
+        "path": "/paging/pageSize",
+        "operator": "equals",
+        "value": 50
+      },
+      {
+        "path": "/document/snapshot/components/0/name",
+        "operator": "equals",
+        "value": "Enumeration"
       }
     ]
   },

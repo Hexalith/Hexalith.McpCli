@@ -148,7 +148,7 @@ if (usePackagedGateway)
         .WithEnvironment("Authentication__DaprInternal__AllowedCallers__0", "tenants");
     if (projects is not null)
         gateway.WithEnvironment("EventStore__Publisher__TopicOverrides__tenants", "system.tenants.events")
-            .WithEnvironment("Authentication__QueryAuthority__RequiredQueries__projects__0", "Hexalith.Projects.Queries.ListProjects.v1");
+            .WithEnvironment("Authentication__QueryAuthority__RequiredQueries__projects__0", "Hexalith.Projects.Queries.ListProjects.v2");
 }
 
 foreach (IResourceBuilder<ProjectResource> resource in launched)

@@ -6,7 +6,7 @@
     {
       "id": "T01",
       "name": "projects.list",
-      "contractType": "Hexalith.Projects.Contracts.Queries.ListProjectsQuery"
+      "contractType": "Hexalith.Projects.Contracts.Queries.ListProjectsV2Query"
     },
     {
       "id": "T02",
@@ -33,11 +33,11 @@
       ],
       "disposition": "replace",
       "coverage": "include",
-      "rationale": "Jerome's 2026-11-15 \u00a7E8 session approval enrolls this new supported read target only. No external owning-maintainer sign-off, publication, parity acceptance or retirement readiness is asserted. Every legacy Markdown R01\u2013R11, M01\u2013M05, L01\u2013L18 and V01\u2013V12 row remains defer / exclude in inventory v2.",
+      "rationale": "The maintainer approved the 2.1.0 package upgrade. The same supported Projects list read now uses the v2 contract and EventStore envelope paging.",
       "approval": {
         "status": "approved",
         "authority": "owning-maintainer",
-        "reference": "https://github.com/Hexalith/Hexalith.Projects/blob/ce71717a965eb21454b3e13068b9072404dac5f5/_bmad-output/planning-artifacts/sprint-change-proposal-2026-11-15-schedule-stories-6-8-and-6-6.md#e8-mcpcli-sibling-repository-authorization-story-66-only"
+        "reference": "tools/conformance-vectors/v1/current/modules/Hexalith.Projects.Contracts/author-approval-2.1.0.json"
       }
     },
     {

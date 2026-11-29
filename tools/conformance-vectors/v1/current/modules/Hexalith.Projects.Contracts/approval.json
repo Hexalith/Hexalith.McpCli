@@ -1,12 +1,12 @@
 {
   "packageId": "Hexalith.Projects.Contracts",
-  "version": "2.0.0-story66.3",
+  "version": "2.1.0",
   "module": "projects",
-  "inventorySha256": "18f9366ed6e9ab4c35cb1db02270ccdf1ad9e6f6a6470ecf0c3c8994e75112e8",
-  "approvalReference": "https://github.com/Hexalith/Hexalith.Projects/blob/ce71717a965eb21454b3e13068b9072404dac5f5/_bmad-output/planning-artifacts/sprint-change-proposal-2026-11-15-schedule-stories-6-8-and-6-6.md#e8-mcpcli-sibling-repository-authorization-story-66-only",
+  "inventorySha256": "bcda8af08441d76e332b3b057b8e337170327a4d3965ae6300535d41dd3ca7fc",
+  "approvalReference": "tools/conformance-vectors/v1/current/modules/Hexalith.Projects.Contracts/author-approval-2.1.0.json",
   "vectorFilesSha256": {
     "describe.vector.json": "678161829cbc9a9f4aa84bcc4b719206f857e5558261d8f5f26a3691dafe4aba",
-    "list.vector.json": "f269cf36e8afc8126435ffe155a4a90a902888f4e7c91f54aca0350e3a312aef",
+    "list.vector.json": "9439a3db9bead3f145b540a546f5b185cea29fc88220a7fa191f0ad77016410e",
     "trace-attachments.vector.json": "988784315fa6ba7c0ee635befcc577aa0bd4bb95083d434f5762236554693933",
     "trace-conversation.vector.json": "78a9781ae39dbc61fcbc9e75cc4b217df26995dc64b580e8a2db1789fb995969"
   }

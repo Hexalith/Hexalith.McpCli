@@ -191,7 +191,9 @@ fails preparation.
 qualified Parties, Projects and Platform source revisions. Parties source commit
 `11f8a6cba608ef79a5c8fe96c789c3fe6ab66b05` matches public Contracts and Aspire
 helpers **4.0.3**. Tenants 8.1.1 binds
-`5b97ef94de2d94f79da177817cfb8b9d371a6faa`. The current
+`5b97ef94de2d94f79da177817cfb8b9d371a6faa`. Projects source commit
+`e2490842fffba312e1d6caf13cc883ce4e828bde` matches public Contracts **2.1.0**
+and supplies the `ListProjects.v2` handler used by the live list vector. The current
 Testing.Integration **5.7.1** package consumes Platform descriptors. This isolated
 suite retains ownership of its AppHost through Aspire’s public testing API,
 with bounded startup, named endpoint discovery, liveness and independent cleanup.
@@ -206,7 +208,8 @@ directory. A single runtime keeps the SDK's compiled owner schemas identical to
 the running owners; its loader, operation digests and inventory checks remain
 required. This configuration grants no acceptance before the full live lane.
 
-The historical `native-runtime.json`, approved current vectors and plans, and prior receipts remain unchanged.
+The historical `native-runtime.json` and its vectors, plans and receipts retain
+their original bindings.
 Current vectors retain their bound Tenants 7.0.7 version; the ordinary conformance gate reports
 the restored 8.1.1 difference. RefreshTenantAccess shares an approved
 Operation Shape; its omitted inventory row is reported, and no live repair-semantics proof is claimed.
@@ -351,8 +354,8 @@ The separate gateway package source commit identifies the deployed gateway
 implementation.
 
 For a local run, first place each clean direct root checkout for
-`Hexalith.EventStore`, `Hexalith.Tenants`, `Hexalith.Parties` and
-`Hexalith.Platform` at its exact selected commit in
+`Hexalith.EventStore`, `Hexalith.Tenants`, `Hexalith.Parties`,
+`Hexalith.Projects` and `Hexalith.Platform` at its exact selected commit in
 [`native-runtime-current.json`](native-runtime-current.json). A normal root submodule
 initialization follows the root gitlinks, which can differ from these qualified
 runtime selections. The local hook refuses to change source revisions; only
