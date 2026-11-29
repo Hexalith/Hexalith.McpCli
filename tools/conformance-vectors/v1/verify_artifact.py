@@ -89,8 +89,12 @@ def check_lint(findings: list[dict], accepted: list[dict]) -> None:
         raise RuntimeError(f'Description lint differs from exact approvals: unapproved={sorted(actual - expected)!r}, stale={sorted(expected - actual)!r}')
 
 
-def restored_package(assets: dict, identity: str, library: dict) -> tuple[Path, dict]:
-    """Distinguish NuGet's restore content hash from the hash of exact signed archive bytes."""
+def archive_hash(data: bytes) -> str:
+    return 'sha512-' + base64.b64encode(hashlib.sha512(data).digest()).decode('ascii')
+
+
+def read_restored_package(assets: dict, identity: str, library: dict) -> tuple[Path, dict, bytes]:
+    """Read the archive once and distinguish its exact hash from NuGet's restore content hash."""
     package_id, version = identity.rsplit('/', 1)
     candidates = [Path(folder) / library['path'] / f'{package_id.lower()}.{version.lower()}.nupkg'
                   for folder in assets['packageFolders']]
@@ -98,7 +102,8 @@ def restored_package(assets: dict, identity: str, library: dict) -> tuple[Path, 
     if artifact is None:
         raise RuntimeError(f'{identity}: exact restored .nupkg is unavailable.')
     normalize = lambda value: value if value.startswith('sha512-') else 'sha512-' + value
-    digest = 'sha512-' + base64.b64encode(hashlib.sha512(artifact.read_bytes()).digest()).decode('ascii')
+    data = artifact.read_bytes()
+    digest = archive_hash(data)
     assets_hash = normalize(library.get('sha512', ''))
     metadata = artifact.parent / '.nupkg.metadata'
     # Repository signatures can change raw archive bytes while retaining NuGet's restore content hash.
@@ -111,13 +116,59 @@ def restored_package(assets: dict, identity: str, library: dict) -> tuple[Path, 
     if sidecar.exists() and normalize(sidecar.read_text().strip()) != digest:
         raise RuntimeError(f'{identity}: restored bytes differ from the cached archive hash.')
     return artifact, {'id': package_id, 'version': version, 'artifactHash': digest,
-                      'assetsHash': assets_hash, 'cacheContentHash': content_hash}
+                      'assetsHash': assets_hash, 'cacheContentHash': content_hash}, data
+
+
+def restored_package(assets: dict, identity: str, library: dict) -> tuple[Path, dict]:
+    artifact, restored, _ = read_restored_package(assets, identity, library)
+    return artifact, restored
 
 
 def resolved_packages(assets: dict) -> list[dict]:
     """Retain actual restored identities, archive hashes and independently matched restore content hashes."""
     return [restored_package(assets, identity, library)[1]
             for identity, library in sorted(assets['libraries'].items()) if library['type'] == 'package']
+
+
+def warm_nuget_overlay(repo: Path, overlay: Path, feed: Path, env: dict) -> Path:
+    """Offer the warm package cache only as a fallback, excluding IDs that could shadow the feed."""
+    overlay.mkdir()
+    configured = env.get('NUGET_PACKAGES')
+    if not configured:
+        result = subprocess.run(['dotnet', 'nuget', 'locals', 'global-packages', '--list', '--force-english-output'],
+                                cwd=repo, env=env, capture_output=True, text=True, check=False)
+        if result.returncode == 0 and result.stdout.startswith('global-packages: '):
+            configured = result.stdout.removeprefix('global-packages: ').strip()
+    if not configured or not (warm := repo / configured).is_dir():
+        return overlay
+
+    # Use the .nuspec rather than the filename. A version outside the canonical
+    # path spelling might alias a different warm entry under NuGet normalization.
+    collisions = set()
+    for candidate in feed.glob('*.nupkg'):
+        package_id, version = (part.casefold() for part in package_identity(candidate))
+        package = warm / package_id
+        if not package.is_dir():
+            continue
+        cached = package / version / f'{package_id}.{version}.nupkg'
+        canonical = re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-[a-z0-9-]+(?:\.[a-z0-9-]+)*)?', version)
+        if not canonical or not cached.is_file() or archive_hash(cached.read_bytes()) != archive_hash(candidate.read_bytes()):
+            collisions.add(package_id)
+    if not collisions:
+        return warm.resolve()
+    if os.name != 'posix':
+        return overlay
+    for package in warm.iterdir():
+        if package.is_dir() and package.name.casefold() not in collisions:
+            (overlay / package.name).symlink_to(package.resolve(), target_is_directory=True)
+    return overlay
+
+
+def isolated_nuget_environment(repo: Path, packages: Path, feed: Path, env: dict) -> dict:
+    fallback = warm_nuget_overlay(repo, packages.with_name(packages.name + '-fallback'), feed, env)
+    return {**env, 'NUGET_PACKAGES': str(packages), 'NUGET_FALLBACK_PACKAGES': str(fallback),
+            'RestorePackagesPath': str(packages), 'RestoreFallbackFolders': str(fallback),
+            'RestoreAdditionalProjectFallbackFolders': ''}
 
 
 def verify(repo: Path, artifact: Path, vectors: list[Path], output: Path,
