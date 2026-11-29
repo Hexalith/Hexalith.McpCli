@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import product_process
@@ -59,6 +60,58 @@ class ProductProcessTests(unittest.TestCase):
             )
         self.assertFalse(marker.exists())
         self.assertFalse(short_out.parent.exists())
+
+    def test_redaction_environment_preserves_child_only_and_same_key_differing_credentials(self):
+        ambient_secret = 'ambient-shared-key-secret'
+        child_same_key_secret = 'child-shared-key-different-secret'
+        child_only_secret = 'child-only-unique-secret'
+        base_env = {key: value for key, value in os.environ.items() if 'SECRET' not in key.upper()}
+        child_env = {**base_env, 'PRODUCT_SECRET': child_same_key_secret, 'CHILD_ONLY_SECRET': child_only_secret}
+        redaction_env = {**base_env, 'PRODUCT_SECRET': ambient_secret}
+        output = self.root / 'both-envs'
+        code = (
+            'import sys\n'
+            f'for s in ({ambient_secret!r}, {child_same_key_secret!r}, {child_only_secret!r}):\n'
+            '    print(s)\n'
+            '    print(s, file=sys.stderr)\n'
+        )
+        completed = product_process.run(
+            [sys.executable, '-c', code, ambient_secret, child_same_key_secret, child_only_secret],
+            cwd=self.root, output=output, timeout=5,
+            environment=child_env, redaction_environment=redaction_env,
+        )
+        self.assertEqual(0, completed.returncode)
+        for suffix in ('.stdout.txt', '.stderr.txt', '.command.json'):
+            retained = output.with_suffix(suffix).read_text(encoding='utf-8')
+            self.assertIn('[REDACTED]', retained)
+            for secret in (ambient_secret, child_same_key_secret, child_only_secret):
+                with self.subTest(suffix=suffix, secret=secret):
+                    self.assertNotIn(secret, retained)
+
+    def test_command_json_writes_utf8_lf_bytes_including_non_ascii_path(self):
+        non_ascii_path = self.root / 'café-données' / 'arg.txt'
+        output = self.root / 'utf8-lf'
+        write_calls = []
+        original_write_text = Path.write_text
+
+        def record_write_text(path_self, data, *args, **kwargs):
+            write_calls.append((path_self, kwargs))
+            return original_write_text(path_self, data, *args, **kwargs)
+
+        with patch.object(Path, 'write_text', new=record_write_text):
+            completed = product_process.run(
+                [sys.executable, '-c', 'print("ok")', str(non_ascii_path)],
+                cwd=self.root, output=output, timeout=5,
+            )
+        self.assertEqual(0, completed.returncode)
+        cmd_path = output.with_suffix('.command.json')
+        raw = cmd_path.read_bytes()
+        self.assertNotIn(b'\r', raw)
+        self.assertTrue(raw.endswith(b'\n'))
+        receipt = json.loads(raw.decode('utf-8'))
+        self.assertEqual(receipt['command'][-1], str(non_ascii_path))
+        cmd_writes = [kwargs for path_self, kwargs in write_calls if path_self == cmd_path]
+        self.assertEqual(cmd_writes, [{'encoding': 'utf-8', 'newline': '\n'}])
 
     def test_failure_is_propagated_with_both_sanitized_channels_and_outcome(self):
         output = self.root / 'failure'

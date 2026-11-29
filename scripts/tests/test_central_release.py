@@ -1,5 +1,6 @@
 """Removal-sensitive unit tests for scripts/verify-central-release.py."""
 
+import argparse
 import contextlib
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -25,6 +26,7 @@ import product_packages
 from product_packages import ROOT, digest
 
 VERIFIER = importlib.import_module('verify-central-release')
+VALIDATE_PACKAGES = importlib.import_module('validate-release-packages')
 TOOL_SMOKE = importlib.import_module('smoke-paired-tool')
 CONSUMER_SMOKE = importlib.import_module('smoke_bootstrap_consumer')
 SHA = 'a' * 40
@@ -102,14 +104,13 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         self.ci_completed = self.now - timedelta(minutes=15)
         self.decided_at = self.now - timedelta(minutes=5)
 
-    def build_valid_fixture(self, name: str = 'valid', *, source_sha: str = SHA):
+    def build_valid_fixture(self, name: str = 'valid', *, source_sha: str = SHA, readme_bytes: bytes = b'# Hexalith.McpCli\n'):
         base = self.root / name
         packages_dir = base / 'release/packages'
         packages_dir.mkdir(parents=True)
         ci_dir = base / 'ci/packages'
         ci_dir.mkdir(parents=True)
         readme = base / 'README.md'
-        readme_bytes = b'# Hexalith.McpCli\n'
         readme.write_bytes(readme_bytes)
 
         final_packages = {}
@@ -503,11 +504,26 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         fx = self.build_valid_fixture('streaming-archive')
         filename = f'Hexalith.McpCli.{VERSION}.nupkg'
         archive = fx['packages_dir'] / filename
+        chunk_sizes: list[object] = []
+        original_digest_stream = product_packages.digest_stream
+
+        def recording_digest_stream(stream):
+            class BoundedStream:
+                def read(self, size=-1):
+                    chunk_sizes.append(size)
+                    return stream.read(size)
+
+            return original_digest_stream(BoundedStream())
+
         with patch.object(Path, 'read_bytes', side_effect=AssertionError('Archive read in full')), patch.object(
             zipfile.ZipFile, 'read', side_effect=AssertionError('Member read in full'),
+        ), patch.object(product_packages, 'digest_stream', side_effect=recording_digest_stream), patch.object(
+            VERIFIER, 'digest_stream', side_effect=recording_digest_stream,
         ):
             self.assertEqual(digest(archive), fx['final_packages'][filename])
             payload = VERIFIER.payload_map_from_nupkg(archive)
+        self.assertTrue(chunk_sizes)
+        self.assertTrue(all(type(size) is int and 0 < size <= 1024 * 1024 for size in chunk_sizes), chunk_sizes)
         self.assertEqual(payload['content/marker.bin'], hashlib.sha256(b'final-ci-build').hexdigest())
 
     def test_archive_rejects_nul_name_and_file_ancestor_collisions_in_both_orders(self):
@@ -632,6 +648,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             ('legacy-schema', lambda d: d.update(schema='mcpcli-paired-automated-acceptance/v1', authorization='user-requested-human-validation-bypass')),
             ('bypass-auth', lambda d: d.update(authorization='user-requested-human-validation-bypass')),
             ('bypass-key', lambda d: d.update(bypass='true')),
+            ('bypass-value', lambda d: d.update(approved_by='user-requested-human-validation-bypass')),
         ]:
             fx = self.build_valid_fixture('bypass-' + label)
             acc = json.loads(fx['acceptance'].read_text())
@@ -710,16 +727,16 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         }
         self.assertEqual(VERIFIER.validate_timing_exception(valid_accepted, root=repo), valid_accepted)
 
-        for label, bad in (
-            ('float-elapsed', {**valid_accepted, 'elapsed_seconds': 685.0}),
-            ('int-zero-first', {**valid_accepted, 'first_time_operator': 0}),
-            ('int-zero-unassisted', {**valid_accepted, 'unassisted_success': 0}),
-            ('extra-key', {**valid_accepted, 'extra': True}),
-            ('wrong-hash', {**valid_accepted, 'sha256': '0' * 64}),
-            ('wrong-reference', {**valid_accepted, 'reference': 'docs/release/other.json'}),
-            ('bmad-ref', {**valid_accepted, 'reference': '_bmad-output/implementation-artifacts/evidence/story-4-17/timing-attempts.json'}),
+        for label, bad, pattern in (
+            ('float-elapsed', {**valid_accepted, 'elapsed_seconds': 685.0}, '685-second assisted record'),
+            ('int-zero-first', {**valid_accepted, 'first_time_operator': 0}, '685-second assisted record'),
+            ('int-zero-unassisted', {**valid_accepted, 'unassisted_success': 0}, '685-second assisted record'),
+            ('extra-key', {**valid_accepted, 'extra': True}, 'exact keys'),
+            ('wrong-hash', {**valid_accepted, 'sha256': '0' * 64}, 'sha256 does not match the referenced file'),
+            ('wrong-reference', {**valid_accepted, 'reference': 'docs/release/other.json'}, '685-second assisted record'),
+            ('bmad-ref', {**valid_accepted, 'reference': '_bmad-output/implementation-artifacts/evidence/story-4-17/timing-attempts.json'}, 'must not reference _bmad-output/'),
         ):
-            with self.subTest(label=label), self.assertRaises(ValueError):
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, pattern):
                 VERIFIER.validate_timing_exception(bad, root=repo)
 
         for field, value in (
@@ -1304,16 +1321,16 @@ class CentralReleaseVerifierTests(unittest.TestCase):
 
         # Inventory identity/metadata mismatches.
         pub_path.write_text(json.dumps(pub_doc), encoding='utf-8')
-        for field, value in (
-            ('repository', 'Other/Repository'),
-            ('artifactRun', 1),
-            ('artifactDigest', 'sha256:' + '1' * 64),
-            ('sha', OTHER_SHA),
-            ('version', '9.9.9'),
+        for field, value, pattern in (
+            ('repository', 'Other/Repository', 'repository must be Hexalith/Hexalith.McpCli'),
+            ('artifactRun', 1, 'artifactRun differs from candidate receipt'),
+            ('artifactDigest', 'sha256:' + '1' * 64, 'artifactDigest differs from candidate receipt'),
+            ('sha', OTHER_SHA, 'Source SHA mismatch in hexalith-package-publication.v1.json'),
+            ('version', '9.9.9', 'Version mismatch in hexalith-package-publication.v1.json'),
         ):
             pub_path.write_text(json.dumps({**pub_doc, field: value}), encoding='utf-8')
             bad_out = fx['base'] / f'pub-bad-{field}.json'
-            with self.subTest(field=field), self.assertRaises(ValueError):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, pattern):
                 VERIFIER.verify_published(
                     publication_path=pub_path, packages_dir=fx['packages_dir'], source_sha=SHA,
                     version=VERSION, output=bad_out, candidate_receipt_path=cand_out,
@@ -1639,7 +1656,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         self.run_git(repo, 'commit', '-qm', 'test: capture release source')
         head = self.run_git(repo, 'rev-parse', 'HEAD')
         fx = self.build_valid_fixture('msbuild-candidate', source_sha=head)
-        options = dict(source_sha=head, root=repo, require_clean_git=True, check_projects=True)
+        options = dict(source_sha=head, root=repo, readme_path=repo / 'README.md', require_clean_git=True, check_projects=True)
 
         inside_output = repo / 'reports/verified.json'
         with patch.object(VERIFIER, 'check_project_packaging', return_value=PROJECT_PACKAGING) as evaluate:
@@ -1697,7 +1714,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                 self.assertEqual(digest(repo / relative), expected)
                 self.assertNotIn(b'\r', (repo / relative).read_bytes())
         head = self.run_git(repo, 'rev-parse', 'HEAD')
-        fx = self.build_valid_fixture('strict-fresh', source_sha=head)
+        fx = self.build_valid_fixture('strict-fresh', source_sha=head, readme_bytes=(repo / 'README.md').read_bytes())
         acceptance = json.loads(fx['acceptance'].read_bytes())
         ignored = repo / 'ignored/fresh.json'
         ignored.parent.mkdir()
@@ -1711,7 +1728,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                 **fresh,
             }
             fx['acceptance'].write_text(json.dumps(acceptance), encoding='utf-8')
-            return self.run_verify(fx, output, source_sha=head, require_clean_git=True, root=repo)
+            return self.run_verify(fx, output, source_sha=head, readme_path=repo / 'README.md', require_clean_git=True, root=repo)
 
         passed = verify(tracked, fx['base'] / 'commit-verified.json')
         self.assertEqual(passed['timing_exception']['sha256'], digest(tracked))
@@ -1826,6 +1843,48 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Source README untracked-README.md must be a regular file in the verified Git commit'):
                 self.run_verify(fx, untracked_out, source_sha=head, readme_path=untracked_readme, require_clean_git=True, root=repo)
         self.assertFalse(untracked_out.exists())
+        untracked_readme.unlink()
+
+        # Negative case 3: check_archives refuses README working-tree drift from committed Git blob.
+        archive_drift_out = fx['base'] / 'archive-readme-drift'
+        with patch.object(VERIFIER, 'require_clean_source'), patch.object(VERIFIER, 'require_clean_builds'), \
+                patch.object(VERIFIER, 'run_owned') as run:
+            with self.assertRaisesRegex(ValueError, 'Source README README.md sha256 does not match the blob in the verified Git commit'):
+                VERIFIER.check_archives(
+                    packages_dir=fx['packages_dir'], version=VERSION, source_sha=head,
+                    release_manifest_path=fx['manifest'], output=archive_drift_out, root=repo,
+                )
+            run.assert_not_called()
+        self.assertFalse(archive_drift_out.exists())
+
+        # Negative case 4: external readme_path outside repo root is refused when require_clean_git=True.
+        committed_readme.write_bytes(committed_bytes)
+        for pkg_id in product_packages.PAIR:
+            fname = f'{pkg_id}.{VERSION}.nupkg'
+            fx['final_packages'][fname] = make_nupkg(
+                fx['packages_dir'] / fname, pkg_id, VERSION, head, committed_bytes, b'final-ci-build',
+            )
+        for key in ('validation', 'smoke', 'consumer', 'acceptance'):
+            doc = json.loads(fx[key].read_text(encoding='utf-8'))
+            doc['final_packages' if key == 'acceptance' else 'packages'] = fx['final_packages']
+            if key == 'acceptance':
+                doc['readme_sha256'] = digest(committed_readme)
+            fx[key].write_text(json.dumps(doc), encoding='utf-8')
+        external_readme = fx['base'] / 'external-README.md'
+        external_readme.write_bytes(committed_bytes)
+        external_out = fx['base'] / 'external-readme.json'
+        with self.assertRaisesRegex(ValueError, 'must be inside repository root'):
+            self.run_verify(fx, external_out, source_sha=head, readme_path=external_readme, require_clean_git=True, root=repo)
+        self.assertFalse(external_out.exists())
+
+        # Negative case 5: symlink ancestor inside repo root pointing to committed README is refused.
+        link_dir = repo / 'readme-link-dir'
+        link_dir.symlink_to(repo, target_is_directory=True)
+        linked_out = fx['base'] / 'linked-ancestor-readme.json'
+        with patch.object(VERIFIER, 'require_clean_source'):
+            with self.assertRaisesRegex(ValueError, 'must not traverse symlinks'):
+                self.run_verify(fx, linked_out, source_sha=head, readme_path=link_dir / 'README.md', require_clean_git=True, root=repo)
+        self.assertFalse(linked_out.exists())
 
     def test_symlink_targets_refused_for_json_readme_and_consumer_log(self):
         fx = self.build_valid_fixture('symlink-targets')
@@ -1870,7 +1929,9 @@ class CentralReleaseVerifierTests(unittest.TestCase):
 
         with patch.object(VERIFIER, 'require_clean_source'), patch.object(
             VERIFIER, 'require_clean_builds',
-        ), patch.object(VERIFIER, 'run_owned', side_effect=write_symlink_log):
+        ), patch.object(VERIFIER, '_require_committed_readme'), patch.object(
+            VERIFIER, 'run_owned', side_effect=write_symlink_log,
+        ):
             with self.assertRaisesRegex(ValueError, 'Consumer smoke build log is missing'):
                 VERIFIER.check_archives(
                     packages_dir=fx['packages_dir'], version=VERSION, source_sha=SHA,
@@ -1896,7 +1957,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         fx = self.build_valid_fixture('strict-builds', source_sha=head)
         output = fx['base'] / 'verified.json'
         archive_output = fx['base'] / 'archive-checks'
-        options = dict(source_sha=head, root=repo, require_clean_git=True, check_projects=True)
+        options = dict(source_sha=head, root=repo, readme_path=repo / 'README.md', require_clean_git=True, check_projects=True)
 
         with patch.object(VERIFIER, 'check_project_packaging', return_value=PROJECT_PACKAGING) as evaluate, \
                 patch.object(VERIFIER, 'run_owned') as run:
@@ -2053,6 +2114,18 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         receipt = self.run_verify(fx, output, expected_actor='jpiquot')
         self.assertEqual(receipt['approved_by'], 'jpiquot')
 
+        mixed_expected_output = fx['base'] / 'verified-mixed-expected.json'
+        mixed_expected_receipt = self.run_verify(fx, mixed_expected_output, expected_actor='JPiquot')
+        self.assertEqual(mixed_expected_receipt['approved_by'], 'jpiquot')
+
+        fx_mixed_actor = self.build_valid_fixture('confirmed-approver-mixed-case')
+        acc = json.loads(fx_mixed_actor['acceptance'].read_text())
+        acc['approved_by'] = 'JPiquot'
+        fx_mixed_actor['acceptance'].write_text(json.dumps(acc), encoding='utf-8')
+        mixed_actor_output = fx_mixed_actor['base'] / 'verified.json'
+        mixed_actor_receipt = self.run_verify(fx_mixed_actor, mixed_actor_output, expected_actor='jpiquot')
+        self.assertEqual(mixed_actor_receipt['approved_by'], 'JPiquot')
+
     def test_release_commands_protect_supplied_and_manifest_package_directories(self):
         fx = self.build_valid_fixture('protected-packages')
         repo = self._prepare_fake_repo(fx['base'])
@@ -2100,6 +2173,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
     def test_check_archives_guards_prerequisites_output_location_and_consumer_evidence(self):
         self.enterContext(patch.object(VERIFIER, 'require_clean_builds'))
         self.enterContext(patch.object(VERIFIER, '_require_visible_index'))
+        self.enterContext(patch.object(VERIFIER, '_require_committed_readme'))
         fx = self.build_valid_fixture('check-archives')
         repo = self._prepare_fake_repo(fx['base'], fx['readme'].read_bytes())
         output = fx['base'] / 'archive-checks'
@@ -2194,6 +2268,27 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                 environment=expected_env, redaction_environment=os.environ,
             ),
         ])
+        parsed_validator = []
+        original_parse_args = argparse.ArgumentParser.parse_args
+
+        def capture_validator_args(parser_self, *args, **kwargs):
+            parsed_validator.append(original_parse_args(parser_self, *args, **kwargs))
+            raise SystemExit(0)
+
+        with self.subTest(parser=VALIDATE_PACKAGES.__name__), \
+                patch.object(sys, 'argv', list(map(str, run.call_args_list[0].args[0][1:]))), \
+                patch.object(argparse.ArgumentParser, 'parse_args', new=capture_validator_args):
+            with self.assertRaises(SystemExit) as exited:
+                VALIDATE_PACKAGES.main()
+            self.assertEqual(exited.exception.code, 0)
+        self.assertEqual(len(parsed_validator), 1)
+        self.assertEqual(vars(parsed_validator[0]), {
+            'staging': staging,
+            'version': VERSION,
+            'phase': 'paired',
+            'source_sha': SHA,
+            'output': output / 'validation.json',
+        })
         for check, smoke_module, parsed_args in (
             (run.call_args_list[1], TOOL_SMOKE, (staging, prepared_path, output / 'smoke')),
             (run.call_args_list[2], CONSUMER_SMOKE, (VERSION, str(staging), output / 'consumer')),
@@ -2264,6 +2359,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
     def test_check_archives_scrubs_ambient_credentials_and_refuses_short_credentials(self):
         self.enterContext(patch.object(VERIFIER, 'require_clean_source'))
         self.enterContext(patch.object(VERIFIER, 'require_clean_builds'))
+        self.enterContext(patch.object(VERIFIER, '_require_committed_readme'))
         fx = self.build_valid_fixture('scrub-env')
         repo = self._prepare_fake_repo(fx['base'], fx['readme'].read_bytes())
         output = fx['base'] / 'archive-checks-scrubbed'
@@ -2377,6 +2473,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
 
     def test_check_archives_refuses_mutation_after_consumer_or_failed_check(self):
         self.enterContext(patch.object(VERIFIER, 'require_clean_builds'))
+        self.enterContext(patch.object(VERIFIER, '_require_committed_readme'))
         fx = self.build_valid_fixture('mutating-consumer')
         repo = self._prepare_fake_repo(fx['base'], fx['readme'].read_bytes())
         output = fx['base'] / 'archive-checks'
@@ -2414,6 +2511,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
     def test_check_archives_refuses_source_dirtied_by_smoke(self):
         self.enterContext(patch.object(VERIFIER, 'require_clean_builds'))
         self.enterContext(patch.object(VERIFIER, '_require_visible_index'))
+        self.enterContext(patch.object(VERIFIER, '_require_committed_readme'))
         fx = self.build_valid_fixture('smoke-dirties-source')
         repo = self._prepare_fake_repo(fx['base'], fx['readme'].read_bytes())
         output = fx['base'] / 'archive-checks'
@@ -2608,6 +2706,10 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         internal_dir_link.symlink_to((repo / next(iter(PROJECT_PACKAGING))).parent, target_is_directory=True)
         not_a_dir = repo / 'not-a-dir'
         not_a_dir.write_text('file', encoding='utf-8')
+        helper_dir = repo / 'src/Helper'
+        helper_dir.mkdir(parents=True, exist_ok=True)
+        (helper_dir / 'Helper.fsproj').write_text('<Project />\n', encoding='utf-8')
+        (helper_dir / 'Helper.CSPROJ').write_text('<Project />\n', encoding='utf-8')
         first_project = next(iter(PROJECT_PACKAGING))
         linked_target_name = Path(first_project).name
         for path, message in (
@@ -2621,6 +2723,8 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             ('../src', 'existing regular file'),
             (f'{memberships[0]}/', 'existing regular file'),
             ('../src/Missing/Missing.csproj', 'existing regular file'),
+            ('../src/Helper/Helper.fsproj', 'must be a .csproj file'),
+            ('../src/Helper/Helper.CSPROJ', 'must be a .csproj file'),
             ('../internal-link.csproj', 'project must not traverse symlinks'),
             (f'../link-dir/{linked_target_name}', 'project must not traverse symlinks'),
             (f'../link-dir/../{first_project}', 'project must not traverse symlinks'),

@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from evidence_redaction import require_evidence_credentials, sanitized
+from evidence_redaction import known_credentials, require_evidence_credentials, sanitized
 
 
 class LinuxTree:
@@ -158,7 +158,15 @@ sys.exit(subprocess.call(sys.argv[2:]))
 def run(command, *, cwd: Path, output: Path, timeout: float, environment=None, grace=20, redaction_environment=None):
     """Execute once; nonzero, timeout and cleanup failures retain a failing command receipt."""
     environment = dict(os.environ if environment is None else environment)
-    redaction_env = environment if redaction_environment is None else dict(redaction_environment)
+    if redaction_environment is None:
+        redaction_env = environment
+    else:
+        redaction_env = dict(redaction_environment)
+        for index, secret in enumerate(sorted(known_credentials(environment))):
+            key = f'__MCPCLI_CHILD_CREDENTIAL_SECRET_{index}'
+            while key in redaction_env:
+                key += '_'
+            redaction_env[key] = secret
     require_evidence_credentials(environment)
     require_evidence_credentials(redaction_env)
     command = list(map(str, command)); output.parent.mkdir(parents=True, exist_ok=True)
@@ -194,7 +202,7 @@ def run(command, *, cwd: Path, output: Path, timeout: float, environment=None, g
             output.with_suffix('.command.json').write_text(sanitized(json.dumps({'command': command,
                 'exitCode': child.returncode if child else None, 'timeoutSeconds': timeout, 'timedOut': timed_out,
                 'error': str(failure) if failure else None,
-                'cleanup': 'failed' if cleanup_error else 'complete', 'cleanupError': str(cleanup_error) if cleanup_error else None}), environment=redaction_env)+'\n')
+                'cleanup': 'failed' if cleanup_error else 'complete', 'cleanupError': str(cleanup_error) if cleanup_error else None}), environment=redaction_env)+'\n', encoding='utf-8', newline='\n')
             if cleanup_error: raise RuntimeError('Product process cleanup failed; see ' + str(output)) from cleanup_error
     if child.returncode:
         raise subprocess.CalledProcessError(child.returncode, command,

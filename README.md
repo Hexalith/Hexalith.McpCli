@@ -86,7 +86,7 @@ The authoritative [migration plan 1.3.0](https://github.com/Hexalith/Hexalith.AI
 
 McpCli has adopted Hexalith.CiCd. The committed `.github/hexalith-ci.json` requires the shared Builds check before every push. The [earlier missing-configuration report](evidence/git-guidance-fix-20261116/resolution.json) predates adoption.
 
-The migration instruction prerequisite requires authoritative `main` to contain the finished rule and plan, a baseline reference in this repository containing that revision, and passing local instruction synchronization. Dependency, inventory, loopback, live and package gates remain independent. Current package releases follow the central procedure below.
+The FR-22 migration-instruction prerequisite (authoritative `main` containing the finished rule and plan, a baseline reference in this repository containing that revision, and passing local instruction synchronization) gated the paired v1 publication and was satisfied by the historical 2.0.1 evidence; central releases do not repeat it. Dependency, inventory, loopback, live and package gates remain independent. Current package releases follow the central procedure below.
 
 ## Central package release
 
@@ -110,9 +110,12 @@ The central `Hexalith.CiCd` nightly orchestrator dispatches `.github/workflows/r
    SOURCE_SHA=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["sha"])' "$RELEASE_DIR/release-manifest.json")
    ```
 
-   Verify the archives from a clean checkout of `SOURCE_SHA` with `references/Hexalith.Builds` at the commit's recorded pin. Choose absolute paths for the checkout, `RELEASE_DIR`, and `EVIDENCE_DIR` that you can publish before running the checks. The retained consumer build log and command receipt can contain local paths. Initialize `references/Hexalith.Builds` at the recorded pin, then restore and build the Release solution so the archive validator can check the generated `ModuleAssemblyManifest.g.cs` and `project.assets.json`.
+   Verify the archives from a clean checkout of `SOURCE_SHA` with `references/Hexalith.Builds` at the commit's recorded pin. Choose new, disjoint absolute paths for the checkout (`CHECKOUT_DIR`), `RELEASE_DIR`, and `EVIDENCE_DIR` that you can publish before running the checks; the retained consumer build log and command receipt can contain local paths. Clone into `CHECKOUT_DIR`, check out `SOURCE_SHA` detached, initialize `references/Hexalith.Builds` at the recorded pin, restore and build the Release solution so the archive validator can check the generated `ModuleAssemblyManifest.g.cs` and `project.assets.json`, and run the remaining verification commands from `CHECKOUT_DIR`.
 
    ```sh
+   git clone https://github.com/Hexalith/Hexalith.McpCli.git "$CHECKOUT_DIR"
+   cd "$CHECKOUT_DIR"
+   git checkout --detach "$SOURCE_SHA"
    git submodule update --init references/Hexalith.Builds
    dotnet restore Hexalith.McpCli.slnx && dotnet build Hexalith.McpCli.slnx --no-restore --configuration Release -warnaserror
    python3 scripts/verify-central-release.py check-archives \

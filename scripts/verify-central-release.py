@@ -163,7 +163,7 @@ def validate_human_actor(actor: object, expected_actor: str | None = None) -> st
         raise ValueError(f'Central acceptance approved_by refuses bot actor {actor!r}.')
     if GITHUB_LOGIN_RE.fullmatch(actor) is None:
         raise ValueError(f'Central acceptance approved_by must be a valid GitHub login; found {actor!r}.')
-    if expected_actor is not None and actor != expected_actor:
+    if expected_actor is not None and lowered != expected_actor.lower():
         raise ValueError(f'Central acceptance approved_by {actor!r} does not match expected actor {expected_actor!r}.')
     return actor
 
@@ -819,6 +819,8 @@ def check_project_packaging(root: Path = ROOT, solution: str = 'Hexalith.McpCli.
         if not current_project.is_file():
             raise ValueError(f'Solution {solution} project must be an existing regular file: {project_ref!r}.')
         relative = project.relative_to(resolved_root)
+        if not relative.as_posix().endswith('.csproj'):
+            raise ValueError(f'Solution {solution} project must be a .csproj file: {relative.as_posix()!r}.')
         if relative in project_paths:
             raise ValueError(f'Solution {solution} lists duplicate project {relative.as_posix()!r}.')
         project_paths.add(relative)
@@ -932,6 +934,40 @@ def _require_output_outside_packages(
             raise ValueError(f'Release evidence output must be outside release-manifest packages directory: {output}')
 
 
+def _require_committed_readme(root: Path, source_sha: str, readme_path: Path) -> None:
+    root_path = Path(root)
+    root_resolved = root_path.resolve()
+    readme = Path(readme_path)
+    if readme.is_absolute():
+        if readme.is_relative_to(root_path):
+            base, rel_parts = root_path, readme.relative_to(root_path).parts
+        elif readme.is_relative_to(root_resolved):
+            base, rel_parts = root_resolved, readme.relative_to(root_resolved).parts
+        else:
+            raise ValueError(f'Source README {readme_path} must be inside repository root.')
+    else:
+        base, rel_parts = root_path, readme.parts
+    if not rel_parts or any(part in ('', '.', '..') for part in rel_parts):
+        raise ValueError(f'Source README {readme_path} must be a safe path inside repository root.')
+    current = base
+    for part in rel_parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError(f'Source README {readme_path} must not traverse symlinks.')
+    resolved = current.resolve()
+    if not resolved.is_relative_to(root_resolved) or not resolved.is_file():
+        raise ValueError(f'Source README {readme_path} is missing or outside repository root.')
+    rel_readme = resolved.relative_to(root_resolved).as_posix()
+    entry = _git_tree_entry(root_path, source_sha, rel_readme)
+    if entry is None or entry[0] not in ('100644', '100755') or entry[1] != 'blob':
+        raise ValueError(f'Source README {rel_readme} must be a regular file in the verified Git commit.')
+    blob = subprocess.run(
+        ['git', 'cat-file', 'blob', entry[2]], cwd=root_path, check=True, capture_output=True, timeout=30,
+    ).stdout
+    if hashlib.sha256(blob).hexdigest() != digest(current):
+        raise ValueError(f'Source README {rel_readme} sha256 does not match the blob in the verified Git commit.')
+
+
 def _recheck_release_inputs(
     packages_dir: Path, version: str, final_packages: dict[str, str],
     manifest_path: Path, manifest_sha: str, label: str,
@@ -978,6 +1014,7 @@ def check_archives(
         packages_dir, version, source_sha,
         readme_path=root / 'README.md', release_manifest_path=release_manifest_path,
     )
+    _require_committed_readme(root, source_sha, root / 'README.md')
     require_evidence_credentials()
     child_env = {key: value for key, value in os.environ.items() if not is_credential_variable(key)}
     output.mkdir(parents=True)
@@ -1084,20 +1121,7 @@ def verify_candidate(
         release_manifest_path=release_manifest_path,
     )
     if require_clean_git and readme_path is not None:
-        root_path = Path(root)
-        root_resolved = root_path.resolve()
-        readme = Path(readme_path)
-        readme_resolved = readme.resolve()
-        if readme_resolved.is_relative_to(root_resolved):
-            rel_readme = readme_resolved.relative_to(root_resolved).as_posix()
-            entry = _git_tree_entry(root_path, source_sha, rel_readme)
-            if entry is None or entry[0] not in ('100644', '100755') or entry[1] != 'blob':
-                raise ValueError(f'Source README {rel_readme} must be a regular file in the verified Git commit.')
-            blob = subprocess.run(
-                ['git', 'cat-file', 'blob', entry[2]], cwd=root_path, check=True, capture_output=True, timeout=30,
-            ).stdout
-            if hashlib.sha256(blob).hexdigest() != digest(readme):
-                raise ValueError(f'Source README {rel_readme} sha256 does not match the blob in the verified Git commit.')
+        _require_committed_readme(root, source_sha, readme_path)
 
     ci_fixture_packages, ci_prepared_sha = validate_ci_fixture_prepared(ci_prepared_path, source_sha)
     _, ci_receipt_sha, ci_completed_at = validate_ci_receipt(

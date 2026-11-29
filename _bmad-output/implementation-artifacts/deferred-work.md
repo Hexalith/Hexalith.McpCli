@@ -1823,6 +1823,11 @@ failure found during verification adds one open entry, for a total of 53.
   evidence: Story 5.15 review (BH11-8). `src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:120` ignores `KeyChar == '\0'` only when `key.Key != 0 && key.Modifiers == 0`, so modified navigation/function keys (such as Shift+Arrow or Ctrl+Arrow) fall through to `Append(value, '\0')` and fail validation on Enter. Ignore non-character navigation/function keys regardless of modifiers while continuing to reject control-NUL chords (such as Ctrl+@ / Ctrl+2 / Ctrl+Space).
   status: open. Owner: Story 5.16.
 
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
+  summary: Loop `os.read` until `len(PROMPT)` bytes or EOF when reading the hidden token prompt in `tests/Hexalith.McpCli.Cli.Tests/profile-token-terminal.py`.
+  evidence: Story 5.15 review Pass 13 (BH13-15). `tests/Hexalith.McpCli.Cli.Tests/profile-token-terminal.py:36` performs a single `os.read(process.stderr.fileno(), len(PROMPT))` and immediately asserts `prefix == PROMPT`, which can flake on short pipe reads when Story 5.16 wires the PTY test into automated discovery.
+  status: open. Owner: Story 5.16.
+
 ## Deferred from: code review of spec-5-18-reject-non-ascii-public-tenant-input-before-normalization.md (2026-11-28)
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-18-reject-non-ascii-public-tenant-input-before-normalization.md`

@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 import importlib
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -57,6 +59,27 @@ class LegacyReleaseGuardsTests(unittest.TestCase):
         original_attempts = json.loads(historical.read_text(encoding='utf-8'))['attempts']
         self.assertEqual(doc['attempts'], original_attempts)
         self.assertTrue((historical.parent / doc['attempts'][0]['sessionEvidence']).is_file())
+
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory) / 'autocrlf-repo'
+            repo.mkdir()
+            def run_git(*args):
+                subprocess.run(['git', *args], cwd=repo, check=True, capture_output=True, text=True)
+            run_git('init', '-q')
+            run_git('config', 'core.autocrlf', 'true')
+            run_git('config', 'user.name', 'Release Test')
+            run_git('config', 'user.email', 'release@example.test')
+            run_git('config', 'commit.gpgsign', 'false')
+            shutil.copyfile(ROOT / '.gitattributes', repo / '.gitattributes')
+            rel_hist = doc['historicalSource']
+            dest = repo / rel_hist
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(historical, dest)
+            run_git('add', '.gitattributes', rel_hist)
+            run_git('commit', '-qm', 'test: bind historical timing attributes')
+            dest.unlink()
+            run_git('checkout', '--', rel_hist)
+            self.assertEqual(digest(dest), doc['historicalSourceSha256'])
 
     def test_f5_bypass_pinned_to_historical_201_and_refuses_asymmetric_or_non_string(self):
         with tempfile.TemporaryDirectory() as directory:

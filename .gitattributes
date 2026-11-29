@@ -3,6 +3,7 @@
 /README.md text eol=lf
 docs/release/operator-setup-timing-exception.json text eol=lf
 docs/release/operator-setup-measurement.json text eol=lf
+_bmad-output/implementation-artifacts/evidence/story-4-17/timing-attempts.json -text
 docs/release/evidence/** -text
 tools/conformance-vectors/v1/modules/** text eol=lf
 # Approved vector hashes bind exact bytes, including line endings.

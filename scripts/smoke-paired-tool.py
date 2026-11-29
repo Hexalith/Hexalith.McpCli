@@ -172,7 +172,7 @@ def config_smoke(tool, execute, profile_path, checked_json=json_document):
         require(not result.stderr and profile['token'].encode() not in result.stdout,
                 'Config output exposed a token or wrote diagnostics.')
         require(checked_json(result.stdout) == document, f'{name} output document differs from the command contract.')
-        require(json.loads(profile_path.read_text()) == state, f'{name} did not persist the expected isolated profile state.')
+        require(json.loads(profile_path.read_text(encoding='utf-8')) == state, f'{name} did not persist the expected isolated profile state.')
 
 
 def protocol_document(line):
