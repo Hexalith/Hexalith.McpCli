@@ -1850,3 +1850,10 @@ failure found during verification adds one open entry, for a total of 53.
   owner: McpCli maintainer.
   evidence: Medium; from code review pass 2 (2026-11-28). The `AGENTS.md:85` Policy bullet is byte-identical in `CLAUDE.md` and `.github/copilot-instructions.md`. For variable-scope operations it says only to "lowercase session and MCP per-call input invariantly without trimming before selection and override comparison". `OperationExecutor.ResolveTenant` (`src/Hexalith.McpCli.Core/Execution/OperationExecutor.cs:346`) and `ProfileStore.ValidateTenant` now reject non-ASCII input first, matching Hexalith.EventStore `main` at `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e`. An agent following the bullet could restore lowercase-first handling and the Kelvin alias. To fix, add the ASCII-first rule to `AGENTS.md`, copy the file to the other two entry points, and run `scripts/check-agent-instructions-sync.sh`. The parent searched the ledger before appending and found no equivalent entry.
   status: open.
+
+## Deferred from: code review of spec-5-16-protect-profile-credential-entry-and-transport.md (2026-11-29)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-16-protect-profile-credential-entry-and-transport.md`
+  summary: Align the PRD and addendum transport wording with the shipped loopback-IP rule.
+  evidence: Low; from code review (`acceptance-auditor`). `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md:335` and `:420`, and `addendum.md:329`, require HTTPS only for a "non-loopback" Gateway. `SettingsResolver.RequiresHttps` (`src/Hexalith.McpCli.Core/Settings/SettingsResolver.cs:163`) also refuses loopback hostnames such as `http://localhost`, which the 2026-11-28 review chose deliberately and `ARCHITECTURE-SPINE.md:186` records as "a loopback IP address". A later audit against the PRD text could read the stricter rule as a regression. To fix, say "a loopback IP address" in all three places. The ledger had no equivalent entry.
+  status: open.

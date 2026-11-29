@@ -2,7 +2,7 @@
 title: 'Protect profile credential entry and transport'
 type: 'feature'
 created: '2026-11-25'
-status: 'done'
+status: 'in-progress'
 route: 'oneshot'
 review_loop_iteration: 0
 context: []
@@ -78,3 +78,35 @@ Rejected:
 - `config use` selects a stored unsafe profile (`acceptance-auditor`) — `low`: only pre-5.16 or hand-edited profiles; the next verb fails with the HTTPS message; the fix adds a guard.
 - MCP-head proxy bypass untested (`acceptance-auditor`) — `false`: both heads build the Gateway client in `HostFactory`, and `CredentialedLoopbackBypassesHttpProxyAsync` fails without `UseProxy = false`.
 - HTTPS-with-token acceptance untested (`acceptance-auditor`) — `false`: existing `ConfigCommandTests` resolve `https://gateway.example/` profiles with tokens (`:42`, `:1817`).
+
+### Code review, 2026-11-29
+
+Scope: code-only `5a0922ba` followed by `20d7a4e2` (`src/`, `tests/`, `README.md`; 1,932 diff lines). Four layers returned. Locations are at HEAD `d0eeb35b`. Both commits shipped in v4.0.0.
+
+- [ ] [Review][Patch] Run `profile-token-terminal.py` from a Linux-only `Hexalith.McpCli.Cli.Tests` test against the built CLI. Loop the prompt read until all of `Token: ` arrives, and fail explicitly instead of with `assert`. Today no verification path runs it, so an echoing prompt or a Ctrl+C that exits 130 passes all six projects (`deferred-work.md:1790`, `:1826`) [`tests/Hexalith.McpCli.Cli.Tests/profile-token-terminal.py:36`]
+- [ ] [Review][Patch] Cancel a CLI `add` and `rotate-token` while another holder keeps the profile lock, then assert exit 130, empty output and the original bytes after release. Only the store-level tests observe the token, so passing `CancellationToken.None` from the CLI goes unnoticed [`src/Hexalith.McpCli/Cli/CliRunner.cs:704`]
+- [ ] [Review][Patch] State in the quick-start inputs and the environment-owner prerequisites that the Gateway URL must be HTTPS or a numeric loopback address such as `http://127.0.0.1:PORT`. A handed-over `http://localhost:PORT` fails quick-start step 3 [`README.md:235`]
+- [ ] [Review][Patch] Ignore character-less navigation and function keys whatever their modifiers, while still refusing the Ctrl+@ NUL chord. Shift+Arrow appends NUL and the token fails at Enter (`deferred-work.md:1821`) [`src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:120`]
+- [ ] [Review][Patch] Feed empty stdin to the rotation argument theory, so that reading before the flag checks would produce a different error. The valid `new-token` input hides a read-first regression [`tests/Hexalith.McpCli.Cli.Tests/ConfigCommandTests.cs:414`]
+- [ ] [Review][Patch] Add an `add --token-input prompt --output <missing>/result.json` case to the rotation preflight test. Nothing pins the preflight before the token read on `add` [`src/Hexalith.McpCli/Cli/CliRunner.cs:697`]
+- [ ] [Review][Patch] Add `rotate-token` to the shared management matrices: invalid, blank, nonexistent and newline-suffixed names, and a missing selection. Its pre-input name and existence checks have no test [`tests/Hexalith.McpCli.Cli.Tests/ConfigCommandTests.cs:1979`]
+- [ ] [Review][Patch] Test `RequiresHttps` directly. Accept `127.0.0.2` and `[::ffff:127.0.0.2]`; refuse `[::ffff:10.0.0.1]`, `0.0.0.0` and `[::]`. Removing the IPv4-mapped branch fails no test [`src/Hexalith.McpCli.Core/Settings/SettingsResolver.cs:168`]
+- [ ] [Review][Patch] Test the prompt with a key source that first returns `null`, and with cancellation while the prompt waits. The polling path is never exercised [`src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:99`]
+- [ ] [Review][Patch] Assert the original Windows ACL after the cancelled replacement; the test checks only the Unix mode (`deferred-work.md:1811`) [`tests/Hexalith.McpCli.Core.Tests/ProfileStoreTests.cs:88`]
+- [ ] [Review][Patch] Restore the dropped guarantees in the same-source paragraph: the message names both sources and never the token, and the check applies on every verb that resolves settings, including `send` and `query` [`README.md:407`]
+- [ ] [Review][Patch] Say in the upgrade paragraph that `--url`/`--token` flags and `EVENTSTORE_URL`/`EVENTSTORE_TOKEN` with remote HTTP or `http://localhost` are refused as well. The `BREAKING CHANGE` footer and this paragraph mention only stored profiles [`README.md:409`]
+- [ ] [Review][Patch] Give the exact `config set` commands for the saved override and extension allowlist, and make the troubleshooting row point to the full restore instead of "tenant and actor" [`README.md:508`]
+- [ ] [Review][Patch] Warn that a `--token` argument is visible to other local processes and point to `--token-input`. The quick-start sentence that said so was removed with the old procedure [`README.md:603`]
+- [x] [Review][Defer] Align PRD and addendum "non-loopback" wording with the loopback-IP rule [`_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md:335`] — deferred: the fix edits other planning documents.
+
+Rejected:
+
+- Pasted text after Enter or cancel reaches the parent shell (`blind-hunter`, `edge-case-hunter`) — `false`: a pseudoterminal probe against the Release build ran a multi-line paste and a 16,400-character paste. Bash received neither remainder. The probe also showed that a multi-line paste keeps its first line with exit 0. This is `low` and is not patched: tokens are single-line, and refusing it needs a new pending-key guard.
+- Prompt cancellation contradicts the 130 rule (`blind-hunter`) — `false`: `README.md:645` covers caller cancellation. Prompt keys are input under `TreatControlCAsInput`, and `README.md:679` documents their exit 2, as the 2026-11-28 review decided.
+- Quick start no longer warns that re-adding clears fields (`blind-hunter`) — `false`: the expired-token block now runs `rotate-token`, which keeps them, and `README.md:670` documents the replacement by `add`.
+- Rotation compares only the URL under the lock (`blind-hunter`) — `false`: by design, rotation updates the latest locked record. The URL check keeps the credential on the same Gateway.
+- `add` checks the token-source conflict after the HTTPS check (`blind-hunter`) — `low`: both paths refuse without writing, and reordering changes documented error precedence.
+- `rotate-token` accepts an inherited `EVENTSTORE_TOKEN` (`edge-case-hunter`, `acceptance-auditor`) — `low`: the rotation stores the right token. Later verbs name the environment source, and the quick start requires an empty `EVENTSTORE_*` environment. The fix adds a guard.
+- The HTTPS refusal does not name its source (`edge-case-hunter`) — `low`: the follow-up `add` names `EVENTSTORE_TOKEN` in the pairing error. The fix changes a test-pinned message on both heads and in the store.
+- `rotate-token` stores a token in a URL-less profile (`edge-case-hunter`) — `low`: only hand-edited or API-created profiles have no URL, and their token cannot reach a Gateway. The fix adds a guard.
+- Troubleshooting still edits the private file by hand (`acceptance-auditor`) — `false`: the Story 5.3 row renames an invalid profile key, not a credential, and no verb can read that document.
