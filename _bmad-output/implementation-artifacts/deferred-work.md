@@ -1828,6 +1828,16 @@ failure found during verification adds one open entry, for a total of 53.
   evidence: Story 5.15 review Pass 13 (BH13-15). `tests/Hexalith.McpCli.Cli.Tests/profile-token-terminal.py:36` performs a single `os.read(process.stderr.fileno(), len(PROMPT))` and immediately asserts `prefix == PROMPT`, which can flake on short pipe reads when Story 5.16 wires the PTY test into automated discovery.
   status: open. Owner: Story 5.16.
 
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
+  summary: Renew proprietary-surface census amendments for the delivered `references/Hexalith.Builds` pin `388e2f73887dbac852fac21cd7f917ef38726eab`.
+  evidence: Story 5.15 review Pass 15 (BH15-1, VG15-O1). Independent `Hexalith.CiCd` commit `f6e05606` advanced `references/Hexalith.Builds` from `bb38c3e42f48f37de76c77983e4de83d99f619b7` to `388e2f73887dbac852fac21cd7f917ef38726eab`, leaving `tools/proprietary-surfaces/v1/amendments/1.0.15.json:29-84` (`Tools/package-version-audit.json` `2ab7ed08...` vs actual `5a315926...`) and `tools/proprietary-surfaces/v1/amendments/1.0.16.json` (`Props/Directory.Packages.props` `93e52174...` vs actual `9e3c3660...`) stale so `linux-census` fails until a follow-up amendment rebinds them. Not caused by Story 5.15.
+  status: open. Owner: McpCli maintainer (proprietary-surface census).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
+  summary: Update the `README.md` `--read-only` precedence list to include the early refusals added in Stories 5.16 and 5.18 for `config profile add` and `config profile rotate-token`.
+  evidence: Story 5.15 review Pass 15 (BH15-14). `src/Hexalith.McpCli/Cli/CliRunner.cs:588-630` returns early before `RunManagementAsync` / `EVENTSTORE_READ_ONLY` validation on `config profile add` non-ASCII `--tenant` and invalid `--token-input`, and on `config profile rotate-token` (`--url`, operator flags, missing `name`, missing `--token-input`/`--token` conflict, invalid `--token-input`), while `README.md:603` lists only `config profile add`'s refusal of `--tenant`, `--actor`, or `--allow-tenant-override`. Not caused by Story 5.15.
+  status: open. Owner: Story 5.16 / Story 5.18 CLI docs.
+
 ## Deferred from: code review of spec-5-18-reject-non-ascii-public-tenant-input-before-normalization.md (2026-11-28)
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-18-reject-non-ascii-public-tenant-input-before-normalization.md`

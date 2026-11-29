@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[2] / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
+from evidence_redaction import is_credential_variable
 SPEC = importlib.util.spec_from_file_location('evidence_secret_scan', SCRIPTS / 'scan-evidence-secrets.py')
 SCANNER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SCANNER)
@@ -21,6 +22,9 @@ SPEC.loader.exec_module(SCANNER)
 
 class EvidenceSecretScanTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(
+            patch.dict(os.environ, {k: v for k, v in os.environ.items() if not is_credential_variable(k)}, clear=True)
+        )
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         # Resolve the temporary root: linked system temp directories would otherwise be refused ancestors.

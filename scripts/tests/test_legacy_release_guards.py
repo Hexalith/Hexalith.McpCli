@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 import importlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from evidence_redaction import is_credential_variable
 from paired_release import ROOT, digest, module
 
 PUBLICATION = module('verify-paired-publication')
@@ -23,6 +25,11 @@ HISTORICAL_201_SHA = 'aa2845edbea23444a1d362060b8d0f5dc05a132e'
 
 
 class LegacyReleaseGuardsTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(
+            patch.dict(os.environ, {k: v for k, v in os.environ.items() if not is_credential_variable(k)}, clear=True)
+        )
+
     def _context(self, directory: Path, version: str, sha: str):
         prepared = {
             'source_sha': sha,

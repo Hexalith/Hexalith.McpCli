@@ -934,7 +934,7 @@ def _require_output_outside_packages(
             raise ValueError(f'Release evidence output must be outside release-manifest packages directory: {output}')
 
 
-def _require_committed_readme(root: Path, source_sha: str, readme_path: Path) -> None:
+def _require_committed_readme(root: Path, source_sha: str, readme_path: Path) -> Path:
     root_path = Path(root)
     root_resolved = root_path.resolve()
     readme = Path(readme_path)
@@ -966,6 +966,7 @@ def _require_committed_readme(root: Path, source_sha: str, readme_path: Path) ->
     ).stdout
     if hashlib.sha256(blob).hexdigest() != digest(current):
         raise ValueError(f'Source README {rel_readme} sha256 does not match the blob in the verified Git commit.')
+    return current
 
 
 def _recheck_release_inputs(
@@ -1023,6 +1024,7 @@ def check_archives(
         'schema': 'mcpcli-paired-preparation/v1', 'source_sha': source_sha, 'version': version,
         'tool_version': f'{version}+{source_sha}', 'packages': final_packages,
     })
+    prepared_sha = digest(prepared)
     scripts = root / 'scripts'
     validation_path = output / 'validation.json'
     smoke_output = output / 'smoke'
@@ -1048,9 +1050,11 @@ def check_archives(
     _recheck_release_inputs(
         packages_dir, version, final_packages, release_manifest_path, manifest_summary['sha256'], 'archive checks',
     )
+    if prepared.is_symlink() or not prepared.is_file() or digest(prepared) != prepared_sha:
+        raise ValueError('final-prepared.json changed during archive checks.')
     validate_validation_receipt(validation_path, source_sha, version, final_packages)
     smoke_doc, _ = validate_smoke_receipt(smoke_output / 'smoke.json', source_sha, version, final_packages)
-    if smoke_doc['preparation_sha256'] != digest(prepared):
+    if smoke_doc['preparation_sha256'] != prepared_sha:
         raise ValueError('Tool smoke receipt preparation_sha256 does not match final-prepared.json.')
     consumer_log = output / 'consumer/build.log'
     if consumer_log.is_symlink() or not consumer_log.is_file():
@@ -1115,13 +1119,16 @@ def verify_candidate(
             require_clean_source(root, source_sha)
             require_clean_builds(root, source_sha)
 
+    effective_readme = (
+        _require_committed_readme(root, source_sha, readme_path)
+        if require_clean_git and readme_path is not None
+        else readme_path
+    )
     final_packages, manifest_summary = inspect_final_archives(
         packages_dir, version, source_sha,
-        readme_path=readme_path,
+        readme_path=effective_readme,
         release_manifest_path=release_manifest_path,
     )
-    if require_clean_git and readme_path is not None:
-        _require_committed_readme(root, source_sha, readme_path)
 
     ci_fixture_packages, ci_prepared_sha = validate_ci_fixture_prepared(ci_prepared_path, source_sha)
     _, ci_receipt_sha, ci_completed_at = validate_ci_receipt(
@@ -1142,7 +1149,7 @@ def verify_candidate(
         ci_completed_at=ci_completed_at,
         ci_fixture_digests=ci_fixture_digests,
         expected_actor=expected_actor,
-        readme_path=readme_path,
+        readme_path=effective_readme,
         root=root,
         now=now,
         require_clean_git=require_clean_git,

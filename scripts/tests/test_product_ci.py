@@ -14,6 +14,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from evidence_redaction import is_credential_variable
 import product_ci
 import product_packages
 import test_product_packages as fixtures
@@ -23,6 +24,9 @@ SHA = fixtures.SHA
 
 class ProductControllerTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(
+            patch.dict(os.environ, {k: v for k, v in os.environ.items() if not is_credential_variable(k)}, clear=True)
+        )
         self.fixture = fixtures.ProductPackageTests()
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
@@ -522,6 +526,9 @@ class ProductControllerTests(unittest.TestCase):
 
 class ProductPlatformTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(
+            patch.dict(os.environ, {k: v for k, v in os.environ.items() if not is_credential_variable(k)}, clear=True)
+        )
         self.temporary = tempfile.TemporaryDirectory(); self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.runner = importlib.import_module('run-paired-platform-tests')

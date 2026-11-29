@@ -10,11 +10,15 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from evidence_redaction import is_credential_variable
 import product_process
 
 
 class ProductProcessTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(
+            patch.dict(os.environ, {k: v for k, v in os.environ.items() if not is_credential_variable(k)}, clear=True)
+        )
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)

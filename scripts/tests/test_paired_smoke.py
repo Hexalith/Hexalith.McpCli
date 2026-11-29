@@ -15,12 +15,15 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from evidence_redaction import ShortEvidenceCredentialError
+from evidence_redaction import ShortEvidenceCredentialError, is_credential_variable
 MCP_DIAGNOSTIC_CREDENTIAL = 'synthetic-opaque-mcp-credential'
 
 
 class PairedSmokeTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(
+            patch.dict(os.environ, {k: v for k, v in os.environ.items() if not is_credential_variable(k)}, clear=True)
+        )
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
@@ -196,8 +199,8 @@ for line in sys.stdin:
                 self.smoke.json_document(bad)
         with self.assertRaisesRegex(ValueError, 'duplicate key'):
             self.smoke.json_document(b'{"outer":[{"ok":false,"ok":true}]}\n')
-        with self.assertRaises(ValueError):
-            self.smoke.json_document('{"ok":true}\n'.encode('utf-16-be'))
+        with self.assertRaises(UnicodeDecodeError):
+            self.smoke.json_document(b'{"ok":"\xff"}\n')
 
     def _smoke_fixture(self, mode):
         case_root = self.root / ('smoke-' + mode)
@@ -388,12 +391,12 @@ if args == ['mcp', '--transport', 'stdio']:
                 doc = ops
             elif pargs['operation'] == '__missing__':
                 doc = {{'error': {{'code': 'unknown_operation'}}}}
-                err = True
+                err = mode != 'mcp-missing-not-error'
             else:
                 doc = desc
             res = {{'isError': err, 'structuredContent': doc, 'content': [{{'type': 'text', 'text': json.dumps(doc)}}]}}
         print(json.dumps({{'jsonrpc': '2.0', 'id': req['id'], 'result': res}}), flush=True)
-    raise SystemExit(0)
+    raise SystemExit(3 if mode == 'mcp-unclean-exit' else 0)
 raise SystemExit(1)
 ''', encoding='utf-8')
         fake_tool.chmod(0o700)
@@ -554,6 +557,8 @@ raise SystemExit(1)
             ('config-crlf', 'LF internally'),
             ('config-not-persisted', 'config-use did not persist the expected isolated profile state'),
             ('mcp-wrong-modules', 'MCP/CLI module discovery differs'),
+            ('mcp-missing-not-error', r'MCP error document/channel mismatch\.'),
+            ('mcp-unclean-exit', r'MCP did not exit cleanly after stdin closed\.'),
             ('post-smoke-mutation', 'Staged bytes changed'),
         ]
         for mode, pattern in cases:
