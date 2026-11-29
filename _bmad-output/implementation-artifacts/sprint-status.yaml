@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-23-2026 07:41
-last_updated: '11-29-2026 13:09'
+last_updated: '11-29-2026 13:22'
 project: mcpcli
 project_key: NOKEY
 tracking_system: file-system
@@ -106,7 +106,7 @@ development_status:
   5-13-restore-the-native-dependency-audit-and-live-ci: done # 2026-11-28. Candidate 14b2ffb43ab04f69528a4f5d1e82d9a93f0925e7 passed native audits, all 22 approved Linux live vectors, boundary, smoke, Windows and macOS in https://github.com/Hexalith/Hexalith.McpCli/actions/runs/46068136287
   5-14-restore-the-proprietary-surface-census-gate: done # Hosted CI run 46085187622 on a5721f0c95f9c0a2ae49fec4be92835eb1837840 passed linux-census (18/18 roots non-recursive, policy 1.0.14, 0 errors/rejected/stale, clean secret-scanned census.json sha256 072ed08b8cef45d45d4e8583889bb01caae65e567c8176b55af806bd871ad259 in mcpcli-linux-product-diagnostics); later linux-conformance step timed out at 3300s in tools/live-topology self-tests (tracked by Story 5.26).
   5-15-bind-paired-release-acceptance-to-the-published-candidates: done # Pass 16 (Chunk 1): docs now state the hexalith-release approval is required but unenforced (no required reviewer), add a failure procedure for verification after publication, and record stable 4.0.0-4.0.2 as AD-17 deviations; required-reviewer escalation deferred to Hexalith.CiCd. check.py passed at 3d652df4; 153/153 scripts/tests and 24/24 manual-release-tests pass after the patches. Retro item 6 is done.
-  5-16-protect-profile-credential-entry-and-transport: in-progress # 2026-11-29 pass 3 review of 5a0922ba + 20d7a4e2 + e7373c29: 8 patches left as action items (5 medium: ReadTerminalAsync IOException/finally guard, bare-CR stdin test, DEL stdin test, rotate-token table format test, rotate-token output-preflight ProfilePath test; 3 low: stale README python text, profile-token-terminal.py verb[4], CLI --help credential notes), 0 deferred, 11 rejected.
+  5-16-protect-profile-credential-entry-and-transport: review # 2026-11-29 pass 3 review of 5a0922ba + 20d7a4e2 + e7373c29: all 8 patches applied (5 medium, 3 low), 0 deferred, 11 rejected.
   5-17-validate-gateway-command-acknowledgments: done
   5-18-reject-non-ascii-public-tenant-input-before-normalization: done # Review passes 2 and 3 patches applied; Core 975, CLI 764, MCP 107 passed; ordering mutants killed. Agent-instruction ASCII rule deferred.
   5-19-enforce-the-profile-size-limit-before-replacement: backlog

@@ -579,7 +579,7 @@ internal sealed class CliRunner
 
         Argument<string?> addName = new("name") { Description = "Case-sensitive profile name (1-64 ASCII letters, digits, underscores or hyphens). For a leading hyphen, put options first and the name after --.", Arity = ArgumentArity.ZeroOrOne };
         Option<string?> addTokenInput = CreateTokenInputOption();
-        Command add = new("add", "Add or replace a connection profile from --url, --token or --token-input, and --format. Set operator fields with config set. Pass --url explicitly. Only supplied connection flags are stored.");
+        Command add = new("add", "Add or replace a connection profile. Pass --url explicitly and use --token-input to enter a credential privately. Only the supplied URL, token, and format are stored. Set operator fields with config set.");
         add.Arguments.Add(addName);
         add.Options.Add(addTokenInput);
         add.SetAction((parsed, token) =>

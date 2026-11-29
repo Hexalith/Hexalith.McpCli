@@ -69,23 +69,38 @@ internal static class ProfileTokenInput
 
     private static async Task<string> ReadTerminalAsync(CancellationToken cancellationToken)
     {
-        if (Console.IsInputRedirected)
-        {
-            throw new InvalidDataException("A token prompt requires an interactive terminal.");
-        }
-
-        bool previous = Console.TreatControlCAsInput;
-        Console.TreatControlCAsInput = true;
         try
         {
-            await Console.Error.WriteAsync("Token: ").ConfigureAwait(false);
-            return await ReadKeysAsync(() => Console.KeyAvailable ? Console.ReadKey(intercept: true) : null,
-                cancellationToken).ConfigureAwait(false);
+            if (Console.IsInputRedirected)
+            {
+                throw new InvalidDataException("A token prompt requires an interactive terminal.");
+            }
+
+            bool previous = Console.TreatControlCAsInput;
+            Console.TreatControlCAsInput = true;
+            try
+            {
+                await Console.Error.WriteAsync("Token: ").ConfigureAwait(false);
+                return await ReadKeysAsync(() => Console.KeyAvailable ? Console.ReadKey(intercept: true) : null,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                try
+                {
+                    Console.TreatControlCAsInput = previous;
+                }
+                finally
+                {
+                    await Console.Error.WriteLineAsync().ConfigureAwait(false);
+                }
+            }
         }
-        finally
+        catch (Exception exception) when (exception is IOException or InvalidOperationException)
         {
-            Console.TreatControlCAsInput = previous;
-            await Console.Error.WriteLineAsync().ConfigureAwait(false);
+            // A disconnected terminal can also fail while restoring the console mode.
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new InvalidDataException("The token prompt could not use the terminal or standard error.");
         }
     }
 

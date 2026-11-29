@@ -43,15 +43,19 @@ def read_prompt(stream):
     return bytes(prefix)
 
 
-def run_terminal(command, env, keys=None):
+def run_terminal(command, env, keys=None, *, disconnect=False):
     master, terminal = pty.openpty()
     try:
         with subprocess.Popen(command, env=env, stdin=terminal, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE) as process:
             prefix = b""
             try:
-                if keys is not None:
+                if keys is not None or disconnect:
                     prefix = read_prompt(process.stderr)
+                if disconnect:
+                    os.close(master)
+                    master = None
+                elif keys is not None:
                     os.write(master, keys)
                 output, error = process.communicate(timeout=TIMEOUT)
             finally:
@@ -61,7 +65,7 @@ def run_terminal(command, env, keys=None):
 
         # DOTNET may send keypad-mode sequences to the terminal even with stderr redirected.
         transcript = bytearray()
-        while select.select([master], [], [], 0)[0]:
+        while master is not None and select.select([master], [], [], 0)[0]:
             try:
                 chunk = os.read(master, 4096)
             except OSError as exc:
@@ -76,7 +80,8 @@ def run_terminal(command, env, keys=None):
         return process.returncode, output, prefix + error
     finally:
         os.close(terminal)
-        os.close(master)
+        if master is not None:
+            os.close(master)
 
 
 def verify(tool, home):
@@ -109,7 +114,7 @@ def verify(tool, home):
         for key in keys:
             check(run_terminal([*verb, "prompt"], env, b"synthetic-unused" + key) == (
                 2, failure("Token input was cancelled."), PROMPT + b"\n"),
-                f"Unexpected result from {verb[3]} with prompt cancel key {key.hex()}")
+                f"Unexpected result from {verb[4]} with prompt cancel key {key.hex()}")
             check_profile()
 
     for key in (b"\x00", b"\t"):
@@ -118,9 +123,13 @@ def verify(tool, home):
         check_profile()
 
     for verb in (add, rotate):
+        check(run_terminal([*verb, "prompt"], env, disconnect=True) == (
+            2, failure("The token prompt could not use the terminal or standard error."), PROMPT + b"\n"),
+            f"Unexpected result from {verb[4]} after terminal disconnect")
+        check_profile()
         check(run_terminal([*verb, "stdin"], env) == (
             2, failure("Stdin token input requires redirected standard input."), b""),
-            f"Unexpected result from {verb[3]} with terminal stdin")
+            f"Unexpected result from {verb[4]} with terminal stdin")
         check_profile()
 
     with subprocess.Popen([*rotate, "stdin"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,

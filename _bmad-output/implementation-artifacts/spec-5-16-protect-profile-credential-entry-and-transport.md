@@ -2,7 +2,7 @@
 title: 'Protect profile credential entry and transport'
 type: 'feature'
 created: '2026-11-25'
-status: 'in-progress'
+status: 'done'
 route: 'oneshot'
 review_loop_iteration: 0
 context: []
@@ -32,6 +32,10 @@ Close the Story 2.3 credential-entry deferral through approved Story 5.16. Give 
 
 - The warning-as-error Release solution build and all six ordinary test projects passed on Linux (2,350 passed, 15 platform or capability skips). The CLI suite passed again after the final process-test changes. Commitlint 21.3.0 accepted the complete follow-up message with zero problems and warnings.
 
+- The pass 3 follow-up maps console I/O failures to `configuration_invalid`, still attempts to finish the stderr prompt line after a failed console-mode restoration, and preserves caller cancellation. The Linux pseudoterminal regression closes its master after the prompt and verifies both verbs preserve the profile bytes and mode.
+- The CLI suite checks bare CR and DEL on redirected input, rotation's exact table output, and refusal of the profile file as an output destination before either private mutation reads input. CLI help and the operator guide cover the credential transport rule and private entry.
+- The warning-as-error Release build and all six ordinary Linux test projects passed with 2,355 passing tests and 15 skips. The final CLI rerun passed all 794 runnable tests. The built CLI showed the credential guidance on all 16 command paths. The `v6.11.3` guard's pinned commitlint 21.3.0 accepted `fix(cli): handle terminal failures during private token entry` with zero problems and warnings.
+
 ## Review Triage Log
 
 - High, patched. Credentialed HTTP bypasses proxies and the HTTP exception accepts only loopback IP addresses.
@@ -59,6 +63,13 @@ Close the Story 2.3 credential-entry deferral through approved Story 5.16. Give 
 - Low, rejected. Splitting a navigation escape sequence with a 100 ms gap reproduces the existing Esc cancellation behavior. Changing the console parser to wait for arbitrarily delayed sequence bytes would also change the response to a standalone Esc.
 - Verified. The lock test uses the fixture to cancel at a deterministic retry point. An independent probe sent SIGINT to each shipped verb under a held Linux lock and observed exit 130 and empty output streams.
 - Existing deferral. The separate Windows ACL operation after successful replacement is tracked at `deferred-work.md:1785`. This follow-up verifies the ACL on cancellation before replacement.
+
+### Pass 3 follow-up review, 2026-11-29
+
+- Medium, patched. A controlling-terminal hangup can terminate the process with SIGHUP. The README describes the structured error for I/O failures the CLI encounters. The pseudoterminal regression exercises this exception path.
+- Low, patched. A prompt writer can fail with a healthy input terminal. The error names both the terminal and stderr as possible sources.
+- Medium, verified. A Linux fault-injection probe failed the next console-mode restoration after SIGINT. Both verbs returned 130, wrote only the prompt and its terminating newline to stderr, and preserved the saved profile bytes and mode.
+- Low, patched. Global help scopes the URL and token pairing to connection resolution. Profile creation help explicitly pairs `--url` with `--token-input` for private entry.
 
 ## Review Findings
 
@@ -133,14 +144,14 @@ Rejected:
 
 Scope: code-only `5a0922ba` + `20d7a4e2` + `e7373c29` (`src/`, `tests/`, `README.md`; 15 files, 2,577 diff lines). Four layers returned. Locations are at HEAD `3a39e29f`.
 
-- [ ] [Review][Patch] Guard `ProfileTokenInput.ReadTerminalAsync` against terminal disconnect or missing console handles so `Console.TreatControlCAsInput` restoration in `finally` cannot mask `OperationCanceledException` or skip the stderr newline, and convert terminal I/O setup/read failures to `configuration_invalid` (`edge-case-hunter+blind-hunter`, medium) [`src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:77`]
-- [ ] [Review][Patch] Add `[InlineData("first\rsecond\n")]` to `InvalidStdinTokenDoesNotChangeProfileAsync` to protect the `|| character[0] != '\n'` bare-CR guard (`verification-gap`, medium) [`src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:38`]
-- [ ] [Review][Patch] Add `[InlineData("synthetic\u007fvalue\n")]` to `InvalidStdinTokenDoesNotChangeProfileAsync` to protect the `<= '~'` visible-ASCII upper boundary on redirected stdin (`verification-gap`, medium) [`src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:143`]
-- [ ] [Review][Patch] Add a `--format table` test for `config profile rotate-token` asserting `FIELD\tVALUE` rows for `name` and `activeProfile` and empty stderr (`verification-gap+blind-hunter`, medium) [`src/Hexalith.McpCli/Cli/CliRunner.cs:638`]
-- [ ] [Review][Patch] Extend `ProfileMutationPreflightsOutputBeforeReadingInputAsync` to assert preflight refusal when `--output` targets `store.ProfilePath`, protecting `_profileStore.ProfilePath` forwarding on `rotate-token` and `add` (`verification-gap`, medium) [`src/Hexalith.McpCli/Cli/CliRunner.cs:633`]
-- [ ] [Review][Patch] Remove the stale Windows PowerShell `python`/`python3` clause from "Install into an isolated directory" after removing `set-private-token.py` (`acceptance-auditor+blind-hunter`, low) [`README.md:334`]
-- [ ] [Review][Patch] Change `verb[3]` to `verb[4]` in `profile-token-terminal.py` failure messages so errors report `add` or `rotate-token` instead of `profile` (`edge-case-hunter`, low) [`tests/Hexalith.McpCli.Cli.Tests/profile-token-terminal.py:112`]
-- [ ] [Review][Patch] Mention the HTTPS/loopback-IP requirement on `--url` and local process-argument visibility / `--token-input` preference on `--token` in CLI `--help` (`blind-hunter`, low) [`src/Hexalith.McpCli/Cli/GlobalOptionsBinding.cs:10`]
+- [x] [Review][Patch] Guard `ProfileTokenInput.ReadTerminalAsync` against terminal disconnect or missing console handles so `Console.TreatControlCAsInput` restoration in `finally` cannot mask `OperationCanceledException` or skip the stderr newline, and convert terminal I/O setup/read failures to `configuration_invalid` (`edge-case-hunter+blind-hunter`, medium) [`src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:77`]
+- [x] [Review][Patch] Add `[InlineData("first\rsecond\n")]` to `InvalidStdinTokenDoesNotChangeProfileAsync` to protect the `|| character[0] != '\n'` bare-CR guard (`verification-gap`, medium) [`src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:38`]
+- [x] [Review][Patch] Add `[InlineData("synthetic\u007fvalue\n")]` to `InvalidStdinTokenDoesNotChangeProfileAsync` to protect the `<= '~'` visible-ASCII upper boundary on redirected stdin (`verification-gap`, medium) [`src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:143`]
+- [x] [Review][Patch] Add a `--format table` test for `config profile rotate-token` asserting `FIELD\tVALUE` rows for `name` and `activeProfile` and empty stderr (`verification-gap+blind-hunter`, medium) [`src/Hexalith.McpCli/Cli/CliRunner.cs:638`]
+- [x] [Review][Patch] Extend `ProfileMutationPreflightsOutputBeforeReadingInputAsync` to assert preflight refusal when `--output` targets `store.ProfilePath`, protecting `_profileStore.ProfilePath` forwarding on `rotate-token` and `add` (`verification-gap`, medium) [`src/Hexalith.McpCli/Cli/CliRunner.cs:633`]
+- [x] [Review][Patch] Remove the stale Windows PowerShell `python`/`python3` clause from "Install into an isolated directory" after removing `set-private-token.py` (`acceptance-auditor+blind-hunter`, low) [`README.md:334`]
+- [x] [Review][Patch] Change `verb[3]` to `verb[4]` in `profile-token-terminal.py` failure messages so errors report `add` or `rotate-token` instead of `profile` (`edge-case-hunter`, low) [`tests/Hexalith.McpCli.Cli.Tests/profile-token-terminal.py:112`]
+- [x] [Review][Patch] Mention the HTTPS/loopback-IP requirement on `--url` and local process-argument visibility / `--token-input` preference on `--token` in CLI `--help` (`blind-hunter`, low) [`src/Hexalith.McpCli/Cli/GlobalOptionsBinding.cs:10`]
 
 Rejected:
 

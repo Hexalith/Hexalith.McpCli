@@ -355,10 +355,12 @@ public sealed class ConfigCommandTests
     [InlineData("first\nsecond")]
     [InlineData("first\r\nsecond")]
     [InlineData("first\n\n")]
+    [InlineData("first\rsecond\n")]
     [InlineData("synthetic\r")]
     [InlineData("synthetic\tvalue\n")]
     [InlineData("synthetic\0value\n")]
     [InlineData("synthetic value\n")]
+    [InlineData("synthetic\u007fvalue\n")]
     [InlineData("synthetic\u00e9\n")]
     [InlineData("\ufeffsynthetic\n")]
     [InlineData("over-limit", "Token input exceeds 16384 characters.")]
@@ -441,11 +443,13 @@ public sealed class ConfigCommandTests
         }
     }
 
-    /// <summary>Private profile mutations refuse an unwritable result destination before opening the prompt.</summary>
+    /// <summary>Private profile mutations refuse unwritable and protected result destinations before opening the prompt.</summary>
     [Theory]
-    [InlineData("add")]
-    [InlineData("rotate-token")]
-    public async Task ProfileMutationPreflightsOutputBeforeReadingInputAsync(string verb)
+    [InlineData("add", false)]
+    [InlineData("add", true)]
+    [InlineData("rotate-token", false)]
+    [InlineData("rotate-token", true)]
+    public async Task ProfileMutationPreflightsOutputBeforeReadingInputAsync(string verb, bool outputIsProfilePath)
     {
         string directory = TemporaryDirectory();
         try
@@ -457,10 +461,34 @@ public sealed class ConfigCommandTests
                 Message: "The result destination cannot be written; no request was sent.") }) + "\n";
 
             string[] options = verb == "add" ? ["--url", "https://gateway.example/"] : [];
+            string outputPath = outputIsProfilePath ? store.ProfilePath : Path.Combine(directory, "missing", "result.json");
             (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "",
-                ["config", "profile", verb, "dev", .. options, "--token-input", "prompt",
-                    "--output", Path.Combine(directory, "missing", "result.json")])).ShouldBe((2, failure, ""));
+                ["config", "profile", verb, "dev", .. options, "--token-input", "prompt", "--output", outputPath]))
+                .ShouldBe((2, failure, ""));
             File.ReadAllBytes(store.ProfilePath).ShouldBe(original);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Private rotation renders the profile name and active selection as a table.</summary>
+    [Fact]
+    public async Task RotateTokenRendersFieldValueTableAsync()
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            const string replacement = "synthetic-rotation";
+            var store = new ProfileStore(Path.Combine(directory, ".eventstore", "mcpcli.json"));
+            store.Add("dev", new ConnectionProfile("https://gateway.example/", SuppliedToken));
+            store.Use("dev");
+
+            (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), replacement + "\n",
+                "config", "profile", "rotate-token", "dev", "--token-input", "stdin", "--format", "table"))
+                .ShouldBe((0, TableOutput("name\t\"dev\"", "activeProfile\t\"dev\""), ""));
+            store.Read().Profiles["dev"].Token.ShouldBe(replacement);
         }
         finally
         {
@@ -2681,7 +2709,7 @@ public sealed class ConfigCommandTests
         }
     }
 
-    /// <summary>Add help states that only connection flags are stored and that operator fields belong to config set.</summary>
+    /// <summary>Add help explains private entry, stored connection flags, and operator fields.</summary>
     [Fact]
     public async Task AddHelpLimitsStoredFlagsAndPointsOperatorFieldsToSetAsync()
     {
@@ -2696,8 +2724,12 @@ public sealed class ConfigCommandTests
             exit.ShouldBe(0, output + error);
             error.ShouldBeEmpty();
             string normalizedOutput = string.Join(' ', output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-            normalizedOutput.ShouldContain(
-                "Add or replace a connection profile from --url, --token or --token-input, and --format. Set operator fields with config set");
+            normalizedOutput.ShouldContain("Pass --url explicitly and use --token-input to enter a credential privately.");
+            normalizedOutput.ShouldContain("Only the supplied URL, token, and format are stored.");
+            normalizedOutput.ShouldContain("Set operator fields with config set.");
+            normalizedOutput.ShouldContain("With a token, use HTTPS or HTTP with a loopback IP address.");
+            normalizedOutput.ShouldContain("When resolving a connection, supply both from the same source.");
+            normalizedOutput.ShouldContain("Other local processes can see token arguments. Use --token-input when saving a profile credential.");
         }
         finally
         {

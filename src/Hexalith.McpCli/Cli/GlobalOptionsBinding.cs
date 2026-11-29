@@ -7,8 +7,8 @@ namespace Hexalith.McpCli.Cli;
 /// <summary>Defines and binds process-wide CLI options without resolving settings twice.</summary>
 internal sealed class GlobalOptionsBinding
 {
-    internal Option<string?> Url { get; } = new("--url") { Description = "Gateway URL (EVENTSTORE_URL). With a token, use the same source for both.", Recursive = true };
-    internal Option<string?> Token { get; } = new("--token") { Description = "Gateway bearer token (EVENTSTORE_TOKEN)", Recursive = true };
+    internal Option<string?> Url { get; } = new("--url") { Description = "Gateway URL (EVENTSTORE_URL). With a token, use HTTPS or HTTP with a loopback IP address. When resolving a connection, supply both from the same source.", Recursive = true };
+    internal Option<string?> Token { get; } = new("--token") { Description = "Gateway bearer token (EVENTSTORE_TOKEN). Other local processes can see token arguments. Use --token-input when saving a profile credential.", Recursive = true };
     internal Option<string?> Tenant { get; } = new("--tenant") { Description = "Session tenant (EVENTSTORE_TENANT)", Recursive = true };
     internal Option<string?> Actor { get; } = new("--actor") { Description = "Trusted operator actor (EVENTSTORE_ACTOR)", Recursive = true };
     internal Option<bool> AllowTenantOverride { get; } = new("--allow-tenant-override") { Description = "Allow MCP per-call tenant overrides (EVENTSTORE_ALLOW_TENANT_OVERRIDE). Defaults to true when supplied. Use --allow-tenant-override false to disable.", Recursive = true };
