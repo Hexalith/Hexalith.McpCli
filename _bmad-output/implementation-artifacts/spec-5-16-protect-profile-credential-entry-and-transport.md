@@ -2,7 +2,7 @@
 title: 'Protect profile credential entry and transport'
 type: 'feature'
 created: '2026-11-25'
-status: 'done'
+status: 'in-progress'
 route: 'oneshot'
 review_loop_iteration: 0
 context: []
@@ -128,3 +128,30 @@ Rejected:
 - The HTTPS refusal does not name its source (`edge-case-hunter`) — `low`: the follow-up `add` names `EVENTSTORE_TOKEN` in the pairing error. The fix changes a test-pinned message on both heads and in the store.
 - `rotate-token` stores a token in a URL-less profile (`edge-case-hunter`) — `low`: only hand-edited or API-created profiles have no URL, and their token cannot reach a Gateway. The fix adds a guard.
 - Troubleshooting still edits the private file by hand (`acceptance-auditor`) — `false`: the Story 5.3 row renames an invalid profile key, not a credential, and no verb can read that document.
+
+### Code review, 2026-11-29 (pass 3)
+
+Scope: code-only `5a0922ba` + `20d7a4e2` + `e7373c29` (`src/`, `tests/`, `README.md`; 15 files, 2,577 diff lines). Four layers returned. Locations are at HEAD `3a39e29f`.
+
+- [ ] [Review][Patch] Guard `ProfileTokenInput.ReadTerminalAsync` against terminal disconnect or missing console handles so `Console.TreatControlCAsInput` restoration in `finally` cannot mask `OperationCanceledException` or skip the stderr newline, and convert terminal I/O setup/read failures to `configuration_invalid` (`edge-case-hunter+blind-hunter`, medium) [`src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:77`]
+- [ ] [Review][Patch] Add `[InlineData("first\rsecond\n")]` to `InvalidStdinTokenDoesNotChangeProfileAsync` to protect the `|| character[0] != '\n'` bare-CR guard (`verification-gap`, medium) [`src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:38`]
+- [ ] [Review][Patch] Add `[InlineData("synthetic\u007fvalue\n")]` to `InvalidStdinTokenDoesNotChangeProfileAsync` to protect the `<= '~'` visible-ASCII upper boundary on redirected stdin (`verification-gap`, medium) [`src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:143`]
+- [ ] [Review][Patch] Add a `--format table` test for `config profile rotate-token` asserting `FIELD\tVALUE` rows for `name` and `activeProfile` and empty stderr (`verification-gap+blind-hunter`, medium) [`src/Hexalith.McpCli/Cli/CliRunner.cs:638`]
+- [ ] [Review][Patch] Extend `ProfileMutationPreflightsOutputBeforeReadingInputAsync` to assert preflight refusal when `--output` targets `store.ProfilePath`, protecting `_profileStore.ProfilePath` forwarding on `rotate-token` and `add` (`verification-gap`, medium) [`src/Hexalith.McpCli/Cli/CliRunner.cs:633`]
+- [ ] [Review][Patch] Remove the stale Windows PowerShell `python`/`python3` clause from "Install into an isolated directory" after removing `set-private-token.py` (`acceptance-auditor+blind-hunter`, low) [`README.md:334`]
+- [ ] [Review][Patch] Change `verb[3]` to `verb[4]` in `profile-token-terminal.py` failure messages so errors report `add` or `rotate-token` instead of `profile` (`edge-case-hunter`, low) [`tests/Hexalith.McpCli.Cli.Tests/profile-token-terminal.py:112`]
+- [ ] [Review][Patch] Mention the HTTPS/loopback-IP requirement on `--url` and local process-argument visibility / `--token-input` preference on `--token` in CLI `--help` (`blind-hunter`, low) [`src/Hexalith.McpCli/Cli/GlobalOptionsBinding.cs:10`]
+
+Rejected:
+
+- Null `token` passed to internal `ProfileStore.RotateToken` (`edge-case-hunter`) — `low`: `RotateToken` is `internal` with a non-nullable `string` parameter under `TreatWarningsAsErrors`, and its sole caller passes `ProfileTokenInput.ReadAsync`; fixing it adds a guard for an unreached state.
+- `ReadRedirectedAsync` ignores caller cancellation while blocked on stdin and omits `leaveOpen: true` (`blind-hunter`) — `low`: CLI cancellation timeout (`130`/`143`) is documented at `README.md:656`, `ConsoleStream.Dispose` does not close fd 0, and making synchronous stdin reads cancellable adds orphaned-thread or platform-specific complexity.
+- `ReadKeysAsync` truncates multi-line pastes and leaves unread terminal input (`blind-hunter`) — `low`: shell spill was disproved in the 2026-11-29 PTY probe and bracketed paste is never enabled; refusing multi-line pastes requires a new pending-key guard.
+- `IsNonTextKey` omits rare modified non-text keys such as `Alt+Enter` or `Ctrl+Pause` (`blind-hunter`) — `low`: unlikely in everyday token entry, fails safely without modifying the profile, and expanding the allowlist adds branches for untested terminal chords.
+- Inconsistent argument-validation order on `add` and inherited `EVENTSTORE_*` env interference (`blind-hunter`) — `low`: `add` conflict precedence was already rejected on 2026-11-29 (`spec-5-16:126`), and `ResolvePresentation` validating inherited `EVENTSTORE_*` variables is intentional documented behavior (`README.md:407`).
+- `ProfileFileTransaction` uses `Thread.Sleep(25)`, creates `.lock` before `update(read())`, and leaves `File.Delete` unguarded in `finally` (`blind-hunter`) — `low`: acquiring `.lock` before `read()`/`update()` is required for transaction consistency (`false`); the 25 ms retry delay and `finally` `File.Delete` failure are negligible/unlikely and add guards.
+- `ProfileStore.Remove`, `Use`, and `SetField` do not forward `CancellationToken` (`blind-hunter`) — `low`: pre-existing outside Story 5.16 scope, rare lock contention, and fixing it adds new overloads/parameters.
+- Token syntax differs between `--token`/`EVENTSTORE_TOKEN` and `--token-input`, and `RotateToken` allows URL-less profiles (`blind-hunter`) — `low`: URL-less profiles were rejected on 2026-11-29 (`spec-5-16:129`), and `--token`/environment validation is pre-existing where adding a guard risks breaking legacy inputs.
+- `HostFactory` leaves `AllowAutoRedirect = true` and lacks a redundant loopback check (`blind-hunter`) — `low`: `CreateHost` is private behind `SettingsResolver.RequiresHttps` (`false`), .NET `SocketsHttpHandler` strips `Authorization` on any host/port/scheme change, and `AllowAutoRedirect` is the pre-existing default across HTTPS too.
+- Missing coverage for env-source HTTPS branch, MCP proxy bypass, inactive-profile rotation, and macOS PTY (`blind-hunter`) — `false`: `SettingsResolver.cs:98` has no env-specific branch, both heads share `HostFactory.cs:75` (rejected on 2026-11-28), inactive-profile rotation is already tested at `profile-token-terminal.py:97`, and macOS PTY cannot be validated on Linux.
+- Internal `onLockRetry` constructor seam and `StdioHost/Program.cs:31` `profilePath!` (`blind-hunter`) — `false`: the internal seam exposes no public API and enables deterministic lock-cancellation testing with no named harm; `McpStdioProcessTests.Start` always sets `MCPCLI_STDIO_PROFILE_PATH` and `ProfileStore(string?)` handles `null`.
