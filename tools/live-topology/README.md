@@ -186,13 +186,13 @@ Every live child still proves all four private namespaces; setup or probe failur
 fails preparation.
 
 `prepare-ci.sh` authenticates the complete native runtime selection in
-`native-runtime-current.json`: exact public EventStore **5.6.0** archives, public Tenants
-**8.1.0** archives and their embedded repository commits, plus the separately
+`native-runtime-current.json`: exact public EventStore **5.7.1** archives, public Tenants
+**8.1.1** archives and their embedded repository commits, plus the separately
 qualified Parties, Projects and Platform source revisions. Parties source commit
-`f2b77d32cec947d8389ea20f675cc902dfee357a` matches public Contracts and Aspire
-helpers **4.0.1**. Tenants 8.1.0 binds
-`e4e28904dfb41ed19dd2885cc36b881aef167af2`. The current
-Testing.Integration **5.6.0** package consumes Platform descriptors. This isolated
+`11f8a6cba608ef79a5c8fe96c789c3fe6ab66b05` matches public Contracts and Aspire
+helpers **4.0.3**. Tenants 8.1.1 binds
+`5b97ef94de2d94f79da177817cfb8b9d371a6faa`. The current
+Testing.Integration **5.7.1** package consumes Platform descriptors. This isolated
 suite retains ownership of its AppHost through Aspire’s public testing API,
 with bounded startup, named endpoint discovery, liveness and independent cleanup.
 The product, current fixture hosts and selected owner exports target `net11.0`.
@@ -208,13 +208,13 @@ required. This configuration grants no acceptance before the full live lane.
 
 The historical `native-runtime.json`, approved current vectors and plans, and prior receipts remain unchanged.
 Current vectors retain their bound Tenants 7.0.7 version; the ordinary conformance gate reports
-the restored 8.1.0 difference. RefreshTenantAccess shares an approved
+the restored 8.1.1 difference. RefreshTenantAccess shares an approved
 Operation Shape; its omitted inventory row is reported, and no live repair-semantics proof is claimed.
 
 Generic CLI and MCP query requests preserve every descriptor-declared
 `projectionActorType`, when the current owner declares one. The current Parties annotations omit the
 deprecated compatibility hint and retain the same domain-service projection target. SDK
-5.6.0 supplies the exact owner-enrolled selector policy. The immutable Parties
+5.7.1 supplies the exact owner-enrolled selector policy. The immutable Parties
 source selection includes its three digest-bound compatibility bindings; foreign
 selectors remain refused. The committed catalog chooses the actual receiver.
 Fresh complete native CI remains required for this selected cohort; offline
@@ -228,11 +228,11 @@ qualified commit; local revisions and nested dependencies are never updated.
 All builds and nested preparation processes inherit a fresh task-owned
 `NUGET_PACKAGES`. The actual gateway, domain hosts, separate Parties adapter and
 Integration.Tests/AppHost are built with the public SDK cohort. Parties uses the current root catalog’s published dependency selections. Before importing
-that catalog, the overlay sets `HexalithTenantsVersion` to the native Tenants **8.1.0** cohort,
+that catalog, the overlay sets `HexalithTenantsVersion` to the native Tenants **8.1.1** cohort,
 which must equal the root pin. Tenants derives its assembly version from the same property. Source hosts and
-the separate adapter use the root McpCli 3.0.0 pin so their Abstractions identity
-matches the AppHost, including later SDK/Aspire rebuilds. Published Parties **4.0.1**
-requires the compatibility constants for the explicitly selected EventStore **5.6.0** SDK. `Microsoft.Common.targets` imports `CustomAfterMicrosoftCommonTargets` before
+the separate adapter use the root McpCli 4.0.2 pin so their Abstractions identity
+matches the AppHost, including later SDK/Aspire rebuilds. Published Parties **4.0.3**
+requires the compatibility constants for the explicitly selected EventStore **5.7.1** SDK. `Microsoft.Common.targets` imports `CustomAfterMicrosoftCommonTargets` before
 that frozen `Directory.Build.targets`, so preparation also sets
 `CustomAfterDirectoryBuildTargets` to a private late import that enables the
 catalog constants for the isolated owners and replaces the owner's catalog-SDK and canonical-boundary
@@ -284,7 +284,7 @@ catalog files and the pinned catalog; execution rejects source or file drift
 before vectors and again before smoke. Server build commands retain their
 separate 300-second bounds. The owned gateway's mandatory
 configuration snapshot is verified against native source commit
-`295b5a6ba584167f21cfef40787477b8814e32da`, matching the public 5.6.0 archive
+`cc768bd17988dad90b8b2382fb65f1bf5bf26989`, matching the public 5.7.1 archive
 metadata; normal overrides, real JWT validation and sidecar tokens remain active.
 
 Before creating any digest material or catalog authority, the AppHost verifies
