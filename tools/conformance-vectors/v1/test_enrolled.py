@@ -530,6 +530,8 @@ class EnrolledPreflightTests(unittest.TestCase):
         self.host.write_bytes(b'already-built host')
         self.cache = self.root / 'packages'
         self.cached = write_restore_assets(self.project, self.cache, self.artifact.read_bytes())
+        self.runtime_target = {}
+        self.add_runtime_library(self.package_id, 'Module.Contracts.dll')
         self.receipt = {'packageId': self.package_id, 'version': '1.0.0', 'module': 'module',
                         'approvalReference': 'test-only fixture',
                         'inventorySha256': hashlib.sha256(self.inventory.read_bytes()).hexdigest(),
@@ -537,6 +539,17 @@ class EnrolledPreflightTests(unittest.TestCase):
         self.child = self.output / self.package_id
         self.child.mkdir()
         self.seed_successful_child()
+
+    def add_runtime_library(self, package_id, assembly, dependencies=None):
+        target_name = '.NETCoreApp,Version=v11.0'
+        self.runtime_target[f'{package_id}/1.0.0'] = {
+            'runtime': {f'lib/net11.0/{assembly}': {}},
+            'dependencies': dependencies or {},
+        }
+        self.host.with_suffix('.deps.json').write_text(json.dumps({
+            'runtimeTarget': {'name': target_name},
+            'targets': {target_name: self.runtime_target},
+        }))
 
     def seed_successful_child(self):
         (self.child / 'verification.json').write_text('{"result":"passed","checks":[{"label":"replay","exitCode":0}]}')
@@ -568,7 +581,9 @@ class EnrolledPreflightTests(unittest.TestCase):
                     reply = host_reply(arguments)
                     if reply is not None:
                         return subprocess.CompletedProcess(command, *reply)
-                if '--full-catalog' in arguments:
+                if arguments[0] == '--assembly-references':
+                    output = json.dumps({file: [] for file in arguments[1:]})
+                elif '--full-catalog' in arguments:
                     output = json.dumps({'diagnostics': list(diagnostics), 'modules': [
                         {'name': entry['operations'][0]['name'].split('.')[0], 'operations': entry['operations']}
                         for entry in manifest]})
@@ -619,7 +634,7 @@ class EnrolledPreflightTests(unittest.TestCase):
         result = report['results'][0]
         self.assertEqual([{'module': 'module', 'shape': 'opaque-shape',
                            'operations': ['module.read'], 'vectors': ['module.read']}], report['shapes'])
-        self.assertEqual(['catalog', 'manifest-catalog', 'operations-module', 'modules', 'module.read', 'inventory'],
+        self.assertEqual(['assembly-references', 'catalog', 'manifest-catalog', 'operations-module', 'modules', 'module.read', 'inventory'],
                          [check['label'] for check in result['checks']])
         self.assertEqual(1, sum(cmd[1] == 'msbuild' for cmd in self.commands))
         self.assertTrue(all(command[1] in ('msbuild', str(self.host)) for command in self.commands))
@@ -978,6 +993,7 @@ class EnrolledPreflightTests(unittest.TestCase):
             package.writestr(f'{package_id}.nuspec',
                              f'<package><metadata><id>{package_id}</id><version>1.0.0</version></metadata></package>')
         write_restore_assets(self.project, self.cache, archive.read_bytes(), package_id)
+        self.add_runtime_library(package_id, 'Later.Contracts.dll')
         other = self.directory.with_name(package_id)
         other.mkdir()
         vector = other / self.vector.name
@@ -987,6 +1003,32 @@ class EnrolledPreflightTests(unittest.TestCase):
             'vectorFilesSha256': {vector.name: hashlib.sha256(vector.read_bytes()).hexdigest()}}))
         shutil.copy2(self.inventory, self.inventory.with_name('later-approved.json'))
         return package_id
+
+    def test_only_the_package_dependency_closure_can_satisfy_a_managed_reference(self):
+        later = self.enroll_later_package()
+        packages = [self.package_id, later]
+        self.add_runtime_library('Provider', 'Referenced.Assembly.dll')
+        self.add_runtime_library('Bridge', 'Bridge.dll', {'Provider': '1.0.0'})
+        self.add_runtime_library(later, 'Later.Contracts.dll', {'Bridge': '1.0.0'})
+
+        def references(arguments):
+            if arguments == ['--assembly-references', 'Module.Contracts.dll']:
+                return 0, json.dumps({'Module.Contracts.dll': ['Referenced.Assembly']}), ''
+
+        code, report, diagnostic, checked = self.invoke(packages=packages, host_reply=references)
+        message = ('Module.Contracts: managed assembly references outside its resolved package dependencies: '
+                   'Module.Contracts.dll -> Referenced.Assembly')
+        self.assertEqual((1, 'failed', message, message + '\n'),
+                         (code, report['result'], report['error'], diagnostic))
+        self.assert_invalidated_child()
+        checked.assert_not_called()
+        self.replay.assert_not_called()
+
+        self.add_runtime_library(self.package_id, 'Module.Contracts.dll', {'bRiDgE': '1.0.0'})
+        code, report, diagnostic, checked = self.invoke(packages=packages, host_reply=references)
+        self.assertEqual((0, 'passed', ''), (code, report['result'], diagnostic))
+        self.assertEqual(2, checked.call_count)
+        self.replay.assert_called_once()
 
     def test_combined_host_limits_lint_findings_to_the_package_manifest(self):
         package_id = self.enroll_later_package()
@@ -1004,7 +1046,7 @@ class EnrolledPreflightTests(unittest.TestCase):
         self.assertEqual(['module.read'], earlier['operations'])
         self.assertEqual('pending', earlier['result'])
         self.assertNotIn('error', earlier)
-        self.assertEqual(['catalog', 'manifest-catalog', 'operations-module', 'modules', 'module.read', 'inventory'],
+        self.assertEqual(['assembly-references', 'catalog', 'manifest-catalog', 'operations-module', 'modules', 'module.read', 'inventory'],
                          [check['label'] for check in earlier['checks']])
         self.assertEqual(earlier, json.loads((self.child / 'verification.json').read_text()))
         later = json.loads((self.output / package_id / 'verification.json').read_text())

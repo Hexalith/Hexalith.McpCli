@@ -1,4 +1,7 @@
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Hexalith.McpCli.Core.Catalog;
 using Hexalith.McpCli.Core.Settings;
@@ -23,6 +26,11 @@ internal static class Program
 
     private static async Task<int> Main(string[] args)
     {
+        if (args is ["--assembly-references", .. var files])
+        {
+            return ReportAssemblyReferences(files);
+        }
+
         if (args is ["--validate-vectors", .. var vectors])
         {
             return await VectorCompatibilityValidator.ValidateAsync(ManifestAssemblies(), vectors).ConfigureAwait(false);
@@ -81,5 +89,28 @@ internal static class Program
         MethodInfo invoke = runnerType.GetMethod("InvokeAsync", BindingFlags.Instance | BindingFlags.NonPublic,
             binder: null, [typeof(IReadOnlyList<string>), typeof(CancellationToken)], modifiers: null)!;
         return await ((Task<int>)invoke.Invoke(runner, [args, CancellationToken.None])!).ConfigureAwait(false);
+    }
+
+    private static int ReportAssemblyReferences(string[] files)
+    {
+        HashSet<string> framework = Directory.EnumerateFiles(RuntimeEnvironment.GetRuntimeDirectory(), "*.dll")
+            .Select(Path.GetFileNameWithoutExtension)
+            .OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var result = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (string file in files)
+        {
+            using FileStream stream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, file));
+            using var image = new PEReader(stream);
+            MetadataReader metadata = image.GetMetadataReader();
+            result.Add(file, metadata.AssemblyReferences
+                .Select(handle => metadata.GetString(metadata.GetAssemblyReference(handle).Name))
+                .Where(name => !framework.Contains(name))
+                .Order(StringComparer.Ordinal)
+                .ToArray());
+        }
+
+        Console.Out.WriteLine(JsonSerializer.Serialize(result));
+        return 0;
     }
 }

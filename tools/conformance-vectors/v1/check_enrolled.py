@@ -192,6 +192,45 @@ def production_replay(repo: Path, output: Path, results: list[dict], record_prog
         raise
 
 
+def runtime_assemblies(library: dict) -> set[str]:
+    return {Path(asset).name for asset in library.get('runtime', {}) if asset.lower().endswith('.dll')}
+
+
+def check_package_dependencies(record: Verification, repo: Path, host: Path, package: tuple[str, str], env: dict) -> None:
+    """Check static managed references against the package's own resolved runtime closure."""
+    deps = _load_json(host.with_suffix('.deps.json'))
+    target = {identity.casefold(): library for identity, library in deps['targets'][deps['runtimeTarget']['name']].items()}
+    identity = '/'.join(package).casefold()
+    assemblies = sorted(runtime_assemblies(target[identity]))
+    if not assemblies:
+        raise RuntimeError(f'{package[0]}: the ConformanceHost resolved no managed runtime assemblies.')
+
+    pending = [identity]
+    visited = set()
+    provided = set()
+    while pending:
+        dependency = pending.pop()
+        if dependency in visited:
+            continue
+        visited.add(dependency)
+        library = target[dependency]
+        provided.update(Path(name).stem.casefold() for name in runtime_assemblies(library))
+        for asset, metadata in library.get('runtimeTargets', {}).items():
+            if metadata['assetType'] == 'runtime' and asset.lower().endswith('.dll'):
+                provided.add(Path(asset).stem.casefold())
+        pending.extend(f'{name}/{version}'.casefold() for name, version in library.get('dependencies', {}).items())
+
+    references = json.loads(record.run(['dotnet', host, '--assembly-references', *assemblies],
+                                      repo, env, 'assembly-references'))
+    if references.keys() != set(assemblies):
+        raise RuntimeError(f'{package[0]}: the ConformanceHost omitted package assembly reference metadata.')
+    missing = sorted(f'{name} -> {reference}' for name, items in references.items()
+                     for reference in items if reference.casefold() not in provided)
+    if missing:
+        raise RuntimeError(f"{package[0]}: managed assembly references outside its resolved package dependencies: "
+                           + ', '.join(missing))
+
+
 def check_package(record: Verification, repo: Path, host: Path, assets: dict, package_id: str, env: dict) -> dict:
     tools = repo / 'tools'
     directory = approval_directory(tools / 'conformance-vectors/v1/current/modules', package_id)
@@ -216,6 +255,7 @@ def check_package(record: Verification, repo: Path, host: Path, assets: dict, pa
     if (receipt['packageId'].casefold(), receipt['version']) != (package_id.casefold(), restored['version']):
         raise RuntimeError(f'{package_id}: restored package archive identity differs from the ConformanceHost assets.')
     receipt.update(packageId=package_id, approvedModule=module, candidateDependencyOverrides=[])
+    check_package_dependencies(record, repo, host, package, env)
     check_host(record, host, repo, env, artifact, package, vectors, inputs, accepted)
     return restored
 

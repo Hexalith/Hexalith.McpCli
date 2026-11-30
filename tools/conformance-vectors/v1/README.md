@@ -255,8 +255,15 @@ MCPCLI_BENCHMARK_REQUIRE_V1=true MCPCLI_BENCHMARK_OUTPUT=/tmp/mcpcli-story411-ev
 
 `check_enrolled.py` uses the already-built Release ConformanceHost and its
 `obj/project.assets.json`. For each package it checks the restored archive,
-full-Catalog diagnostics, strict discovery, the owning manifest's description
-lint and Operation Shapes, and the approved inventory. It verifies shared
+its static managed assembly references, full-Catalog diagnostics, strict
+discovery, the owning manifest's description lint and Operation Shapes, and the
+approved inventory. Managed references in each package's portable runtime
+assemblies must be available in the .NET shared framework or through that
+package's own resolved runtime dependency graph. This catches a missing
+declaration that the combined host would otherwise satisfy from another package.
+The check uses the built host's runtime graph and assembly metadata. Standalone
+candidate verification still uses an independent restore, build, and replay.
+Enrollment verifies shared
 `bin/` and `obj/` contents remain identical. The host defaults to
 `ConformanceProduction=true` and reads the tool's generated manifest. The
 sample script explicitly builds its fixture with `ConformanceProduction=false`.
