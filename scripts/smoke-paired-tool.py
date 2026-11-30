@@ -152,22 +152,26 @@ def execute_command(output, private, env, name, argv, expected=0, *, stdin=None)
 
 def config_smoke(tool, execute, profile_path, checked_json=json_document):
     profile = {'url': 'http://127.0.0.1:1', 'token': 'staged-private-token'}
-    rotated_profile = {**profile, 'token': 'rotated-private-token'}
+    configured_profile = {**profile, 'tenant': 'release-smoke'}
+    rotated_profile = {**configured_profile, 'token': 'rotated-private-token'}
     tokens = (profile['token'].encode('ascii'), rotated_profile['token'].encode('ascii'))
     empty = {'version': 1, 'profiles': {}}
     saved = {'version': 1, 'profiles': {'staged': profile}}
     selected = {**saved, 'activeProfile': 'staged'}
+    selected_configured = {**selected, 'profiles': {'staged': configured_profile}}
     rotated = {**saved, 'profiles': {'staged': rotated_profile}}
     selected_rotated = {**rotated, 'activeProfile': 'staged'}
-    sources = {key: 'default' for key in ('tenant', 'actor', 'format', 'allowTenantOverride', 'readOnly', 'strict', 'output', 'allowedExtensions')}
-    current = {'profile': 'staged', 'url': 'http://127.0.0.1:1/', 'token': 'rota***', 'tenant': None,
+    sources = {key: 'default' for key in ('actor', 'format', 'allowTenantOverride', 'readOnly', 'strict', 'output', 'allowedExtensions')}
+    current = {'profile': 'staged', 'url': 'http://127.0.0.1:1/', 'token': 'rota***', 'tenant': configured_profile['tenant'],
                'actor': None, 'allowTenantOverride': False, 'allowedExtensions': [], 'format': 'json',
                'output': None, 'readOnly': False, 'strict': False,
-               'sources': {**sources, 'profile': 'activeProfile', 'url': 'profile', 'token': 'profile'}}
+               'sources': {**sources, 'profile': 'activeProfile', 'url': 'profile', 'token': 'profile', 'tenant': 'profile'}}
     for name, args, stdin, document, state in [
         ('config-add', ['profile', 'add', 'staged', '--url', profile['url'], '--token-input', 'stdin'],
          tokens[0] + b'\n', {'name': 'staged', 'activeProfile': None}, saved),
         ('config-use', ['use', 'staged'], None, {'activeProfile': 'staged'}, selected),
+        ('config-set-tenant', ['set', 'staged', 'tenant', configured_profile['tenant']], None,
+         {'profile': 'staged', 'field': 'tenant'}, selected_configured),
         ('config-rotate-token', ['profile', 'rotate-token', 'staged', '--token-input', 'stdin'],
          tokens[1], {'name': 'staged', 'activeProfile': 'staged'}, selected_rotated),
         ('config-current', ['current'], None, current, selected_rotated),

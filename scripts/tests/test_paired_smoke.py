@@ -94,6 +94,10 @@ class PairedSmokeTests(unittest.TestCase):
             elif name == 'config-use':
                 state['activeProfile'] = 'staged'
                 document = {'activeProfile': 'staged'}
+            elif name == 'config-set-tenant':
+                self.assertEqual(argv, ['tool', 'config', 'set', 'staged', 'tenant', 'release-smoke'])
+                state['profiles']['staged']['tenant'] = argv[-1]
+                document = {'profile': 'staged', 'field': 'tenant'}
             elif name == 'config-rotate-token':
                 self.assertEqual(argv, ['tool', 'config', 'profile', 'rotate-token', 'staged', '--token-input', 'stdin'])
                 self.assertEqual(stdin, b'rotated-private-token')
@@ -101,11 +105,11 @@ class PairedSmokeTests(unittest.TestCase):
                 document = {'name': 'staged', 'activeProfile': 'staged'}
             elif name == 'config-current':
                 document = {'profile': 'staged', 'url': 'http://127.0.0.1:1/', 'token': 'rota***',
-                    'tenant': None, 'actor': None, 'allowTenantOverride': False, 'allowedExtensions': [],
+                    'tenant': state['profiles']['staged']['tenant'], 'actor': None, 'allowTenantOverride': False, 'allowedExtensions': [],
                     'format': 'json', 'output': None, 'readOnly': False, 'strict': False,
-                    'sources': {key: 'default' for key in ('tenant', 'actor', 'format', 'allowTenantOverride',
+                    'sources': {key: 'default' for key in ('actor', 'format', 'allowTenantOverride',
                                 'readOnly', 'strict', 'output', 'allowedExtensions')}}
-                document['sources'].update(profile='activeProfile', url='profile', token='profile')
+                document['sources'].update(profile='activeProfile', url='profile', token='profile', tenant='profile')
                 if no_op == name: document['profile'] = None
             elif name == 'config-clear':
                 state.pop('activeProfile')
@@ -123,7 +127,8 @@ class PairedSmokeTests(unittest.TestCase):
     def test_config_requires_exact_documents_and_every_persisted_transition(self):
         path, execute, calls = self.config_fixture()
         self.smoke.config_smoke('tool', execute, path)
-        self.assertEqual(calls, ['config-add', 'config-use', 'config-rotate-token', 'config-current', 'config-clear', 'config-remove'])
+        self.assertEqual(calls, ['config-add', 'config-use', 'config-set-tenant', 'config-rotate-token',
+                                 'config-current', 'config-clear', 'config-remove'])
         self.assertEqual(json.loads(path.read_text()), {'version': 1, 'profiles': {}})
         for name in calls:
             path, execute, _ = self.config_fixture(no_op=name)
@@ -356,6 +361,8 @@ if args and args[0] == 'config':
         token = sys.stdin.buffer.read().decode('ascii')
         if mode != 'config-rotate-not-persisted':
             state['profiles'][args[3]]['token'] = token
+            if mode == 'config-rotate-drops-tenant':
+                state['profiles'][args[3]].pop('tenant')
             store.write_text(json.dumps(state))
         doc = {{'name': args[3], 'activeProfile': state.get('activeProfile')}}
         if mode == 'config-rotated-token-leak':
@@ -370,10 +377,16 @@ if args and args[0] == 'config':
         if mode != 'config-not-persisted':
             store.write_text(json.dumps(state))
         emit({{'activeProfile': args[2]}})
+    elif args[1:4] == ['set', 'staged', 'tenant']:
+        state['profiles']['staged']['tenant'] = args[4]
+        store.write_text(json.dumps(state))
+        emit({{'profile': 'staged', 'field': 'tenant'}})
     elif args[1] == 'current':
-        sources = {{k: 'default' for k in ('tenant', 'actor', 'format', 'allowTenantOverride', 'readOnly', 'strict', 'output', 'allowedExtensions')}}
-        sources.update(profile='activeProfile', url='profile', token='profile')
-        emit({{'profile': 'staged', 'url': 'http://127.0.0.1:1/', 'token': 'rota***', 'tenant': None,
+        sources = {{k: 'default' for k in ('actor', 'format', 'allowTenantOverride', 'readOnly', 'strict', 'output', 'allowedExtensions')}}
+        sources.update(profile='activeProfile', url='profile', token='profile', tenant='profile')
+        if mode == 'config-current-wrong-tenant-source':
+            sources['tenant'] = 'default'
+        emit({{'profile': 'staged', 'url': 'http://127.0.0.1:1/', 'token': 'rota***', 'tenant': state['profiles']['staged']['tenant'],
               'actor': None, 'allowTenantOverride': False, 'allowedExtensions': [], 'format': 'json',
               'output': None, 'readOnly': False, 'strict': False, 'sources': sources}})
     elif args[1:3] == ['profile', 'remove']:
@@ -585,7 +598,9 @@ raise SystemExit(1)
             ('config-crlf', 'LF internally'),
             ('config-not-persisted', 'config-use did not persist the expected isolated profile state'),
             ('config-rotate-not-persisted', 'config-rotate-token did not persist the expected isolated profile state'),
+            ('config-rotate-drops-tenant', 'config-rotate-token did not persist the expected isolated profile state'),
             ('config-rotated-token-leak', 'Config output exposed a token'),
+            ('config-current-wrong-tenant-source', 'config-current output document differs from the command contract'),
             ('mcp-wrong-modules', 'MCP/CLI module discovery differs'),
             ('mcp-missing-not-error', r'MCP error document/channel mismatch\.'),
             ('mcp-unclean-exit', r'MCP did not exit cleanly after stdin closed\.'),
