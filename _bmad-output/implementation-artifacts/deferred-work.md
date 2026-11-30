@@ -1732,36 +1732,42 @@ failure found during verification adds one open entry, for a total of 53.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates.md`
   summary: Verify whether Aspire `*-dapr` / `*-dapr-cli` sidecar resources can safely be added to `IsolatedTopologyLifecycle` terminal-failure watching without false triggers.
   evidence: Medium (unverified / `maybe-false`). `tests/Hexalith.McpCli.Integration.Tests/IsolatedTopologyLifecycle.cs:64-68` watches only the declared `AspireResource.Name` project resources (`eventstore`, `tenants`, `parties`, `projects`, `projects-workers`). `tests/Hexalith.McpCli.Integration.Tests/AspireTopologyFixture.cs:72-81` already bounds sidecar discovery and `/v1.0/healthz` checks to 10s + 30s. Settling this requires observing live Aspire 17.0.0 + CommunityToolkit Dapr preview `ResourceNotificationService` state transitions for `IDaprSidecarResource` and `*-dapr-cli` during a real isolated live run to confirm sidecar resources never emit benign `Finished`/`Exited` transitions.
-  status: open.
+  status: done 2026-11-30
+  resolution: The qualified boundary on Aspire 17.0.0 and Dapr 1.19.2 passed with zero skips and owned cleanup. All five CLI resources reported Starting, Waiting and Running without a recorded terminal state through normal teardown. The hidden models emitted no text-state transitions. The live-topology README documents the scope of this observation and the evidence needed for a separate startup-failure feature. Documentation `7cdafd9abe222cca46892d7a4be9b6ee7a02e22b` records the verification.
 
 ## Deferred from: code review of spec-5-25-fail-fast-and-reorder-product-ci-gates.md (2026-11-30)
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates.md`
   summary: Match each passing live case to a distinct runtime directory.
   evidence: `tools/live-topology/ci.py:1304` counts unique raw vector receipt strings before resolving paths. `tools/live-topology/ci.py:1269` checks smoke reuse only against independent receipts. `tools/live-topology/ci.py:1356` compares the final directory count without matching the directory set to the verified receipts.
-  status: open. The legacy gate already had the raw-string uniqueness and directory-count checks.
+  status: done 2026-11-30
+  resolution: Passing live cases require distinct owned runtime directories. Final acceptance requires the actual set of regular runtime directories to equal the verified set. Standalone and split lane tests cover valid completion and rejected directory substitutions. Implementation `44236d475d17cc715370c56106cd56e3bec093f3`.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates.md`
   summary: Revalidate prepared fixture provenance after the last live test.
   evidence: `tools/live-topology/ci.py:1258` checks prepared provenance before launching smoke. `tools/live-topology/ci.py:1356` checks only the runtime count afterward, so a fixture change during smoke can survive into final acceptance.
-  status: open. The legacy gate already verified fixture provenance only before the final case.
+  status: done 2026-11-30
+  resolution: Both live entry points revalidate prepared fixture provenance after smoke. The regression changes the prepared audit proof during a passing smoke and requires a failed acceptance report. Implementation `5ce5518d823540d43cb7401d1eb353d3c132c8f1`.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates.md`
   summary: Record a source advisory diagnostic and refuse cache index drift.
   evidence: `tools/live-topology/ci.py:508` raises before writing a diagnostic if the required index is missing or ambiguous. At the optional post-build check it returns without matching the cache to the sealed advisory snapshot.
-  status: open. Story 5.13 owns the source advisory proof.
+  status: done 2026-11-30
+  resolution: Preparation records missing and ambiguous advisory indexes. After each owner’s build group it compares the cache with the original verified snapshot and writes a separate failure diagnostic for drift. The one-time fresh-restore rotation still passes. Implementation `6c541644ad0bcf86e38bc2f80aa9aec307971b20`.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates.md`
   summary: Bind the live runner's NuGet caches to the successful restore attempt.
   evidence: `tools/live-topology/ci.py:1221` takes the cache fields from preparation and validates directory containment. In a disposable advisory rotation fixture, replacing both paths with the superseded attempt's directories still allowed boundary to pass with the older HTTP cache.
-  status: open. Story 5.13 owns cache binding after advisory rotation.
+  status: done 2026-11-30
+  resolution: The live runner derives both cache paths from the verified source restore attempt. The rotation regression checks that the runner accepts both winning caches and refuses each superseded path independently. Implementation `a2e7c4fd0dfb6518a2004036ee9f02ca7fba2116`.
 
 ## Deferred from: code review of spec-5-13-restore-the-native-dependency-audit-and-live-ci.md (2026-11-27)
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-13-restore-the-native-dependency-audit-and-live-ci.md`
   summary: Harden Story 5.25 split-lane `ci.py` boundary and `live-lane.json` guards (symlinked `ci-live.json` refusal in `run_remaining`, pre-existing receipt check ordering in `run_boundary`, `outside.json` symlink ordering in `verify_boundary_receipt`, and strict `int` checks for `passed`/`failed`/`exitCode`).
   evidence: Surfaced during Story 5.13 code review (BH11, ECH11, ECH13) from concurrent Story 5.25 hunks in `e3a5080a` (`tools/live-topology/ci.py:1299-1307`, `:1361-1455`, `:1456-1475`, `:1541-1551`); not caused by Story 5.13.
-  status: open.
+  status: done 2026-11-30
+  resolution: Duplicate boundary invocations preserve the existing report and receipt. Boundary verification checks the namespace proof file before reading ownership evidence. The accepted lane requires integer counts and exit codes, and the split phases retain their report-link refusal. Implementation `39ef864446fb41b532928da59ef10603f4a7a757`.
 
 
 ## Deferred from: code review of spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md (2026-11-28)
@@ -1779,7 +1785,8 @@ failure found during verification adds one open entry, for a total of 53.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Confirm who bumps the Builds catalog `HexalithMcpCliVersion`/Abstractions pin after a central McpCli release. Restore the post-release README step if no central automation does it.
   evidence: Story 5.15 pass-2 code review (`edge-case-hunter`, maybe-false, medium if true). The Story 5.15 diff removed "Update the verified published version in `HexalithMcpCliVersion` and the Abstractions entry in the owning Hexalith.Builds catalog…" from `README.md`. `README.md:151` still says consumers take the version from that catalog (`references/Hexalith.Builds/Props/Directory.Packages.props`), and no Builds release script updates it. To settle, check the Hexalith.CiCd nightly process for an automated catalog bump.
-  status: open.
+  status: done 2026-11-30
+  resolution: The release procedure identifies the Builds package-family proposal, the maintainer merge that preserves its audited revision, and subsequent delivery of the released Builds tag by CiCd. Implementation `91afb0e6eca101dd2f539391d1bbde88754b8901`, clarified in `70bc545642970c069db1d7bd8b3daa0771491c60`.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Check the Windows profile transaction commit boundary in Story 5.16.
@@ -1806,7 +1813,8 @@ failure found during verification adds one open entry, for a total of 53.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Diagnose trailing MSBuild output in the manifest fixture's JSON query.
   evidence: `tests/Hexalith.McpCli.Manifest.Tests/ManifestBuildTests.cs:60` received extra text after valid JSON on one run during Story 5.15 verification. The fixture helper joins stdout and stderr at `tests/Hexalith.McpCli.Manifest.Tests/ManifestBuildTests.cs:329`. A fresh, serialized rerun passed all 435 tests.
-  status: open.
+  status: done 2026-11-30
+  resolution: Full verification reproduced the stream-mixing failure for both MSBuild property and JSON queries. The fixture parses stdout and retains both channels for failure messages. A deterministic stderr diagnostic exercises the JSON query. Separate verification fix `6bc2a864b8354d4538871593538faddf332a392f`.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Assert that cancelled profile replacement preserves the original Windows ACL.
@@ -1831,7 +1839,8 @@ failure found during verification adds one open entry, for a total of 53.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Renew proprietary-surface census amendments for the delivered `references/Hexalith.Builds` pin `388e2f73887dbac852fac21cd7f917ef38726eab`.
   evidence: Story 5.15 review Pass 15 (BH15-1, VG15-O1). Independent `Hexalith.CiCd` commit `f6e05606` advanced `references/Hexalith.Builds` from `bb38c3e42f48f37de76c77983e4de83d99f619b7` to `388e2f73887dbac852fac21cd7f917ef38726eab`, leaving `tools/proprietary-surfaces/v1/amendments/1.0.15.json:29-84` (`Tools/package-version-audit.json` `2ab7ed08...` vs actual `5a315926...`) and `tools/proprietary-surfaces/v1/amendments/1.0.16.json` (`Props/Directory.Packages.props` `93e52174...` vs actual `9e3c3660...`) stale so `linux-census` fails until a follow-up amendment rebinds them. Not caused by Story 5.15.
-  status: open. Owner: McpCli maintainer (proprietary-surface census).
+  status: resolved before this batch
+  resolution: The original Builds binding was renewed in `96e01c82f1030c36c59511a02db5a3b6ac339f92`. The delivered v6.11.3 pin has its own exact-file census renewal in `f2bea1f8efa51de8f20ded272e9bcf1b0bdb8882`.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Update the `README.md` `--read-only` precedence list to include the early refusals added in Stories 5.16 and 5.18 for `config profile add` and `config profile rotate-token`.
@@ -1876,3 +1885,18 @@ failure found during verification adds one open entry, for a total of 53.
   summary: Correct the synchronized agent instructions for the sample loopback's private build tree.
   evidence: `AGENTS.md:109` and `AGENTS.md:125` still require a restore or rebuild after the sample. `tools/conformance-vectors/v1/run-sample-loopback.sh:18` prepares a private source copy and redirects restore and build outputs. Apply the guidance correction to the three synchronized entry points in an agent-context refresh.
   status: open.
+
+## Epic 5 deferred-work batch (2026-11-30)
+
+Seven verified items carry their implementation commits at their original entries. 72 entries remain open, including the partial Linux ARM qualification.
+
+| Skipped finding | Disposition |
+| --- | --- |
+| First-time operator timing (`a580be06338d534c`) | The approved timing requires an independent first-time operator. |
+| Platform reference authentication and EventStore Query diagnostics (`2fa7fa51d2273681`, `fb595c8ae94063d4`) | The respective repositories own the runner and Gateway behavior. |
+| Inherited profile identity (`a5f0cd73855dc353`) | Changing inherited fields requires a product decision on profile precedence. |
+| Parties retirement evidence and inventory bounds (`9f5c0d0912fee790`, `513ba6108e2ace9a`, `1906af9459e57f87`) | These require qualifying owner fixtures or approved inventory dispositions. |
+| ChatBot, Memories, and Story 5.11 audit changes (`eb4717e6d29e6512`, `3fa9303e9e190e8a`, `ebebfe0124ac55cc`, `016cb26c7176c637`, `99961a60e159bdb3`) | The recorded successor or exact-byte owner approval is required. |
+| Stale Builds census bindings (`0611785fffef7729`) | Existing amendments cover the original and currently delivered pins. |
+| Reinstate live-tooling unit discovery in product CI (`77994111d431d829`) | The approved Story 5.26 scope keeps topology tooling self-tests outside product CI. The suite still runs during local verification. |
+| Central release platform gates and required reviewers (`4a5b764ee95d97be`, `6a9480cf4f4ddfcb`) | The CI/CD and repository owners control these release gates and environment rules. |
