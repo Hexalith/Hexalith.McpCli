@@ -1431,12 +1431,14 @@ def execute_vectors_and_post_cases(*, generation: Path, prepared: dict, python: 
                                    runtime: Path, environment: dict, report: dict,
                                    independent_receipts: list[Path], independent_errors: list[str],
                                    vector_budget: int | None = None) -> None:
-    """Execute live vectors and post-vector independent smoke, then verify complete runtime counts."""
+    """Execute the remaining cases and match each passing case to a distinct owned run."""
     vectors = generation / 'vectors'
     lane_path = vectors / 'live-lane.json'
     require_prepared_provenance(prepared)
     vector_error = None
     expected = []
+    vector_runs: set[Path] = set()
+    pre_vector_runs = {receipt.parent for receipt in independent_receipts}
     budget = (RUN_TIMEOUT_SECONDS - len(INDEPENDENT_CASES) * INDEPENDENT_CASE_TIMEOUT - CLEANUP_HEADROOM_SECONDS
               if vector_budget is None else vector_budget)
     try:
@@ -1455,14 +1457,17 @@ def execute_vectors_and_post_cases(*, generation: Path, prepared: dict, python: 
                 or type(lane.get('skipped', 0)) is not int or lane.get('skipped', 0) != 0 \
                 or lane.get('passed') != len(expected) or lane.get('failed') != 0 \
                 or sorted(item.get('operation', '') for item in outcomes) != expected \
-                or len({item.get('isolatedReceipt') for item in outcomes}) != len(expected) \
                 or any(item.get('result') != 'passed' or item.get('exitCode') != 0 for item in outcomes):
             raise ValueError('Complete current passing evidence for every approved live vector is required; partial/preflight/skipped evidence is refused.')
         for item in outcomes:
             vector_receipt = Path(item['isolatedReceipt']).resolve()
             require_owned(vector_receipt, runtime)
-            if vector_receipt in independent_receipts:
+            vector_run = vector_receipt.parent
+            if vector_run in vector_runs:
+                raise ValueError('Vectors reused an isolated runtime directory.')
+            if vector_run in pre_vector_runs:
                 raise ValueError('Vector reused an independent case isolated runtime receipt.')
+            vector_runs.add(vector_run)
         report['vectors'] = {'result': 'passed', 'count': len(expected), 'receipt': str(lane_path)}
     except BaseException as error:
         failures = []
@@ -1508,9 +1513,13 @@ def execute_vectors_and_post_cases(*, generation: Path, prepared: dict, python: 
                               independent_receipts=independent_receipts, independent_errors=independent_errors)
     if vector_error or independent_errors:
         raise RuntimeError('; '.join(([str(vector_error)] if vector_error else []) + independent_errors))
-    expected_runtimes = len(expected) + len(INDEPENDENT_CASES)
-    if len(list((runtime / 'runs').iterdir())) != expected_runtimes:
-        raise ValueError(f'Expected exactly {len(expected)} fresh vector runtimes and {len(INDEPENDENT_CASES)} independent runtimes.')
+    independent_runs = {receipt.parent for receipt in independent_receipts}
+    if vector_runs & independent_runs:
+        raise ValueError('An independent case reused a vector isolated runtime directory.')
+    runs = runtime / 'runs'
+    actual_runs = set(runs.iterdir())
+    if actual_runs != vector_runs | independent_runs or any(run.is_symlink() or not run.is_dir() for run in actual_runs):
+        raise ValueError(f'Expected exactly {len(expected)} fresh vector runtimes and {len(INDEPENDENT_CASES)} independent runtimes matching the verified receipts.')
 
 
 def verify_boundary_receipt(evidence: Path, prepared: dict, preparation_sha256: str, runtime: Path, ownership_id: str,

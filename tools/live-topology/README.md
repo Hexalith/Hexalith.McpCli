@@ -427,10 +427,12 @@ and split conformance require that SHA and a clean root on entry and exit.
 Conformance verifies that the successful boundary sealed the supplied preparation
 receipt. The remaining phase verifies the sealed boundary artifacts before
 vectors and again before granting full live acceptance. It also requires a
-fresh boundary-only runtime before vectors and the complete runtime count after
-smoke. A symbolic link at `ci-live.json` causes the live phase to refuse the
-run and preserve the link and its destination.
-Both independent wrappers, `GatewaySmokeTests` and `SharedHeadBoundaryTests`, get 960 seconds with `-failSkips`. Each owns a separate isolated runtime; the expected runtime count is derived from the vector inventory plus the independent-case registry.
+fresh boundary-only runtime before vectors. After smoke, the run directories
+must match the verified receipts for every approved live vector and independent
+case, with one directory per case. A symbolic link at `ci-live.json` causes the
+live phase to refuse the run and preserve the link and its destination.
+Both independent wrappers, `GatewaySmokeTests` and `SharedHeadBoundaryTests`, get
+960 seconds with `-failSkips`. Each owns a separate isolated runtime.
 The vector runner's 960-second child and wrapper's 900-second command limits
 remain enforced. The active monolithic `ci` job (`after-unit-tests`) has a
 360-minute hosted budget covering preparation, census, conformance, live

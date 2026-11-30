@@ -2192,7 +2192,8 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
     def test_vector_nonacceptance_and_nonzero_exits_still_run_smoke(self):
         self.prepare()
         preparation = json.loads((self.evidence / 'preparation.json').read_text())
-        for mode in ('partial-vectors', 'skipped-vector', 'incomplete-vectors', 'failed-vectors', 'missing-vectors', 'malformed-vectors', 'vector-exit', 'vector-timeout', 'duplicate-isolation', 'stale-isolation'):
+        for mode in ('partial-vectors', 'skipped-vector', 'incomplete-vectors', 'failed-vectors', 'missing-vectors', 'malformed-vectors', 'vector-exit', 'vector-timeout',
+                     'duplicate-isolation', 'aliased-isolation', 'stale-isolation'):
             with self.subTest(mode=mode):
                 shutil.rmtree(Path(preparation['runtime']) / 'runs', ignore_errors=True)
                 result = self.invoke('run-ci.sh', mode)
@@ -2202,7 +2203,9 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                 self.assertEqual('passed', receipt['smoke']['result'])
                 expected = {'missing-vectors': 'live-lane.json', 'malformed-vectors': 'Expecting property name enclosed in double quotes',
                             'vector-exit': 'exited 19', 'failed-vectors': 'exited 1',
-                            'vector-timeout': 'exited 124', 'stale-isolation': 'Isolated receipt is outside the prepared runtime.'}
+                            'vector-timeout': 'exited 124', 'stale-isolation': 'Isolated receipt is outside the prepared runtime.',
+                            'duplicate-isolation': 'Vectors reused an isolated runtime directory.',
+                            'aliased-isolation': 'Vectors reused an isolated runtime directory.'}
                 self.assertIn(expected.get(mode, 'Complete current passing evidence for every approved live vector is required'), result.stderr)
                 if mode == 'failed-vectors':
                     self.assertIn('failed Operations: sample.operation-00', result.stderr)
@@ -2324,15 +2327,28 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertIn('Private runtime did not prove prerequisites, private namespaces and owned cleanup.', receipt['error'])
         self.assertIn('Private runtime did not prove prerequisites', result.stderr)
 
-    def test_extra_runtime_refuses_complete_lane_acceptance(self):
+    def test_smoke_runtime_must_be_distinct_from_every_vector_runtime(self):
         self.prepare()
-        result = self.invoke('run-ci.sh', 'extra-runtime')
+        result = self.invoke('run-ci.sh', 'smoke-reuses-vector')
         self.assertNotEqual(0, result.returncode)
         receipt = json.loads((self.evidence / 'ci-live.json').read_text())
         self.assertEqual('passed', receipt['vectors']['result'])
         self.assertEqual('passed', receipt['smoke']['result'])
         self.assertIs(False, receipt['fullLiveAccepted'])
-        self.assertIn('Expected exactly 21 fresh vector runtimes and 2 independent runtimes.', result.stderr)
+        self.assertIn('An independent case reused a vector isolated runtime directory.', result.stderr)
+
+    def test_complete_lane_requires_exactly_the_verified_runtime_directories(self):
+        prepared = self.prepare()
+        for mode in ('extra-runtime', 'renamed-vector-runtime', 'linked-vector-runtime', 'file-instead-of-vector-runtime'):
+            with self.subTest(mode=mode):
+                shutil.rmtree(Path(prepared['runtime']) / 'runs', ignore_errors=True)
+                result = self.invoke('run-ci.sh', mode)
+                self.assertNotEqual(0, result.returncode)
+                receipt = json.loads((self.evidence / 'ci-live.json').read_text())
+                self.assertEqual('passed', receipt['vectors']['result'])
+                self.assertEqual('passed', receipt['smoke']['result'])
+                self.assertIs(False, receipt['fullLiveAccepted'])
+                self.assertIn('Expected exactly 21 fresh vector runtimes and 2 independent runtimes matching the verified receipts.', result.stderr)
 
     def test_generation_child_logs_and_xml_are_redacted(self):
         self.prepare()

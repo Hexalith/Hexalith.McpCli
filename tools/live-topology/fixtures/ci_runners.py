@@ -125,6 +125,9 @@ if pathlib.Path(__file__).name == 'run-vectors.py':
     if mode == 'forged-skipped-bool':
         receipt.update(failFastTriggered=False, skipped=False)
     if mode == 'duplicate-isolation': outcomes[1]['isolatedReceipt'] = outcomes[0]['isolatedReceipt']
+    if mode == 'aliased-isolation':
+        first = pathlib.Path(outcomes[0]['isolatedReceipt'])
+        outcomes[1]['isolatedReceipt'] = str(first.parent / '..' / first.parent.name / first.name)
     if mode == 'stale-isolation': outcomes[0]['isolatedReceipt'] = str(owned('foreign', runtime.parent / 'sibling-runtime') / 'result.json')
     if mode == 'extra-runtime': (runtime / 'runs/unexpected').mkdir()
     if mode in ('generation-secrets', 'generation-xml-secrets'):
@@ -182,6 +185,19 @@ else:
     destination = pathlib.Path(sys.argv[sys.argv.index('-result-xml') + 1])
     if mode != 'missing-smoke' or independent != 'smoke': destination.write_text(xml)
     if mode == 'reused-independent-receipt' and independent == 'smoke': path = runtime / 'runs/boundary'
+    if mode == 'smoke-reuses-vector' and independent == 'smoke':
+        path = next(run for run in (runtime / 'runs').iterdir() if run.name.startswith('sample.operation-'))
+    if mode == 'renamed-vector-runtime' and independent == 'smoke':
+        vector_run = next(run for run in (runtime / 'runs').iterdir() if run.name.startswith('sample.operation-'))
+        vector_run.rename(vector_run.with_name('renamed-run'))
+    if mode in ('linked-vector-runtime', 'file-instead-of-vector-runtime') and independent == 'smoke':
+        vector_run = next(run for run in (runtime / 'runs').iterdir() if run.name.startswith('sample.operation-'))
+        moved = output / 'moved-run'
+        vector_run.rename(moved)
+        if mode == 'linked-vector-runtime':
+            vector_run.symlink_to(moved, target_is_directory=True)
+        else:
+            vector_run.touch()
     if mode != 'missing-smoke-receipt' or independent != 'smoke': print('Isolated run: ' + str(path))
     if mode == 'duplicate-smoke-receipt' and independent == 'smoke': print('Isolated run: ' + str(path))
     if mode == 'tamper-after-boundary' and independent == 'boundary':
