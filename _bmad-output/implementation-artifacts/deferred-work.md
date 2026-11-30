@@ -1778,7 +1778,7 @@ failure found during verification adds one open entry, for a total of 53.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Restore bounded CI execution of `tools/live-topology` Python unit tests omitted from `linux_conformance`.
   evidence: Surfaced during Story 5.15 code review (BH-13, VG-2, EC-19) from independent commit `8b81ee03` (`scripts/product_ci.py:183-187`, `scripts/tests/test_product_ci.py:225-232,465-474`); no workflow or script in CI invokes `tools/live-topology/test_*.py`. Not caused by Story 5.15; tracked under Story 5.26 (`_bmad-output/implementation-artifacts/sprint-status.yaml:107,119`).
-  status: open.
+  status: obsolete 2026-11-30. Approved Story 5.26 keeps live-topology tooling self-tests in local verification and outside product CI.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Propose the upstream Hexalith.CiCd follow-ups for the central release route. The final `ContinuousIntegrationBuild=true` archives get no post-`build` Windows/macOS run, and no workflow gate requires a passing `verified.json` before `hexalith-release` approval.
@@ -1937,7 +1937,8 @@ Sixty-one entries remain open, including partial Linux ARM qualification and the
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-16-protect-profile-credential-entry-and-transport.md`
   summary: Verify Windows profile recovery when the native replacement fails after removing the destination.
   evidence: `src/Hexalith.McpCli.Core/Settings/ProfileFileTransaction.cs:52` calls `File.Replace` without a backup and its cleanup at `:65` deletes the staged file. Win32 documents error 1176 as a replacement failure that can remove the destination while leaving the staged file at its original name when no backup is supplied. Confirm reachability and a recovery strategy under native fault injection that preserves the private ACL and committed profile. [ReplaceFileW return values](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-replacefilew#return-value)
-  status: open. The native failure was identified from the API contract and still needs a runtime reproduction.
+  status: done 2026-11-30
+  resolution: Native Windows fault injection reproduced a missing destination with the previous replacement. The single-rename implementation preserves the original bytes and exact ACL on refusal and allows a successful retry. Native per-file EFS rotation and encrypted-stage creation failure passed, along with the focused Linux and Windows profile suites. Implementation `6161472ea33ae25192cbfda95e04d4fb332ec969`.
 
 ## Epic 5 deferred-work follow-up (2026-11-30)
 
@@ -1958,3 +1959,21 @@ the Windows recovery finding.
 | Restore topology tool self-tests to product CI (`77994111d431d829`) | The approved Story 5.26 scope excludes CI tooling self-tests from product CI. The topology suite ran during local verification. |
 | Credential, transport and release-source fixes already delivered by the previous batch | Existing implementations and closures are recorded above. |
 | Windows profile recovery (`5a2c7e642ed261e2`) | Native probes preserved the old bytes and ACL in the failure cases observed. Verification of the documented destination-removal failure remains blocked. |
+
+## Epic 5 Windows profile recovery follow-up (2026-11-30)
+
+Story 5.16 supplied one verified implementation. The other Epic 5 entries
+required the dependencies below or had been superseded. The ledger has
+53 open entries across all epics.
+
+| Skipped finding | Disposition |
+| --- | --- |
+| First-time operator timing (`a580be06338d534c`) | This higher-priority candidate needs an independent first-time operator. |
+| Platform reference authentication (`2fa7fa51d2273681`) | The pinned runner still mixes credential sources. The Platform maintainer owns the correction. |
+| Gateway Query diagnostics (`fb595c8ae94063d4`) | EventStore commit `a318c0d8ff045ed2721a7eec3749d0af60ba3d15` passed all 47 focused regressions. The 5.7.1 and 5.8.0 Gateway packages still forward module detail. Closure needs a released fix and qualification of the new native cohort. |
+| Profile identity inheritance (`a5f0cd73855dc353`) | The product owner must decide how profile identity fields apply to a connection supplied by flags or environment variables. |
+| Parties C05 (`9f5c0d0912fee790`), raw-string bounds, restricted exposure and retirement | C05 needs a qualified projection hold and erased/restricted lifecycle fixture with real legacy pre-read or exact-byte owner approval. The other items need the approved owner dispositions and releases named at their entries. |
+| Legacy labels, Folders source gates, census scope and Projects paging | The owning repositories or inventory owners control the required releases, qualification and scope changes. |
+| Folders K12, its builder guards (`db1d1d8500dc80a8`), ChatBot and Memories, and the Story 5.11 audit | The recorded successors, source re-pins and exact-byte approvals are prerequisites. The Folders guards are future-pin checks. Both approved historical Git objects resolve. |
+| Release proposal and platform gates (`4a5b764ee95d97be`), environment reviewers, and generated migration notes | These require action by Hexalith.CiCd or the release environment owners. |
+| Topology tooling self-tests in product CI (`77994111d431d829`) | Obsolete under approved Story 5.26. The self-tests still run locally. |
