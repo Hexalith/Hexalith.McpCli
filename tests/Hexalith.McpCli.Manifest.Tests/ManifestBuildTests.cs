@@ -57,13 +57,32 @@ public sealed class ManifestBuildTests
             File.Exists(manifest).ShouldBeFalse();
             RunDotnet(root, true, "build", project, "--no-restore", "--configuration", "Release", "-p:DesignTimeBuild=true");
             File.Exists(manifest).ShouldBeTrue();
-            string compileItems = RunDotnet(root, true, "msbuild", project, "-getItem:Compile", "-p:Configuration=Release", "-p:DesignTimeBuild=true");
-            using (JsonDocument document = JsonDocument.Parse(compileItems))
+            // Emit a diagnostic on stderr to exercise the same output split as the MSBuild server fallback.
+            File.WriteAllText(Path.Combine(root, "Directory.Build.targets"),
+                """
+                <Project>
+                  <UsingTask TaskName="WriteManifestQueryDiagnostic" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+                    <Task>
+                      <Code Type="Fragment" Language="cs"><![CDATA[
+                        System.Console.Error.WriteLine("Manifest query fixture diagnostic");
+                      ]]></Code>
+                    </Task>
+                  </UsingTask>
+                  <Target Name="EmitManifestQueryDiagnostic">
+                    <WriteManifestQueryDiagnostic />
+                  </Target>
+                </Project>
+                """);
+            (string compileItems, string queryDiagnostics) = RunDotnet(root, true, "msbuild", project,
+                "-getItem:Compile", "-p:Configuration=Release", "-p:DesignTimeBuild=true", "-target:EmitManifestQueryDiagnostic");
+            queryDiagnostics.ShouldContain("Manifest query fixture diagnostic");
+            bool includesManifest = Should.NotThrow(() =>
             {
-                document.RootElement.GetProperty("Items").GetProperty("Compile").EnumerateArray()
-                    .Any(item => string.Equals(item.GetProperty("FullPath").GetString(), manifest, StringComparison.OrdinalIgnoreCase))
-                    .ShouldBeTrue();
-            }
+                using JsonDocument document = JsonDocument.Parse(compileItems);
+                return document.RootElement.GetProperty("Items").GetProperty("Compile").EnumerateArray()
+                    .Any(item => string.Equals(item.GetProperty("FullPath").GetString(), manifest, StringComparison.OrdinalIgnoreCase));
+            }, queryDiagnostics);
+            includesManifest.ShouldBeTrue(queryDiagnostics);
 
             // Changing only the direct flag must remove the unmarked package's entry.
             WriteProject(root,
@@ -80,7 +99,7 @@ public sealed class ManifestBuildTests
             byte[] withUnflaggedReference = File.ReadAllBytes(manifest);
             RunDotnet(root, true, "build", project, "--no-restore", "--configuration", "Release");
             File.ReadAllBytes(manifest).ShouldBe(withUnflaggedReference);
-            string missingFlag = RunDotnet(root, false, "build", project, "--no-restore", "--configuration", "Release", "-p:RequireContractsFlag=true");
+            string missingFlag = RunDotnet(root, false, "build", project, "--no-restore", "--configuration", "Release", "-p:RequireContractsFlag=true").Diagnostics;
             missingFlag.ShouldContain("Manifest.Unmarked.Contracts");
             missingFlag.ShouldContain("must declare HexalithContracts");
             File.Exists(manifest).ShouldBeFalse();
@@ -102,7 +121,7 @@ public sealed class ManifestBuildTests
                 ("Manifest.MarkedEmpty.Contracts", true),
                 ("Manifest.Sample.Contracts", true));
             RunDotnet(root, true, "restore", project, "--source", feed);
-            string omittedFlag = RunDotnet(root, false, "build", project, "--no-restore", "--configuration", "Release", "-p:RequireContractsFlag=true");
+            string omittedFlag = RunDotnet(root, false, "build", project, "--no-restore", "--configuration", "Release", "-p:RequireContractsFlag=true").Diagnostics;
             omittedFlag.ShouldContain("Manifest.Unmarked.Contracts");
             omittedFlag.ShouldContain("must declare HexalithContracts");
             File.Exists(manifest).ShouldBeFalse();
@@ -129,7 +148,7 @@ public sealed class ManifestBuildTests
             File.Exists(ManifestPath(root)).ShouldBeTrue();
             WriteProject(root, ("Manifest.Zero.Contracts", true));
             RunDotnet(root, true, "restore", project, "--source", feed);
-            string output = RunDotnet(root, false, "build", project, "--no-restore", "--configuration", "Release");
+            string output = RunDotnet(root, false, "build", project, "--no-restore", "--configuration", "Release").Diagnostics;
             output.ShouldContain("Manifest.Zero.Contracts");
             output.ShouldContain("0 matching *.Contracts.dll");
             File.Exists(ManifestPath(root)).ShouldBeFalse();
@@ -158,7 +177,7 @@ public sealed class ManifestBuildTests
             File.Exists(ManifestPath(root)).ShouldBeTrue();
             WriteProject(root, ("Manifest.Ambiguous.Contracts", true));
             RunDotnet(root, true, "restore", project, "--source", feed);
-            string output = RunDotnet(root, false, "build", project, "--no-restore", "--configuration", "Release");
+            string output = RunDotnet(root, false, "build", project, "--no-restore", "--configuration", "Release").Diagnostics;
             output.ShouldContain("Manifest.Ambiguous.Contracts");
             output.ShouldContain("2 matching *.Contracts.dll");
             File.Exists(ManifestPath(root)).ShouldBeFalse();
@@ -180,7 +199,7 @@ public sealed class ManifestBuildTests
             CreatePackage(feed, "Manifest.Renamed.Contracts", (UnmarkedAssembly, "lib/net11.0/Manifest.Renamed.Contracts.dll"));
             string project = WriteProject(root, ("Manifest.Renamed.Contracts", true));
             RunDotnet(root, true, "restore", project, "--source", feed);
-            string output = RunDotnet(root, false, "build", project, "--no-restore", "--configuration", "Release");
+            string output = RunDotnet(root, false, "build", project, "--no-restore", "--configuration", "Release").Diagnostics;
             output.ShouldContain("Manifest.Renamed.Contracts");
             output.ShouldContain("assembly identity 'manifest.AUnmarked.Contracts'");
             File.Exists(ManifestPath(root)).ShouldBeFalse();
@@ -220,7 +239,8 @@ public sealed class ManifestBuildTests
     {
         string repositoryRoot = FindRepositoryRoot();
         string project = Path.Combine(repositoryRoot, "src", "Hexalith.McpCli", "Hexalith.McpCli.csproj");
-        RunDotnet(repositoryRoot, true, "msbuild", project, "-getProperty:RequireContractsFlag").Trim().ShouldBe("true");
+        (string value, string diagnostics) = RunDotnet(repositoryRoot, true, "msbuild", project, "-getProperty:RequireContractsFlag");
+        value.Trim().ShouldBe("true", diagnostics);
     }
 
     private static string CreateFixtureRoot()
@@ -298,7 +318,7 @@ public sealed class ManifestBuildTests
             .Select(match => (match.Groups["id"].Value, match.Groups["name"].Value))
             .ToArray();
 
-    private static string RunDotnet(string workingDirectory, bool expectSuccess, params string[] arguments)
+    private static (string StandardOutput, string Diagnostics) RunDotnet(string workingDirectory, bool expectSuccess, params string[] arguments)
     {
         using Process process = new()
         {
@@ -326,16 +346,18 @@ public sealed class ManifestBuildTests
             throw new TimeoutException($"dotnet {string.Join(' ', arguments)} timed out after three minutes.");
         }
 
-        string output = stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult();
+        string standardOutput = stdout.GetAwaiter().GetResult();
+        string standardError = stderr.GetAwaiter().GetResult();
+        string diagnostics = $"stdout\n{standardOutput}\nstderr\n{standardError}";
         if (expectSuccess)
         {
-            process.ExitCode.ShouldBe(0, output);
+            process.ExitCode.ShouldBe(0, diagnostics);
         }
         else
         {
-            process.ExitCode.ShouldNotBe(0, output);
+            process.ExitCode.ShouldNotBe(0, diagnostics);
         }
 
-        return output;
+        return (standardOutput, diagnostics);
     }
 }
