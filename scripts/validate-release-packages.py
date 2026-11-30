@@ -249,9 +249,12 @@ def validate_effective_properties(packages, version):
              'PublishReadyToRun', 'SelfContained', 'RuntimeIdentifier', 'RuntimeIdentifiers',
              'CreateRidSpecificToolPackages', 'PackageId', 'Version']
     for package in packages:
-        result = subprocess.run(['dotnet', 'msbuild', str(package['project']), '-nologo', '-p:Configuration=Release',
-                                 f'-p:Version={version}', '-getProperty:' + ','.join(names)],
-                                check=True, capture_output=True, text=True)
+        command = [
+            'dotnet', 'msbuild', str(package['project']), '-noAutoResponse', '-nologo',
+            '-p:Configuration=Release', '-p:UseHexalithProjectReferences=false',
+            '-p:ContinuousIntegrationBuild=true', f'-p:Version={version}', '-getProperty:' + ','.join(names),
+        ]
+        result = subprocess.run(command, check=True, capture_output=True, text=True)
         properties = json.loads(result.stdout)['Properties']
         if properties['TargetFramework'] != 'net11.0' or properties['TargetFrameworks']:
             raise ValueError('Release packages must target only net11.0.')

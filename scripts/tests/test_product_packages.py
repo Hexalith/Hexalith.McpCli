@@ -524,6 +524,22 @@ if args[:2] == ["nuget", "push"]:
         self.assertIn("Unknown release phase: unknown", result.stderr)
         self.assert_no_push()
 
+    def test_paired_validator_evaluates_both_projects_with_release_build_flags(self):
+        path = self.staged()
+        self.paired_tool()
+
+        result = self.run_script('validate-release-packages.py', str(path.parent), '1.0.0', 'paired',
+                                 '--source-sha', SHA)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        queries = [call for call in self.calls() if call[0] == 'msbuild']
+        self.assertEqual([Path(query[1]).stem for query in queries], product_packages.PAIR)
+        for query in queries:
+            with self.subTest(project=query[1]):
+                for flag in ('-noAutoResponse', '-p:Configuration=Release', '-p:UseHexalithProjectReferences=false',
+                             '-p:ContinuousIntegrationBuild=true', '-p:Version=1.0.0'):
+                    self.assertIn(flag, query)
+
     def test_paired_validator_requires_both_packages_to_be_packable_and_verified(self):
         path = self.staged()
         self.paired_tool()
