@@ -924,6 +924,58 @@ public sealed class ProfileStoreTests
         }
     }
 
+    /// <summary>A failed Windows rename leaves the last committed profile and its ACL available for a retry.</summary>
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void WindowsFailedProfileRenamePreservesCommittedFile()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows rename sharing is exercised only on Windows.");
+        string directory = TemporaryDirectory();
+        try
+        {
+            const string Gateway = "https://gateway.example/";
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            var original = new ConnectionProfile(Gateway, "original-token", Tenant: "acme");
+            store.Add("dev", original);
+            store.Use("dev");
+            var profile = new FileInfo(store.ProfilePath);
+            byte[] before = File.ReadAllBytes(profile.FullName);
+            var everyone = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
+            const AccessControlSections Sections = AccessControlSections.Access | AccessControlSections.Owner;
+            FileSecurity permissive = profile.GetAccessControl(Sections);
+            permissive.AddAccessRule(new FileSystemAccessRule(everyone, FileSystemRights.Read, AccessControlType.Allow));
+            profile.SetAccessControl(permissive);
+            string originalSecurity = profile.GetAccessControl(Sections).GetSecurityDescriptorSddlForm(Sections);
+
+            using (File.Open(profile.FullName, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                const int SharingViolation = unchecked((int)0x80070020);
+                const int AccessDenied = unchecked((int)0x80070005);
+                Exception failure = Record.Exception(() => store.RotateToken("dev", Gateway, "pending-token",
+                    TestContext.Current.CancellationToken)).ShouldNotBeNull();
+                failure.HResult.ShouldBeOneOf(SharingViolation, AccessDenied);
+            }
+
+            File.ReadAllBytes(profile.FullName).ShouldBe(before);
+            profile.GetAccessControl(Sections).GetSecurityDescriptorSddlForm(Sections).ShouldBe(originalSecurity);
+            store.Read().ActiveProfile.ShouldBe("dev");
+            store.Read().Profiles["dev"].ShouldBe(original);
+            TemporaryFiles(store).ShouldBeEmpty();
+
+            store.RotateToken("dev", Gateway, "pending-token", TestContext.Current.CancellationToken);
+
+            ProfileSnapshot snapshot = store.Read();
+            snapshot.ActiveProfile.ShouldBe("dev");
+            snapshot.Profiles["dev"].ShouldBe(original with { Token = "pending-token" });
+            AssertPrivateAcl(profile.GetAccessControl());
+            TemporaryFiles(store).ShouldBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     /// <summary>Restricting a parent preserves access to existing inherited profile, lock and sibling files.</summary>
     [Fact]
     [SupportedOSPlatform("windows")]

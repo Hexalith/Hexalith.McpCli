@@ -37,7 +37,10 @@ internal sealed class ProfileFileTransaction(string path, Action? onLockRetry = 
         string temporaryPath = path + TemporarySuffix + Guid.NewGuid().ToString("N");
         try
         {
-            using (FileStream temporary = CreatePrivateFile(temporaryPath))
+            bool encrypt = OperatingSystem.IsWindows()
+                && File.Exists(path)
+                && (File.GetAttributes(path) & FileAttributes.Encrypted) != 0;
+            using (FileStream temporary = CreatePrivateFile(temporaryPath, encrypt))
             {
                 JsonSerializer.Serialize(temporary, next, options);
                 temporary.Flush(flushToDisk: true);
@@ -45,16 +48,8 @@ internal sealed class ProfileFileTransaction(string path, Action? onLockRetry = 
 
             RejectNonRegularFile(path);
             cancellationToken.ThrowIfCancellationRequested();
-            if (OperatingSystem.IsWindows() && File.Exists(path))
-            {
-                // File.Replace retains the destination ACL. Restrict it before the replacement commits.
-                RestrictFile(path);
-                File.Replace(temporaryPath, path, null);
-            }
-            else
-            {
-                File.Move(temporaryPath, path, overwrite: true);
-            }
+            // Publish the private staged file with a single same-directory rename.
+            File.Move(temporaryPath, path, overwrite: true);
 
             return next;
         }
@@ -95,14 +90,15 @@ internal sealed class ProfileFileTransaction(string path, Action? onLockRetry = 
         }
     }
 
-    private static FileStream CreatePrivateFile(string path)
+    private static FileStream CreatePrivateFile(string path, bool encrypt)
     {
         var options = new FileStreamOptions
         {
             Mode = FileMode.CreateNew,
             Access = FileAccess.Write,
             Share = FileShare.None,
-            Options = FileOptions.WriteThrough,
+            // Apply per-file EFS encryption as part of creating the stage.
+            Options = FileOptions.WriteThrough | (encrypt ? FileOptions.Encrypted : FileOptions.None),
         };
         if (!OperatingSystem.IsWindows())
         {
