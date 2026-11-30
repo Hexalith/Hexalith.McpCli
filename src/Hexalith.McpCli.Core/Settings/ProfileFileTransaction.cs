@@ -47,10 +47,9 @@ internal sealed class ProfileFileTransaction(string path, Action? onLockRetry = 
             cancellationToken.ThrowIfCancellationRequested();
             if (OperatingSystem.IsWindows() && File.Exists(path))
             {
-                // File.Replace retains the destination ACL. Set it before the new token becomes visible.
+                // File.Replace retains the destination ACL. Restrict it before the replacement commits.
                 RestrictFile(path);
                 File.Replace(temporaryPath, path, null);
-                RestrictFile(path);
             }
             else
             {

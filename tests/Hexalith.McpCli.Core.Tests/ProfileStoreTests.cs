@@ -890,7 +890,7 @@ public sealed class ProfileStoreTests
         }
     }
 
-    /// <summary>The directory, target, and lock carry protected ACLs for only the current user and LocalSystem.</summary>
+    /// <summary>Replacing a permissive Windows profile publishes the new token with a protected ACL.</summary>
     [Fact]
     [SupportedOSPlatform("windows")]
     public void WindowsProfileFilesHavePrivateAcls()
@@ -900,12 +900,23 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", "secret-token"));
-            store.Set("dev", "tenant", "acme");
+            store.Add("dev", new ConnectionProfile("https://gateway.example/", "original-token", Tenant: "acme"));
+            store.Use("dev");
+            var profile = new FileInfo(store.ProfilePath);
+            FileSecurity permissive = profile.GetAccessControl(AccessControlSections.Access);
+            var everyone = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
+            permissive.AddAccessRule(new FileSystemAccessRule(everyone, FileSystemRights.Read, AccessControlType.Allow));
+            profile.SetAccessControl(permissive);
 
+            store.RotateToken("dev", "https://gateway.example/", "rotated-token", TestContext.Current.CancellationToken);
+
+            ProfileSnapshot snapshot = store.Read();
+            snapshot.ActiveProfile.ShouldBe("dev");
+            snapshot.Profiles["dev"].ShouldBe(new ConnectionProfile("https://gateway.example/", "rotated-token", Tenant: "acme"));
             AssertPrivateAcl(new DirectoryInfo(directory).GetAccessControl(), InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit);
-            AssertPrivateAcl(new FileInfo(store.ProfilePath).GetAccessControl());
+            AssertPrivateAcl(profile.GetAccessControl());
             AssertPrivateAcl(new FileInfo(store.ProfilePath + ".lock").GetAccessControl());
+            TemporaryFiles(store).ShouldBeEmpty();
         }
         finally
         {
