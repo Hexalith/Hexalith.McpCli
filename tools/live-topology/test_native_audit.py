@@ -695,9 +695,32 @@ class NativeAuditTests(unittest.TestCase):
         (snapshot / 'index.json').write_bytes((cache / 'vuln_index.dat').read_bytes())
         for name in ('base', 'update'):
             (snapshot / (name + '.json')).write_bytes((cache / ('vuln_data_' + name + '.dat')).read_bytes())
-        self.assertTrue(native_audit.snapshot_matches_cache(cache, snapshot))
-        (cache / 'vuln_index.dat').write_text('[]')
-        self.assertFalse(native_audit.snapshot_matches_cache(cache, snapshot))
+        proof = {'directory': str(snapshot), 'recoveryAttempt': 1, 'pages': {
+            name: {'sha256': hashlib.sha256((snapshot / (name + '.json')).read_bytes()).hexdigest()}
+            for name in ('index', 'base', 'update')
+        }}
+        diagnostic = self.root / 'post-build.json'
+        pages = json.loads((cache / 'vuln_index.dat').read_bytes())
+        (cache / 'vuln_index.dat').write_text(json.dumps(pages, indent=2))
+        native_audit.require_cached_advisory_snapshot(cache, proof, diagnostic)
+        self.assertFalse(diagnostic.exists())
+
+        for matching_snapshot in (False, True):
+            with self.subTest(matching_snapshot=matching_snapshot):
+                (cache / 'vuln_data_update.dat').write_text('{"rewritten": []}')
+                if matching_snapshot:
+                    (snapshot / 'update.json').write_bytes((cache / 'vuln_data_update.dat').read_bytes())
+                with self.assertRaisesRegex(native_audit.AdvisoryVerificationError, 'persistent_mismatch for page update'):
+                    native_audit.require_cached_advisory_snapshot(cache, proof, diagnostic)
+                result = json.loads(diagnostic.read_text())
+                self.assertEqual(['update'], result['offendingPages'])
+                self.assertEqual(1, result['recoveryAttempt'])
+                self.assertEqual(proof['pages']['update']['sha256'], result['provenSha256'])
+
+        (cache / 'vuln_data_update.dat').unlink()
+        (cache / 'vuln_data_update.dat').mkdir()
+        with self.assertRaisesRegex(native_audit.AdvisoryVerificationError, 'unavailable for page update'):
+            native_audit.require_cached_advisory_snapshot(cache, proof, diagnostic)
 
     def test_reuse_rechecks_module_outputs_fixture_graph_and_advisory_bytes(self):
         private = self.root / 'audited'

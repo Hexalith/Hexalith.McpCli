@@ -591,51 +591,34 @@ def source_restore_caches(private: Path, attempt: int) -> tuple[Path, Path]:
 
 
 def prove_source_advisories(private: Path, package_cache: Path, tools: dict, bounded, evidence: Path,
-                            receipt: dict, *, required: bool = False,
+                            receipt: dict, *,
                             restored_packages: set[str] | dict | None = None,
                             recovery_attempt: int = 0,
                             prior_rotation_diag: dict | None = None) -> None:
     """Prove restore advisories as soon as the HTTP cache exists; reuse that snapshot for module audits."""
-    source_http = Path(receipt.get('nugetHttpCache', str(private / 'source-http')))
+    source_http = Path(receipt['nugetHttpCache'])
     snapshot_name = 'source-advisories' if recovery_attempt == 0 else 'source-advisories-retry-1'
-    snapshot = Path(receipt['sourceAdvisories']['directory']) if 'sourceAdvisories' in receipt and 'directory' in receipt['sourceAdvisories'] else private / snapshot_name
+    snapshot = private / snapshot_name
     source_diag_path = evidence / 'source-advisories-diagnostic.json'
-    if not required:
-        try:
-            native_audit.advisory_cache_index(source_http)
-        except ValueError:
-            return
-    if 'sourceAdvisories' not in receipt:
-        advisories = native_audit.online_advisories(
-            source_http, snapshot, bounded,
-            restored_packages=restored_packages,
-            diagnostic_path=source_diag_path,
-            recovery_attempt=recovery_attempt,
-        )
-        if prior_rotation_diag is not None:
-            final_diag_file = snapshot / 'diagnostic.json'
-            final_diag = json.loads(final_diag_file.read_text())
-            final_diag['priorRotationDiagnostic'] = prior_rotation_diag
-            native_audit.write_diagnostic(final_diag, final_diag_file, source_diag_path)
-            advisories['priorRotationDiagnostic'] = {
-                'classification': prior_rotation_diag['classification'],
-                'offendingPages': prior_rotation_diag['offendingPages'],
-                'cacheRetrievedAtUtc': prior_rotation_diag['cacheRetrievedAtUtc'],
-                'onlineRetrievedAtUtc': prior_rotation_diag['onlineRetrievedAtUtc'],
-            }
-        receipt['sourceAdvisories'] = advisories
-        receipt.setdefault('advisoryDiagnostics', {})['source'] = str(source_diag_path)
-    elif not native_audit.snapshot_matches_cache(source_http, snapshot):
-        shutil.rmtree(snapshot)
-        receipt['sourceAdvisories'] = native_audit.online_advisories(
-            source_http, snapshot, bounded,
-            restored_packages=restored_packages,
-            diagnostic_path=source_diag_path,
-            recovery_attempt=recovery_attempt,
-        )
-        receipt.setdefault('advisoryDiagnostics', {})['source'] = str(source_diag_path)
-    if 'nativeAudits' in receipt:
-        return
+    advisories = native_audit.online_advisories(
+        source_http, snapshot, bounded,
+        restored_packages=restored_packages,
+        diagnostic_path=source_diag_path,
+        recovery_attempt=recovery_attempt,
+    )
+    if prior_rotation_diag is not None:
+        final_diag_file = snapshot / 'diagnostic.json'
+        final_diag = json.loads(final_diag_file.read_text())
+        final_diag['priorRotationDiagnostic'] = prior_rotation_diag
+        native_audit.write_diagnostic(final_diag, final_diag_file, source_diag_path)
+        advisories['priorRotationDiagnostic'] = {
+            'classification': prior_rotation_diag['classification'],
+            'offendingPages': prior_rotation_diag['offendingPages'],
+            'cacheRetrievedAtUtc': prior_rotation_diag['cacheRetrievedAtUtc'],
+            'onlineRetrievedAtUtc': prior_rotation_diag['onlineRetrievedAtUtc'],
+        }
+    receipt['sourceAdvisories'] = advisories
+    receipt.setdefault('advisoryDiagnostics', {})['source'] = str(source_diag_path)
     receipt['nativeAudits'] = {}
     latest_proven = snapshot
     for index, relative in enumerate(MODULE_AUDIT_PROJECTS):
@@ -1119,19 +1102,17 @@ def prepare(evidence: Path) -> None:
         # compiles. Later builds use --no-restore so the audit source cannot rotate that snapshot.
         # On confirmed forward rotation, allow at most one fresh isolated re-restore in brand new caches.
         source_restored_packages = restore_source_fixtures(attempt=0)
-        source_recovery_attempt = 0
         try:
             prove_source_advisories(
                 private, package_cache, tools, bounded, evidence, receipt,
-                required=True, restored_packages=source_restored_packages, recovery_attempt=0,
+                restored_packages=source_restored_packages, recovery_attempt=0,
             )
         except native_audit.AdvisoryVerificationError as error:
             if error.classification != native_audit.CLASSIFICATION_CONFIRMED_ROTATION or 'sourceAdvisories' in receipt:
                 raise
             prior_rotation_diag = error.diagnostic
             native_audit.write_diagnostic(prior_rotation_diag, evidence / 'source-advisories-attempt-0-diagnostic.json')
-            source_recovery_attempt = 1
-            package_cache, source_http = source_restore_caches(private, source_recovery_attempt)
+            package_cache, source_http = source_restore_caches(private, 1)
             package_cache.mkdir()
             receipt['nugetPackages'] = str(package_cache)
             receipt['nugetHttpCache'] = str(source_http)
@@ -1143,7 +1124,7 @@ def prepare(evidence: Path) -> None:
                 source_restored_packages = restore_source_fixtures(attempt=1)
                 prove_source_advisories(
                     private, package_cache, tools, bounded, evidence, receipt,
-                    required=True, restored_packages=source_restored_packages,
+                    restored_packages=source_restored_packages,
                     recovery_attempt=1, prior_rotation_diag=prior_rotation_diag,
                 )
             except native_audit.AdvisoryVerificationError as retry_error:
@@ -1202,9 +1183,12 @@ def prepare(evidence: Path) -> None:
                          '--configuration', 'Release', '-warnaserror', '-m:1', *properties],
                         300, evidence / 'projects-workers-build', cwd=working, environment=source_environment,
                         require_complete_stdout=False)
-            prove_source_advisories(private, package_cache, tools, bounded, evidence, receipt,
-                                    restored_packages=source_restored_packages,
-                                    recovery_attempt=source_recovery_attempt)
+            post_build_diagnostic = evidence / 'source-advisories-post-build-diagnostic.json'
+            try:
+                native_audit.require_cached_advisory_snapshot(source_http, receipt['sourceAdvisories'], post_build_diagnostic)
+            except native_audit.AdvisoryVerificationError:
+                receipt['advisoryDiagnostics']['sourcePostBuild'] = str(post_build_diagnostic)
+                raise
         source_path = evidence / 'native-source-fixtures.json'
         save(source_path, native_sources.seal(source_proof))
         receipt['sourceFixtures'] = {'path': str(source_path.resolve()), 'sha256': hashlib.sha256(source_path.read_bytes()).hexdigest()}

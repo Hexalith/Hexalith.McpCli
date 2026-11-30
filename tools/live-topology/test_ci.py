@@ -203,6 +203,8 @@ if name == 'dotnet':
             write_advisory_cache(http_path, 'revision', '2026-11-16T00:00:00Z', {'tampered.module': []})
         else:
             write_advisory_cache(http_path, 'revision', '2026-11-16T00:00:00Z', {})
+        if mode == 'advisory-ambiguous-source-index' and not is_module_audit:
+            write_advisory_cache(pathlib.Path(http_path) / 'second', 'revision', '2026-11-16T00:00:00Z', {})
     elif args[0] == 'build':
         if mode in ('build-failure', 'build-stdout-failure') and 'Tenants' in args[1]:
             print('named source build failure', file=sys.stdout if mode == 'build-stdout-failure' else sys.stderr); sys.exit(23)
@@ -213,6 +215,13 @@ if name == 'dotnet':
             warnings = document['project']['restore']['warningProperties']
             warnings['warnNotAsError'] = [] if '-p:WarningsNotAsErrors=' in args else ['NU1901', 'NU1902', 'NU1903', 'NU1904']
             assets.write_text(json.dumps(document))
+            http_path = pathlib.Path(os.environ['NUGET_HTTP_CACHE_PATH'])
+            if mode == 'advisory-missing-post-build-index':
+                (http_path / 'fixture/vuln_index.dat').unlink()
+            elif mode == 'advisory-ambiguous-post-build-index':
+                write_advisory_cache(http_path / 'second', 'revision', '2026-11-16T00:00:00Z', {})
+            elif mode == 'advisory-changed-post-build-index':
+                write_advisory_cache(http_path, 'new-revision', '2026-11-17T00:00:00Z', {})
     elif args[0] == 'msbuild':
         print('4.0.3' if mode == 'wrong-package-cohort' else '5.7.1')
     sys.exit(0)
@@ -1286,7 +1295,8 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         for mode, expected_text, expected_cls in (
             ('advisory-zero-exit-nu1902', 'NU1902', 'advisory_affecting_graph'),
             ('advisory-zero-exit-weakened-policy', 'low-and-higher', 'advisory_affecting_graph'),
-            ('advisory-missing-source-index', 'unavailable', 'unavailable'),
+            ('advisory-missing-source-index', 'found 0 indexes', 'unavailable'),
+            ('advisory-ambiguous-source-index', 'found 2 indexes', 'unavailable'),
         ):
             with self.subTest(mode=mode):
                 self.fresh_evidence()
@@ -1304,6 +1314,41 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertNotEqual(0, missing_archive.returncode)
         self.assertIn('unambiguous package archive', missing_archive.stderr)
         self.assertEqual([], [call for call in self.calls() if call[0] == 'dotnet' and call[2] == 'build'])
+
+    def test_source_cache_index_must_still_match_the_proven_snapshot_after_build(self):
+        for mode, classification, detail in (
+            ('advisory-missing-post-build-index', 'unavailable',
+             'The native audit requires one complete freshly populated advisory cache (found 0 indexes).'),
+            ('advisory-ambiguous-post-build-index', 'unavailable',
+             'The native audit requires one complete freshly populated advisory cache (found 2 indexes).'),
+            ('advisory-changed-post-build-index', 'persistent_mismatch',
+             'The cache or its proven advisory snapshot changed after the source restore.'),
+        ):
+            with self.subTest(mode=mode):
+                self.fresh_evidence()
+                (self.root / 'calls.jsonl').unlink(missing_ok=True)
+                result = self.invoke('prepare-ci.sh', mode)
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertNotIn('Prepared live CI:', result.stdout)
+                self.assertEqual(
+                    'Live CI failed: AdvisoryVerificationError: The post-build source advisory cache is '
+                    f'{classification} for page index: {detail}\n',
+                    result.stderr,
+                )
+                receipt = json.loads((self.evidence / 'preparation.json').read_text())
+                self.assertEqual('failed', receipt['result'])
+                self.assertEqual('match', receipt['sourceAdvisories']['classification'])
+                diag_path = self.evidence / 'source-advisories-post-build-diagnostic.json'
+                self.assertEqual(str(diag_path), receipt['advisoryDiagnostics']['sourcePostBuild'])
+                diagnostic = json.loads(diag_path.read_text())
+                self.assertEqual(classification, diagnostic['classification'])
+                self.assertEqual('source_advisory_snapshot_failed_post_build_check', diagnostic['reason'])
+                self.assertEqual(0, diagnostic['recoveryAttempt'])
+                self.assertEqual(['index'], diagnostic['offendingPages'])
+                self.assertEqual(detail, diagnostic['errorDetail'])
+                self.assertEqual(receipt['sourceAdvisories']['pages']['index']['sha256'], diagnostic['provenSha256'])
+                builds = [call for call in self.calls() if call[0] == 'dotnet' and call[2] == 'build']
+                self.assertEqual(['src/Hexalith.Tenants/Hexalith.Tenants.csproj'], [call[3] for call in builds])
 
     def test_prepared_provenance_rejects_tampered_advisory_directory_or_cache_escape(self):
         prepared = self.prepare()

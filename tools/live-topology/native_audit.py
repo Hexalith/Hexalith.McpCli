@@ -541,31 +541,51 @@ def advisory_cache_index(cache: Path) -> Path:
     """Require the restore HTTP cache to contain exactly one NuGet advisory index."""
     indexes = list(cache.rglob('vuln_index.dat'))
     if len(indexes) != 1:
-        raise ValueError('The native audit requires one complete freshly populated advisory cache.')
+        raise ValueError(f'The native audit requires one complete freshly populated advisory cache (found {len(indexes)} indexes).')
     return indexes[0]
 
 
-def snapshot_matches_cache(cache: Path, snapshot: Path) -> bool:
-    """True when the restore cache still equals an already-proven live advisory snapshot."""
+def require_cached_advisory_snapshot(cache: Path, proof: dict, diagnostic_path: Path) -> None:
+    """Require the restore HTTP cache to retain the advisory snapshot proven before compilation."""
+    snapshot = Path(proof['directory'])
+    name = 'index'
+    cached_bytes = None
     try:
         index = advisory_cache_index(cache)
-    except ValueError:
-        return False
-    try:
-        pages = json.loads(index.read_text())
-    except (json.JSONDecodeError, OSError):
-        return False
-    files = {'index': index}
-    if not isinstance(pages, list):
-        return False
-    for page in pages:
-        name = page.get('@name') if isinstance(page, dict) else None
-        if not isinstance(name, str):
-            return False
-        files[name] = index.with_name('vuln_data_' + name + '.dat')
-    return all((snapshot / (name + '.json')).is_file() and path.is_file()
-               and advisory_bytes_match(path.read_bytes(), (snapshot / (name + '.json')).read_bytes())
-               for name, path in files.items())
+        for name, page in proof['pages'].items():
+            cached_bytes = None
+            cached_path = index if name == 'index' else index.with_name('vuln_data_' + name + '.dat')
+            proven_path = snapshot / (name + '.json')
+            if not cached_path.is_file() or not proven_path.is_file():
+                raise ValueError('The source advisory cache and its proven snapshot must contain regular page files.')
+            cached_bytes = cached_path.read_bytes()
+            proven_bytes = proven_path.read_bytes()
+            if _bytes_sha256(proven_bytes) != page['sha256'] or not advisory_bytes_match(cached_bytes, proven_bytes):
+                classification = CLASSIFICATION_PERSISTENT_MISMATCH
+                detail = 'The cache or its proven advisory snapshot changed after the source restore.'
+                break
+        else:
+            return
+    except (OSError, ValueError) as error:
+        classification = CLASSIFICATION_UNAVAILABLE
+        detail = str(error)
+    diagnostic = {
+        'schemaVersion': 1,
+        'classification': classification,
+        'reason': 'source_advisory_snapshot_failed_post_build_check',
+        'recoveryAttempt': proof['recoveryAttempt'],
+        'checkedAtUtc': _utc_now_iso(),
+        'offendingPages': [name],
+        'cachedSha256': _bytes_sha256(cached_bytes),
+        'provenSha256': proof['pages'][name]['sha256'],
+        'errorDetail': detail,
+    }
+    write_diagnostic(diagnostic, diagnostic_path)
+    raise AdvisoryVerificationError(
+        f'The post-build source advisory cache is {classification} for page {name}: {detail}',
+        classification,
+        diagnostic,
+    )
 
 
 def _evaluate_snapshot_comparison(
