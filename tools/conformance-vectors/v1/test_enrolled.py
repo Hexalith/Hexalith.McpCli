@@ -540,12 +540,16 @@ class EnrolledPreflightTests(unittest.TestCase):
         self.child.mkdir()
         self.seed_successful_child()
 
-    def add_runtime_library(self, package_id, assembly, dependencies=None):
-        target_name = '.NETCoreApp,Version=v11.0'
+    def add_runtime_library(self, package_id, assembly, dependencies=None, runtime_targets=None):
         self.runtime_target[f'{package_id}/1.0.0'] = {
-            'runtime': {f'lib/net11.0/{assembly}': {}},
+            'runtime': {f'lib/net11.0/{assembly}': {}} if assembly else {},
             'dependencies': dependencies or {},
+            'runtimeTargets': runtime_targets or {},
         }
+        self.write_runtime_target()
+
+    def write_runtime_target(self):
+        target_name = '.NETCoreApp,Version=v11.0'
         self.host.with_suffix('.deps.json').write_text(json.dumps({
             'runtimeTarget': {'name': target_name},
             'targets': {target_name: self.runtime_target},
@@ -582,7 +586,8 @@ class EnrolledPreflightTests(unittest.TestCase):
                     if reply is not None:
                         return subprocess.CompletedProcess(command, *reply)
                 if arguments[0] == '--assembly-references':
-                    output = json.dumps({file: [] for file in arguments[1:]})
+                    output = json.dumps({'references': {file: [] for file in arguments[1:]},
+                                         'selectedAssemblies': [str(self.host)]})
                 elif '--full-catalog' in arguments:
                     output = json.dumps({'diagnostics': list(diagnostics), 'modules': [
                         {'name': entry['operations'][0]['name'].split('.')[0], 'operations': entry['operations']}
@@ -1013,7 +1018,8 @@ class EnrolledPreflightTests(unittest.TestCase):
 
         def references(arguments):
             if arguments == ['--assembly-references', 'Module.Contracts.dll']:
-                return 0, json.dumps({'Module.Contracts.dll': ['Referenced.Assembly']}), ''
+                return 0, json.dumps({'references': {'Module.Contracts.dll': ['Referenced.Assembly']},
+                                      'selectedAssemblies': [str(self.host)]}), ''
 
         code, report, diagnostic, checked = self.invoke(packages=packages, host_reply=references)
         message = ('Module.Contracts: managed assembly references outside its resolved package dependencies: '
@@ -1029,6 +1035,64 @@ class EnrolledPreflightTests(unittest.TestCase):
         self.assertEqual((0, 'passed', ''), (code, report['result'], diagnostic))
         self.assertEqual(2, checked.call_count)
         self.replay.assert_called_once()
+
+    def test_only_a_selected_rid_asset_can_supply_a_managed_reference(self):
+        later = self.enroll_later_package()
+        packages = [self.package_id, later]
+        rid_asset = 'runtimes/win/lib/net11.0/Referenced.Assembly.dll'
+        copied_asset = 'runtime/win/Referenced.Assembly.dll'
+        self.add_runtime_library('Rid.Provider', None, runtime_targets={
+            rid_asset: {'assetType': 'runtime', 'rid': 'win', 'localPath': copied_asset}})
+        self.add_runtime_library('Portable.Provider', 'Referenced.Assembly.dll')
+        self.add_runtime_library(self.package_id, 'Module.Contracts.dll', {'Rid.Provider': '1.0.0'})
+        self.add_runtime_library(later, 'Later.Contracts.dll', {'Portable.Provider': '1.0.0'})
+        selected = self.host.parent / 'Referenced.Assembly.dll'
+
+        def references(arguments):
+            if arguments == ['--assembly-references', 'Module.Contracts.dll']:
+                return 0, json.dumps({'references': {'Module.Contracts.dll': ['Referenced.Assembly']},
+                                      'selectedAssemblies': [str(selected)]}), ''
+
+        code, report, diagnostic, checked = self.invoke(packages=packages, host_reply=references)
+        message = ('Module.Contracts: managed assembly references outside its resolved package dependencies: '
+                   'Module.Contracts.dll -> Referenced.Assembly')
+        self.assertEqual((1, 'failed', message, message + '\n'),
+                         (code, report['result'], report['error'], diagnostic))
+        self.assert_invalidated_child()
+        checked.assert_not_called()
+        self.replay.assert_not_called()
+
+        selected = self.host.parent / copied_asset
+        code, report, diagnostic, checked = self.invoke(packages=packages, host_reply=references)
+        self.assertEqual((0, 'passed', ''), (code, report['result'], diagnostic))
+        self.assertEqual(2, checked.call_count)
+        self.replay.assert_called_once()
+
+    def test_malformed_dependency_metadata_is_recorded_as_a_failure(self):
+        identity = f'{self.package_id}/1.0.0'
+        normal = self.runtime_target[identity]
+        for field, bad, suffix in [
+            ('dependencies', [], 'dependencies must be a JSON object.'),
+            ('dependencies', {'Bridge': []}, 'dependencies[Bridge] must be a nonempty version.'),
+            ('runtime', [], 'runtime must be a JSON object.'),
+            ('runtimeTargets', [], 'runtimeTargets must be a JSON object.'),
+            ('runtimeTargets', {'bad': []}, 'runtimeTargets[bad] must be a JSON object.'),
+            ('runtimeTargets', {'fake.dll': {'assetType': 'runtime', 'localPath': []}},
+             'runtimeTargets[fake.dll].localPath must be a nonempty string.'),
+        ]:
+            with self.subTest(field=field, bad=bad):
+                self.seed_successful_child()
+                self.runtime_target[identity] = normal | {field: bad}
+                self.write_runtime_target()
+                code, report, diagnostic, checked = self.invoke()
+                message = f'ConformanceHost dependency metadata {identity.casefold()}.{suffix}'
+                self.assertEqual((1, 'failed', message, message + '\n'),
+                                 (code, report['result'], report['error'], diagnostic))
+                child = json.loads((self.child / 'verification.json').read_text())
+                self.assertEqual(('failed', 'RuntimeError: ' + message), (child['result'], child['error']))
+                self.assert_invalidated_child()
+                checked.assert_not_called()
+                self.replay.assert_not_called()
 
     def test_combined_host_limits_lint_findings_to_the_package_manifest(self):
         package_id = self.enroll_later_package()

@@ -284,6 +284,10 @@ def fixture(repo: Path, artifact: Path):
             if verified['approvalInputs'][kind]['sha256'] != hashlib.sha256(source.read_bytes()).hexdigest():
                 raise RuntimeError(f'{kind} input bytes were not bound to the verification receipt.')
         observations = require_enrolled_replay(report, output)
+        metadata = json.loads((output / package_id / 'assembly-references.stdout.txt').read_text())
+        references = metadata['references'][f'{package_id}.dll']
+        if 'Hexalith.McpCli.Abstractions' not in references:
+            raise RuntimeError('The sample static dependency check did not read its known managed assembly reference.')
         for label in ['CLI', 'MCP']:
             for suffix in ['', '.gateway-error']:
                 evidence = json.loads((observations / f'sample.get-item.{label}{suffix}.json').read_text())

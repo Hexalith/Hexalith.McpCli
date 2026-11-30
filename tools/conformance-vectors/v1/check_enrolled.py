@@ -192,38 +192,79 @@ def production_replay(repo: Path, output: Path, results: list[dict], record_prog
         raise
 
 
-def runtime_assemblies(library: dict) -> set[str]:
-    return {Path(asset).name for asset in library.get('runtime', {}) if asset.lower().endswith('.dll')}
+def metadata_object(value: object, field: str) -> dict:
+    if not isinstance(value, dict):
+        raise RuntimeError(f'ConformanceHost dependency metadata {field} must be a JSON object.')
+    return value
+
+
+def runtime_assemblies(library: dict, identity: str) -> set[str]:
+    runtime = metadata_object(library.get('runtime', {}), f'{identity}.runtime')
+    return {Path(asset).name for asset in runtime if asset.lower().endswith('.dll')}
 
 
 def check_package_dependencies(record: Verification, repo: Path, host: Path, package: tuple[str, str], env: dict) -> None:
     """Check static managed references against the package's own resolved runtime closure."""
-    deps = _load_json(host.with_suffix('.deps.json'))
-    target = {identity.casefold(): library for identity, library in deps['targets'][deps['runtimeTarget']['name']].items()}
+    deps = metadata_object(_load_json(host.with_suffix('.deps.json')), 'root')
+    runtime_target = metadata_object(deps.get('runtimeTarget'), 'runtimeTarget')
+    target_name = runtime_target.get('name')
+    if not isinstance(target_name, str) or not target_name:
+        raise RuntimeError('ConformanceHost dependency metadata runtimeTarget.name must be a nonempty string.')
+    targets = metadata_object(deps.get('targets'), 'targets')
+    target_libraries = metadata_object(targets.get(target_name), target_name)
+    target = {name.casefold(): row for name, row in target_libraries.items()}
+    if len(target) != len(target_libraries):
+        raise RuntimeError('ConformanceHost dependency metadata contains ambiguous library identities.')
     identity = '/'.join(package).casefold()
-    assemblies = sorted(runtime_assemblies(target[identity]))
+    root = metadata_object(target.get(identity), identity)
+    assemblies = sorted(runtime_assemblies(root, identity))
     if not assemblies:
         raise RuntimeError(f'{package[0]}: the ConformanceHost resolved no managed runtime assemblies.')
 
     pending = [identity]
     visited = set()
     provided = set()
+    rid_assemblies = set()
     while pending:
         dependency = pending.pop()
         if dependency in visited:
             continue
         visited.add(dependency)
-        library = target[dependency]
-        provided.update(Path(name).stem.casefold() for name in runtime_assemblies(library))
-        for asset, metadata in library.get('runtimeTargets', {}).items():
-            if metadata['assetType'] == 'runtime' and asset.lower().endswith('.dll'):
-                provided.add(Path(asset).stem.casefold())
-        pending.extend(f'{name}/{version}'.casefold() for name, version in library.get('dependencies', {}).items())
+        library = metadata_object(target.get(dependency), dependency)
+        provided.update(Path(name).stem.casefold() for name in runtime_assemblies(library, dependency))
+        runtime_targets = metadata_object(library.get('runtimeTargets', {}), f'{dependency}.runtimeTargets')
+        for asset, value in runtime_targets.items():
+            field = f'{dependency}.runtimeTargets[{asset}]'
+            metadata = metadata_object(value, field)
+            asset_type = metadata.get('assetType')
+            if not isinstance(asset_type, str) or not asset_type:
+                raise RuntimeError(f'ConformanceHost dependency metadata {field}.assetType must be a nonempty string.')
+            if asset_type == 'runtime' and asset.lower().endswith('.dll'):
+                local_path = metadata.get('localPath', asset)
+                if not isinstance(local_path, str) or not local_path:
+                    raise RuntimeError(f'ConformanceHost dependency metadata {field}.localPath must be a nonempty string.')
+                relative = Path(local_path)
+                if relative.anchor or '..' in relative.parts:
+                    raise RuntimeError(f'ConformanceHost dependency metadata {field}.localPath must stay inside the host output.')
+                rid_assemblies.add((Path(asset).stem.casefold(), host.parent / relative))
+        dependencies = metadata_object(library.get('dependencies', {}), f'{dependency}.dependencies')
+        for name, version in dependencies.items():
+            if not isinstance(version, str) or not version:
+                raise RuntimeError(f'ConformanceHost dependency metadata {dependency}.dependencies[{name}] must be a nonempty version.')
+            pending.append(f'{name}/{version}'.casefold())
 
-    references = json.loads(record.run(['dotnet', host, '--assembly-references', *assemblies],
-                                      repo, env, 'assembly-references'))
-    if references.keys() != set(assemblies):
+    report = metadata_object(json.loads(record.run(['dotnet', host, '--assembly-references', *assemblies],
+                                                  repo, env, 'assembly-references')), 'assembly report')
+    references = metadata_object(report.get('references'), 'assembly report references')
+    if references.keys() != set(assemblies) or any(not isinstance(items, list) or
+            any(not isinstance(name, str) or not name for name in items) for items in references.values()):
         raise RuntimeError(f'{package[0]}: the ConformanceHost omitted package assembly reference metadata.')
+    selected = report.get('selectedAssemblies')
+    if not isinstance(selected, list) or not selected or any(not isinstance(path, str) or not Path(path).is_absolute()
+                                                             for path in selected):
+        raise RuntimeError(f'{package[0]}: the ConformanceHost omitted its selected assembly paths.')
+    selected_paths = {Path(path) for path in selected}
+    provided.update(name for name, path in rid_assemblies if path in selected_paths)
     missing = sorted(f'{name} -> {reference}' for name, items in references.items()
                      for reference in items if reference.casefold() not in provided)
     if missing:

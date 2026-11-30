@@ -110,7 +110,10 @@ internal static class Program
                 .ToArray());
         }
 
-        Console.Out.WriteLine(JsonSerializer.Serialize(result));
+        string selected = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string
+            ?? throw new InvalidOperationException("The .NET host did not report its selected runtime assemblies.");
+        string[] selectedAssemblies = selected.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        Console.Out.WriteLine(JsonSerializer.Serialize(new { references = result, selectedAssemblies }));
         return 0;
     }
 }

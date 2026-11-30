@@ -261,9 +261,10 @@ approved inventory. Managed references in each package's portable runtime
 assemblies must be available in the .NET shared framework or through that
 package's own resolved runtime dependency graph. This catches a missing
 declaration that the combined host would otherwise satisfy from another package.
-The check uses the built host's runtime graph and assembly metadata. Standalone
-candidate verification still uses an independent restore, build, and replay.
-Enrollment verifies shared
+The check uses versions from the combined restore and reads static references
+from the enrolled assemblies. A RID-specific provider counts only when the
+running .NET host selected its file. Standalone candidate verification still
+uses an independent restore, build, and replay. Enrollment verifies shared
 `bin/` and `obj/` contents remain identical. The host defaults to
 `ConformanceProduction=true` and reads the tool's generated manifest. The
 sample script explicitly builds its fixture with `ConformanceProduction=false`.
