@@ -125,7 +125,7 @@ internal static class ProfileTokenInput
             throw new InvalidDataException("A token prompt requires an interactive terminal.");
         }
 
-        if (!HasStandardError())
+        if (!HasWritableStandardError())
         {
             throw new IOException("Standard error is not writable.");
         }
@@ -133,7 +133,7 @@ internal static class ProfileTokenInput
         return Console.TreatControlCAsInput;
     }
 
-    private static bool HasStandardError()
+    private static bool HasWritableStandardError()
     {
         if (OperatingSystem.IsWindows())
         {
@@ -147,11 +147,24 @@ internal static class ProfileTokenInput
 
         // If stderr was closed at launch, the runtime can reuse fd 2 for its own
         // close-on-exec handle. An inherited descriptor does not have this flag.
-        return flags >= 0 && (flags & CloseOnExec) == 0;
+        if (flags < 0 || (flags & CloseOnExec) != 0)
+        {
+            return false;
+        }
+
+        const short Writable = 0x0004; // PAL_POLLOUT
+        UnixPollEvent descriptor = new(StandardError, Writable);
+        // Console suppresses broken-pipe errors and may wait for space in a full pipe.
+        return Poll(ref descriptor, eventCount: 1, milliseconds: 0, out uint triggered) == 0
+            && triggered == 1
+            && descriptor.TriggeredEvents == Writable;
     }
 
     [DllImport("libc", EntryPoint = "fcntl")]
     private static extern int GetFileDescriptorFlags(int fileDescriptor, int command);
+
+    [DllImport("System.Native", EntryPoint = "SystemNative_Poll")]
+    private static extern int Poll(ref UnixPollEvent descriptor, uint eventCount, int milliseconds, out uint triggered);
 
     /// <summary>Reads hidden prompt input from a nonblocking key source.</summary>
     internal static async Task<string> ReadKeysAsync(Func<ConsoleKeyInfo?> readKey, CancellationToken cancellationToken)

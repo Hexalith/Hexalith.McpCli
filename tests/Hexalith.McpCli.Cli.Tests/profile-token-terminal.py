@@ -1,6 +1,7 @@
 """Exercise private token input against a real Linux terminal and the built CLI."""
 
 import errno
+import fcntl
 import json
 import os
 import pty
@@ -43,13 +44,14 @@ def read_prompt(stream):
     return bytes(prefix)
 
 
-def run_terminal(command, env, keys=None, *, disconnect=False, close_stderr=False):
+def run_terminal(command, env, keys=None, *, disconnect=False, close_stderr=False,
+                 stderr=subprocess.PIPE):
     master, terminal = pty.openpty()
     try:
         if close_stderr:
             command = ["sh", "-c", 'exec 2>&-; exec "$@"', "mcpcli-terminal", *command]
         with subprocess.Popen(command, env=env, stdin=terminal, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE) as process:
+                              stderr=stderr) as process:
             prefix = b""
             try:
                 if keys is not None or disconnect:
@@ -79,11 +81,29 @@ def run_terminal(command, env, keys=None, *, disconnect=False, close_stderr=Fals
             transcript.extend(chunk)
         check(not transcript.replace(b"\x1b[?1h\x1b=", b"").replace(b"\x1b[?1l\x1b>", b""),
               "Unexpected output in the pseudoterminal transcript")
-        return process.returncode, output, prefix + error
+        return process.returncode, output, prefix + (error or b"")
     finally:
         os.close(terminal)
         if master is not None:
             os.close(master)
+
+
+def run_with_unavailable_stderr_pipe(command, env, *, full):
+    read_end, write_end = os.pipe()
+    with os.fdopen(read_end, "rb") as reader, os.fdopen(write_end, "wb") as writer:
+        if full:
+            filler = b"." * fcntl.fcntl(write_end, fcntl.F_GETPIPE_SZ)
+            os.set_blocking(write_end, False)
+            check(os.write(write_end, filler) == len(filler), "Could not fill the standard error pipe")
+            os.set_blocking(write_end, True)
+        else:
+            reader.close()
+
+        outcome = run_terminal(command, env, stderr=writer)
+        writer.close()
+        if full:
+            check(reader.read() == filler, "The CLI wrote to the unavailable standard error pipe")
+        return outcome
 
 
 def verify(tool, home):
@@ -132,6 +152,10 @@ def verify(tool, home):
         check(run_terminal([*verb, "prompt"], env, close_stderr=True) == unavailable_stderr,
               f"Unexpected result from {verb[4]} without standard error")
         check_profile()
+        for full in (False, True):
+            check(run_with_unavailable_stderr_pipe([*verb, "prompt"], env, full=full) == unavailable_stderr,
+                  f"Unexpected result from {verb[4]} with a {'full' if full else 'disconnected'} stderr pipe")
+            check_profile()
         check(run_terminal([*verb, "prompt"], env, disconnect=True) == (
             2, failure("The token prompt could not use the terminal or standard error."), PROMPT + b"\n"),
             f"Unexpected result from {verb[4]} after terminal disconnect")
