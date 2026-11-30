@@ -1791,18 +1791,21 @@ failure found during verification adds one open entry, for a total of 53.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Check the Windows profile transaction commit boundary in Story 5.16.
   evidence: `src/Hexalith.McpCli.Core/Settings/ProfileFileTransaction.cs:47` restricts the destination ACL before replacement and repeats the fallible ACL operation after replacement. If that second operation fails, the caller sees a failed update after the token has changed. Add a Windows regression when correcting the owning story.
-  status: open. Owner: Story 5.16.
+  status: done 2026-11-30
+  resolution: Windows replacement completes ACL restriction before committing the new token. Native Windows tests verify that rotation secures a deliberately permissive target and preserves the other profile settings. Implementation `cdb045283b320491fffe4c51d89565247b9146db`.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Include the real-terminal no-echo regression in normal Linux CLI verification for Story 5.16.
   evidence: `tests/Hexalith.McpCli.Cli.Tests/profile-token-terminal.py:27` asserts that the credential is absent from a PTY transcript. Routine suite discovery exercises injected key input and redirected stdin, which cannot catch an echo regression in `src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:83`.
-  status: open. Owner: Story 5.16.
+  status: resolved before this batch
+  resolution: The Linux CLI test project invokes the real-terminal no-echo check. Existing implementation `e7373c29db05937b0d703a9b75b8a5b94b071181`.
 
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Check release-source verification with local Git replacement refs.
   evidence: In a disposable checkout, a replacement ref let `scripts/verify-central-release.py:752` accept a clean checkout whose content differed from the original HEAD object. The Git tree lookup at `scripts/verify-central-release.py:318` also inherits replacement refs. These local refs predate the Pass 4 guard changes.
-  status: open.
+  status: done 2026-11-30
+  resolution: Release verification reads the original Git objects for source status, the committed README and approved timing evidence. Each original-object check has a regression. Implementation `f67b59decbd8e3db1397cfca230b382c7596d580`. Verification follow-up `ced072dfb8f7844467834723328e8c54012e1625`.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Match the release build flags when the standalone archive validator queries effective MSBuild properties.
@@ -1819,22 +1822,26 @@ failure found during verification adds one open entry, for a total of 53.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Assert that cancelled profile replacement preserves the original Windows ACL.
   evidence: Story 5.15 review found a Story 5.16 regression gap. `tests/Hexalith.McpCli.Core.Tests/ProfileStoreTests.cs:88` verifies target bytes and Unix mode after cancellation. On Windows the test would miss moving the ACL restriction before the cancellation check in `src/Hexalith.McpCli.Core/Settings/ProfileFileTransaction.cs:34`.
-  status: open. Owner: Story 5.16.
+  status: resolved before this batch
+  resolution: The cancellation regression compares the original Windows ACL after seeding an explicit permissive rule. Existing implementation `e7373c29db05937b0d703a9b75b8a5b94b071181`; exercised on native Windows in this batch.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Exercise private profile entry and rotation with the installed release tool.
   evidence: Story 5.15 review (BH9-10). The configuration smoke in `scripts/smoke-paired-tool.py` exercises profile creation with the legacy argument. An installed-tool regression in Story 5.16's private input or rotation could pass that smoke.
-  status: open. Owner: Story 5.16.
+  status: done 2026-11-30
+  resolution: The staged installed-tool smoke adds and rotates a token through redirected stdin. It checks exact output and persisted state and verifies that command captures omit the synthetic tokens. Implementation `5211a853c9688d535301fb83b9c331ba3f4edd02`. Verification follow-up `5a4f9828e757908d3d726255539cd444132a7a20`.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Ignore modified navigation and function keys without poisoning hidden token prompt input in Story 5.16.
   evidence: Story 5.15 review (BH11-8). `src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:120` ignores `KeyChar == '\0'` only when `key.Key != 0 && key.Modifiers == 0`, so modified navigation/function keys (such as Shift+Arrow or Ctrl+Arrow) fall through to `Append(value, '\0')` and fail validation on Enter. Ignore non-character navigation/function keys regardless of modifiers while continuing to reject control-NUL chords (such as Ctrl+@ / Ctrl+2 / Ctrl+Space).
-  status: open. Owner: Story 5.16.
+  status: resolved before this batch
+  resolution: Modified non-character navigation and function keys are ignored, with NUL chord refusals still tested. Existing implementation `e7373c29db05937b0d703a9b75b8a5b94b071181`.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Loop `os.read` until `len(PROMPT)` bytes or EOF when reading the hidden token prompt in `tests/Hexalith.McpCli.Cli.Tests/profile-token-terminal.py`.
   evidence: Story 5.15 review Pass 13 (BH13-15). `tests/Hexalith.McpCli.Cli.Tests/profile-token-terminal.py:36` performs a single `os.read(process.stderr.fileno(), len(PROMPT))` and immediately asserts `prefix == PROMPT`, which can flake on short pipe reads when Story 5.16 wires the PTY test into automated discovery.
-  status: open. Owner: Story 5.16.
+  status: resolved before this batch
+  resolution: The PTY test reads the full prompt across pipe chunks with a deadline and handles early EOF. Existing implementation `749dae1e59612d0c9e08d85399189cbc2e5a50fe`.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Renew proprietary-surface census amendments for the delivered `references/Hexalith.Builds` pin `388e2f73887dbac852fac21cd7f917ef38726eab`.
@@ -1845,7 +1852,8 @@ failure found during verification adds one open entry, for a total of 53.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Update the `README.md` `--read-only` precedence list to include the early refusals added in Stories 5.16 and 5.18 for `config profile add` and `config profile rotate-token`.
   evidence: Story 5.15 review Pass 15 (BH15-14). `src/Hexalith.McpCli/Cli/CliRunner.cs:588-630` returns early before `RunManagementAsync` / `EVENTSTORE_READ_ONLY` validation on `config profile add` non-ASCII `--tenant` and invalid `--token-input`, and on `config profile rotate-token` (`--url`, operator flags, missing `name`, missing `--token-input`/`--token` conflict, invalid `--token-input`), while `README.md:603` lists only `config profile add`'s refusal of `--tenant`, `--actor`, or `--allow-tenant-override`. Not caused by Story 5.15.
-  status: open. Owner: Story 5.16 / Story 5.18 CLI docs.
+  status: resolved before this batch
+  resolution: The README records the early profile add operator-flag and mode checks, and the rotate-token flag, name, source and mode checks. Existing implementation `e7373c29db05937b0d703a9b75b8a5b94b071181` and follow-up `749dae1e59612d0c9e08d85399189cbc2e5a50fe`.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Add a required reviewer to the `hexalith-release` environment so central publication waits for the human acceptance that `README.md` and `docs/release/operator-setup-checklist.md` require.
@@ -1858,25 +1866,29 @@ failure found during verification adds one open entry, for a total of 53.
   summary: The agent-instruction tenant policy omits the ASCII check that Story 5.18 places before lowercasing.
   owner: McpCli maintainer.
   evidence: Medium; from code review pass 2 (2026-11-28). The `AGENTS.md:85` Policy bullet is byte-identical in `CLAUDE.md` and `.github/copilot-instructions.md`. For variable-scope operations it says only to "lowercase session and MCP per-call input invariantly without trimming before selection and override comparison". `OperationExecutor.ResolveTenant` (`src/Hexalith.McpCli.Core/Execution/OperationExecutor.cs:346`) and `ProfileStore.ValidateTenant` now reject non-ASCII input first, matching Hexalith.EventStore `main` at `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e`. An agent following the bullet could restore lowercase-first handling and the Kelvin alias. To fix, add the ASCII-first rule to `AGENTS.md`, copy the file to the other two entry points, and run `scripts/check-agent-instructions-sync.sh`. The parent searched the ledger before appending and found no equivalent entry.
-  status: open.
+  status: done 2026-11-30
+  resolution: The synchronized instruction files record ASCII validation before lowercasing public tenant inputs and profile tenant writes. The sync check and focused tenant tests passed. Implementation `7eed4b6f3e729a07c673c9d1b1a68f10012186f4`.
 
 ## Deferred from: code review of spec-5-16-protect-profile-credential-entry-and-transport.md (2026-11-29)
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-16-protect-profile-credential-entry-and-transport.md`
   summary: Align the PRD and addendum transport wording with the shipped loopback-IP rule.
   evidence: Low; from code review (`acceptance-auditor`). `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md:335` and `:420`, and `addendum.md:329`, require HTTPS only for a "non-loopback" Gateway. `SettingsResolver.RequiresHttps` (`src/Hexalith.McpCli.Core/Settings/SettingsResolver.cs:163`) also refuses loopback hostnames such as `http://localhost`, which the 2026-11-28 review chose deliberately and `ARCHITECTURE-SPINE.md:186` records as "a loopback IP address". A later audit against the PRD text could read the stricter rule as a regression. To fix, say "a loopback IP address" in all three places. The ledger had no equivalent entry.
-  status: open.
+  status: done 2026-11-30
+  resolution: The PRD and addendum describe the loopback-IP exception for credentialed HTTP. The existing CLI and MCP transport tests verify numeric loopback acceptance and localhost rejection. Implementation `e8cee85da8cf42fabc1ac253805ccfdbeba530f3`.
 
 ## Deferred from: code review of spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md (2026-11-29)
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md`
   summary: Detect an unavailable stderr handle before waiting for private profile token input.
   evidence: A disposable PTY probe with descriptor 2 closed reached `src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:83`, waited silently, and saved a supplied synthetic token. This is Story 5.16's credential input path.
-  status: open.
+  status: done 2026-11-30
+  resolution: Both profile prompt commands refuse unavailable standard error before reading keys and preserve profile state. Linux PTY tests exercise the redirected destinations and full failure output. Implementation `e505884487862588af6407de0e655cfad19f2928`. Verification follow-up `86ae787388fff99b987ef3e18b6a9b51e886074b`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md`
   summary: Automate the credential prompt case where console restoration fails after caller cancellation.
   evidence: `src/Hexalith.McpCli/Cli/ProfileTokenInput.cs:102` preserves cancellation on terminal I/O failure. Story 5.16 records manual combined fault injection, while its automated tests exercise cancellation and terminal failure separately.
-  status: open.
+  status: done 2026-11-30
+  resolution: The production prompt path has a deterministic combined-fault regression. When console restoration fails after caller cancellation, it preserves the original cancellation token and writes the stderr newline. Implementation `84f8ce56ec7e62b5f7eae465bbcea1cdfdee634b`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md`
   summary: Evaluate an independent dependency check for enrolled packages without rebuilding a host per package.
   evidence: `tools/conformance-vectors/v1/check_enrolled.py:217` runs each package's checks in the combined host graph. A library present only through a sibling package may satisfy an undeclared reference in that graph. `tools/conformance-vectors/v1/verify_artifact.py:351` retains isolated candidate verification.
@@ -1900,3 +1912,23 @@ Seven verified items carry their implementation commits at their original entrie
 | Stale Builds census bindings (`0611785fffef7729`) | Existing amendments cover the original and currently delivered pins. |
 | Reinstate live-tooling unit discovery in product CI (`77994111d431d829`) | The approved Story 5.26 scope keeps topology tooling self-tests outside product CI. The suite still runs during local verification. |
 | Central release platform gates and required reviewers (`4a5b764ee95d97be`, `6a9480cf4f4ddfcb`) | The CI/CD and repository owners control these release gates and environment rules. |
+
+## Epic 5 credential and release verification follow-up (2026-11-30)
+
+Seven verified implementations carry separate commits at their original entries.
+Five existing fixes were confirmed and excluded from the implementation count.
+Sixty-one entries remain open, including partial Linux ARM qualification and the Windows recovery item below.
+
+| Skipped item | Disposition |
+| --- | --- |
+| First-time operator timing (`a580be06338d534c`) | Requires a first-time operator to time the approved procedure. |
+| Platform reference authentication (`2fa7fa51d2273681`) | The Platform maintainer owns the runner change. |
+| Profile identity inheritance (`a5f0cd73855dc353`) | Requires a product decision on profile precedence. |
+| Linux terminal discovery (`b8eef44c88b272b6`), cancelled Windows replacement ACL (`185f2b4b890db6cc`), modified navigation (`1a84d7814dd92649`), prompt reads (`e3808576cc22785e`), and read-only precedence (`d0b059b1c0e68b3f`) | Verified existing fixes. The original entries identify the evidence. |
+
+## Deferred from: review of spec-5-16-protect-profile-credential-entry-and-transport.md (2026-11-30)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-16-protect-profile-credential-entry-and-transport.md`
+  summary: Verify Windows profile recovery when the native replacement fails after removing the destination.
+  evidence: `src/Hexalith.McpCli.Core/Settings/ProfileFileTransaction.cs:52` calls `File.Replace` without a backup and its cleanup at `:65` deletes the staged file. Win32 documents error 1176 as a replacement failure that can remove the destination while leaving the staged file at its original name when no backup is supplied. Confirm reachability and a recovery strategy under native fault injection that preserves the private ACL and committed profile. [ReplaceFileW return values](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-replacefilew#return-value)
+  status: open. The native failure was identified from the API contract and still needs a runtime reproduction.
