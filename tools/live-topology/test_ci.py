@@ -3104,16 +3104,48 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
 
     def test_cancellation_waits_for_real_vector_runner_detached_child_cleanup(self):
         output = self.root / 'nested-cancellation'
-        output.mkdir()
+        wrapper = output / 'tools/live-topology/run-isolated.py'
+        wrapper.parent.mkdir(parents=True)
+        wrapper.write_text('''
+import os
+from pathlib import Path
+import signal
+import time
+
+output = Path(os.environ['MCPCLI_ISOLATED_RUNTIME_DIR'])
+parent = os.getppid()
+
+def repeat_cancellation(*_):
+    os.kill(parent, signal.SIGTERM)
+    (output / 'repeated-term').touch()
+
+# Repeat TERM while the real vector runner's worker is draining this process.
+signal.signal(signal.SIGTERM, repeat_cancellation)
+staged_pid = output / 'child.pid.staged'
+staged_pid.write_text(str(os.getpid()))
+staged_pid.replace(output / 'child.pid')
+time.sleep(120)
+''')
         runner = output / 'vector.py'
         runner.write_text('''
-import importlib.util,os,pathlib,signal,sys
-sys.path.insert(0,sys.argv[1])
-spec=importlib.util.spec_from_file_location('lane',pathlib.Path(sys.argv[1])/'run-vectors.py')
-lane=importlib.util.module_from_spec(spec);spec.loader.exec_module(lane)
-signal.signal(signal.SIGTERM,lambda *_:sys.exit(143))
-child="import os,pathlib,signal,sys,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(120)"
-lane.bounded_child([sys.executable,'-c',child,sys.argv[2]],os.environ.copy(),pathlib.Path(sys.argv[2]).parent,120)
+import importlib.util
+import os
+from pathlib import Path
+import sys
+
+sys.path.insert(0, sys.argv[1])
+spec = importlib.util.spec_from_file_location('lane', Path(sys.argv[1]) / 'run-vectors.py')
+lane = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lane)
+from live_plans import BINDING_KEYS
+
+output = Path(sys.argv[2]).parent
+lane.ROOT = output
+os.environ['MCPCLI_ISOLATED_RUNTIME_DIR'] = str(output)
+operation = 'fixture.operation'
+lane.expected_operations = lambda: [operation]
+lane.preflight = lambda *args, **kwargs: [{'operation': operation, **dict.fromkeys(BINDING_KEYS, 'fixture')}]
+sys.exit(lane.main(['--output', str(output / 'vectors'), '--max-workers', '1']))
 ''')
         supervisor = output / 'ci.py'
         supervisor.write_text('''
@@ -3137,8 +3169,19 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
             process.send_signal(signal.SIGTERM)
             stdout, stderr = process.communicate(timeout=29)
             self.assertEqual(143, process.returncode, stdout + stderr)
-            with self.assertRaises(ProcessLookupError):
+            try:
+                state, parent, group, session, *_ = Path(f'/proc/{child}/stat').read_text().rsplit(')', 1)[1].split()
+                diagnostic = f'Detached child {child}: state {state}, parent {parent}, group {group}, session {session}'
+            except (FileNotFoundError, ProcessLookupError):
+                diagnostic = f'Detached child {child} was absent from procfs'
+            with self.assertRaises(ProcessLookupError, msg=diagnostic):
                 os.kill(child, 0)
+            self.assertTrue((output / 'repeated-term').is_file())
+            lane = json.loads((output / 'vectors/live-lane.json').read_text())
+            self.assertEqual(('failed', False, 'SystemExit: 143'),
+                             (lane['result'], lane['fullLiveAccepted'], lane['error']))
+            vector = lane['vectors'][0]
+            self.assertEqual(('failed', 143), (vector['result'], vector.get('exitCode')))
             self.assertTrue((output / 'process.stderr.txt').is_file())
             # uutils reports external TERM as 124; GNU propagates the child's 143.
             self.assertIn(json.loads((output / 'process.command.json').read_text())['exitCode'], (124, 143))
