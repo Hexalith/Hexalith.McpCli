@@ -256,7 +256,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-3-update-and-remove-profiles-safely.md`
   summary: A stored `tenant` or `actor` cannot be cleared. `config set dev tenant ""` fails validation, and the only way back is `config profile add`, which replaces the whole record and drops the token, format and allowed extensions.
   evidence: `ProfileStore.Set` assigns the value as given, and `ValidateProfile` rejects a blank tenant or actor. Story 2.3's frozen Never forbids a field-unset verb, and the new `add` operator-flag error sends users to `config set`. By design for v1, but no story owns the clearing path yet.
-  status: done 2026-12-21
+  status: done 2026-11-25
   resolution: `config set PROFILE tenant --clear` and `config set PROFILE actor --clear` remove the named setting through the existing locked mutation and output preflight. Tests verify preservation of the other settings and active profile, and full refusal documents. See [implementation](spec-clear-stored-profile-identity.md).
 
 ## Deferred from: code review of spec-2-3-update-and-remove-profiles-safely.md, fifth pass (2026-09-29)
@@ -403,7 +403,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-8-protect-command-identity-and-extensions.md`
   summary: Discovery does not expose a module's Identifier Kind, so callers cannot determine the aggregate format from discovery when an operation has no mapped aggregate property.
   evidence: `src/Hexalith.McpCli.Core/Catalog/ModuleSummary.cs:7` exposes only name, description, and operation count; `src/Hexalith.McpCli.Core/Catalog/OperationEnvelopeDocument.cs:10` exposes only fixed tenant, requirements, and argument names. Both omit Identifier Kind at baseline `1554a84d792a0178a342d62367259999fd45e0b9`, before Story 2.8, even though execution already distinguished ULID-kind and String-kind aggregates. Decide how the public discovery documents and MCP schemas should advertise identifier rules in a later change.
-  status: done 2026-12-21
+  status: done 2026-11-25
   resolution: CLI and MCP operation descriptions report the declared `envelope.identifierKind` as `ulid` or `string`. The MCP result schema and PRD addendum specify both values. Tests cover operations with no mapped aggregate property. See [implementation](spec-show-discovery-identifier-kind.md).
 
 ## Deferred from: code review of spec-2-8-protect-command-identity-and-extensions.md (2026-10-03, follow-up pass)
@@ -489,7 +489,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-11-keep-cli-output-and-exit-codes-predictable.md`
   summary: Verify the FreeBSD x64 native result-target inspection on an existing output file.
   evidence: Unverified, medium if wrong. `src/Hexalith.McpCli/Cli/OutputFileType.cs:51` reads `st_mode` from the FreeBSD x64 `stat` layout, but the shared CI job at `.github/workflows/ci.yml:18` invokes `domain-ci.yml@main` on Ubuntu x64. A FreeBSD x64 run of `CliOutputContractTests.MutationPreflightRemovesProbeFilesAsync` would settle whether valid existing-file output is classified correctly before a profile mutation.
-  status: done 2026-12-21
+  status: done 2026-11-25
   resolution: The named Release test passed on FreeBSD 14.4 amd64 with native .NET 11 RC2 and zero skips. It exercises fresh, existing and symbolic-link output targets. See [qualification](spec-qualify-freebsd-result-target-inspection.md).
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-11-keep-cli-output-and-exit-codes-predictable.md`
@@ -643,7 +643,7 @@ status: resolved (2026-11-23) in `spec-close-cli-mcp-execution-deferrals.md`.
   evidence: Medium; pre-existing authorization rule, confirmed by the Story 4.8 NFR-8 reviewer (round 2, observation 16). `/home/administrator/projects/hexalith/tenants/src/Hexalith.Tenants.Server/Aggregates/TenantAggregate.cs:104` gates owner checks on `state.HasMembershipHistory` (`TenantState.cs:13,45`), and `tenants.add-user-to-tenant` now exposes it to agents. Story 4.8 forbade changing authorization. The Tenants maintainer should confirm it is intended, or restrict first-member creation, for example to a global administrator.
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-8-make-tenants-gateway-ready-for-v1.md`
   summary: Tenants IntegrationTests fails deterministically on `TenantsApiStructuralTests.TenantsSources_DelegateDaprRoutingHeaderOwnershipToThePlatformHandlerOnly`, which flags `src/Hexalith.Tenants/Authorization/TenantOwnerSourceGateway.cs`.
-  status: resolved upstream 2026-12-21
+  status: resolved upstream 2026-11-25
   resolution: Tenants revision `a0dcfa24898f2d6aafdb624b8a6beb12deafa6c3` delegates outbound routing headers to the platform layer and is an ancestor of the current root and native fixture pins. The source implicated by the original structural test no longer sets either Dapr routing header.
   evidence: Medium; pre-existing, unrelated to Story 4.8. Rerun on 2026-10-20 it failed 1/1 (`/home/administrator/projects/hexalith/tenants/tests/Hexalith.Tenants.IntegrationTests/TenantsApiStructuralTests.cs:181`). The flagged file was last changed in `bbd95f95`, and Story 4.8 touches neither it nor IntegrationTests. Fix in the Tenants repository: either move that file's Dapr routing-header handling to the platform handler, or correct the structural rule.
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-8-make-tenants-gateway-ready-for-v1.md`
@@ -860,7 +860,7 @@ status: resolved (2026-11-23) in `spec-close-cli-mcp-execution-deferrals.md`.
     - `accept-staged-pair` writes `acceptance-source.json`; `scripts/compare-paired-evidence.py:15-32` reads only `source-before.json` and `source-after.json`.
     - A CI re-run or an upstream `main` move between preparation and acceptance could go unnoticed.
     - To settle it: read `accept-staged-pair` in `.github/workflows/release.yml:295` and the comparator for a cross-check.
-  status: done 2026-12-21
+  status: done 2026-11-25
   resolution: The retained historical comparator requires the acceptance source receipt to match the final preparation receipt and validate independently. The paired verifier supplies both artifacts before accepting recomputed results. Tests refuse a changed run attempt, a moved upstream revision and reuse of the initial preparation receipt. See [implementation](spec-bind-historical-acceptance-to-preparation.md).
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-16-stage-and-validate-the-paired-packages.md`
   summary: An invalid `MCPCLI_HOME` throws lazily from the `ProfilePath` getter, so a verb may bypass the `configuration_invalid` document.
@@ -923,7 +923,7 @@ status: resolved (2026-11-23) in `spec-close-cli-mcp-execution-deferrals.md`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-18-publish-the-validated-package-pair.md`
   summary: Shared bootstrap/public-content verification trusts the official NuGet download and accepted payload equality without an automated cryptographic signature gate.
   evidence: Medium; inherited from the baseline bootstrap verifier. `scripts/recover-bootstrap-release.py:29` excludes repository signatures and core metadata from content comparison, and `scripts/publish-paired-release.py:149` reuses that policy. Both actual 2.0.1 public signatures passed independent `dotnet nuget verify --all`; a future shared gate should define and test missing/invalid-signature handling without retrying a push.
-  status: done 2026-12-21
+  status: done 2026-11-25
   resolution: Both retained helpers require `dotnet nuget verify --all` on the exact downloaded archive before comparing contents. The shared helper accepted both published 2.0.1 archives and rejects missing, malformed or uncheckable signatures without retrying. See [implementation](spec-verify-historical-public-package-signatures.md).
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-18-publish-the-validated-package-pair.md`
   summary: An existing local Builds Props tree can shadow a declared enclosing workspace catalog without proving local ownership.
@@ -968,7 +968,7 @@ status: resolved (2026-11-23) in `spec-close-cli-mcp-execution-deferrals.md`.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-epic-4-retro-item-2-close-bootstrap-line.md`
   summary: Pinned Tenants startup can leave BootstrapGlobalAdmin rejected after a /process HTTP 500, preventing persisted administrator authority in the isolated live lane.
-  status: resolved upstream 2026-12-21
+  status: resolved upstream 2026-11-25
   resolution: The current native source pin includes Tenants app-channel readiness revision `26d9a1968b5a13a0af8e187fb20b5ddabd3ed882` and its dispatch regression. The qualified Story 5.4 boundary passed the persisted administrator barrier before proving actor attribution. The historical HTTP 500 evidence remains recorded below.
   owner: Tenants maintainer and EventStore maintainer, then McpCli maintainer for an approved published cohort rebind.
   evidence: High; pre-existing runtime qualification failure, also observed at baseline main before the F2 release changes. `_bmad-output/implementation-artifacts/evidence/epic-4-retro-item-2-bootstrap/hosted-bootstrap-rejections.json:15` records the HTTP 500, `:19` the rejected bootstrap, and `:23` the startup service returning without another dispatch. Run 42230625514 attempt 1 passed 19 vectors and smoke but failed two 60-second authority checks; baseline run 42221463909 failed five on the identical upstream source cohort. First sidecar-health timing supports a startup-readiness lead, but the precise 500 body was discarded upstream and its cause remains unproven. `tools/live-topology/native_cohort.py:37` binds source to public package metadata, so an owner fix needs a new upstream release and approved artifact/vector rebind; this task forbids publication, dependency updates or weakening the gate. Preserve single bootstrap dispatch and the persisted-authority assertion; investigate an own app-channel readiness barrier before the first send and retain the original 500 detail upstream.
@@ -1091,7 +1091,7 @@ status: resolved (2026-11-23) in `spec-close-cli-mcp-execution-deferrals.md`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-4-prove-shared-head-parity-and-safety.md`
   summary: R54-D9 — Restore a minimum length for known environment credentials, or fail closed on short values, instead of rewriting substrings.
   owner: McpCli maintainer / CI redaction maintainer.
-  status: done 2026-12-21
+  status: done 2026-11-25
   resolution: The scanner and structured evidence entry points refuse a known credential shorter than eight characters before issuing receipts. Diagnostic logging continues to redact known values of every length. Tests cover coincidental numeric and Boolean values, refusal with untouched evidence, and diagnostic redaction. See [implementation](spec-refuse-short-credentials-in-structured-evidence.md).
   evidence: scripts/evidence_redaction.py:25; `known_credentials` accepts any nonblank value whose name matches `_ENVIRONMENT`, while the replaced `ci.py` rule required at least 8 characters. With `X_TOKEN_TTL=12`, `{"sha256":"ab12cd34ef"}` becomes `ab[REDACTED]cd34ef`; with `SECRET_ENABLED=true`, `{"ok": true}` becomes invalid JSON. Retained hashes such as those in `preparation.json` can be corrupted, and scan verdicts depend on ambient variables. Reproduced during Story 5.4 review pass 2. Prerequisite code from `296617072ab3fb632d2bddb9189b52fd94286f83`.
 
@@ -1352,7 +1352,7 @@ status: resolved (2026-11-23) in `spec-close-cli-mcp-execution-deferrals.md`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-8-refresh-and-re-disposition-the-folders-inventory.md`
   summary: Align CI SDK installation with the exact qualified managed runtime before a later .NET 11 patch is selected. The workflow requests `11.0.x`, but topology preparation requires the highest installed Core and ASP.NET runtime to be exactly `11.0.0`; a newer patch therefore refuses preparation. Preserve the runtime qualification guard while either pinning installation or separately qualifying a newer runtime and its bound artifacts.
   owner: McpCli CI and live-topology maintenance owners.
-  status: superseded 2026-12-21
+  status: superseded 2026-11-25
   resolution: The delivered Builds v6.8.1 Linux setup reads the SDK version from the module’s `global.json`, which specifies 11.0.100. The old `11.0.x` installation is gone. The separate managed runtime inventory check still requires 11.0.0.
   evidence: `.github/workflows/ci.yml:21` supplies the SDK wildcard; `tools/live-topology/ci.py:86` implements exact runtime selection and `tools/live-topology/ci.py:504` applies it to `dotnet --list-runtimes` during preparation. `_bmad-output/implementation-artifacts/evidence/story-5-8/review-pass8-20261115/ci-runtime-maintenance-deferral.json` records the unmodified guard accepting `11.0.0` and refusing `11.0.1`. Ledger searches for `11.0.x`, `11.0.0`, `wildcard` and `highest installed` found no existing entry before append.
 
@@ -1686,7 +1686,7 @@ carry the closures. Sixty-one entries remain open, including partial closures.
 | Story 5.4 C05 and raw-string parity, Parties restrictions and retirement, Folders gate, FrontComposer labels, and keyed Parties/Tenants vectors | These need an approved fixture or inventory, an owner release, or an approved vector change. |
 | Folders K12, Projects paging, census classifications, historical inventory wording, ChatBot/Memories successors, and the Story 5.11 evidence refresh | These need the approved architecture, owner host and selected data, or exact-byte successors recorded at their entries. |
 
-## Six deferred-work implementations (2026-12-21)
+## Six deferred-work implementations (2026-11-25)
 
 The original entries record five changes and the FreeBSD verification.
 The Tenants startup and structural fixes
@@ -1705,7 +1705,7 @@ failure found during verification adds one open entry, for a total of 53.
 | Parties retirement and restrictions, owner README and package labels, Folders gate, Parties and Tenants keyed vectors | These depend on owning module releases, resealing, qualification or exact vector re-approval. |
 | Folders K12 and builder work, Projects paging, census classifications, exact inventory wording, ChatBot/Memories successors and Story 5.11 evidence | These depend on the architecture decisions, owner fixtures or approved successors named at their entries. |
 
-## Deferred from: full product verification of the six-item batch (2026-12-21)
+## Deferred from: full product verification of the six-item batch (2026-11-25)
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-refuse-short-credentials-in-structured-evidence.md`
   summary: Investigate the intermittent detached-child cleanup assertion in the Linux topology tooling suite.
