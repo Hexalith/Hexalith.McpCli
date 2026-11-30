@@ -109,6 +109,22 @@ Python runner has an eight-minute process budget, each CLI process a maximum of
 declared Command steps are submitted once, including intentional repeated
 business actions declared as distinct vector steps. The independent smoke is not substituted for a vector.
 
+Once the AppHost has started, the fixture watches declared project resources
+for terminal failures while it waits for their running states, endpoints and
+liveness, and for sidecar HTTP readiness. The watch ends when readiness returns,
+before the test body and normal teardown.
+
+The qualified shared-head boundary run at
+`91afb0e6eca101dd2f539391d1bbde88754b8901` passed its single case with zero skips
+and verified owned cleanup. It used Aspire 17.0.0, CommunityToolkit Aspire Dapr
+`17.0.0-preview.1.261120-0454`, Dapr CLI 1.19.1 and Dapr runtime 1.19.2.
+`ResourceNotificationService` recorded `Starting`, `Waiting` and `Running`
+for all five `*-dapr-cli` executables. Their recorded states stayed nonterminal
+through normal teardown. The hidden `*-dapr` model resources emitted no
+text-state transitions. This qualifies the healthy lifecycle of the pinned
+profile. A fail-fast watch for sidecar executables would also need qualified
+fault evidence from a sidecar failure while startup is in progress.
+
 The fixtures bootstrap `mcpcli-live-admin` through the existing authenticated
 Development bootstrap, using the same fresh signing key as the Gateway. Before
 executing any vector, a bounded privileged `get-global-administrators` Query must
