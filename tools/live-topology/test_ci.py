@@ -1105,7 +1105,8 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
     def test_source_advisory_confirmed_rotation_recovers_once_and_binds_winning_caches(self):
         result = self.invoke('prepare-ci.sh', 'advisory-source-rotation')
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        prepared = json.loads((self.evidence / 'preparation.json').read_text())
+        preparation = self.evidence / 'preparation.json'
+        prepared = json.loads(preparation.read_text())
         private = Path(prepared['privateDirectory'])
         expected_packages = str(private / 'packages-retry-1')
         expected_http = str(private / 'source-http-retry-1')
@@ -1153,6 +1154,18 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
             _, _, _, env_map, _, _ = self.ci_module().load_prepared_context(self.evidence)
         self.assertEqual(expected_packages, env_map['NUGET_PACKAGES'])
         self.assertEqual(expected_http, env_map['NUGET_HTTP_CACHE_PATH'])
+
+        for field, previous_cache, label in (('nugetPackages', 'packages', 'package'),
+                                              ('nugetHttpCache', 'source-http', 'HTTP')):
+            with self.subTest(field=field), patch.dict(os.environ, self.env, clear=True):
+                preparation.write_text(json.dumps({**prepared, field: str(private / previous_cache)}))
+                with self.assertRaisesRegex(ValueError, f'Prepared NuGet {label} cache .* verified restore attempt'):
+                    self.ci_module().load_prepared_context(self.evidence)
+
+    def test_source_restore_caches_require_an_exact_supported_attempt(self):
+        for attempt in (None, True, '1', 2):
+            with self.subTest(attempt=attempt), self.assertRaisesRegex(ValueError, 'valid restore attempt'):
+                ci.source_restore_caches(self.root, attempt)
 
     def test_source_advisory_second_rotation_fails_closed_without_second_retry(self):
         result = self.invoke('prepare-ci.sh', 'advisory-second-rotation')

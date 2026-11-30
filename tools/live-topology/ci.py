@@ -583,6 +583,13 @@ def reader_audit_provenance(prepared: dict | None = None) -> dict:
             **({'nativeAudits': prepared['nativeAudits'], 'sourceAdvisories': prepared['sourceAdvisories']} if prepared is not None else {})}
 
 
+def source_restore_caches(private: Path, attempt: int) -> tuple[Path, Path]:
+    if type(attempt) is not int or attempt not in (0, 1):
+        raise ValueError('The prepared source advisory proof must identify a valid restore attempt.')
+    suffix = '-retry-1' if attempt == 1 else ''
+    return private / ('packages' + suffix), private / ('source-http' + suffix)
+
+
 def prove_source_advisories(private: Path, package_cache: Path, tools: dict, bounded, evidence: Path,
                             receipt: dict, *, required: bool = False,
                             restored_packages: set[str] | dict | None = None,
@@ -878,7 +885,7 @@ def prepare(evidence: Path) -> None:
         selection = native_cohort.manifest(NATIVE_SELECTION)
         receipt['selection'] = selection
         # Source fixtures have their own cache; the shared module assets and outputs remain untouched.
-        package_cache = private / 'packages'
+        package_cache, source_http = source_restore_caches(private, 0)
         package_cache.mkdir()
         receipt['nugetPackages'] = str(package_cache)
         archives = private / 'public-archives'
@@ -1023,7 +1030,6 @@ def prepare(evidence: Path) -> None:
         shutil.copyfile(provenance, nested_props / 'ContainerProvenance.targets')
         source_restore_config = private / 'source-restore.config'
         native_audit.write_restore_config(source_restore_config)
-        source_http = private / 'source-http'
         receipt['nugetHttpCache'] = str(source_http)
         source_environment = dict(os.environ, NUGET_PACKAGES=str(package_cache),
                                   NUGET_HTTP_CACHE_PATH=str(source_http),
@@ -1125,9 +1131,8 @@ def prepare(evidence: Path) -> None:
             prior_rotation_diag = error.diagnostic
             native_audit.write_diagnostic(prior_rotation_diag, evidence / 'source-advisories-attempt-0-diagnostic.json')
             source_recovery_attempt = 1
-            package_cache = private / 'packages-retry-1'
+            package_cache, source_http = source_restore_caches(private, source_recovery_attempt)
             package_cache.mkdir()
-            source_http = private / 'source-http-retry-1'
             receipt['nugetPackages'] = str(package_cache)
             receipt['nugetHttpCache'] = str(source_http)
             source_environment['NUGET_PACKAGES'] = str(package_cache)
@@ -1358,22 +1363,13 @@ def load_prepared_context(evidence: Path, *, bind_source: bool = False) -> tuple
     catalog_bundle = private_root / 'native-catalog-bundle'
     if prepared.get('nativeCatalogBundle') != native_catalog_bundle_receipt(catalog_bundle):
         raise ValueError('The prepared native catalog bundle no longer matches its preparation receipt.')
-    raw_packages = prepared.get('nugetPackages')
-    raw_http_cache = prepared.get('nugetHttpCache', str(source_overrides.with_name('source-http')))
-    if not isinstance(raw_packages, str) or not raw_packages:
-        raise ValueError('Prepared NuGet package cache is invalid or outside preparation.')
-    if not isinstance(raw_http_cache, str) or not raw_http_cache:
-        raise ValueError('Prepared NuGet HTTP cache is invalid or outside preparation.')
-    nuget_packages = Path(raw_packages)
-    nuget_http_cache = Path(raw_http_cache)
-    resolved_packages = nuget_packages.resolve()
-    resolved_http_cache = nuget_http_cache.resolve()
-    if nuget_packages.is_symlink() or not nuget_packages.is_dir() \
-            or not resolved_packages.is_relative_to(private_root) or resolved_packages == private_root:
-        raise ValueError('Prepared NuGet package cache is invalid or outside preparation.')
-    if nuget_http_cache.is_symlink() or not nuget_http_cache.is_dir() \
-            or not resolved_http_cache.is_relative_to(private_root) or resolved_http_cache == private_root:
-        raise ValueError('Prepared NuGet HTTP cache is invalid or outside preparation.')
+    # The reader audit checked above seals the advisory proof for the successful restore.
+    attempt = prepared.get('sourceAdvisories', {}).get('recoveryAttempt')
+    nuget_packages, nuget_http_cache = source_restore_caches(private_root, attempt)
+    for field, label, cache in (('nugetPackages', 'package', nuget_packages),
+                                ('nugetHttpCache', 'HTTP', nuget_http_cache)):
+        if prepared.get(field) != str(cache) or cache.is_symlink() or not cache.is_dir():
+            raise ValueError(f'Prepared NuGet {label} cache is invalid or differs from the verified restore attempt.')
     environment = os.environ.copy()
     for key in list(environment):
         if key.startswith(('MCPCLI_LIVE_', 'EVENTSTORE_')):
