@@ -13,8 +13,10 @@ PAIR = ["Hexalith.McpCli.Abstractions", "Hexalith.McpCli"]
 
 
 def git(*args, cwd=None):
-    """Read Git metadata; keep every caller in this module with literal operands."""
-    return subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+    """Read Git metadata from the original objects, even with local replacement refs."""
+    return subprocess.run(
+        ['git', '--no-replace-objects', *args], cwd=cwd, check=True, capture_output=True, text=True,
+    ).stdout.strip()
 
 
 def source_sha(*, cwd=None):

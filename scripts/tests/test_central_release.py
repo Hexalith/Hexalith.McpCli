@@ -1997,6 +1997,58 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                 self.run_verify(fx, linked_out, source_sha=head, readme_path=link_dir / 'README.md', require_clean_git=True, root=repo)
         self.assertFalse(linked_out.exists())
 
+    def test_release_source_checks_use_the_original_commit_tree(self):
+        repo = self._prepare_fake_repo(self.root / 'source-object')
+        self.init_git(repo)
+        readme = repo / 'README.md'
+        original_readme = readme.read_bytes()
+        self.run_git(repo, 'add', 'README.md', 'src')
+        self.run_git(repo, 'commit', '-qm', 'test: capture original source')
+        original = self.run_git(repo, 'rev-parse', 'HEAD')
+
+        changed_readme = b'# Different fixture README\n'
+        readme.write_bytes(changed_readme)
+        self.run_git(repo, 'commit', '-qam', 'test: capture alternate source')
+        alternate = self.run_git(repo, 'rev-parse', 'HEAD')
+        self.run_git(repo, 'checkout', '-q', '--detach', original)
+        self.run_git(repo, 'replace', original, alternate)
+
+        self.assertEqual(readme.read_bytes(), original_readme)
+        VERIFIER.require_clean_source(repo, original)
+        self.assertEqual(VERIFIER._require_committed_readme(repo, original, readme), readme)
+
+        readme.write_bytes(changed_readme)
+        self.run_git(repo, 'add', 'README.md')
+        with self.assertRaisesRegex(ValueError, 'clean release source is required'):
+            VERIFIER.require_clean_source(repo, original)
+        with self.assertRaisesRegex(ValueError, 'sha256 does not match the blob'):
+            VERIFIER._require_committed_readme(repo, original, readme)
+
+    def test_verified_readme_and_timing_hashes_use_the_original_blobs(self):
+        repo = self._prepare_fake_repo(self.root / 'source-blobs')
+        self.init_git(repo)
+        timing = repo / VERIFIER.TIMING_PATH
+        timing.parent.mkdir(parents=True)
+        shutil.copyfile(TIMING_FILE, timing)
+        self.run_git(repo, 'add', 'README.md', 'src', VERIFIER.TIMING_PATH.as_posix())
+        self.run_git(repo, 'commit', '-qm', 'test: capture committed release evidence')
+        head = self.run_git(repo, 'rev-parse', 'HEAD')
+        alternate = self.root / 'alternate-blob.txt'
+        alternate.write_bytes(b'Different fixture bytes\n')
+        replacement = self.run_git(repo, 'hash-object', '-w', str(alternate))
+        for path in ('README.md', VERIFIER.TIMING_PATH.as_posix()):
+            original = self.run_git(repo, 'rev-parse', f'{head}:{path}')
+            self.run_git(repo, 'replace', original, replacement)
+
+        readme = repo / 'README.md'
+        self.assertEqual(VERIFIER._require_committed_readme(repo, head, readme), readme)
+        claim = {
+            'status': 'accepted-existing-exception', 'reference': VERIFIER.TIMING_PATH.as_posix(),
+            'sha256': digest(timing), 'elapsed_seconds': 685,
+            'first_time_operator': False, 'unassisted_success': False,
+        }
+        self.assertEqual(VERIFIER.validate_timing_exception(claim, root=repo, source_sha=head), claim)
+
     def test_strict_candidate_resolves_relative_readme_against_root_not_cwd(self):
         repo_readme_bytes = b'# Verified Repo README\n'
         other_readme_bytes = b'# Different README\n'

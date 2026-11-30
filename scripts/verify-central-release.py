@@ -404,7 +404,8 @@ def validate_timing_exception(timing: object, root: Path = ROOT, *, source_sha: 
         if entry is None or entry[0] not in ('100644', '100755') or entry[1] != 'blob':
             raise ValueError(f'{label} must reference a regular file in the verified Git commit.')
         blob = subprocess.run(
-            ['git', 'cat-file', 'blob', entry[2]], cwd=root_path, check=True, capture_output=True, timeout=30,
+            ['git', '--no-replace-objects', 'cat-file', 'blob', entry[2]],
+            cwd=root_path, check=True, capture_output=True, timeout=30,
         ).stdout
         if hashlib.sha256(blob).hexdigest() != expected_sha:
             raise ValueError(f'{label} sha256 does not match the blob in the verified Git commit.')
@@ -962,7 +963,8 @@ def _require_committed_readme(root: Path, source_sha: str, readme_path: Path) ->
     if entry is None or entry[0] not in ('100644', '100755') or entry[1] != 'blob':
         raise ValueError(f'Source README {rel_readme} must be a regular file in the verified Git commit.')
     blob = subprocess.run(
-        ['git', 'cat-file', 'blob', entry[2]], cwd=root_path, check=True, capture_output=True, timeout=30,
+        ['git', '--no-replace-objects', 'cat-file', 'blob', entry[2]],
+        cwd=root_path, check=True, capture_output=True, timeout=30,
     ).stdout
     if hashlib.sha256(blob).hexdigest() != digest(current):
         raise ValueError(f'Source README {rel_readme} sha256 does not match the blob in the verified Git commit.')
