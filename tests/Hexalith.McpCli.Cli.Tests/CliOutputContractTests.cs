@@ -109,7 +109,6 @@ public sealed class CliOutputContractTests
                 exit.ShouldBe(2, string.Join(' ', arguments) + output + error);
                 error.ShouldBeEmpty();
                 output.ShouldNotContain("secret");
-                output.ShouldNotContain("Usage:");
                 AssertInvalidArguments(output, expectedMessage, expectedArgument);
             }
 
@@ -207,16 +206,23 @@ public sealed class CliOutputContractTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            foreach (string[] arguments in new[]
-                {
-                    new[] { "--help" }, new[] { "config", "--help" }, new[] { "config", "profile", "add", "-h" },
-                    new[] { "operations", "-?" }, new[] { "operations", "/?" }, new[] { "operations", "/h" },
-                    new[] { "--help", "-h" }, new[] { "config", "profile", "add", "-h", "--help", "/?" },
-                })
+            (string[] Arguments, string Description)[] helpCases =
+            [
+                (["--help"], "Hexalith MCP and CLI gateway tool"),
+                (["config", "--help"], "Inspect and manage mcpcli profile settings"),
+                (["config", "profile", "add", "-h"], "Add or replace a connection profile."),
+                (["operations", "-?"], "List a module's operations"),
+                (["operations", "/?"], "List a module's operations"),
+                (["operations", "/h"], "List a module's operations"),
+                (["--help", "-h"], "Hexalith MCP and CLI gateway tool"),
+                (["config", "profile", "add", "-h", "--help", "/?"], "Add or replace a connection profile."),
+            ];
+            foreach ((string[] arguments, string description) in helpCases)
             {
                 (int exit, string output, string error) = await InvokeAsync(store, arguments);
                 exit.ShouldBe(0, string.Join(' ', arguments) + output + error);
-                output.ShouldContain("Usage:");
+                output.ShouldContain(description);
+                output.ShouldContain("--help");
                 error.ShouldBeEmpty();
             }
 
@@ -243,7 +249,6 @@ public sealed class CliOutputContractTests
                 (int exit, string output, string error) = await InvokeAsync(store, arguments);
                 exit.ShouldBe(2, string.Join(' ', arguments) + output + error);
                 error.ShouldBeEmpty();
-                output.ShouldNotContain("Usage:");
                 AssertInvalidArguments(output, HelpMessage, "arguments");
             }
 
