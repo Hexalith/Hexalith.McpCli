@@ -43,9 +43,11 @@ def read_prompt(stream):
     return bytes(prefix)
 
 
-def run_terminal(command, env, keys=None, *, disconnect=False):
+def run_terminal(command, env, keys=None, *, disconnect=False, close_stderr=False):
     master, terminal = pty.openpty()
     try:
+        if close_stderr:
+            command = ["sh", "-c", 'exec 2>&-; exec "$@"', "mcpcli-terminal", *command]
         with subprocess.Popen(command, env=env, stdin=terminal, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE) as process:
             prefix = b""
@@ -93,7 +95,11 @@ def verify(tool, home):
     add = [*command, "add", "dev", "--url", "https://gateway.example/", "--token-input"]
     rotate = [*command, "rotate-token", "dev", "--token-input"]
     success = (0, result({"name": "dev", "activeProfile": None}), PROMPT + b"\n")
+    unavailable_stderr = (2, failure("The token prompt could not use the terminal or standard error."), b"")
 
+    check(run_terminal([*add, "prompt"], env, close_stderr=True) == unavailable_stderr,
+          "Unexpected result when adding a profile without standard error")
+    check(not profile.exists(), "A prompt with closed standard error created a profile")
     check(run_terminal([*add, "prompt"], env, b"synthetic-x\x7fcredential\r") == success,
           "Unexpected result from adding a profile at the prompt")
     check(json.loads(profile.read_bytes())["profiles"]["dev"]["token"] == "synthetic-credential",
@@ -123,6 +129,9 @@ def verify(tool, home):
         check_profile()
 
     for verb in (add, rotate):
+        check(run_terminal([*verb, "prompt"], env, close_stderr=True) == unavailable_stderr,
+              f"Unexpected result from {verb[4]} without standard error")
+        check_profile()
         check(run_terminal([*verb, "prompt"], env, disconnect=True) == (
             2, failure("The token prompt could not use the terminal or standard error."), PROMPT + b"\n"),
             f"Unexpected result from {verb[4]} after terminal disconnect")

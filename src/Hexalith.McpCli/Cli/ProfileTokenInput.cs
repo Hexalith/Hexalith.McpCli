@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Hexalith.McpCli.Cli;
@@ -76,6 +77,11 @@ internal static class ProfileTokenInput
                 throw new InvalidDataException("A token prompt requires an interactive terminal.");
             }
 
+            if (!HasStandardError())
+            {
+                throw new IOException("Standard error is not writable.");
+            }
+
             bool previous = Console.TreatControlCAsInput;
             Console.TreatControlCAsInput = true;
             try
@@ -96,13 +102,33 @@ internal static class ProfileTokenInput
                 }
             }
         }
-        catch (Exception exception) when (exception is IOException or InvalidOperationException)
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
             // A disconnected terminal can also fail while restoring the console mode.
             cancellationToken.ThrowIfCancellationRequested();
             throw new InvalidDataException("The token prompt could not use the terminal or standard error.");
         }
     }
+
+    private static bool HasStandardError()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return !ReferenceEquals(Console.Error, TextWriter.Null);
+        }
+
+        const int StandardError = 2;
+        const int GetDescriptorFlags = 1; // F_GETFD
+        const int CloseOnExec = 1; // FD_CLOEXEC
+        int flags = GetFileDescriptorFlags(StandardError, GetDescriptorFlags);
+
+        // If stderr was closed at launch, the runtime can reuse fd 2 for its own
+        // close-on-exec handle. An inherited descriptor does not have this flag.
+        return flags >= 0 && (flags & CloseOnExec) == 0;
+    }
+
+    [DllImport("libc", EntryPoint = "fcntl")]
+    private static extern int GetFileDescriptorFlags(int fileDescriptor, int command);
 
     /// <summary>Reads hidden prompt input from a nonblocking key source.</summary>
     internal static async Task<string> ReadKeysAsync(Func<ConsoleKeyInfo?> readKey, CancellationToken cancellationToken)
