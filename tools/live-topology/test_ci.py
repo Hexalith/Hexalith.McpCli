@@ -2160,6 +2160,9 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
             self.assertNotIn(secret, content)
         deadlines = [call[4] for call in self.calls() if call[0] == 'timeout' and any(value.endswith(('run-vectors.py', 'run-isolated.py')) for value in call)]
         self.assertEqual(['960', '11280', '960'], deadlines)
+        vector_process = json.loads((Path(receipt['output']) / 'vectors-process.command.json').read_text())
+        self.assertEqual(['--max-workers', '1', '--output', str(Path(receipt['output']) / 'vectors')],
+                         vector_process['command'][-4:])
         self.assertIn(['timeout', str(self.root), '--signal=TERM', '--kill-after=30s', '13800',
                        'python3', 'tools/live-topology/ci.py', 'run'], self.calls())
         self.assertTrue(Path(prepared['runtime']).is_dir())
@@ -3305,6 +3308,9 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
         self.assertEqual(21, final_ci['vectors']['count'])
         self.assertEqual('passed', final_ci['smoke']['result'])
         self.assertEqual(23, len(list((Path(final_ci['output']) / 'runtime-diagnostics').glob('*/result.json'))))
+        vector_process = json.loads((Path(final_ci['output']) / 'vectors-process.command.json').read_text())
+        self.assertEqual(['--max-workers', '1', '--output', str(Path(final_ci['output']) / 'vectors')],
+                         vector_process['command'][-4:])
         for output, expected in ((Path(boundary_ci['output']) / 'boundary/process.command.json', 960),
                                  (Path(final_ci['output']) / 'vectors-process.command.json', 11280),
                                  (Path(final_ci['output']) / 'smoke/process.command.json', 960)):

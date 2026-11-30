@@ -1426,7 +1426,9 @@ def execute_vectors_and_post_cases(*, generation: Path, prepared: dict, python: 
     budget = (RUN_TIMEOUT_SECONDS - len(INDEPENDENT_CASES) * INDEPENDENT_CASE_TIMEOUT - CLEANUP_HEADROOM_SECONDS
               if vector_budget is None else vector_budget)
     try:
-        bounded([str(python), str(ROOT / 'tools/live-topology/run-vectors.py'), '--output', str(vectors)],
+        # Give each qualified AppHost startup its own share of the fixture budget.
+        bounded([str(python), str(ROOT / 'tools/live-topology/run-vectors.py'),
+                 '--max-workers', '1', '--output', str(vectors)],
                 budget,
                 generation / 'vectors-process', environment=environment, require_complete_stdout=False)
         lane = json.loads(read_receipt_bytes(lane_path))

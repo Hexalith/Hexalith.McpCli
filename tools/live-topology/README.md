@@ -89,9 +89,11 @@ Parties update plans create an aggregate, submit an update with a caller-supplie
 canonical ULID idempotency key and read back the persisted change. The
 [loopback gate](../conformance-vectors/v1/README.md) replays all 25 approved vectors.
 
-On Linux with at least four available CPUs, `run-vectors.py` defaults to two
-workers. Other hosts default to one. Use `--max-workers 1` for a serial
-diagnostic run or set another positive limit. Each wrapper puts `TMPDIR`,
+The qualified CI hooks run one full vector topology at a time to leave CPU
+capacity for the five-host startup within the fixture deadline. Direct
+`run-vectors.py` invocations default to two workers on Linux with at least four
+available CPUs and one elsewhere. Use `--max-workers` to set a positive
+diagnostic worker limit. Each wrapper puts `TMPDIR`,
 `TEMP` and `TMP` in its own runtime directory so fixture locks are private
 to that run. Use a short path for `RUNNER_TEMP` when overriding it so that
 Aspire can create its Unix logging socket in the case's temporary directory.
