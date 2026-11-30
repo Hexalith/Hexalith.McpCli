@@ -1439,9 +1439,11 @@ def execute_vectors_and_post_cases(*, generation: Path, prepared: dict, python: 
                 or lane.get('result') != 'passed' or lane.get('fullLiveAccepted') is not True \
                 or lane.get('failFastTriggered', False) is not False \
                 or type(lane.get('skipped', 0)) is not int or lane.get('skipped', 0) != 0 \
-                or lane.get('passed') != len(expected) or lane.get('failed') != 0 \
+                or type(lane.get('passed')) is not int or lane['passed'] != len(expected) \
+                or type(lane.get('failed')) is not int or lane['failed'] != 0 \
                 or sorted(item.get('operation', '') for item in outcomes) != expected \
-                or any(item.get('result') != 'passed' or item.get('exitCode') != 0 for item in outcomes):
+                or any(item.get('result') != 'passed' or type(item.get('exitCode')) is not int
+                       or item['exitCode'] != 0 for item in outcomes):
             raise ValueError('Complete current passing evidence for every approved live vector is required; partial/preflight/skipped evidence is refused.')
         for item in outcomes:
             vector_receipt = Path(item['isolatedReceipt']).resolve()
@@ -1563,14 +1565,14 @@ def verify_boundary_receipt(evidence: Path, prepared: dict, preparation_sha256: 
         if raw_case_receipt.is_symlink() or not raw_case_receipt.is_file():
             raise ValueError(f'The boundary runtime receipt must be a regular file: {name}.')
         case_receipt = raw_case_receipt.resolve()
+        outside = case_receipt.parent / 'outside.json'
+        if outside.is_symlink() or not outside.is_file():
+            raise ValueError(f'The boundary namespace proof must be a regular file: {name}.')
         require_owned(case_receipt, runtime)
         if case_receipt in independent_receipts:
             raise ValueError('Boundary receipt reused an isolated runtime receipt.')
         if hashlib.sha256(case_receipt.read_bytes()).hexdigest() != entry.get('receiptSha256'):
             raise ValueError(f'The boundary runtime receipt changed after run-boundary: {name}.')
-        outside = case_receipt.parent / 'outside.json'
-        if outside.is_symlink() or not outside.is_file():
-            raise ValueError(f'The boundary namespace proof must be a regular file: {name}.')
         if hashlib.sha256(outside.read_bytes()).hexdigest() != entry.get('outsideSha256'):
             raise ValueError(f'The boundary namespace proof changed after run-boundary: {name}.')
         raw_expected_xml = evidence / boundary_run_id / name / 'tests.xml'
@@ -1600,17 +1602,17 @@ def require_fresh_boundary_runtime(runtime: Path, independent_receipts: list[Pat
 
 
 def run_boundary(evidence: Path) -> None:
+    receipt_path = evidence / BOUNDARY_RECEIPT_FILE
+    if receipt_path.is_symlink() or receipt_path.exists():
+        raise ValueError('CI requires a fresh prepared evidence directory without an existing boundary receipt.')
     report = {'result': 'running', 'phase': 'boundary', 'fullLiveAccepted': False, 'runId': uuid.uuid4().hex}
     save_live_report(evidence, report)
     runtime = None
-    receipt_path = evidence / BOUNDARY_RECEIPT_FILE
     wrote_receipt = False
     diagnostics_copied = False
     redacted = False
     try:
         prepared, prepared_runtime, python, environment, ownership_id, preparation_sha256 = load_prepared_context(evidence, bind_source=True)
-        if receipt_path.is_symlink() or receipt_path.exists():
-            raise ValueError('CI requires a fresh prepared evidence directory without an existing boundary receipt.')
         runs_dir = prepared_runtime / 'runs'
         if runs_dir.is_symlink() or runs_dir.exists():
             raise ValueError('CI requires a fresh prepared runtime with no previous runs.')

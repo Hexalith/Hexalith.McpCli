@@ -3229,6 +3229,17 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
         self.assertIs(False, boundary_receipt['fullLiveAccepted'])
         self.assertFalse(any(any(value.endswith('run-vectors.py') for value in call) for call in self.calls()))
 
+        report_path = self.evidence / 'ci-live.json'
+        original_report = report_path.read_bytes()
+        original_receipt = receipt_path.read_bytes()
+        repeated_boundary = self.invoke_ci('run-boundary')
+        self.assertEqual(1, repeated_boundary.returncode)
+        self.assertEqual('', repeated_boundary.stdout)
+        self.assertEqual('Live CI failed: ValueError: CI requires a fresh prepared evidence directory without an existing boundary receipt.\n',
+                         repeated_boundary.stderr)
+        self.assertEqual(original_report, report_path.read_bytes())
+        self.assertEqual(original_receipt, receipt_path.read_bytes())
+
         relative_preparation = self.evidence.relative_to(self.root) / 'preparation.json'
         argv = ['product_ci.py', 'linux-conformance', '--live-preparation', str(relative_preparation)]
         with patch.dict(os.environ, {**self.env, 'HEXALITH_CI_PYTHON': sys.executable}, clear=True), \
@@ -3549,6 +3560,7 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                         runs_path.mkdir()
                     elif mode == 'dangling-runs-symlink':
                         runs_path.symlink_to(self.root / 'missing-runs-dir')
+                    prior_report = (self.evidence / 'ci-live.json').read_bytes()
                     before_calls = len(self.calls())
                     result = self.invoke_ci('run-boundary')
                 finally:
@@ -3558,13 +3570,37 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                         runs_path.unlink()
                     elif runs_path.is_dir():
                         shutil.rmtree(runs_path)
-                self.assertNotEqual(0, result.returncode)
-                self.assertIn(expected_error, result.stderr)
-                report = json.loads((self.evidence / 'ci-live.json').read_text())
-                self.assertEqual('failed', report['result'])
-                self.assertIs(False, report['fullLiveAccepted'])
+                self.assertEqual(1, result.returncode)
+                report_bytes = (self.evidence / 'ci-live.json').read_bytes()
+                if mode in ('existing-receipt', 'dangling-receipt-symlink'):
+                    self.assertEqual('', result.stdout)
+                    self.assertEqual('Live CI failed: ValueError: CI requires a fresh prepared evidence directory without an existing boundary receipt.\n',
+                                     result.stderr)
+                    self.assertEqual(prior_report, report_bytes)
+                else:
+                    self.assertIn(expected_error, result.stderr)
+                    report = json.loads(report_bytes)
+                    self.assertEqual('failed', report['result'])
+                    self.assertIs(False, report['fullLiveAccepted'])
                 self.assertFalse(any(any(value.endswith(('run-isolated.py', 'run-vectors.py')) for value in call)
                                      for call in self.calls()[before_calls:]))
+
+    def test_boundary_verification_checks_namespace_file_before_reading_ownership(self):
+        prepared = self.prepare()
+        boundary = self.invoke_ci('run-boundary')
+        self.assertEqual(0, boundary.returncode, boundary.stdout + boundary.stderr)
+        report = json.loads((self.evidence / 'ci-live.json').read_text())
+        receipt = json.loads((self.evidence / 'boundary-receipt.json').read_text())
+        outside = Path(receipt['cases']['boundary']['receipt']).with_name('outside.json')
+        sibling = outside.with_name('namespace-fixture.json')
+        outside.rename(sibling)
+        outside.symlink_to(sibling)
+
+        with patch.object(ci, 'require_owned') as require_owned:
+            with self.assertRaisesRegex(ValueError, r'^The boundary namespace proof must be a regular file: boundary\.$'):
+                ci.verify_boundary_receipt(self.evidence, prepared, receipt['preparationSha256'], Path(prepared['runtime']),
+                                           prepared['ownershipId'], report)
+        require_owned.assert_not_called()
 
     def test_run_remaining_fails_closed_on_missing_tampered_or_drifted_state(self):
         prepared = self.prepare()
@@ -3727,6 +3763,51 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
 
 
 class IndependentCaseTests(unittest.TestCase):
+    def test_passing_lane_counts_and_exit_code_require_json_integers(self):
+        operation = 'fixture.operation'
+        for field, invalid in (('passed', True), ('failed', False), ('exitCode', False)):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                modules = root / 'tools/conformance-vectors/v1/current/modules'
+                plans = root / 'tools/live-topology/plans-current'
+                modules.mkdir(parents=True)
+                plans.mkdir(parents=True)
+                (modules / 'operation.vector.json').write_text(json.dumps({'operation': operation}))
+                (plans / f'{operation}.json').touch()
+                outcome = {'operation': operation, 'result': 'passed', 'exitCode': 0,
+                           'isolatedReceipt': str(root / 'runs/fixture/result.json')}
+                lane = {'coverage': [operation], 'result': 'passed', 'fullLiveAccepted': True,
+                        'passed': 1, 'failed': 0, 'vectors': [outcome]}
+                (outcome if field == 'exitCode' else lane)[field] = invalid
+                report = {}
+
+                def write_lane(command, *args, **kwargs):
+                    output = Path(command[-1])
+                    output.mkdir()
+                    (output / 'live-lane.json').write_text(json.dumps(lane))
+
+                with patch.object(ci, 'ROOT', root), patch.object(ci, 'require_prepared_provenance'), \
+                        patch.object(ci, 'bounded', side_effect=write_lane), patch.object(ci, 'require_owned') as require_owned, \
+                        patch.object(ci, 'execute_independent_cases') as execute_smoke, \
+                        contextlib.redirect_stdout(io.StringIO()) as stdout, contextlib.redirect_stderr(io.StringIO()) as stderr, \
+                        self.assertRaises(RuntimeError) as error:
+                    ci.execute_vectors_and_post_cases(generation=root, prepared={}, python=Path(sys.executable),
+                                                     runtime=root, environment={}, report=report,
+                                                     independent_receipts=[], independent_errors=[])
+
+                lane_path = root / 'vectors/live-lane.json'
+                detail = ('Complete current passing evidence for every approved live vector is required; '
+                          'partial/preflight/skipped evidence is refused.'
+                          f'; lane receipt: {lane_path}; runner stdout: {root / "vectors-process.stdout.txt"}')
+                self.assertEqual(detail, str(error.exception))
+                self.assertEqual({'result': 'failed', 'error': detail, 'failures': [], 'interrupted': [],
+                                  'skippedFailFast': [], 'failFastReason': None, 'laneError': None,
+                                  'receipt': str(lane_path)}, report['vectors'])
+                self.assertEqual('', stdout.getvalue())
+                self.assertEqual('', stderr.getvalue())
+                require_owned.assert_not_called()
+                execute_smoke.assert_called_once()
+
     def test_vector_interruption_retains_pending_and_sealed_worker_identities(self):
         for worker in ({'operation': 'fixture.interrupted', 'result': 'running'},
                        {'operation': 'fixture.interrupted', 'result': 'failed', 'exitCode': 143, 'error': 'worker canceled'}):
