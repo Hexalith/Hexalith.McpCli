@@ -243,6 +243,87 @@ public sealed class ProfileStoreTests
         }
     }
 
+    /// <summary>Initial creation accepts the exact UTF-8 limit and cleans up an oversized attempt.</summary>
+    [Fact]
+    public void ProfileCreationEnforcesSerializedByteLimit()
+    {
+        const int Limit = 1_048_576;
+        const string Actor = "caf\u00E9\"";
+        string directory = TemporaryDirectory();
+        try
+        {
+            var sizingStore = new ProfileStore(Path.Combine(directory, "sizing.json"));
+            sizingStore.Add("dev", new ConnectionProfile(Actor: Actor));
+            int padding = Limit - (int)new FileInfo(sizingStore.ProfilePath).Length;
+            string exactActor = Actor + new string('x', padding);
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+
+            Should.Throw<InvalidDataException>(() => store.Add("dev", new ConnectionProfile(Actor: exactActor + "x")));
+            File.Exists(store.ProfilePath).ShouldBeFalse();
+            ProfileSnapshot afterRefusal = new ProfileStore(store.ProfilePath).Read();
+            afterRefusal.ActiveProfile.ShouldBeNull();
+            afterRefusal.Profiles.ShouldBeEmpty();
+            TemporaryFiles(store).ShouldBeEmpty();
+
+            store.Add("dev", new ConnectionProfile(Actor: exactActor));
+            new FileInfo(store.ProfilePath).Length.ShouldBe(Limit);
+            ProfileSnapshot reopened = new ProfileStore(store.ProfilePath).Read();
+            reopened.ActiveProfile.ShouldBeNull();
+            reopened.Profiles["dev"].Actor.ShouldBe(exactActor);
+            if (OperatingSystem.IsWindows())
+            {
+                AssertPrivateAcl(new FileInfo(store.ProfilePath).GetAccessControl());
+            }
+            else
+            {
+                File.GetUnixFileMode(store.ProfilePath).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+
+            TemporaryFiles(store).ShouldBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>An oversized update preserves the readable file, active selection and permissions.</summary>
+    [Fact]
+    public void ProfileUpdateEnforcesSerializedByteLimit()
+    {
+        const int Limit = 1_048_576;
+        const string Actor = "caf\u00E9\"";
+        string directory = TemporaryDirectory();
+        try
+        {
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            store.Add("dev", new ConnectionProfile(Actor: Actor));
+            store.Use("dev");
+            int padding = Limit - (int)new FileInfo(store.ProfilePath).Length;
+            string exactActor = Actor + new string('x', padding);
+
+            store.Set("dev", "actor", exactActor);
+            byte[] previous = File.ReadAllBytes(store.ProfilePath);
+            previous.Length.ShouldBe(Limit);
+            string permissions = ReadProfilePermissions(store.ProfilePath);
+            ProfileSnapshot reopened = new ProfileStore(store.ProfilePath).Read();
+            reopened.ActiveProfile.ShouldBe("dev");
+            reopened.Profiles["dev"].Actor.ShouldBe(exactActor);
+
+            Should.Throw<InvalidDataException>(() => store.Set("dev", "actor", exactActor + "x"));
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(previous);
+            ReadProfilePermissions(store.ProfilePath).ShouldBe(permissions);
+            ProfileSnapshot afterRefusal = new ProfileStore(store.ProfilePath).Read();
+            afterRefusal.ActiveProfile.ShouldBe("dev");
+            afterRefusal.Profiles["dev"].Actor.ShouldBe(exactActor);
+            TemporaryFiles(store).ShouldBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     /// <summary>Concurrent writers reload under the lock, preserving every update.</summary>
     [Fact]
     public async Task ConcurrentWritersDoNotLoseProfilesAsync()
@@ -1089,6 +1170,17 @@ public sealed class ProfileStoreTests
         // A process running as LocalSystem has one identity, so its ACL legitimately holds only that SID.
         SecurityIdentifier[] expected = user == system ? [system] : [user, system];
         rules.Select(rule => (SecurityIdentifier)rule.IdentityReference).Distinct().ShouldBe(expected, ignoreOrder: true);
+    }
+
+    private static string ReadProfilePermissions(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            const AccessControlSections Sections = AccessControlSections.Access | AccessControlSections.Owner;
+            return new FileInfo(path).GetAccessControl(Sections).GetSecurityDescriptorSddlForm(Sections);
+        }
+
+        return File.GetUnixFileMode(path).ToString();
     }
 
     private static string[] TemporaryFiles(ProfileStore store)

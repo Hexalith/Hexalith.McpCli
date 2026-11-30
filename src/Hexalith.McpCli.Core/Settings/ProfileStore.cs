@@ -14,6 +14,9 @@ public sealed partial class ProfileStore
     /// <summary>Describes the accepted syntax for a stored tenant.</summary>
     internal const string InvalidTenantMessage = "A lowercased profile tenant must contain 1 to 64 ASCII letters, digits, or hyphens and start and end with a letter or digit.";
 
+    /// <summary>The inclusive limit on a profile file in serialized UTF-8 bytes.</summary>
+    internal const int MaximumFileBytes = 1_048_576;
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = false,
@@ -88,7 +91,7 @@ public sealed partial class ProfileStore
         }
 
         var information = new FileInfo(ProfilePath);
-        if (information.Length > 1_048_576)
+        if (information.Length > MaximumFileBytes)
         {
             throw new InvalidDataException("The mcpcli profile file exceeds the size limit.");
         }

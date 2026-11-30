@@ -2315,6 +2315,44 @@ public sealed class ConfigCommandTests
         }
     }
 
+    /// <summary>The CLI reports an oversized profile update on stdout and keeps the selected profile readable.</summary>
+    [Fact]
+    public async Task ProfileSizeOverflowReturnsConfigurationErrorAsync()
+    {
+        const int Limit = 1_048_576;
+        string directory = TemporaryDirectory();
+        try
+        {
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            store.Add("dev", new ConnectionProfile(Actor: "caf\u00E9"));
+            store.Use("dev");
+            store.Add("filler", new ConnectionProfile(Actor: "x"));
+            int padding = Limit - (int)new FileInfo(store.ProfilePath).Length;
+            store.Set("filler", "actor", new string('x', padding + 1));
+            byte[] previous = File.ReadAllBytes(store.ProfilePath);
+            previous.Length.ShouldBe(Limit);
+
+            (int exit, string output, string error) = await InvokeAsync(store, "config", "set", "dev", "actor", "caf\u00E9x");
+
+            exit.ShouldBe(2);
+            output.ShouldBe(McpCliJson.SerializeText(new
+            {
+                error = new OperationError("configuration_invalid",
+                    Message: "The mcpcli profile file would exceed 1,048,576 bytes. Shorten profile values or remove an unused profile and retry."),
+            }) + "\n");
+            error.ShouldBeEmpty();
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(previous);
+            ProfileSnapshot reopened = new ProfileStore(store.ProfilePath).Read();
+            reopened.ActiveProfile.ShouldBe("dev");
+            reopened.Profiles["dev"].Actor.ShouldBe("caf\u00E9");
+            Directory.GetFiles(directory, "mcpcli.json.tmp-*").ShouldBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     /// <summary>Setting one field through the parser changes only that field.</summary>
     [Fact]
     public async Task SetChangesOnlyTheNamedFieldAsync()

@@ -185,7 +185,7 @@ Successful Command results carry the submitted correlation ID, including when th
 
 **Private credential entry (Story 5.16).** Profile creation and token rotation both accept `--token-input prompt|stdin`. Private entry keeps tokens out of arguments, output and diagnostics. Rotation changes only the token after checking the Gateway URL under the file lock. Invalid or cancelled input preserves the private file. Both Heads and profile mutations require HTTPS or a loopback IP address for a bearer token. Credentialed HTTP connects directly to the loopback port-forward.
 
-**Story 5.19 (backlog).** The reader rejects files larger than 1,048,576 bytes. The writer must measure the completed UTF-8 serialization, including escaping and multibyte text, before atomic replacement. Accept exactly 1,048,576 bytes. One byte over must return `configuration_invalid`, remove the temporary file and preserve the previous bytes, selection and permissions. Reopen the store after both successful and refused creates and updates.
+**Profile file size (Story 5.19).** Reads and writes share an inclusive limit of 1,048,576 bytes. The transaction measures the completed UTF-8 serialization in the private staging file before atomic replacement. Overflow returns `configuration_invalid`, removes the staged file and preserves any previous file bytes, selection and permissions.
 
 ### AD-15 — Dependency policy
 
