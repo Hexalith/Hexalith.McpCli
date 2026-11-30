@@ -1710,7 +1710,8 @@ failure found during verification adds one open entry, for a total of 53.
 - source_spec: `_bmad-output/implementation-artifacts/spec-refuse-short-credentials-in-structured-evidence.md`
   summary: Investigate the intermittent detached-child cleanup assertion in the Linux topology tooling suite.
   evidence: On `b77d79973c5c206a9fb0167015361bf3cb3ba7ec`, `python scripts/product_ci.py linux` reached the 276-case topology suite and failed only `CiHooksTests.test_cancellation_waits_for_real_vector_runner_detached_child_cleanup` in `tools/live-topology/test_ci.py:2928`. The fixture's process-existence check did not raise `ProcessLookupError` after cancellation. The standalone topology suite passed, and the focused test passed under the same product process supervisor. A failing run needs process state and parent identity to distinguish a live descendant from delayed reaping. Preserve the cleanup assertion.
-  status: open; intermittent failure reproduced in the full product run only.
+  status: done 2026-11-30
+  resolution: The old fixture could exit during repeated cancellation while its sleeping child still existed. The regression drives the real vector runner, proves that repeat TERM arrives during cleanup, and requires child absence and the final cancellation receipt. It passed under GNU and uutils timeout. Implementation `e00dad329742d03003c6a15fc00a9075e4d90422`.
 
 ## Deferred from: code review of spec-5-11-reconcile-product-claims-and-the-migration-plan.md (2026-11-25)
 
@@ -1718,14 +1719,16 @@ failure found during verification adds one open entry, for a total of 53.
   summary: Correct the nine ledger statuses dated 2026-12-21, a date after their recording.
   owner: McpCli maintainer.
   evidence: `deferred-work.md:259`, `:406`, `:492`, `:646`, `:863`, `:926`, `:971`, `:1094` and `:1355` carry "2026-12-21", as do the headings at `:1689` and `:1708`. The 25 November Story 5.11 code review found them, and Story 5.11 audited entries `bcf011d9603aebe0` and `a03161fe049a33d2` are among them.
-  status: open; pre-existing data from the six-item deferred-work batch.
+  status: done 2026-11-30
+  resolution: Corrected all nine status dates and the two section dates to 2026-11-25. The Git history that introduced each line confirms the recording date. Implementation `6a9b545b4512977276b5c8977e1a03df4659a993`.
 
 ## Deferred from: code review of spec-reconcile-deferred-query-contract.md (2026-11-27)
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-reconcile-deferred-query-contract.md`
   summary: Correct AD-19's obsolete description of Query default admission.
   evidence: `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md:232` says catalog admission checks only Gateway syntax. `src/Hexalith.McpCli.Core/Catalog/CatalogBuilder.cs:195` checks both Gateway syntax and the Module's Identifier Kind.
-  status: open. Update the architecture description to match the implemented rule.
+  status: done 2026-11-30
+  resolution: AD-19 documents the shared syntax and Identifier Kind checks at Catalog admission, plus discovery and execution behavior for a valid default. All 64 focused Catalog tests passed. Implementation `bbbcd0761d2cfb1840ee1a563b855b0ad8c767ac`.
 
 ## Deferred from: code review of spec-5-25-fail-fast-and-reorder-product-ci-gates.md (2026-11-27)
 
@@ -1810,7 +1813,8 @@ failure found during verification adds one open entry, for a total of 53.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Match the release build flags when the standalone archive validator queries effective MSBuild properties.
   evidence: `scripts/validate-release-packages.py:246` omits the release build's `-noAutoResponse`, `ContinuousIntegrationBuild=true` and `UseHexalithProjectReferences=false` settings. This predates Pass 4. No current project identity is conditioned on those flags, and the candidate checker separately uses the release settings.
-  status: open.
+  status: done 2026-11-30
+  resolution: The standalone paired archive validator evaluates both projects with the release build flags. A focused regression and direct MSBuild evaluation passed. Implementation `e4485d4ef76b09c9c4f607a22115a440a03b4a2a`.
 
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
@@ -1892,11 +1896,13 @@ failure found during verification adds one open entry, for a total of 53.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md`
   summary: Evaluate an independent dependency check for enrolled packages without rebuilding a host per package.
   evidence: `tools/conformance-vectors/v1/check_enrolled.py:217` runs each package's checks in the combined host graph. A library present only through a sibling package may satisfy an undeclared reference in that graph. `tools/conformance-vectors/v1/verify_artifact.py:351` retains isolated candidate verification.
-  status: open.
+  status: done 2026-11-30
+  resolution: Enrollment checks static managed references against each Contracts package’s resolved dependency closure in the built host. It rejects sibling-only providers and records malformed dependency metadata as a failed verification. The current cohort and the active-runtime regression passed. Standalone candidate verification still uses its independent restore and build. Implementation `b10fb9eee35abaac2f35c21fee2d9b6902772e20`. Verification follow-up `08dc255d1a3a64c24f70fdc26aedf80d5b8bc387`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md`
   summary: Correct the synchronized agent instructions for the sample loopback's private build tree.
   evidence: `AGENTS.md:109` and `AGENTS.md:125` still require a restore or rebuild after the sample. `tools/conformance-vectors/v1/run-sample-loopback.sh:18` prepares a private source copy and redirects restore and build outputs. Apply the guidance correction to the three synchronized entry points in an agent-context refresh.
-  status: open.
+  status: done 2026-11-30
+  resolution: The synchronized agent instructions describe the loopback’s private source, output and restore tree. The complete sample run passed and the SHA-256 manifests for 100 production host build and restore files matched before and after. Implementation `7492faf3a2cf7a5427bb2984084cfe27fdf71e5c`.
 
 ## Epic 5 deferred-work batch (2026-11-30)
 
@@ -1932,3 +1938,23 @@ Sixty-one entries remain open, including partial Linux ARM qualification and the
   summary: Verify Windows profile recovery when the native replacement fails after removing the destination.
   evidence: `src/Hexalith.McpCli.Core/Settings/ProfileFileTransaction.cs:52` calls `File.Replace` without a backup and its cleanup at `:65` deletes the staged file. Win32 documents error 1176 as a replacement failure that can remove the destination while leaving the staged file at its original name when no backup is supplied. Confirm reachability and a recovery strategy under native fault injection that preserves the private ACL and committed profile. [ReplaceFileW return values](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-replacefilew#return-value)
   status: open. The native failure was identified from the API contract and still needs a runtime reproduction.
+
+## Epic 5 deferred-work follow-up (2026-11-30)
+
+Six verified items have separate implementation commits at their original
+entries. The group ran out of items that could be completed and verified in
+McpCli. The ledger has 55 open entries, including partial qualifications and
+the Windows recovery finding.
+
+| Skipped finding | Reason |
+| --- | --- |
+| First-time operator timing (`a580be06338d534c`) | The approved measurement needs an independent first-time operator. |
+| Platform reference authentication (`2fa7fa51d2273681`), EventStore Query diagnostics (`fb595c8ae94063d4`), and outstanding Tenants and Parties handler or producer checks | The owning repositories control these changes and their qualifying releases. |
+| Inherited profile identity (`a5f0cd73855dc353`) and uncertain Command tracking (`8665a4c5fcda4890`) | The public profile precedence or Gateway command-outcome contract needs a product decision. |
+| Parties C05, raw-string bounds, restrictions and retirement | These require qualifying owner fixtures, inventory approval and delivered owner changes. |
+| Legacy owner labels, Folders gates and K12 successor, Projects paging, and PE03/PE05 and technical-tools inventory wording | The recorded owner releases, approved successors or product decisions are prerequisites. |
+| ChatBot and Memories inventory corrections and the Story 5.11 audit refresh | The existing approvals bind exact bytes. Changes need the approved successors named at the original entries. |
+| Release platform gates, environment reviewers, and generated release notes | Hexalith.CiCd and the repository owners control these workflows and repository settings. |
+| Restore topology tool self-tests to product CI (`77994111d431d829`) | The approved Story 5.26 scope excludes CI tooling self-tests from product CI. The topology suite ran during local verification. |
+| Credential, transport and release-source fixes already delivered by the previous batch | Existing implementations and closures are recorded above. |
+| Windows profile recovery (`5a2c7e642ed261e2`) | Native probes preserved the old bytes and ACL in the failure cases observed. Verification of the documented destination-removal failure remains blocked. |
