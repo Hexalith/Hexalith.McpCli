@@ -1,0 +1,306 @@
+{
+  "schema": "mcpcli-census-amendment-approval/v2",
+  "decision": "approved",
+  "owner": "Requesting maintainer via explicit approval of the twelve exact renewals",
+  "approvedOn": "2026-11-30",
+  "reason": "Renew twelve existing exact-file exclusions at the approved committed pins across six roots. Seven files match their previously classified bytes. Automated review of the five changed files retained each existing row, classification and owner.",
+  "authority": [
+    {
+      "path": "tools/proprietary-surfaces/v1/amendments/1.0.20-approval.json",
+      "sha256": "86108332745a806447ec16e51c934ba306e8d1f7166b87b7048c43840d725d1c"
+    },
+    {
+      "path": "tools/proprietary-surfaces/v1/amendments/1.0.14-approval.json",
+      "sha256": "8a15af2c07f36c8c73aa20619220e80d0d4e66840fea0d70959fa4b7290f97e9"
+    }
+  ],
+  "currentDelegation": {
+    "source": "Interactive maintainer approval during verification of the Epic 5 deferred-work batch",
+    "question": "The census reproduces on the starting revision. Its Versioned Changes rule requires specific maintainer approval. Do you authorize renewal of the [12 exact file and revision bindings](/home/administrator/projects/hexalith/mcpcli/TestResults/deferred-epic5-20261130/census-unapproved-current-bindings.tsv), limited to files whose existing classifications still apply after source review?",
+    "answer": "Authorize exact renewals",
+    "scope": "The twelve exact path, revision and digest bindings presented in the interaction, limited to files whose existing classifications still apply after source review.",
+    "retainedQuestionAttachment": {
+      "format": "UTF-8 TSV",
+      "sha256": "3455f1457688a59c70a21e8edcdfa3bb0cfcc435d15abea9a81c1af5c44a5189",
+      "contents": "repository\tcurrent_gitlink\tcommitted_path\tsha256\tcensus_rule\told_gitlinks_with_matching_digest\nreferences/Hexalith.Agents\t4bd001ce513c075834d06e2346375a0db23b6ec1\teng/verify-story-5.4.ps1\t9f9b6c61086def878a5959dbe1f56cad285cf99f6c917335243f405beaa7295b\texcluded-fixture-source-drift\tc6f1cd89621ff03f0602726eeb917d7519829294\nreferences/Hexalith.Agents\t4bd001ce513c075834d06e2346375a0db23b6ec1\teng/verify-story-5.9.ps1\tfedde7420be38310d17651f3a6a2e53100704eef970897aed65b7dfd7860e9a3\texcluded-source-revision-drift\t\nreferences/Hexalith.CiCd\t1079cd013ef9a375cc74117c4c827e6c453b4a43\tdocs/contracts-prerequisites/eventstore-tests.json\t1e7fb6935883085d5911a78be6f0a5246a9fe35fc24df158a60c72d4f0a592f0\texcluded-source-revision-drift\t6803c761d5979b0c7639b3b762f3a0d53fdbff9e\nreferences/Hexalith.FrontComposer\tb153d88e1f34cfbcf517dd3c68eb4163f240f179\t.github/workflows/quality.yml\td2f155e5564c519c3dae4607568a615ccbdd101416c421f0f07d923c29363bcc\texcluded-fixture-source-drift\t\nreferences/Hexalith.Memories\tf1064d316a1088774485677605ed2c3f8cd25a53\ttests/Hexalith.Memories.IntegrationTests/Hexalith.Memories.IntegrationTests.csproj\t844caff0421eb30148284a95de8019ba592f9412952d6f0cf4dd083a78e5597c\texcluded-source-revision-drift\t\nreferences/Hexalith.Memories\tf1064d316a1088774485677605ed2c3f8cd25a53\ttools/pack-release.ps1\tf2141f309de2700669e21bd5723d5fb789a4cf2ab28b2ed801704509c81fbf7e\texcluded-fixture-source-drift\t\nreferences/Hexalith.Projects\tafc89d901612e8e6f37226b7d03ad2c00f5614c9\t.github/workflows/ci.yml\t49c1b438bd91e2ad46cb070a2cd31e8ffaa2e5b8d3987993754e70135af44e61\texcluded-fixture-source-drift\t2067b57d8c72af9f83a404eefd80d33033d51268\nreferences/Hexalith.Projects\tafc89d901612e8e6f37226b7d03ad2c00f5614c9\tscripts/prepare-projects-source.sh\tb3776f51bc108a9f86ceb0c203208a30d2fea176994468c5d4230214f0eecc2d\texcluded-source-revision-drift\t2067b57d8c72af9f83a404eefd80d33033d51268\nreferences/Hexalith.Projects\tafc89d901612e8e6f37226b7d03ad2c00f5614c9\tsrc/PlatformMtlsHelpers.targets\ta85d0d5a2500059f8cd3b806dbff560aadca68f3354d378bb9aa0a11c5cc3d1c\texcluded-source-revision-drift\t2067b57d8c72af9f83a404eefd80d33033d51268\nreferences/Hexalith.Projects\tafc89d901612e8e6f37226b7d03ad2c00f5614c9\ttests/e2e/run-live-apphost.sh\t2c47163943f99ae447dc3a28e75330cf209e339f117d64ea074bf64fe74eed1d\texcluded-source-revision-drift\t\nreferences/Hexalith.Projects\tafc89d901612e8e6f37226b7d03ad2c00f5614c9\ttests/tools/run-frontcomposer-inspect-gate.ps1\t8383091feec835e7fb8936fba0322d7552a190a138076e6f38060971b66eeaa8\texcluded-fixture-source-drift\t2067b57d8c72af9f83a404eefd80d33033d51268\nreferences/Hexalith.Works\tc3eef7028643bf7a179a92a2ce4c177d6073e943\tscripts/verify-story415-sdk-candidate.sh\t7cd327091d9eba95b8cf00fc14b1680680ccd54e989644e46f65f091e9428ffc\texcluded-fixture-source-drift\t2089d01beb98b0bed810f62733e15b9408703a71\n",
+      "provenance": "Exact UTF-8 text of the TSV linked in the original approval question. The question records the original workspace path."
+    }
+  },
+  "sourceParentRevision": "7cdafd9abe222cca46892d7a4be9b6ee7a02e22b",
+  "sourcePins": {
+    "references/Hexalith.Agents": "4bd001ce513c075834d06e2346375a0db23b6ec1",
+    "references/Hexalith.CiCd": "1079cd013ef9a375cc74117c4c827e6c453b4a43",
+    "references/Hexalith.FrontComposer": "b153d88e1f34cfbcf517dd3c68eb4163f240f179",
+    "references/Hexalith.Memories": "f1064d316a1088774485677605ed2c3f8cd25a53",
+    "references/Hexalith.Projects": "afc89d901612e8e6f37226b7d03ad2c00f5614c9",
+    "references/Hexalith.Works": "c3eef7028643bf7a179a92a2ce4c177d6073e943"
+  },
+  "sourceBindings": [
+    {
+      "repository": "references/Hexalith.Agents",
+      "path": "eng/verify-story-5.4.ps1",
+      "previousRevision": "c6f1cd89621ff03f0602726eeb917d7519829294",
+      "previousSha256": "9f9b6c61086def878a5959dbe1f56cad285cf99f6c917335243f405beaa7295b",
+      "revision": "4bd001ce513c075834d06e2346375a0db23b6ec1",
+      "sha256": "9f9b6c61086def878a5959dbe1f56cad285cf99f6c917335243f405beaa7295b",
+      "bodyUnchanged": true,
+      "review": "Current committed bytes match the previously classified exact file at c6f1cd89621ff03f0602726eeb917d7519829294."
+    },
+    {
+      "repository": "references/Hexalith.Agents",
+      "path": "eng/verify-story-5.9.ps1",
+      "previousRevision": "c6f1cd89621ff03f0602726eeb917d7519829294",
+      "previousSha256": "c8769dac1159827a89a52f127489159b3011a3748df59dddeaa2dcdcf730ac0a",
+      "revision": "4bd001ce513c075834d06e2346375a0db23b6ec1",
+      "sha256": "fedde7420be38310d17651f3a6a2e53100704eef970897aed65b7dfd7860e9a3",
+      "bodyUnchanged": false,
+      "review": "Preserve preparation and qualification scope. The existing PowerShell child now launches through ProcessStartInfo with the same arguments and scratch settings. Waiting, exit propagation and scratch cleanup remain."
+    },
+    {
+      "repository": "references/Hexalith.CiCd",
+      "path": "docs/contracts-prerequisites/eventstore-tests.json",
+      "previousRevision": "6803c761d5979b0c7639b3b762f3a0d53fdbff9e",
+      "previousSha256": "1e7fb6935883085d5911a78be6f0a5246a9fe35fc24df158a60c72d4f0a592f0",
+      "revision": "1079cd013ef9a375cc74117c4c827e6c453b4a43",
+      "sha256": "1e7fb6935883085d5911a78be6f0a5246a9fe35fc24df158a60c72d4f0a592f0",
+      "bodyUnchanged": true,
+      "review": "Current committed bytes match the previously classified exact file at 6803c761d5979b0c7639b3b762f3a0d53fdbff9e."
+    },
+    {
+      "repository": "references/Hexalith.FrontComposer",
+      "path": ".github/workflows/quality.yml",
+      "previousRevision": "b3342381f59f3d1912f299b6dc597c3bff0e76a1",
+      "previousSha256": "12e84c59d8b4120e49392e081ef5a97c2da536081794df05469838245c30ecdf",
+      "revision": "b153d88e1f34cfbcf517dd3c68eb4163f240f179",
+      "sha256": "d2f155e5564c519c3dae4607568a615ccbdd101416c421f0f07d923c29363bcc",
+      "bodyUnchanged": false,
+      "review": "Preserve the CI qualification scope. The diff changes only package validation and candidate version values for the existing smoke, library qualification and adopter proof steps."
+    },
+    {
+      "repository": "references/Hexalith.Memories",
+      "path": "tests/Hexalith.Memories.IntegrationTests/Hexalith.Memories.IntegrationTests.csproj",
+      "previousRevision": "ca075b269928d5f2cfb285a3eb635790464933d7",
+      "previousSha256": "e1c237b301e43ff1fbd1851e58ebb06ef67bab91ba94a138d3bdec4a5d449442",
+      "revision": "f1064d316a1088774485677605ed2c3f8cd25a53",
+      "sha256": "844caff0421eb30148284a95de8019ba592f9412952d6f0cf4dd083a78e5597c",
+      "bodyUnchanged": false,
+      "review": "Preserve the nonpackable generated-code integration fixture. The sole changed project reference is AccessTelemetry.TestSupport under the nonpackable test build props. The generated Compile item and separately classified test sources are unaffected by the project-file change."
+    },
+    {
+      "repository": "references/Hexalith.Memories",
+      "path": "tools/pack-release.ps1",
+      "previousRevision": "ca075b269928d5f2cfb285a3eb635790464933d7",
+      "previousSha256": "fb505b78af95a966966980e3d3b4baa5a551b4a2516b0f8eb4802c3ced6ac0c9",
+      "revision": "f1064d316a1088774485677605ed2c3f8cd25a53",
+      "sha256": "f2141f309de2700669e21bd5723d5fb789a4cf2ab28b2ed801704509c81fbf7e",
+      "bodyUnchanged": false,
+      "review": "Preserve the existing generic release-pack helper. An isolated child wrapper removes inherited publication credentials during the same solution build and inventory-selected pack commands and disables build servers. The package validation invocation remains."
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "path": ".github/workflows/ci.yml",
+      "previousRevision": "2067b57d8c72af9f83a404eefd80d33033d51268",
+      "previousSha256": "49c1b438bd91e2ad46cb070a2cd31e8ffaa2e5b8d3987993754e70135af44e61",
+      "revision": "afc89d901612e8e6f37226b7d03ad2c00f5614c9",
+      "sha256": "49c1b438bd91e2ad46cb070a2cd31e8ffaa2e5b8d3987993754e70135af44e61",
+      "bodyUnchanged": true,
+      "review": "Current committed bytes match the previously classified exact file at 2067b57d8c72af9f83a404eefd80d33033d51268."
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "path": "scripts/prepare-projects-source.sh",
+      "previousRevision": "2067b57d8c72af9f83a404eefd80d33033d51268",
+      "previousSha256": "b3776f51bc108a9f86ceb0c203208a30d2fea176994468c5d4230214f0eecc2d",
+      "revision": "afc89d901612e8e6f37226b7d03ad2c00f5614c9",
+      "sha256": "b3776f51bc108a9f86ceb0c203208a30d2fea176994468c5d4230214f0eecc2d",
+      "bodyUnchanged": true,
+      "review": "Current committed bytes match the previously classified exact file at 2067b57d8c72af9f83a404eefd80d33033d51268."
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "path": "src/PlatformMtlsHelpers.targets",
+      "previousRevision": "2067b57d8c72af9f83a404eefd80d33033d51268",
+      "previousSha256": "a85d0d5a2500059f8cd3b806dbff560aadca68f3354d378bb9aa0a11c5cc3d1c",
+      "revision": "afc89d901612e8e6f37226b7d03ad2c00f5614c9",
+      "sha256": "a85d0d5a2500059f8cd3b806dbff560aadca68f3354d378bb9aa0a11c5cc3d1c",
+      "bodyUnchanged": true,
+      "review": "Current committed bytes match the previously classified exact file at 2067b57d8c72af9f83a404eefd80d33033d51268."
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "path": "tests/e2e/run-live-apphost.sh",
+      "previousRevision": "2067b57d8c72af9f83a404eefd80d33033d51268",
+      "previousSha256": "8471fce997c7066086209946080129fd5951665880119e903a3908a466221b55",
+      "revision": "afc89d901612e8e6f37226b7d03ad2c00f5614c9",
+      "sha256": "2c47163943f99ae447dc3a28e75330cf209e339f117d64ea074bf64fe74eed1d",
+      "bodyUnchanged": false,
+      "review": "Preserve the existing live AppHost qualification helper. The same local fixture child runs through a private scratch wrapper and a finite-lease Platform owner. The latter is at Projects-selected Platform pin 1453709fd54f6a7f8e050caa747649f2229f21bd and was inspected through the existing root object store."
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "path": "tests/tools/run-frontcomposer-inspect-gate.ps1",
+      "previousRevision": "2067b57d8c72af9f83a404eefd80d33033d51268",
+      "previousSha256": "8383091feec835e7fb8936fba0322d7552a190a138076e6f38060971b66eeaa8",
+      "revision": "afc89d901612e8e6f37226b7d03ad2c00f5614c9",
+      "sha256": "8383091feec835e7fb8936fba0322d7552a190a138076e6f38060971b66eeaa8",
+      "bodyUnchanged": true,
+      "review": "Current committed bytes match the previously classified exact file at 2067b57d8c72af9f83a404eefd80d33033d51268."
+    },
+    {
+      "repository": "references/Hexalith.Works",
+      "path": "scripts/verify-story415-sdk-candidate.sh",
+      "previousRevision": "2089d01beb98b0bed810f62733e15b9408703a71",
+      "previousSha256": "7cd327091d9eba95b8cf00fc14b1680680ccd54e989644e46f65f091e9428ffc",
+      "revision": "c3eef7028643bf7a179a92a2ce4c177d6073e943",
+      "sha256": "7cd327091d9eba95b8cf00fc14b1680680ccd54e989644e46f65f091e9428ffc",
+      "bodyUnchanged": true,
+      "review": "Current committed bytes match the previously classified exact file at 2089d01beb98b0bed810f62733e15b9408703a71."
+    }
+  ],
+  "sourceReview": {
+    "method": "Automated comparison of exact Git blobs against the latest prior file exclusions and current approval bindings. The findings for each changed file are recorded in sourceBindings.",
+    "identicalFiles": 7,
+    "changedFilesWithExistingClassification": 5,
+    "projectsImportCascade": "The same exact revision and digest renewal for src/PlatformMtlsHelpers.targets restores its approved opaque import classification for all three existing project imports."
+  },
+  "authorization": {
+    "addAllowances": [],
+    "removeAllowances": [],
+    "addExceptions": [],
+    "removeExceptions": [],
+    "addExclusions": [
+      {
+        "repository": "references/Hexalith.Agents",
+        "prefix": "eng/verify-story-5.4.ps1",
+        "row": "PE01",
+        "classification": "existing-build-preparation-proof",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Current committed bytes match the previously classified exact file at c6f1cd89621ff03f0602726eeb917d7519829294.",
+        "scope": "file",
+        "sourceRevision": "4bd001ce513c075834d06e2346375a0db23b6ec1",
+        "sha256": "9f9b6c61086def878a5959dbe1f56cad285cf99f6c917335243f405beaa7295b"
+      },
+      {
+        "repository": "references/Hexalith.Agents",
+        "prefix": "eng/verify-story-5.9.ps1",
+        "row": "PE05",
+        "classification": "qualification-evidence-tooling",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Preserve preparation and qualification scope. The existing PowerShell child now launches through ProcessStartInfo with the same arguments and scratch settings. Waiting, exit propagation and scratch cleanup remain.",
+        "scope": "file",
+        "sourceRevision": "4bd001ce513c075834d06e2346375a0db23b6ec1",
+        "sha256": "fedde7420be38310d17651f3a6a2e53100704eef970897aed65b7dfd7860e9a3"
+      },
+      {
+        "repository": "references/Hexalith.CiCd",
+        "prefix": "docs/contracts-prerequisites/eventstore-tests.json",
+        "row": "PE07",
+        "classification": "captured-evidence",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Current committed bytes match the previously classified exact file at 6803c761d5979b0c7639b3b762f3a0d53fdbff9e.",
+        "scope": "file",
+        "sourceRevision": "1079cd013ef9a375cc74117c4c827e6c453b4a43",
+        "sha256": "1e7fb6935883085d5911a78be6f0a5246a9fe35fc24df158a60c72d4f0a592f0"
+      },
+      {
+        "repository": "references/Hexalith.FrontComposer",
+        "prefix": ".github/workflows/quality.yml",
+        "row": "PE05",
+        "classification": "existing-ci-qualification-helper",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Preserve the CI qualification scope. The diff changes only package validation and candidate version values for the existing smoke, library qualification and adopter proof steps.",
+        "scope": "file",
+        "sourceRevision": "b153d88e1f34cfbcf517dd3c68eb4163f240f179",
+        "sha256": "d2f155e5564c519c3dae4607568a615ccbdd101416c421f0f07d923c29363bcc"
+      },
+      {
+        "repository": "references/Hexalith.Memories",
+        "prefix": "tests/Hexalith.Memories.IntegrationTests/Hexalith.Memories.IntegrationTests.csproj",
+        "row": "PE05",
+        "classification": "nonpublishable-generated-code-test-fixture",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Preserve the nonpackable generated-code integration fixture. The sole changed project reference is AccessTelemetry.TestSupport under the nonpackable test build props. The generated Compile item and separately classified test sources are unaffected by the project-file change.",
+        "scope": "file",
+        "sourceRevision": "f1064d316a1088774485677605ed2c3f8cd25a53",
+        "sha256": "844caff0421eb30148284a95de8019ba592f9412952d6f0cf4dd083a78e5597c"
+      },
+      {
+        "repository": "references/Hexalith.Memories",
+        "prefix": "tools/pack-release.ps1",
+        "row": "PE01",
+        "classification": "existing-generic-publication-helper",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Preserve the existing generic release-pack helper. An isolated child wrapper removes inherited publication credentials during the same solution build and inventory-selected pack commands and disables build servers. The package validation invocation remains.",
+        "scope": "file",
+        "sourceRevision": "f1064d316a1088774485677605ed2c3f8cd25a53",
+        "sha256": "f2141f309de2700669e21bd5723d5fb789a4cf2ab28b2ed801704509c81fbf7e"
+      },
+      {
+        "repository": "references/Hexalith.Projects",
+        "prefix": ".github/workflows/ci.yml",
+        "row": "PE01",
+        "classification": "existing-build-preparation-proof",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Current committed bytes match the previously classified exact file at 2067b57d8c72af9f83a404eefd80d33033d51268.",
+        "scope": "file",
+        "sourceRevision": "afc89d901612e8e6f37226b7d03ad2c00f5614c9",
+        "sha256": "49c1b438bd91e2ad46cb070a2cd31e8ffaa2e5b8d3987993754e70135af44e61"
+      },
+      {
+        "repository": "references/Hexalith.Projects",
+        "prefix": "scripts/prepare-projects-source.sh",
+        "row": "PE01",
+        "classification": "existing-build-preparation-proof",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Current committed bytes match the previously classified exact file at 2067b57d8c72af9f83a404eefd80d33033d51268.",
+        "scope": "file",
+        "sourceRevision": "afc89d901612e8e6f37226b7d03ad2c00f5614c9",
+        "sha256": "b3776f51bc108a9f86ceb0c203208a30d2fea176994468c5d4230214f0eecc2d"
+      },
+      {
+        "repository": "references/Hexalith.Projects",
+        "prefix": "src/PlatformMtlsHelpers.targets",
+        "row": "PE05",
+        "classification": "existing-build-preparation-proof",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Current committed bytes match the previously classified exact file at 2067b57d8c72af9f83a404eefd80d33033d51268.",
+        "scope": "file",
+        "sourceRevision": "afc89d901612e8e6f37226b7d03ad2c00f5614c9",
+        "sha256": "a85d0d5a2500059f8cd3b806dbff560aadca68f3354d378bb9aa0a11c5cc3d1c"
+      },
+      {
+        "repository": "references/Hexalith.Projects",
+        "prefix": "tests/e2e/run-live-apphost.sh",
+        "row": "PE05",
+        "classification": "qualification-evidence-tooling",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Preserve the existing live AppHost qualification helper. The same local fixture child runs through a private scratch wrapper and a finite-lease Platform owner. The latter is at Projects-selected Platform pin 1453709fd54f6a7f8e050caa747649f2229f21bd and was inspected through the existing root object store.",
+        "scope": "file",
+        "sourceRevision": "afc89d901612e8e6f37226b7d03ad2c00f5614c9",
+        "sha256": "2c47163943f99ae447dc3a28e75330cf209e339f117d64ea074bf64fe74eed1d"
+      },
+      {
+        "repository": "references/Hexalith.Projects",
+        "prefix": "tests/tools/run-frontcomposer-inspect-gate.ps1",
+        "row": "PE05",
+        "classification": "existing-compiler-qualification-helper",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Current committed bytes match the previously classified exact file at 2067b57d8c72af9f83a404eefd80d33033d51268.",
+        "scope": "file",
+        "sourceRevision": "afc89d901612e8e6f37226b7d03ad2c00f5614c9",
+        "sha256": "8383091feec835e7fb8936fba0322d7552a190a138076e6f38060971b66eeaa8"
+      },
+      {
+        "repository": "references/Hexalith.Works",
+        "prefix": "scripts/verify-story415-sdk-candidate.sh",
+        "row": "PE09",
+        "classification": "existing-local-sdk-candidate-proof",
+        "owner": "Requesting maintainer via explicit delegated CI repair",
+        "reason": "Current committed bytes match the previously classified exact file at 2089d01beb98b0bed810f62733e15b9408703a71.",
+        "scope": "file",
+        "sourceRevision": "c3eef7028643bf7a179a92a2ce4c177d6073e943",
+        "sha256": "7cd327091d9eba95b8cf00fc14b1680680ccd54e989644e46f65f091e9428ffc"
+      }
+    ]
+  }
+}

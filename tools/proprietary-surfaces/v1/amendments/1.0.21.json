@@ -1,0 +1,154 @@
+{
+  "schema": "mcpcli-proprietary-surface-census/v1",
+  "fromVersion": "1.0.20",
+  "toVersion": "1.0.21",
+  "previousSha256": "a42a7325fbd40347265b5047499ac3808ff073157b6ccd8cd0312b277ce4ac28",
+  "approval": {
+    "owner": "Requesting maintainer via explicit approval of the twelve exact renewals",
+    "reason": "Renew twelve existing exact-file exclusions at the approved committed pins across six roots. Seven files match their previously classified bytes. Automated review of the five changed files retained each existing row, classification and owner.",
+    "decision": "approved",
+    "date": "2026-11-30",
+    "evidence": {
+      "path": "tools/proprietary-surfaces/v1/amendments/1.0.21-approval.json",
+      "sha256": "bcf21027efc87452301f07411cc368a71ead1e120b9cef34e424630ba08a59cd"
+    }
+  },
+  "addAllowances": [],
+  "removeAllowances": [],
+  "addExceptions": [],
+  "removeExceptions": [],
+  "addExclusions": [
+    {
+      "repository": "references/Hexalith.Agents",
+      "prefix": "eng/verify-story-5.4.ps1",
+      "row": "PE01",
+      "classification": "existing-build-preparation-proof",
+      "owner": "Requesting maintainer via explicit delegated CI repair",
+      "reason": "Current committed bytes match the previously classified exact file at c6f1cd89621ff03f0602726eeb917d7519829294.",
+      "scope": "file",
+      "sourceRevision": "4bd001ce513c075834d06e2346375a0db23b6ec1",
+      "sha256": "9f9b6c61086def878a5959dbe1f56cad285cf99f6c917335243f405beaa7295b"
+    },
+    {
+      "repository": "references/Hexalith.Agents",
+      "prefix": "eng/verify-story-5.9.ps1",
+      "row": "PE05",
+      "classification": "qualification-evidence-tooling",
+      "owner": "Requesting maintainer via explicit delegated CI repair",
+      "reason": "Preserve preparation and qualification scope. The existing PowerShell child now launches through ProcessStartInfo with the same arguments and scratch settings. Waiting, exit propagation and scratch cleanup remain.",
+      "scope": "file",
+      "sourceRevision": "4bd001ce513c075834d06e2346375a0db23b6ec1",
+      "sha256": "fedde7420be38310d17651f3a6a2e53100704eef970897aed65b7dfd7860e9a3"
+    },
+    {
+      "repository": "references/Hexalith.CiCd",
+      "prefix": "docs/contracts-prerequisites/eventstore-tests.json",
+      "row": "PE07",
+      "classification": "captured-evidence",
+      "owner": "Requesting maintainer via explicit delegated CI repair",
+      "reason": "Current committed bytes match the previously classified exact file at 6803c761d5979b0c7639b3b762f3a0d53fdbff9e.",
+      "scope": "file",
+      "sourceRevision": "1079cd013ef9a375cc74117c4c827e6c453b4a43",
+      "sha256": "1e7fb6935883085d5911a78be6f0a5246a9fe35fc24df158a60c72d4f0a592f0"
+    },
+    {
+      "repository": "references/Hexalith.FrontComposer",
+      "prefix": ".github/workflows/quality.yml",
+      "row": "PE05",
+      "classification": "existing-ci-qualification-helper",
+      "owner": "Requesting maintainer via explicit delegated CI repair",
+      "reason": "Preserve the CI qualification scope. The diff changes only package validation and candidate version values for the existing smoke, library qualification and adopter proof steps.",
+      "scope": "file",
+      "sourceRevision": "b153d88e1f34cfbcf517dd3c68eb4163f240f179",
+      "sha256": "d2f155e5564c519c3dae4607568a615ccbdd101416c421f0f07d923c29363bcc"
+    },
+    {
+      "repository": "references/Hexalith.Memories",
+      "prefix": "tests/Hexalith.Memories.IntegrationTests/Hexalith.Memories.IntegrationTests.csproj",
+      "row": "PE05",
+      "classification": "nonpublishable-generated-code-test-fixture",
+      "owner": "Requesting maintainer via explicit delegated CI repair",
+      "reason": "Preserve the nonpackable generated-code integration fixture. The sole changed project reference is AccessTelemetry.TestSupport under the nonpackable test build props. The generated Compile item and separately classified test sources are unaffected by the project-file change.",
+      "scope": "file",
+      "sourceRevision": "f1064d316a1088774485677605ed2c3f8cd25a53",
+      "sha256": "844caff0421eb30148284a95de8019ba592f9412952d6f0cf4dd083a78e5597c"
+    },
+    {
+      "repository": "references/Hexalith.Memories",
+      "prefix": "tools/pack-release.ps1",
+      "row": "PE01",
+      "classification": "existing-generic-publication-helper",
+      "owner": "Requesting maintainer via explicit delegated CI repair",
+      "reason": "Preserve the existing generic release-pack helper. An isolated child wrapper removes inherited publication credentials during the same solution build and inventory-selected pack commands and disables build servers. The package validation invocation remains.",
+      "scope": "file",
+      "sourceRevision": "f1064d316a1088774485677605ed2c3f8cd25a53",
+      "sha256": "f2141f309de2700669e21bd5723d5fb789a4cf2ab28b2ed801704509c81fbf7e"
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "prefix": ".github/workflows/ci.yml",
+      "row": "PE01",
+      "classification": "existing-build-preparation-proof",
+      "owner": "Requesting maintainer via explicit delegated CI repair",
+      "reason": "Current committed bytes match the previously classified exact file at 2067b57d8c72af9f83a404eefd80d33033d51268.",
+      "scope": "file",
+      "sourceRevision": "afc89d901612e8e6f37226b7d03ad2c00f5614c9",
+      "sha256": "49c1b438bd91e2ad46cb070a2cd31e8ffaa2e5b8d3987993754e70135af44e61"
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "prefix": "scripts/prepare-projects-source.sh",
+      "row": "PE01",
+      "classification": "existing-build-preparation-proof",
+      "owner": "Requesting maintainer via explicit delegated CI repair",
+      "reason": "Current committed bytes match the previously classified exact file at 2067b57d8c72af9f83a404eefd80d33033d51268.",
+      "scope": "file",
+      "sourceRevision": "afc89d901612e8e6f37226b7d03ad2c00f5614c9",
+      "sha256": "b3776f51bc108a9f86ceb0c203208a30d2fea176994468c5d4230214f0eecc2d"
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "prefix": "src/PlatformMtlsHelpers.targets",
+      "row": "PE05",
+      "classification": "existing-build-preparation-proof",
+      "owner": "Requesting maintainer via explicit delegated CI repair",
+      "reason": "Current committed bytes match the previously classified exact file at 2067b57d8c72af9f83a404eefd80d33033d51268.",
+      "scope": "file",
+      "sourceRevision": "afc89d901612e8e6f37226b7d03ad2c00f5614c9",
+      "sha256": "a85d0d5a2500059f8cd3b806dbff560aadca68f3354d378bb9aa0a11c5cc3d1c"
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "prefix": "tests/e2e/run-live-apphost.sh",
+      "row": "PE05",
+      "classification": "qualification-evidence-tooling",
+      "owner": "Requesting maintainer via explicit delegated CI repair",
+      "reason": "Preserve the existing live AppHost qualification helper. The same local fixture child runs through a private scratch wrapper and a finite-lease Platform owner. The latter is at Projects-selected Platform pin 1453709fd54f6a7f8e050caa747649f2229f21bd and was inspected through the existing root object store.",
+      "scope": "file",
+      "sourceRevision": "afc89d901612e8e6f37226b7d03ad2c00f5614c9",
+      "sha256": "2c47163943f99ae447dc3a28e75330cf209e339f117d64ea074bf64fe74eed1d"
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "prefix": "tests/tools/run-frontcomposer-inspect-gate.ps1",
+      "row": "PE05",
+      "classification": "existing-compiler-qualification-helper",
+      "owner": "Requesting maintainer via explicit delegated CI repair",
+      "reason": "Current committed bytes match the previously classified exact file at 2067b57d8c72af9f83a404eefd80d33033d51268.",
+      "scope": "file",
+      "sourceRevision": "afc89d901612e8e6f37226b7d03ad2c00f5614c9",
+      "sha256": "8383091feec835e7fb8936fba0322d7552a190a138076e6f38060971b66eeaa8"
+    },
+    {
+      "repository": "references/Hexalith.Works",
+      "prefix": "scripts/verify-story415-sdk-candidate.sh",
+      "row": "PE09",
+      "classification": "existing-local-sdk-candidate-proof",
+      "owner": "Requesting maintainer via explicit delegated CI repair",
+      "reason": "Current committed bytes match the previously classified exact file at 2089d01beb98b0bed810f62733e15b9408703a71.",
+      "scope": "file",
+      "sourceRevision": "c3eef7028643bf7a179a92a2ce4c177d6073e943",
+      "sha256": "7cd327091d9eba95b8cf00fc14b1680680ccd54e989644e46f65f091e9428ffc"
+    }
+  ]
+}
