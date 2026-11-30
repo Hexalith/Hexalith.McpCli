@@ -175,7 +175,7 @@ The central `Hexalith.CiCd` nightly orchestrator dispatches `.github/workflows/r
    | `hexalith-package-publication.v1.json` | `EVIDENCE_DIR` |
    | `published.json` | `EVIDENCE_DIR` |
 
-7. For a verified stable release, confirm that the Hexalith.Builds catalog includes the published Abstractions version. The Builds package-family workflow runs daily and opens a `hexalith-mcpcli` pull request for a newer eligible version. It updates `HexalithMcpCliVersion`, which drives `Hexalith.McpCli.Abstractions` in `Props/Directory.Packages.props`, and refreshes the package audit. A Builds maintainer reviews and merges the proposal. The central CiCd nightly run then delivers eligible released Builds tags to consumers. [Builds package-family workflow](https://github.com/Hexalith/Hexalith.Builds/actions/workflows/update-package-families.yml)
+7. For a verified stable release, confirm that the Hexalith.Builds catalog includes the published Abstractions version. The Builds package-family workflow runs daily and opens a `hexalith-mcpcli` pull request for a newer eligible version. It updates `HexalithMcpCliVersion`, which drives `Hexalith.McpCli.Abstractions` in `Props/Directory.Packages.props`, and refreshes the package audit. A Builds maintainer reviews the proposal and merges it with a merge commit to retain the audited revision. The central CiCd nightly run then delivers eligible released Builds tags to consumers. [Builds package-family workflow](https://github.com/Hexalith/Hexalith.Builds/actions/workflows/update-package-families.yml)
 
 ### When verification fails after publication
 
