@@ -68,37 +68,45 @@ internal static class ProfileTokenInput
         return value.Length > 0 ? value.ToString() : throw new InvalidDataException(InvalidToken);
     }
 
-    private static async Task<string> ReadTerminalAsync(CancellationToken cancellationToken)
+    private static Task<string> ReadTerminalAsync(CancellationToken cancellationToken)
+        => ReadTerminalAsync(
+            ReadTerminalControlCMode,
+            static enabled => Console.TreatControlCAsInput = enabled,
+            static () => Console.KeyAvailable ? Console.ReadKey(intercept: true) : null,
+            static () => Console.Error,
+            cancellationToken);
+
+    /// <summary>Reads the hidden prompt and restores console mode when input ends.</summary>
+    /// <param name="readControlCMode">Validates the terminal and reads its original control-C mode.</param>
+    /// <param name="writeControlCMode">Sets or restores the control-C mode.</param>
+    /// <param name="readKey">Polls for an available key without echoing it.</param>
+    /// <param name="getErrorWriter">Gets the prompt's standard error writer.</param>
+    /// <param name="cancellationToken">The caller's cancellation token.</param>
+    internal static async Task<string> ReadTerminalAsync(
+        Func<bool> readControlCMode,
+        Action<bool> writeControlCMode,
+        Func<ConsoleKeyInfo?> readKey,
+        Func<TextWriter> getErrorWriter,
+        CancellationToken cancellationToken)
     {
         try
         {
-            if (Console.IsInputRedirected)
-            {
-                throw new InvalidDataException("A token prompt requires an interactive terminal.");
-            }
-
-            if (!HasStandardError())
-            {
-                throw new IOException("Standard error is not writable.");
-            }
-
-            bool previous = Console.TreatControlCAsInput;
-            Console.TreatControlCAsInput = true;
+            bool previous = readControlCMode();
+            writeControlCMode(true);
             try
             {
-                await Console.Error.WriteAsync("Token: ").ConfigureAwait(false);
-                return await ReadKeysAsync(() => Console.KeyAvailable ? Console.ReadKey(intercept: true) : null,
-                    cancellationToken).ConfigureAwait(false);
+                await getErrorWriter().WriteAsync("Token: ").ConfigureAwait(false);
+                return await ReadKeysAsync(readKey, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
                 try
                 {
-                    Console.TreatControlCAsInput = previous;
+                    writeControlCMode(previous);
                 }
                 finally
                 {
-                    await Console.Error.WriteLineAsync().ConfigureAwait(false);
+                    await getErrorWriter().WriteLineAsync().ConfigureAwait(false);
                 }
             }
         }
@@ -108,6 +116,21 @@ internal static class ProfileTokenInput
             cancellationToken.ThrowIfCancellationRequested();
             throw new InvalidDataException("The token prompt could not use the terminal or standard error.");
         }
+    }
+
+    private static bool ReadTerminalControlCMode()
+    {
+        if (Console.IsInputRedirected)
+        {
+            throw new InvalidDataException("A token prompt requires an interactive terminal.");
+        }
+
+        if (!HasStandardError())
+        {
+            throw new IOException("Standard error is not writable.");
+        }
+
+        return Console.TreatControlCAsInput;
     }
 
     private static bool HasStandardError()

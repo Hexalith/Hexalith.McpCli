@@ -140,6 +140,39 @@ public sealed class ProfileTokenInputTests
         await Should.ThrowAsync<OperationCanceledException>(async () => await read.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
+    /// <summary>A failure while restoring console mode preserves caller cancellation and writes the prompt newline.</summary>
+    [Fact]
+    public async Task CancellationTakesPrecedenceOverConsoleRestorationFailureAsync()
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var error = new StringWriter();
+        var controlCModes = new List<bool>();
+
+        OperationCanceledException exception = await Should.ThrowAsync<OperationCanceledException>(() =>
+            ProfileTokenInput.ReadTerminalAsync(
+                static () => false,
+                treatControlCAsInput =>
+                {
+                    controlCModes.Add(treatControlCAsInput);
+                    if (!treatControlCAsInput)
+                    {
+                        throw new IOException("The terminal disconnected during console restoration.");
+                    }
+                },
+                () =>
+                {
+                    error.ToString().ShouldBe("Token: ");
+                    cancellation.Cancel();
+                    return null;
+                },
+                () => error,
+                cancellation.Token));
+
+        exception.CancellationToken.ShouldBe(cancellation.Token);
+        controlCModes.ShouldBe([true, false]);
+        error.ToString().ShouldBe("Token: " + error.NewLine);
+    }
+
     private static Task<string> ReadKeysAsync(string keys, params ConsoleKeyInfo[] initialKeys)
     {
         var remaining = new Queue<ConsoleKeyInfo>(initialKeys.Concat(keys.Select(character =>
