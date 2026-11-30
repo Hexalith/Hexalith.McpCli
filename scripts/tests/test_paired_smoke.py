@@ -79,21 +79,28 @@ class PairedSmokeTests(unittest.TestCase):
 
     def config_fixture(self, no_op=None, wrong_document=False):
         path = self.root / 'mcpcli.json'
-        profile = {'url': 'http://127.0.0.1:1', 'token': 'staged-private-token'}
         stored = {'version': 1, 'profiles': {}}
         path.write_text(json.dumps(stored))
         calls = []
-        def execute(name, argv):
+        def execute(name, argv, *, stdin):
             calls.append(name)
             state = json.loads(json.dumps(stored))
             if name == 'config-add':
-                state['profiles']['staged'] = profile
+                self.assertEqual(argv, ['tool', 'config', 'profile', 'add', 'staged', '--url',
+                                        'http://127.0.0.1:1', '--token-input', 'stdin'])
+                self.assertEqual(stdin, b'staged-private-token\n')
+                state['profiles']['staged'] = {'url': argv[6], 'token': stdin.rstrip(b'\n').decode('ascii')}
                 document = {'name': 'staged', 'activeProfile': None}
             elif name == 'config-use':
                 state['activeProfile'] = 'staged'
                 document = {'activeProfile': 'staged'}
+            elif name == 'config-rotate-token':
+                self.assertEqual(argv, ['tool', 'config', 'profile', 'rotate-token', 'staged', '--token-input', 'stdin'])
+                self.assertEqual(stdin, b'rotated-private-token')
+                state['profiles']['staged']['token'] = stdin.decode('ascii')
+                document = {'name': 'staged', 'activeProfile': 'staged'}
             elif name == 'config-current':
-                document = {'profile': 'staged', 'url': 'http://127.0.0.1:1/', 'token': 'stag***',
+                document = {'profile': 'staged', 'url': 'http://127.0.0.1:1/', 'token': 'rota***',
                     'tenant': None, 'actor': None, 'allowTenantOverride': False, 'allowedExtensions': [],
                     'format': 'json', 'output': None, 'readOnly': False, 'strict': False,
                     'sources': {key: 'default' for key in ('tenant', 'actor', 'format', 'allowTenantOverride',
@@ -116,7 +123,7 @@ class PairedSmokeTests(unittest.TestCase):
     def test_config_requires_exact_documents_and_every_persisted_transition(self):
         path, execute, calls = self.config_fixture()
         self.smoke.config_smoke('tool', execute, path)
-        self.assertEqual(calls, ['config-add', 'config-use', 'config-current', 'config-clear', 'config-remove'])
+        self.assertEqual(calls, ['config-add', 'config-use', 'config-rotate-token', 'config-current', 'config-clear', 'config-remove'])
         self.assertEqual(json.loads(path.read_text()), {'version': 1, 'profiles': {}})
         for name in calls:
             path, execute, _ = self.config_fixture(no_op=name)
@@ -334,12 +341,26 @@ if args and args[0] == 'config':
     if mode == 'config-stderr':
         sys.stderr.write('config diag\\n')
     if args[1:3] == ['profile', 'add']:
-        state['profiles'][args[3]] = {{'url': args[5], 'token': args[7]}}
+        if args[6:] != ['--token-input', 'stdin'] or sys.stdin.isatty():
+            raise SystemExit(2)
+        token = sys.stdin.buffer.read().removesuffix(b'\\n').decode('ascii')
+        state['profiles'][args[3]] = {{'url': args[5], 'token': token}}
         store.write_text(json.dumps(state))
         doc = {{'name': args[3], 'activeProfile': state.get('activeProfile')}}
         if mode == 'config-token-leak':
-            doc['leaked'] = args[7]
+            doc['leaked'] = token
         emit(doc, crlf=(mode == 'config-crlf'))
+    elif args[1:3] == ['profile', 'rotate-token']:
+        if args[4:] != ['--token-input', 'stdin'] or sys.stdin.isatty():
+            raise SystemExit(2)
+        token = sys.stdin.buffer.read().decode('ascii')
+        if mode != 'config-rotate-not-persisted':
+            state['profiles'][args[3]]['token'] = token
+            store.write_text(json.dumps(state))
+        doc = {{'name': args[3], 'activeProfile': state.get('activeProfile')}}
+        if mode == 'config-rotated-token-leak':
+            doc['leaked'] = token
+        emit(doc)
     elif args[1:3] == ['use', '--clear']:
         state.pop('activeProfile', None)
         store.write_text(json.dumps(state))
@@ -352,7 +373,7 @@ if args and args[0] == 'config':
     elif args[1] == 'current':
         sources = {{k: 'default' for k in ('tenant', 'actor', 'format', 'allowTenantOverride', 'readOnly', 'strict', 'output', 'allowedExtensions')}}
         sources.update(profile='activeProfile', url='profile', token='profile')
-        emit({{'profile': 'staged', 'url': 'http://127.0.0.1:1/', 'token': 'stag***', 'tenant': None,
+        emit({{'profile': 'staged', 'url': 'http://127.0.0.1:1/', 'token': 'rota***', 'tenant': None,
               'actor': None, 'allowTenantOverride': False, 'allowedExtensions': [], 'format': 'json',
               'output': None, 'readOnly': False, 'strict': False, 'sources': sources}})
     elif args[1:3] == ['profile', 'remove']:
@@ -439,6 +460,13 @@ raise SystemExit(1)
             {'version', 'offline-discovery', 'output-file', 'table', 'errors', 'config', 'mcp-protocol', 'json-lf'},
         )
         self.assertEqual(len(receipt['checks']), len(set(receipt['checks'])))
+        for name, token in (('config-add', 'staged-private-token'), ('config-rotate-token', 'rotated-private-token')):
+            command_path = output / (name + '.command.json')
+            command = json.loads(command_path.read_text(encoding='utf-8'))
+            self.assertEqual(command['argv'][-2:], ['--token-input', 'stdin'])
+            self.assertEqual(set(command), {'argv', 'exit_code'})
+            for suffix in ('.command.json', '.stdout.txt', '.stderr.txt'):
+                self.assertNotIn(token.encode('ascii'), (output / (name + suffix)).read_bytes())
         with patch.dict(os.environ, {'PATH': path_env}):
             with self.assertRaisesRegex(ValueError, 'already exists'):
                 self.smoke.smoke(staging, prepared_path, output)
@@ -556,6 +584,8 @@ raise SystemExit(1)
             ('config-stderr', 'Config output exposed a token'),
             ('config-crlf', 'LF internally'),
             ('config-not-persisted', 'config-use did not persist the expected isolated profile state'),
+            ('config-rotate-not-persisted', 'config-rotate-token did not persist the expected isolated profile state'),
+            ('config-rotated-token-leak', 'Config output exposed a token'),
             ('mcp-wrong-modules', 'MCP/CLI module discovery differs'),
             ('mcp-missing-not-error', r'MCP error document/channel mismatch\.'),
             ('mcp-unclean-exit', r'MCP did not exit cleanly after stdin closed\.'),

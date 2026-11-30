@@ -75,8 +75,8 @@ def smoke(staging, prepared_path, output):
         json_lf_checked += 1
         return parsed
 
-    def execute(name, argv, expected=0, override=None):
-        return execute_command(output, private, override or env, name, argv, expected)
+    def execute(name, argv, expected=0, override=None, *, stdin=None):
+        return execute_command(output, private, override or env, name, argv, expected, stdin=stdin)
 
     execute('install', ['dotnet', 'tool', 'install', 'Hexalith.McpCli', '--tool-path', tools, '--version', prepared['version'],
                         '--configfile', config, '--no-cache'])
@@ -134,10 +134,10 @@ def smoke(staging, prepared_path, output):
     write_new(output / 'smoke.json', receipt)
 
 
-def execute_command(output, private, env, name, argv, expected=0):
+def execute_command(output, private, env, name, argv, expected=0, *, stdin=None):
     argv = [str(item) for item in argv]
     try:
-        completed = subprocess.run(argv, env=env, cwd=private, capture_output=True, timeout=120)
+        completed = subprocess.run(argv, env=env, cwd=private, input=stdin, capture_output=True, timeout=120)
     except subprocess.TimeoutExpired as error:
         (output / (name + '.stdout.txt')).write_bytes(error.stdout or b'')
         (output / (name + '.stderr.txt')).write_bytes(error.stderr or b'')
@@ -152,24 +152,30 @@ def execute_command(output, private, env, name, argv, expected=0):
 
 def config_smoke(tool, execute, profile_path, checked_json=json_document):
     profile = {'url': 'http://127.0.0.1:1', 'token': 'staged-private-token'}
+    rotated_profile = {**profile, 'token': 'rotated-private-token'}
+    tokens = (profile['token'].encode('ascii'), rotated_profile['token'].encode('ascii'))
     empty = {'version': 1, 'profiles': {}}
     saved = {'version': 1, 'profiles': {'staged': profile}}
     selected = {**saved, 'activeProfile': 'staged'}
+    rotated = {**saved, 'profiles': {'staged': rotated_profile}}
+    selected_rotated = {**rotated, 'activeProfile': 'staged'}
     sources = {key: 'default' for key in ('tenant', 'actor', 'format', 'allowTenantOverride', 'readOnly', 'strict', 'output', 'allowedExtensions')}
-    current = {'profile': 'staged', 'url': 'http://127.0.0.1:1/', 'token': 'stag***', 'tenant': None,
+    current = {'profile': 'staged', 'url': 'http://127.0.0.1:1/', 'token': 'rota***', 'tenant': None,
                'actor': None, 'allowTenantOverride': False, 'allowedExtensions': [], 'format': 'json',
                'output': None, 'readOnly': False, 'strict': False,
                'sources': {**sources, 'profile': 'activeProfile', 'url': 'profile', 'token': 'profile'}}
-    for name, args, document, state in [
-        ('config-add', ['profile', 'add', 'staged', '--url', profile['url'], '--token', profile['token']],
-         {'name': 'staged', 'activeProfile': None}, saved),
-        ('config-use', ['use', 'staged'], {'activeProfile': 'staged'}, selected),
-        ('config-current', ['current'], current, selected),
-        ('config-clear', ['use', '--clear'], {'activeProfile': None}, saved),
-        ('config-remove', ['profile', 'remove', 'staged'], {'name': 'staged', 'activeProfile': None}, empty),
+    for name, args, stdin, document, state in [
+        ('config-add', ['profile', 'add', 'staged', '--url', profile['url'], '--token-input', 'stdin'],
+         tokens[0] + b'\n', {'name': 'staged', 'activeProfile': None}, saved),
+        ('config-use', ['use', 'staged'], None, {'activeProfile': 'staged'}, selected),
+        ('config-rotate-token', ['profile', 'rotate-token', 'staged', '--token-input', 'stdin'],
+         tokens[1], {'name': 'staged', 'activeProfile': 'staged'}, selected_rotated),
+        ('config-current', ['current'], None, current, selected_rotated),
+        ('config-clear', ['use', '--clear'], None, {'activeProfile': None}, rotated),
+        ('config-remove', ['profile', 'remove', 'staged'], None, {'name': 'staged', 'activeProfile': None}, empty),
     ]:
-        result = execute(name, [tool, 'config', *args])
-        require(not result.stderr and profile['token'].encode() not in result.stdout,
+        result = execute(name, [tool, 'config', *args], stdin=stdin)
+        require(not result.stderr and all(token not in result.stdout for token in tokens),
                 'Config output exposed a token or wrote diagnostics.')
         require(checked_json(result.stdout) == document, f'{name} output document differs from the command contract.')
         require(json.loads(profile_path.read_text(encoding='utf-8')) == state, f'{name} did not persist the expected isolated profile state.')
