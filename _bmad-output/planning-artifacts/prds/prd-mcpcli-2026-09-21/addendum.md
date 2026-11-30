@@ -326,8 +326,9 @@ reads one line. Add refuses simultaneous `--token` and `--token-input`. Keep the
 arguments, stdout, stderr and diagnostics on these paths. Ordinary commands
 and MCP stdio retain their input streams. Use the locked private-file
 transaction so cancellation or invalid input preserves the original settings
-and permissions. Both Heads must require HTTPS for a bearer token sent to a non-loopback
-Gateway. Profile mutations must also reject unsafe stored combinations.
+and permissions. Both Heads must require HTTPS for bearer tokens unless the
+Gateway URL uses a loopback IP address. Profile mutations must also reject unsafe
+stored combinations.
 Operators may use HTTPS or the documented private loopback port-forward.
 
 Boolean environment variables accept `true`, `false`, `1`, `0`.

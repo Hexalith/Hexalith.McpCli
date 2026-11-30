@@ -332,7 +332,7 @@ Every verb accepts `--url`, `--token`, `--tenant`, `--actor`, `--allow-tenant-ov
 
 **Consequences (testable):**
 - The order is testable per option with a fixture that sets every source. When both URL and token resolve, they must come from the same source (flags, environment or selected Profile). A mixed pair fails as `configuration_invalid` before any Gateway request. A URL alone is permitted.
-- Story 5.16 requires both Heads to refuse a bearer token over non-loopback HTTP before sending any request. HTTPS and the documented private loopback port-forward are supported. Addendum §E gives the profile-entry criteria.
+- Story 5.16 allows both Heads to use HTTP with a bearer token only when the Gateway URL uses a loopback IP address. Both Heads reject other HTTP URLs paired with a bearer token before sending any request. HTTPS and the documented private loopback port-forward are supported. Addendum §E gives the profile-entry criteria.
 - Defaults differ from the admin CLI: `json` is the default format, and the URL has no default. `modules`, `operations`, `describe`, `config`, `--version`, and MCP discovery work without one; `send`, `query`, and the corresponding MCP execution calls return `configuration_invalid` when execution has no resolved URL, rather than silently falling back to the admin API. `[ASSUMPTION: a tool whose primary reader is an agent defaults to JSON.]`
 - Environment variable names are in addendum §E; they use the `EVENTSTORE_` prefix without `ADMIN`. `[ASSUMPTION: this tool is not the admin plane, so it must not read the admin CLI's variables.]`
 - Boolean options (`--read-only`, `--strict`, `--allow-tenant-override`) accept `true`, `false`, `1`, and `0` from the environment; anything else is `configuration_invalid`, exit 2.
@@ -417,7 +417,7 @@ When the tool starts with `--read-only` or `EVENTSTORE_READ_ONLY` (FR-13), write
 
 #### FR-18: Manage Profiles
 
-Profile creation accepts private terminal or redirected stdin input with `--token-input prompt|stdin`. `config profile rotate-token NAME` accepts the same modes and updates only the credential in the locked transaction. Both Heads require HTTPS when sending a bearer token to a non-loopback Gateway.
+Profile creation accepts private terminal or redirected stdin input with `--token-input prompt|stdin`. `config profile rotate-token NAME` accepts the same modes and updates only the credential in the locked transaction. Both Heads require HTTPS for bearer tokens unless the Gateway URL uses a loopback IP address.
 
 A shell user can select a Profile by name; a Profile holds `url`, `token`, `format`, `tenant`, `actor`, `allowTenantOverride`, and `allowedExtensions` (addendum §E).
 
