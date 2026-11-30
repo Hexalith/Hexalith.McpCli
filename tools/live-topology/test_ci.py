@@ -298,6 +298,8 @@ elif name == 'curl':
         shutil.copyfile(package, destination)
     else: shutil.copyfile(root / 'aspire-fixture.tar.gz', destination)
 elif name == 'git':
+    if args[:1] == ['--no-replace-objects']:
+        args = args[1:]
     drift_path = root / 'source-drift.json'
     drift = json.loads(drift_path.read_text()) if drift_path.exists() else {}
     source_mode = drift.get('mode') if pathlib.Path.cwd().name == drift.get('source') else ''
