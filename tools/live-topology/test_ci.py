@@ -1491,6 +1491,31 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertIn('online audit proof changed', result.stderr)
         self.assertEqual(2, len((self.root / 'runner-reader-audit.jsonl').read_text().splitlines()))
 
+    def test_final_provenance_check_refuses_fixture_drift_during_smoke(self):
+        diagnostic = 'The native reader online audit proof changed or is missing.'
+        for phase in ('standalone', 'remaining'):
+            with self.subTest(phase=phase):
+                self.fresh_evidence()
+                self.prepare()
+                if phase == 'remaining':
+                    boundary = self.invoke_ci('run-boundary')
+                    self.assertEqual(0, boundary.returncode, boundary.stdout + boundary.stderr)
+                    result = self.invoke_ci('run-remaining', 'audit-during-smoke')
+                else:
+                    result = self.invoke('run-ci.sh', 'audit-during-smoke')
+
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertIn('run-vectors.py', result.stdout)
+                self.assertIn('Hexalith.McpCli.Integration.Tests.GatewaySmokeTests', result.stdout)
+                self.assertEqual('Live CI failed: ValueError: ' + diagnostic + '\n', result.stderr)
+                report = json.loads((self.evidence / 'ci-live.json').read_text())
+                self.assertEqual('failed', report['result'])
+                self.assertIs(False, report['fullLiveAccepted'])
+                self.assertEqual('passed', report['boundary']['result'])
+                self.assertEqual('passed', report['vectors']['result'])
+                self.assertEqual('passed', report['smoke']['result'])
+                self.assertEqual('ValueError: ' + diagnostic, report['error'])
+
     def test_source_catalog_and_private_override_drift_refuse_before_live(self):
         prepared = self.prepare()
         private = Path(prepared['privateDirectory'])

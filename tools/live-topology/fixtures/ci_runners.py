@@ -22,7 +22,8 @@ with (root / 'runner-reader-audit.jsonl').open('a') as log:
 with (root / 'runner-catalog-bundle.jsonl').open('a') as log:
     log.write(json.dumps({'path': os.environ.get('MCPCLI_NATIVE_CATALOG_BUNDLE_PATH'),
                          'sha256': os.environ.get('MCPCLI_NATIVE_CATALOG_BUNDLE_SHA256')}) + '\n')
-if mode == 'audit-before-smoke' and pathlib.Path(__file__).name == 'run-vectors.py':
+if (mode == 'audit-before-smoke' and pathlib.Path(__file__).name == 'run-vectors.py'
+        or mode == 'audit-during-smoke' and 'Hexalith.McpCli.Integration.Tests.GatewaySmokeTests' in sys.argv):
     pathlib.Path(os.environ['MCPCLI_NATIVE_READER_AUDIT_PATH']).write_text('{}')
 if mode == 'nested-before-smoke' and pathlib.Path(__file__).name == 'run-vectors.py':
     nested = root / 'references/Hexalith.Tenants/references/Hexalith.Builds/.git'

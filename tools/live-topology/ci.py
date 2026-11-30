@@ -1751,6 +1751,7 @@ def run_remaining(evidence: Path) -> None:
             if report['result'] == 'running':
                 require_prepared_source(prepared['source_sha'])
                 verify_boundary_receipt(evidence, prepared, preparation_sha256, runtime, ownership_id, prior_report)
+                require_prepared_provenance(prepared)
                 report.update(result='passed', fullLiveAccepted=True)
         except BaseException as error:
             detail = f'{type(error).__name__}: {error}'
@@ -1788,6 +1789,7 @@ def run(evidence: Path) -> None:
         execute_vectors_and_post_cases(generation=generation, prepared=prepared, python=python,
                                        runtime=runtime, environment=environment, report=report,
                                        independent_receipts=independent_receipts, independent_errors=independent_errors)
+        require_prepared_provenance(prepared)
         report.update(result='passed', fullLiveAccepted=True)
     except BaseException as error:
         report.update(result='failed', error=f'{type(error).__name__}: {error}')
