@@ -1,0 +1,118 @@
+---
+title: '5.23 Protect profile files from CLI result output'
+type: 'feature'
+created: '2026-12-01'
+status: 'done'
+baseline_commit: 'd92d6db08fe3e62221cf04c027f4c34c2de2ee55'
+route: 'dispatch'
+review_loop_iteration: 0
+story_key: '5-23-protect-profile-files-from-cli-result-output'
+context: []
+---
+
+<frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
+
+## Intent
+
+**Problem:** Baseline checks exist in `CliOutput.ProtectProfileFiles`, but Story 5.23 (`epic-2-retro-item-1-protect-profile-output`) still has bypasses and proof gaps: single-link `.tmp-*` files can be overwritten via Linux `/proc/<pid>/fd/<n>`, macOS case variants, or Windows `subst`/8.3 paths; Windows `\\?\` missing destinations bypass path matching; profile symlink resolution follows the profile leaf instead of anchoring to its resolved parent directory; 10 of 12 result-writing CLI verbs lack collision tests (including `send`/`query` zero-Gateway proofs, `config set`/mutations, `MCPCLI_HOME` isolation, post-preflight swaps, and reopened-store/permission checks); and AD-14 still records an open gap.
+
+**Approach:** Harden `CliOutput.ProtectProfileFiles` and write-time handle rechecks to close all path, symlink-parent, and single-link `.tmp-*` bypasses; add end-to-end CLI tests covering all 12 result-writing verbs, alias forms, isolated stores, post-preflight swaps, reopened-store/permission survival, and ordinary-output controls; and reconcile `README.md`, `ARCHITECTURE-SPINE.md`, and `sprint-status.yaml`.
+
+## Boundaries & Constraints
+
+**Always:**
+- Reserve `ProfileStore.ProfilePath`, `<profile>.lock`, and `<profile>.tmp-*` across all 12 result-writing verbs (`modules`, `operations`, `describe`, `send`, `query`, `config current`, `config profile list|add|rotate-token|remove`, `config use`, `config set`).
+- Compare resolved paths for missing targets and filesystem identities `(Volume, Low, High)` for existing regular files (direct, file/parent symlinks, hard links, `/proc/<pid>/fd/<n>`, case variants, Windows `\\?\` and trailing-dot/space).
+- Refuse collisions before any profile mutation, token read, Gateway submission, or result write, and recheck at open/write time.
+- Emit one `{"error":{"code":"internal_error","message":...}}` JSON object on stdout with exit `2`, without touching `--output`, emitting table notes, or leaking paths/tokens.
+- Preserve error precedence (`invalid_arguments`, Core validation, `Validate*`, `read_only`, `mcp --output` rejection) and accepted-`send` post-write `messageId` + `correlationId`.
+- Cover every new/tightened guard with a test that fails when removed, asserting full error JSON, stdout, stderr, and exit code.
+
+**Never:**
+- Add module-specific code to `src/` or edit `Hexalith.CiCd`-owned files (`.github/workflows/**`, `.github/hexalith-ci.json`, `references/**`).
+- Alter `ProfileStore`'s schema, lock/temp naming, or `0700`/`0600`/Windows ACL contract.
+- Weaken existing `CliOutputContractTests` or `ExecutionFailureCommandTests` checks.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| All 12 result-writing verbs | `--output` aliasing `mcpcli.json`, `.lock`, or existing/missing `.tmp-*` (direct, file/parent symlink, hard link) | Zero Gateway calls (`send`/`query`), zero profile mutations/stdin reads (`add`/`rotate-token`/`remove`/`use`/`set`), `describe --lint` exits `2`; reopened `ProfileStore.Read()` confirms bytes, `ActiveProfile`, fields, and Unix `0600`/Windows ACLs | Exit `2`, stdout JSON `internal_error` (`"The result destination cannot be written; no request was sent."` on preflighted verbs; `"The result destination belongs to the profile store."` on read/display verbs), no format note |
+| Isolated `MCPCLI_HOME` subprocess | Child `hexalith` process with `MCPCLI_HOME=<temp>` running `config set`, `config current`, `config profile list` aliasing `<MCPCLI_HOME>/.eventstore/mcpcli.json` (direct, symlink, hard link) | Refuses before mutation/write; reopened store confirms bytes, selection, and permissions | Exit `2`, stdout JSON `internal_error`, empty stderr |
+| Path/identity bypasses | Single-link `.tmp-*` via Linux `/proc/<pid>/fd/<n>` or macOS case variant; Windows `\\?\` / trailing-dot-space missing path; symlinked profile parent; Pipe/Device handle swapped to profile | Refused before open/write; profile and `.tmp-*` bytes unchanged | `ProfileOutputConflictException` (`internal_error`, exit `2`) |
+| Post-preflight & post-open swap | Loopback `query`/`send` replacing missing or existing `--output` with profile symlink/hard link during Gateway call; `beforeExistingDestinationOpen` swap | Refused at write/open recheck; profile bytes, selection, and permissions intact | Exit `2`, stdout JSON `internal_error` (`query`: profile-store message; `send`: accepted `messageId` + `correlationId`) |
+| Ordinary destination | Non-reserved path or sibling beside `mcpcli.json` | Exit `0`, empty stdout, result written to `--output`, profile intact | N/A |
+
+</frozen-after-approval>
+
+## Code Map
+
+- `src/Hexalith.McpCli/Cli/CliOutput.cs:35-148,212-337` -- Reuse `Preflight`, `WriteAsync`, `ResolveFinalSymlink`, `ProtectProfileFiles`. Tighten `ProtectProfileFiles`: (1) always run `Directory.EnumerateFiles(parent, Path.GetFileName(temporaryPrefix) + "*").Any(IsSameFile)` when `parentExists`; (2) normalize Windows `\\?\`/`\\?\UNC\` and non-`\\?\` trailing dots/spaces on both `destination` and `profile` via an internal helper; (3) resolve symlinks on `profile`'s parent directory only (handling root dirs); (4) call `ProtectProfileFiles(path, opened.Kind, profilePath, handle)` in `WriteResultFileAsync`'s `Pipe`/`Device` branch before `RequireMatch`.
+- `src/Hexalith.McpCli/Cli/CliRunner.cs:326-775,939-1008` -- Already wires `_profileStore.ProfilePath` into `Preflight` and `WriteResultAsync` for all 12 verbs; keep precedence and `CreateSend` catch intact.
+- `src/Hexalith.McpCli/Cli/OutputFileType.cs:13-155` & `ProfileFileTransaction.cs:12-15` -- Reuse `Inspect`, `FileIdentity`, `LockSuffix`, `TemporarySuffix`; do not change.
+- `tests/Hexalith.McpCli.Cli.Tests/QueryCliHarness.cs:37-108` -- Add optional `Action? onRequest` ctor hook and `ProfileStore? store` parameter on `InvokeAsync`.
+- `tests/Hexalith.McpCli.Cli.Tests/CliOutputContractTests.cs:441-688` -- Reuse `InvokeAsync`, `CreateHardLinkAsync`, `AssertErrorJson`, `NewDirectory`, and `ConfigCommandTests` subprocess/permission patterns.
+- `README.md:683` & `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md:183,430` -- Clarify error messages and close AD-14 gap note.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [x] `src/Hexalith.McpCli/Cli/CliOutput.cs` -- Harden `ProtectProfileFiles` (unconditional `parentExists` `.tmp-*` scan, Windows `\\?\`/trailing-dot-space normalization helper, parent-only symlink resolution for `profilePath`) and add opened-handle `ProtectProfileFiles` check in `WriteResultFileAsync`'s `Pipe`/`Device` branch -- Closes `/proc/<pid>/fd/<n>`, case-variant, `\\?\`, and handle-swap bypasses.
+- [x] `tests/Hexalith.McpCli.Cli.Tests/QueryCliHarness.cs` -- Add optional `Action? onRequest` ctor hook and `ProfileStore? store` parameter on `InvokeAsync` -- Enables isolated-store `send`/`query` zero-call and post-preflight swap tests.
+- [x] `tests/Hexalith.McpCli.Cli.Tests/CliOutputContractTests.cs` -- Add tests covering all 12 result-writing verbs (`describe --lint`, `config set`, `config current`, `config profile list|add|rotate-token|remove`, `send`, `query`, etc.), all alias/bypass forms, `MCPCLI_HOME` subprocess collisions, zero-Gateway/no-mutation/no-stdin proofs, post-preflight swaps (missing and existing targets), reopened `ProfileStore.Read()` bytes/selection/permissions, and ordinary-output controls -- Proves every I/O Matrix row and guards against regressions.
+- [x] `README.md` -- Clarify line 683 with both preflight and read/display/post-preflight profile-collision messages and verify against the built CLI -- Keeps CLI docs accurate.
+- [x] `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md` -- Update AD-14 (`:183`) and PRD Amendments (`:430`) to record Story 5.23's implemented protection -- Reconciles architecture docs.
+
+**Acceptance Criteria:**
+- Given an isolated store (`ProfileStore(path)` or `MCPCLI_HOME`) with an active profile and private permissions, when any of the 12 result-writing CLI verbs aliases the profile, lock, or `.tmp-*` paths (directly or via any alias), then it exits `2` with one `internal_error` JSON object on stdout, makes zero Gateway calls and zero profile mutations, and a fresh `ProfileStore.Read()` confirms intact bytes, selection, fields, and permissions.
+- Given a valid `--output` target (missing or existing) replaced with a profile symlink or hard link after preflight, when result writing runs, then the write is refused before modifying the profile and the store remains readable and intact.
+- Given an ordinary non-reserved `--output` path (including a sibling beside `mcpcli.json`), when a result-writing CLI verb succeeds, then `--output` receives the result with exit `0` and empty stdout.
+
+## Implementation Notes
+
+- Hardened `CliOutput.ProtectProfileFiles`: resolved symlinks only on `profilePath`'s parent directory (skipping `ResolveFinalSymlink` for root directories), added `internal static string NormalizeWindowsComparisonPath(string)` stripping `\\?\UNC\` / `\\?\` and normalizing separators plus trailing dots/spaces only for non-`\\?\` Windows paths on both `destination` and `profile`, and removed the `file.Links > 1 || ...` guard so `Directory.EnumerateFiles(parent, ...)` runs unconditionally whenever `parentExists`.
+- Added opened-handle `ProtectProfileFiles(path, opened.Kind, profilePath, handle)` check before `expected.RequireMatch(opened)` in `CliOutput.WriteResultFileAsync`'s `Pipe`/`Device` branch.
+- Added `Action? onRequest` constructor parameter and `ProfileStore? store` parameter on `QueryCliHarness.InvokeAsync`.
+- Added Story 5.23 tests in `CliOutputContractTests.cs` covering all 12 result-writing verbs across 15 alias forms, isolated `MCPCLI_HOME` subprocess collisions (including open-stdin no-read proofs for `add`/`rotate-token`), Linux `/proc/<pid>/fd/<n>` single-link `.tmp-*`, macOS case-variant `.tmp-*`, cross-platform `NormalizeWindowsComparisonPath` + Windows `\\?\`/trailing-space end-to-end checks, parent-only/root-directory symlink anchoring, FIFO-to-profile handle swap, loopback `query`/`send` post-preflight swaps, error precedence, and ordinary/sibling controls.
+- Reconciled `README.md`, `ARCHITECTURE-SPINE.md` (AD-14 and PRD Amendments), and `sprint-status.yaml` (`epic-2-retro-item-1-protect-profile-output` -> `done`; story `5-23` left `in-progress` for review transition).
+- Verification: `dotnet restore` + Release `-warnaserror` build passed (0 warnings, 0 errors); all 6 ordinary suites passed (`Cli` 833/0/13sk, `Core` 984/0/5sk, `Manifest` 465/0/0, `Mcp` 107/0/0, `Abstractions` 20/0/0, `Analyzers` 19/0/0); built CLI verified against updated README claims. `python3 references/Hexalith.Builds/check.py` requires a clean committed tree and must be re-run after committing.
+- Review patches applied (19 confirmed findings across 6 root-cause groups, 3 rejected): added pre-leaf-dereference `ResolveParentSymlinks` check in `PreflightCore`/`WriteResultFileAsync`, `OutputFileType.DirectoryIdentity` for missing-target parent-directory identity matching and volume short-circuiting, C# prefix filtering + `DirectoryNotFoundException` handling in `HasMatchingTemporaryFile`, `OrdinalIgnoreCase` across all target kinds on Windows/macOS and Unix `Pipe`/`Device` `FileIdentity` matching, `NormalizeWindowsComparisonPath` coverage for `\\.\`/`\\.\UNC\`/`//?/`/`//./`, per-segment trailing dots/spaces, and NTFS ADS suffixes, safe `QueryCliHarness._onRequest` error response, and expanded tests for every patch. Post-patch Release `-warnaserror` build and all 6 ordinary test suites passed (`Cli` 862/0/13sk, `Core` 984/0/5sk, `Manifest` 465/0/0, `Mcp` 107/0/0, `Abstractions` 20/0/0, `Analyzers` 19/0/0 — 2,457 passed, 0 failed).
+
+## Spec Change Log
+
+## Review Triage Log
+
+- [BH-1] `medium` (patch) — Confirmed at `CliOutput.cs:43-46,103-137,246-250`: `ResolveFinalSymlink(output)` dereferences a dangling symlink at `profilePath`/`.lock`/`.tmp-*` before `ProtectProfileFiles`, allowing creation of its target outside the store directory.
+- [BH-2] `medium` (patch) — Confirmed at `CliOutput.cs:125-137`: `kind == OutputTargetKind.Missing` returns at line 134 without comparing parent-directory filesystem identities `(Volume, Low, High)`, missing `subst`/8.3/mount-point/bind-mount parent aliases.
+- [BH-3] `medium` (patch) — Confirmed at `CliOutput.cs:159-173`: `NormalizeWindowsComparisonPath` omits `\\.\`/`\\.\UNC\` device prefixes, forward-slash extended prefixes (`//?/`/`//./`), intermediate-segment trailing dots/spaces, and NTFS ADS (`:stream`/`::$DATA`) suffixes.
+- [BH-4] `medium` (patch) — Confirmed at `CliOutput.cs:125-137`: restricting `OrdinalIgnoreCase` to `kind == OutputTargetKind.Missing` and `FileIdentity` to `kind == OutputTargetKind.Regular` skips case-variant or hard-linked `Pipe`/`Device` targets at reserved paths.
+- [BH-5] `medium` (patch) — Confirmed at `CliOutput.cs:145-153`: unconditional `Directory.EnumerateFiles(parent!, Path.GetFileName(temporaryPrefix) + "*")` lacks volume short-circuiting, interprets `*`/`?` as glob wildcards, and does not catch transient `DirectoryNotFoundException`/disappearing-temp races on ordinary writes.
+- [BH-6] `low` (patch) — Confirmed at `CliOutputContractTests.cs:756,764`: `PostPreflightSwapDuringGatewayCallRefusesProfileWriteAsync` sets `--correlation-id` equal to `QueryCliHarness`'s hardcoded `messageId`, so swapping the two fields would go undetected.
+- [BH-7] `low` (patch) — Confirmed at `CliOutputContractTests.cs:684-775`: post-preflight swap tests cover only `mcpcli.json` (not `.lock` or `.tmp-*`); `config` mutation post-preflight shares the same `CliRunner.RunAsync` catch block already proved by `query`.
+- [BH-8] `false` (reject) — `CliRunner` intentionally has no `beforeExistingDestinationOpen` hook (matching existing `OpenedResultFileCannotAliasTheProfileAsync:520` and `SwappedFifoAndRegularResultAreRefusedAsync:612`), and `CliRunner`'s `ProfileOutputConflictException` stdout/stderr/exit-2 mapping is already proved end-to-end across all read/display and post-preflight `query` paths.
+- [BH-9] `low` (patch) — Confirmed at `CliOutputContractTests.cs:217-455`: minor breadth gaps for `--format table` on table verbs, inline `--token` on `config profile add`, and `.lock`/`.tmp-*` on `MCPCLI_HOME` subprocesses (Windows symlink skip is intentional and matches existing suite).
+- [BH-10] `low` (patch) — Confirmed at `QueryCliHarness.cs:185`: an uncaught exception in `_onRequest?.Invoke()` leaves `context.Response` open so `HttpClient` hangs until the 15-second timeout.
+- [BH-11] `false` (reject) — `_bmad-output/implementation-artifacts/epic-5-context.md` was refreshed as required by `step-01-clarify-and-route.md` (Step A.2–A.3) because `ARCHITECTURE-SPINE.md` in `_bmad-output/planning-artifacts` was newer than the cached context file.
+- [BH-12] `false` (reject) — `epic-2-retro-item-1-protect-profile-output` and Story 5.23 finalize together at Step 5, and `ARCHITECTURE-SPINE.md:430` annotations for Stories 5.22/5.24 are pre-existing outside Story 5.23 while updating AD-14 at `:183` and `:430` directly fulfills Task 5.
+- [ECH-1] `medium` (patch) — Confirmed at `CliOutput.cs:159-173` (shared root cause with BH-3): `NormalizeWindowsComparisonPath` does not strip `\\.\` or `\\.\UNC\` prefixes.
+- [ECH-2] `medium` (patch) — Confirmed at `CliOutput.cs:159-173` (shared root cause with BH-3): `NormalizeWindowsComparisonPath` trims trailing dots/spaces only from the leaf, not intermediate parent segments.
+- [ECH-3] `medium` (patch) — Confirmed at `CliOutput.cs:127-137` (shared root cause with BH-2): missing reserved targets accessed through `subst`, 8.3, firmlink, or bind-mount parents bypass string-only comparison.
+- [ECH-4] `medium` (patch) — Confirmed at `CliOutput.cs:125-137` (shared root cause with BH-4): `Pipe`/`Device` targets at reserved paths bypass macOS case-insensitive comparison and `FileIdentity` matching.
+- [ECH-5] `medium` (patch) — Confirmed at `CliOutput.cs:145-149` (shared root cause with BH-5): `Directory.EnumerateFiles` uses case-sensitive matching by default on Unix, missing differently-cased `.tmp-*` files on macOS case-insensitive volumes.
+- [ECH-6] `medium` (patch) — Confirmed at `CliOutput.cs:105-149` (shared root cause with BH-5): deleting `parent` between `Directory.Exists` and `Directory.EnumerateFiles` throws uncaught `DirectoryNotFoundException` on ordinary writes.
+- [ECH-7] `medium` (patch) — Confirmed at `CliOutput.cs:125-173` (shared root cause with BH-2/BH-3): spec claim of closing `subst`/8.3/extended-length/trailing-dot bypasses requires `\\.\`, per-segment trailing-dot/space normalization, and missing-target parent-directory identity matching.
+- [VG-1] `medium` (patch) — Pre-verified at `CliOutput.cs:118-129` and `CliOutputContractTests.cs:1874-1876`: `\\?\`-prefixed `profilePath` tests only `store.ProfilePath` and not `.lock` or `.tmp-*` destinations.
+- [VG-2] `medium` (patch) — Pre-verified at `CliOutput.cs:145-146` and `CliOutputContractTests.cs:2163-2238`: no test overwrites an existing ordinary regular `--output` file while a stale `.tmp-*` file exists in the profile directory.
+- [VG-3] `medium` (patch) — Confirmed at `CliOutput.cs:159-173` (shared root cause with BH-3/ECH-1): `NormalizeWindowsComparisonPath` omits `\\.\` and `\\.\UNC\` device namespace prefixes.
+
+## Verification
+
+**Commands:**
+- `dotnet restore Hexalith.McpCli.slnx && dotnet build Hexalith.McpCli.slnx --no-restore --configuration Release -warnaserror` -- expected: 0 warnings, 0 errors.
+- `dotnet test tests/Hexalith.McpCli.Cli.Tests --no-build --configuration Release` -- expected: all CLI tests pass, including new Story 5.23 cases.
+- `dotnet test tests/Hexalith.McpCli.Core.Tests --no-build --configuration Release` -- expected: all Core tests pass.
+- `dotnet test tests/Hexalith.McpCli.Manifest.Tests --no-build --configuration Release` -- expected: all Manifest tests pass.
+- `dotnet test tests/Hexalith.McpCli.Mcp.Tests --no-build --configuration Release` -- expected: all MCP tests pass.
+- `dotnet test tests/Hexalith.McpCli.Abstractions.Tests --no-build --configuration Release` -- expected: all Abstractions tests pass.
+- `dotnet test tests/Hexalith.McpCli.Analyzers.Tests --no-build --configuration Release` -- expected: all Analyzers tests pass.
+- `python3 references/Hexalith.Builds/check.py` -- expected: passes.

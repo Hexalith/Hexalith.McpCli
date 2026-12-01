@@ -87,6 +87,44 @@ internal static class OutputFileType
         return FileIdentity(handle);
     }
 
+    /// <summary>Reads the filesystem identity for an existing directory.</summary>
+    /// <param name="path">The directory path to inspect.</param>
+    /// <returns>The directory's volume and file identifier, or null when the directory does not exist.</returns>
+    internal static (ulong Volume, ulong Low, ulong High)? DirectoryIdentity(string path)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            byte[]? native = UnixStatus(path);
+            if (native is null)
+            {
+                return null;
+            }
+
+            int offset = OperatingSystem.IsLinux() ? 28 : OperatingSystem.IsMacOS() ? 4 : 24;
+            if ((BitConverter.ToUInt16(native, offset) & 0xF000) != 0x4000)
+            {
+                return null;
+            }
+
+            var directory = UnixIdentity(native);
+            return (directory.Volume, directory.Low, directory.High);
+        }
+
+        const uint ShareReadWriteDelete = 7;
+        const uint OpenExisting = 3;
+        const uint BackupSemantics = 0x02000000;
+        using SafeFileHandle handle = OpenWindowsFile(WindowsMetadataPath(path), 0, ShareReadWriteDelete, 0,
+            OpenExisting, BackupSemantics, 0);
+        if (handle.IsInvalid)
+        {
+            return Marshal.GetLastPInvokeError() is 2 or 3
+                ? null : throw new IOException("The directory identity cannot be opened.");
+        }
+
+        var identity = WindowsIdentity(handle, out bool isDirectory);
+        return isDirectory ? (identity.Volume, identity.Low, identity.High) : null;
+    }
+
     private static string WindowsMetadataPath(string path)
     {
         if (path.Length < 260 || path.StartsWith(@"\\?\", StringComparison.Ordinal)

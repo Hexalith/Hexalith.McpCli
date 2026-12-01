@@ -40,6 +40,8 @@ internal static class CliOutput
             return;
         }
 
+        string preLeafPath = ResolveParentSymlinks(output);
+        ProtectProfileFiles(preLeafPath, OutputTargetKind.Missing, profilePath);
         string path = ResolveFinalSymlink(output);
         OutputTarget expected = OutputFileType.Inspect(path);
         OutputTargetKind kind = expected.Kind;
@@ -92,7 +94,12 @@ internal static class CliOutput
         ProbeStagingDirectory(Path.GetTempPath());
     }
 
-    private static void ProtectProfileFiles(string destination, OutputTargetKind kind, string? profilePath,
+    /// <summary>Rejects destinations that match or alias the protected profile store, lock, or temporary transaction files.</summary>
+    /// <param name="destination">The destination path to verify.</param>
+    /// <param name="kind">The inspected target kind.</param>
+    /// <param name="profilePath">The protected profile file path, when present.</param>
+    /// <param name="opened">Optional opened file handle for identity verification.</param>
+    internal static void ProtectProfileFiles(string destination, OutputTargetKind kind, string? profilePath,
         SafeFileHandle? opened = null)
     {
         if (profilePath is null)
@@ -100,31 +107,69 @@ internal static class CliOutput
             return;
         }
 
-        if (OperatingSystem.IsWindows() && !destination.StartsWith(@"\\?\", StringComparison.Ordinal))
-        {
-            // Ordinary Win32 file paths treat trailing dots and spaces as equivalent.
-            destination = destination.TrimEnd('.', ' ');
-        }
-
         string profile = Path.GetFullPath(profilePath);
-        bool parentExists = Directory.Exists(Path.GetDirectoryName(profile)!);
+        string? parent = Path.GetDirectoryName(profile);
+        bool parentExists = parent is not null && Directory.Exists(parent);
         if (parentExists)
         {
-            profile = ResolveFinalSymlink(profile);
+            string trimmedParent = Path.TrimEndingDirectorySeparator(parent!);
+            parent = Path.EndsInDirectorySeparator(trimmedParent)
+                ? trimmedParent
+                : ResolveFinalSymlink(trimmedParent);
+            profile = Path.Combine(parent, Path.GetFileName(profile));
         }
 
-        string parent = Path.GetDirectoryName(profile)!;
+        string compareDestination = OperatingSystem.IsWindows()
+            ? NormalizeWindowsComparisonPath(destination)
+            : destination;
+        string compareProfile = OperatingSystem.IsWindows()
+            ? NormalizeWindowsComparisonPath(profile)
+            : profile;
         string lockFile = profile + ProfileFileTransaction.LockSuffix;
-        string temporaryPrefix = profile + ProfileFileTransaction.TemporarySuffix;
-        StringComparison comparison = kind == OutputTargetKind.Missing && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+        string compareLockFile = compareProfile + ProfileFileTransaction.LockSuffix;
+        string compareTemporaryPrefix = compareProfile + ProfileFileTransaction.TemporarySuffix;
+        StringComparison comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
             ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (destination.Equals(profile, comparison) || destination.Equals(lockFile, comparison)
-            || destination.StartsWith(temporaryPrefix, comparison))
+        if (compareDestination.Equals(compareProfile, comparison)
+            || compareDestination.Equals(compareLockFile, comparison)
+            || compareDestination.StartsWith(compareTemporaryPrefix, comparison))
         {
             throw new ProfileOutputConflictException();
         }
 
-        if (kind != OutputTargetKind.Regular || !parentExists)
+        if (!parentExists)
+        {
+            return;
+        }
+
+        (ulong Volume, ulong Low, ulong High)? parentIdentity = OutputFileType.DirectoryIdentity(parent!);
+        string profileFileName = Path.GetFileName(compareProfile);
+        string lockFileName = profileFileName + ProfileFileTransaction.LockSuffix;
+        string temporaryFilePrefix = profileFileName + ProfileFileTransaction.TemporarySuffix;
+
+        if (kind == OutputTargetKind.Missing)
+        {
+            string? destinationParent = Path.GetDirectoryName(destination);
+            if (parentIdentity is { } profileDirectory
+                && destinationParent is not null
+                && OutputFileType.DirectoryIdentity(destinationParent) is { } destinationDirectory
+                && destinationDirectory == profileDirectory)
+            {
+                string destinationFileName = Path.GetFileName(compareDestination);
+                if (destinationFileName.Equals(profileFileName, comparison)
+                    || destinationFileName.Equals(lockFileName, comparison)
+                    || destinationFileName.StartsWith(temporaryFilePrefix, comparison))
+                {
+                    throw new ProfileOutputConflictException();
+                }
+            }
+
+            return;
+        }
+
+        bool canHaveFileIdentity = kind == OutputTargetKind.Regular
+            || (!OperatingSystem.IsWindows() && kind is OutputTargetKind.Pipe or OutputTargetKind.Device);
+        if (!canHaveFileIdentity)
         {
             return;
         }
@@ -136,8 +181,8 @@ internal static class CliOutput
         }
 
         if (IsSameFile(profile) || IsSameFile(lockFile)
-            || (file.Links > 1 || (OperatingSystem.IsWindows() && Path.GetDirectoryName(destination)!.Equals(parent, StringComparison.OrdinalIgnoreCase)))
-                && Directory.EnumerateFiles(parent, Path.GetFileName(temporaryPrefix) + "*").Any(IsSameFile))
+            || (parentIdentity is null || file.Volume == parentIdentity.Value.Volume)
+                && HasMatchingTemporaryFile(parent!, temporaryFilePrefix, comparison, IsSameFile))
         {
             throw new ProfileOutputConflictException();
         }
@@ -145,6 +190,94 @@ internal static class CliOutput
         bool IsSameFile(string candidate)
             => OutputFileType.FileIdentity(candidate) is { } other
                 && (file.Volume, file.Low, file.High) == (other.Volume, other.Low, other.High);
+    }
+
+    /// <summary>Checks whether a profile directory contains a temporary transaction file matching the destination identity.</summary>
+    /// <param name="parent">The profile directory to scan.</param>
+    /// <param name="temporaryFilePrefix">The temporary filename prefix for the profile.</param>
+    /// <param name="comparison">The filename comparison mode for the current OS.</param>
+    /// <param name="isSameFile">Returns true when a candidate path shares the destination file identity.</param>
+    /// <returns>True when a matching temporary transaction file exists; false otherwise.</returns>
+    internal static bool HasMatchingTemporaryFile(string parent, string temporaryFilePrefix,
+        StringComparison comparison, Func<string, bool> isSameFile)
+    {
+        try
+        {
+            foreach (string entry in Directory.EnumerateFiles(parent, "*", new EnumerationOptions { AttributesToSkip = 0 }))
+            {
+                if (Path.GetFileName(entry).StartsWith(temporaryFilePrefix, comparison) && isSameFile(entry))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Normalizes Windows extended-length, device, ADS, and ordinary trailing-dot/space paths for profile comparison.</summary>
+    /// <param name="path">The path to normalize.</param>
+    /// <returns>The normalized Windows comparison path.</returns>
+    internal static string NormalizeWindowsComparisonPath(string path)
+    {
+        bool verbatim = path.StartsWith(@"\\?\", StringComparison.Ordinal);
+        string normalized = verbatim ? path : path.Replace('/', '\\');
+        if (normalized.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+        {
+            normalized = @"\\" + normalized[@"\\?\UNC\".Length..];
+        }
+        else if (normalized.StartsWith(@"\\.\UNC\", StringComparison.OrdinalIgnoreCase))
+        {
+            normalized = @"\\" + normalized[@"\\.\UNC\".Length..];
+        }
+        else if (normalized.StartsWith(@"\\?\", StringComparison.Ordinal))
+        {
+            normalized = normalized[@"\\?\".Length..];
+        }
+        else if (normalized.StartsWith(@"\\.\", StringComparison.Ordinal))
+        {
+            normalized = normalized[@"\\.\".Length..];
+        }
+
+        int leafStart = normalized.LastIndexOf('\\') + 1;
+        if (leafStart == 0 && normalized.Length >= 2 && normalized[1] == ':' && char.IsAsciiLetter(normalized[0]))
+        {
+            leafStart = 2;
+        }
+
+        int adsColon = normalized.IndexOf(':', leafStart);
+        if (adsColon >= 0)
+        {
+            normalized = normalized[..adsColon];
+        }
+
+        if (verbatim)
+        {
+            return normalized;
+        }
+
+        // Ordinary Win32 file paths ignore trailing dots and spaces on every path segment.
+        string[] segments = normalized.Split('\\');
+        for (int index = 0; index < segments.Length; index++)
+        {
+            string segment = segments[index];
+            if (segment.Length == 0 || segment is "." or "..")
+            {
+                continue;
+            }
+
+            string trimmed = segment.TrimEnd('.', ' ');
+            if (trimmed.Length > 0)
+            {
+                segments[index] = trimmed;
+            }
+        }
+
+        return string.Join('\\', segments);
     }
 
     private static void ProbeStagingDirectory(string directory)
@@ -218,6 +351,8 @@ internal static class CliOutput
             return;
         }
 
+        string preLeafPath = ResolveParentSymlinks(path);
+        ProtectProfileFiles(preLeafPath, OutputTargetKind.Missing, profilePath);
         path = ResolveFinalSymlink(path);
         cancellationToken.ThrowIfCancellationRequested();
         OutputTarget expected = OutputFileType.Inspect(path);
@@ -227,7 +362,9 @@ internal static class CliOutput
         {
             beforeExistingDestinationOpen?.Invoke();
             using SafeFileHandle handle = OutputFileType.OpenExisting(path, FileAccess.Write, FileShare.ReadWrite);
-            expected.RequireMatch(OutputFileType.Inspect(handle));
+            OutputTarget opened = OutputFileType.Inspect(handle);
+            ProtectProfileFiles(path, opened.Kind, profilePath, handle);
+            expected.RequireMatch(opened);
             byte[] bytes = Encoding.UTF8.GetBytes(output);
             if (kind == OutputTargetKind.Pipe)
             {
@@ -345,6 +482,12 @@ internal static class CliOutput
     }
 
     private static string ResolveFinalSymlink(string path)
+        => ResolveSymlinks(path, followFinalLeaf: true);
+
+    private static string ResolveParentSymlinks(string path)
+        => ResolveSymlinks(path, followFinalLeaf: false);
+
+    private static string ResolveSymlinks(string path, bool followFinalLeaf)
     {
         if (Path.EndsInDirectorySeparator(path))
         {
@@ -378,6 +521,12 @@ internal static class CliOutput
             }
 
             string candidate = Path.Combine(current, part);
+            if (!followFinalLeaf && remaining.Count == 0)
+            {
+                current = candidate;
+                continue;
+            }
+
             string? target = new FileInfo(candidate).LinkTarget;
             if (target is null)
             {

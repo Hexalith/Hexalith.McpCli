@@ -28,14 +28,18 @@ internal sealed class QueryCliHarness : IAsyncDisposable
     private readonly CancellationTokenSource _timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
     private readonly HttpListener _gateway = new();
     private readonly ConcurrentQueue<(string Method, string Path, JsonElement Document)> _requests = new();
+    private readonly Action? _onRequest;
     private readonly Task _responses;
 
     /// <summary>Starts a bounded loopback Gateway returning a query document with optional paging or a command acceptance.</summary>
     /// <param name="paging">Optional response paging metadata for queries.</param>
     /// <param name="nullDocument">Whether the query response document is null.</param>
     /// <param name="commandResponse">Whether to return a command acceptance with HTTP 202 instead of a query response with HTTP 200.</param>
-    internal QueryCliHarness(string? paging = null, bool nullDocument = false, bool commandResponse = false)
+    /// <param name="onRequest">Optional callback invoked after capturing a Gateway request and before sending the response.</param>
+    internal QueryCliHarness(string? paging = null, bool nullDocument = false, bool commandResponse = false,
+        Action? onRequest = null)
     {
+        _onRequest = onRequest;
         _timeout.CancelAfter(TimeSpan.FromSeconds(15));
         try
         {
@@ -79,7 +83,8 @@ internal sealed class QueryCliHarness : IAsyncDisposable
 
     /// <summary>Invokes the real CLI parser and restores all streams even on failure.</summary>
     internal async Task<(int Exit, string Output, string Error)> InvokeAsync(
-        string[] arguments, bool withUrl = true, string? readOnlyEnvironment = null, TextReader? standardInput = null)
+        string[] arguments, bool withUrl = true, string? readOnlyEnvironment = null, TextReader? standardInput = null,
+        ProfileStore? store = null)
     {
         TextReader originalIn = Console.In;
         TextWriter originalOut = Console.Out;
@@ -92,10 +97,10 @@ internal sealed class QueryCliHarness : IAsyncDisposable
             Console.SetIn(standardInput ?? input);
             Console.SetOut(output);
             Console.SetError(error);
-            var store = new ProfileStore(Path.Combine(_directory, "mcpcli.json"));
+            ProfileStore profileStore = store ?? new ProfileStore(Path.Combine(_directory, "mcpcli.json"));
             Func<IReadOnlyList<Assembly>> manifest = () => [typeof(Lint.Module).Assembly, typeof(Routing.Module).Assembly, typeof(StringContracts.Module).Assembly];
             string[] invocation = withUrl ? [.. arguments, "--url", Url] : arguments;
-            int exit = await new CliRunner(store, manifest, key => key == "EVENTSTORE_READ_ONLY" ? readOnlyEnvironment : null)
+            int exit = await new CliRunner(profileStore, manifest, key => key == "EVENTSTORE_READ_ONLY" ? readOnlyEnvironment : null)
                 .InvokeAsync(invocation, _timeout.Token);
             return (exit, output.ToString(), error.ToString());
         }
@@ -177,6 +182,25 @@ internal sealed class QueryCliHarness : IAsyncDisposable
             string body = await reader.ReadToEndAsync(_timeout.Token);
             using JsonDocument request = JsonDocument.Parse(body);
             _requests.Enqueue((context.Request.HttpMethod, context.Request.Url!.AbsolutePath, request.RootElement.Clone()));
+            try
+            {
+                _onRequest?.Invoke();
+            }
+            catch
+            {
+                try
+                {
+                    context.Response.StatusCode = 500;
+                    context.Response.ContentLength64 = 0;
+                    context.Response.Close();
+                }
+                catch (Exception cleanup) when (cleanup is HttpListenerException or ObjectDisposedException or InvalidOperationException)
+                {
+                }
+
+                throw;
+            }
+
             context.Response.StatusCode = statusCode;
             context.Response.ContentType = "application/json";
             context.Response.ContentLength64 = response.Length;
