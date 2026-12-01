@@ -1,8 +1,9 @@
 # Owner documentation follow-up
 
 These patches address the 22 November review against locally observed owner
-`origin/main` revisions. The approved packet and its delivery receipts record
-the earlier work. This follow-up awaits owner approval and integration.
+`origin/main` revisions. ChatBot and Works integrated their approved patches.
+The other seven patches await owner approval and integration.
+[Owner guidance delivery](../verification.md#owner-guidance-delivery)
 
 ChatBot's PRD, epics and experience spine direct association decisions, AI-action
 approval and approved execution to the confidential UI. Both generic McpCli

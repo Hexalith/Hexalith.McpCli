@@ -1,0 +1,11 @@
+{
+  "entryId": "84668e94b642bd73",
+  "auditedEntrySha256": "fb0d1ae3f13c5e42d2ea79da3f77a84a5b11a00eeffc2cb836f617f73a500ca0",
+  "resolvedEntrySha256": "b3796d271072718929994d15fdde16ffe5ae555eb08d4f3a143b36ca08e1fa26",
+  "owner": "McpCli product/architecture owner; reconcile MR1, and its Epic 6 \"as written\" application, before any Admin or diagnostic-surface retirement spec relies on it, at the latest in Story 5.11.",
+  "decision": "resolved",
+  "exactWords": "approve",
+  "source": "Story 5.11 completion conversation, 2026-12-01",
+  "decidedOn": "2026-12-01",
+  "revision": "700c1f1fc9fa4a36425bc53a28885d9027338356"
+}

@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-23-2026 07:41
-last_updated: '12-01-2026 07:00'
+last_updated: '12-01-2026 07:21'
 project: mcpcli
 project_key: NOKEY
 tracking_system: file-system
@@ -101,7 +101,7 @@ development_status:
   5-8-refresh-and-re-disposition-the-folders-inventory: done # Code review pass 9 2026-11-16: all four patches applied (label ID-set, artifact/row type and approved-role tests; pass-8 commit citation), 0 deferred, 31 rejected. 103 tests pass in ordinary and synthetic lifecycle workspaces, both completion gates under UTF-8/ASCII, AD-23 and closure audit pass. Approved inventory/receipt/labels unchanged; K12 successor remains an Epic 6 catalog prerequisite; one independent CI runtime-maintenance issue tracked (deferred-work.md:1166). No commit or push.
   5-9-refresh-and-re-disposition-projects-and-frontcomposer-invent: done # Owner-approved packet published at 4fbe3e2; authorized README-only PS03/PS04/PS08/PS09 integration is on both owner main branches. Both completion gates pass; 31 tests cover the final lifecycle. K03/AD-20 and independent retirement gates remain open; no parity or retirement claim.
   5-10-refresh-and-re-disposition-chatbot-and-memories-inventories: done # 2026-11-22: Authorized labels are on ChatBot and Memories main. Prior build passed all 39 Story 5.10 tests. Story 5.11 owns the open ledger reconciliation (3W1).
-  5-11-reconcile-product-claims-and-the-migration-plan: in-progress # 2026-12-01. Plan, inventories, ChatBot and Works guidance delivered. v5.0.1 confirms the published migration notes. Completion awaits the AC3 and audited ledger owner receipts and completion-date SM-3 reassessment.
+  5-11-reconcile-product-claims-and-the-migration-plan: done # 2026-12-01. AC3 verified against v5.0.1 and run 46285853838. All 24 ledger resolutions approved. SM-3 pending-not-met through the 2027-02-05 deadline.
   5-12-gate-enrolled-modules-by-operation-shape: done # 2026-11-10 shape-coverage proposal; precedes Story 6.1.
   5-13-restore-the-native-dependency-audit-and-live-ci: done # 2026-11-28. Candidate 14b2ffb43ab04f69528a4f5d1e82d9a93f0925e7 passed native audits, all 22 approved Linux live vectors, boundary, smoke, Windows and macOS in https://github.com/Hexalith/Hexalith.McpCli/actions/runs/46068136287
   5-14-restore-the-proprietary-surface-census-gate: done # Hosted CI run 46085187622 on a5721f0c95f9c0a2ae49fec4be92835eb1837840 passed linux-census (18/18 roots non-recursive, policy 1.0.14, 0 errors/rejected/stale, clean secret-scanned census.json sha256 072ed08b8cef45d45d4e8583889bb01caae65e567c8176b55af806bd871ad259 in mcpcli-linux-product-diagnostics); later linux-conformance step timed out at 3300s in tools/live-topology self-tests (tracked by Story 5.26).

@@ -2,7 +2,7 @@
 title: '5.11 Reconcile product claims and the migration plan'
 type: 'chore'
 created: '2026-11-16'
-status: 'in-progress'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 1
 baseline_commit: '008d95ccc77d932a372cb6c749d9d1fb1bc1ea57'
@@ -54,7 +54,7 @@ Align MR1/MR6 and FR-21 with adopted AD-23: confidential UI, explicit withdrawal
 - [x] `E/{approval.json,labels.json,verify_reconciliation.py,test_verify_reconciliation.py,upstream/}`: prepare hash-bound amendments and seven owner README patches. Check complete accounting, preserved bytes, class/gate semantics, approval roles, published inventory bytes and label integration; test the matrix and guard removals with exact streams.
 - [x] `E/upstream/`: prepare the AI.Tools plan/rule amendment and the active module PRD, architecture, flow and README corrections mapped in `investigation.md`. Name actually available operations, `hexalith` setup and stdio discovery, safe refusal and confidential UI handoff. Preserve historical names as migration sources. No speculative operation availability.
 - [x] Local planning files above, `README.md`, `A/epic-5-context.md`: align current claims, MR1/MR6, disposition semantics and inventory/plan citations without rewriting historical snapshots.
-- [x] `docs/release/migration-status.md` records gateway-only scope, evidenced retirements, remaining binaries and gates. Appending this file to generated notes is deferred to CiCd/Builds by the 19 November decision below. AC3 remains open.
+- [x] `docs/release/migration-status.md` records gateway-only scope, evidenced retirements, remaining binaries and gates. The 19 November decision deferred generated-note composition to CiCd/Builds. The published v5.0.1 notes and release owner receipt satisfy AC3.
 - [x] `E/deferral-dispositions.md`, `A/deferred-work.md`: audit the original migration-drift entry and every Epic 5 deferral, recording resolved evidence or an existing owner/gate as already tracked. Acceptance needs an explicit owner decision. Grep before adding; preserve unresolved gates.
 - [x] `E/{verification.md,integration.json}`, AI.Tools gitlink, this spec and `A/sprint-status.yaml`: after authorized integration, bind published inventory revision, upstream main containment, exact plan bytes and passing instruction sync. Otherwise retain in-review with the exact blockers.
 
@@ -767,20 +767,16 @@ evidence in the integration record.
 - **False · The Kelvin "historical acceptance record" status was removed (edge).** Pass-2 decision 2 restored the open gate, and passes 3 to 6 rejected this.
 - **False · The restored Kelvin status is verified (verification-gap).** The finding confirms that the live-ledger test pins the restored status. It reports no defect.
 
-## Completion recheck on 1 December 2026
+## Completion verification on 1 December 2026
 
-Plan 1.3.0 and the approved inventories remain delivered. The pinned Builds
-release path now appends the committed migration status. AC3 still requires a
-published release body tied to its source and successful release run, plus
-the release owner's approval of the ledger resolution.
+Plan 1.3.0, the approved inventories, and the ChatBot and Works guidance are
+published. The authorized CiCd/Builds owner approved AC3 against McpCli
+v5.0.1 and successful release run 46285853838. The approved-completion
+verifier confirmed the exact migration-status suffix and the owner-approved
+resolutions for all 24 changed audited ledger entries.
 
-All nine follow-up patches apply and reverse byte-for-byte against the locally
-observed owner main revisions. The FrontComposer patch was refreshed to
-preserve the owner's revised PRD retirement criteria and GOV-1 architecture
-scope. The ChatBot and Works guidance still requires owner integration for
-completion. The seven status-neutral corrections await owner approval.
-
-Completion also requires separate owner-approved resolutions for the 24
-changed audited ledger statuses and reassessment of SM-3 on the completion
-date. [Current evidence](evidence/story-5-11/verification.md) ·
+All seven inventoried MCP projects remain present on owner main. SM-3 is
+`pending-not-met` with a 2027-02-05 deadline. Seven status-neutral wording
+patches await their owners' approval. The independent removal gates remain
+open. [Verification](evidence/story-5-11/verification.md) ·
 [Integration record](evidence/story-5-11/integration.json)

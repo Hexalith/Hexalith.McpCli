@@ -1,0 +1,11 @@
+{
+  "entryId": "cb256bc9ea051e97",
+  "auditedEntrySha256": "961cbd77682c1cb4bee9e0b3cd6384c40a1ded953157b67e2b574540ff101167",
+  "resolvedEntrySha256": "6a2fd4abff5f50afd6a391658aa028c19331f6ba35077993eba899968cd6a78b",
+  "owner": "Parties maintainer and EventStore Gateway maintainer.",
+  "decision": "resolved",
+  "exactWords": "approve",
+  "source": "Story 5.11 completion conversation, 2026-12-01",
+  "decidedOn": "2026-12-01",
+  "revision": "a8c6b340f3f7d5cf5a0da0c04d287af4a4022941"
+}

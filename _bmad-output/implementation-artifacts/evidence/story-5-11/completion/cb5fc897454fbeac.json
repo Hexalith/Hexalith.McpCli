@@ -1,0 +1,11 @@
+{
+  "entryId": "cb5fc897454fbeac",
+  "auditedEntrySha256": "da9bb8f4e42f1c919be2f7c924426276ecf3e4c69c79aef973d583bf6b6d414f",
+  "resolvedEntrySha256": "c6ed252514cf565482e072bf71364b82443a9800a99b84816b151d6661f22279",
+  "owner": "McpCli maintainer / CI redaction maintainer.",
+  "decision": "resolved",
+  "exactWords": "approve",
+  "source": "Story 5.11 completion conversation, 2026-12-01",
+  "decidedOn": "2026-12-01",
+  "revision": "f090a3efe5760069fd66853de04dbb0109a19679"
+}

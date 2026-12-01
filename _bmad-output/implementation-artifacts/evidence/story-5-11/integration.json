@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
-  "state": "delivered",
-  "assessedOn": "2026-11-22",
+  "state": "integrated",
+  "assessedOn": "2026-12-01",
   "inventoryRevision": "c6a40c10fd6db19cfce4cb0592f3b82bbb853729",
   "planVersion": "1.3.0",
   "planSha256": "6f9fd0d22976161a9ed17e704506dff1d39649b2b350d852ddb528e10875627c",
@@ -91,14 +91,9 @@
       "77748cf5a6cb9421"
     ]
   },
-  "blockers": [
-    "AC3 generated release notes: v5.0.1 and successful release run 46285853838 verify the exact migration-status suffix. Ledger entry 77748cf5a6cb9421 awaits an explicit CiCd/Builds owner decision.",
-    "The status-neutral guidance patches for EventStore, Folders, FrontComposer, Memories, Parties, Projects and Tenants await fresh owner approval and integration into owner main.",
-    "24 of the 65 approved audit entries have changed ledger statuses. The first refusal is 1c8ef2a87fc429cc. No separate owner-approved resolutions are recorded.",
-    "The McpCli product owner must reassess SM-3 on the recorded completion date against the 2027-02-05 deadline and record the reason for any overdue slip."
-  ],
+  "blockers": [],
   "limits": "Authorized documentation and evidence delivery. Preserve the existing runtime, exposure, production dependency, census, CI ownership, historical releases, frozen evidence, AD-23 and retirement gates.",
-  "completedOn": null,
+  "completedOn": "2026-12-01",
   "rootIntegrationRevision": "eed86f296244454c9c8c27f7c8a55eb308026224",
   "sm3Assessment": {
     "assessedOn": "2026-12-01",
@@ -106,7 +101,58 @@
     "outcome": "pending-not-met",
     "retirements": [],
     "owner": "McpCli product/architecture owner",
-    "source": "The approvals and plan preserve the Legacy Servers and independent removal gates. The recorded decision is “Labels + slip”. On 2026-12-01 the user said “approve ledger and SM3”. Reassess SM-3 on story completion."
+    "source": "Completion-date check of owner main for every inventoried MCP surface. All seven project files are present. The recorded owner decision remains “Labels + slip” and the independent removal gates remain open.",
+    "retainedMcpProjects": [
+      {
+        "id": "PS02",
+        "repository": "https://github.com/Hexalith/Hexalith.EventStore.git",
+        "mainRevision": "bec7277e0e44e061acdbe5c4ede8cec77d666c08",
+        "projectPath": "src/Hexalith.EventStore.Admin.Mcp/Hexalith.EventStore.Admin.Mcp.csproj",
+        "projectSha256": "8364d0561e8cb9b1a890b2cfe87aa1dd36a541cf3ad4cb60d9737db5f1bb58c2"
+      },
+      {
+        "id": "PS04",
+        "repository": "https://github.com/Hexalith/Hexalith.FrontComposer.git",
+        "mainRevision": "b75bcdf59345cda130bc84feff8231e9f5240ee0",
+        "projectPath": "src/Hexalith.FrontComposer.Mcp/Hexalith.FrontComposer.Mcp.csproj",
+        "projectSha256": "8b16c4281abc1475674eec851c3b7f5ee80ba864fd4f013ac427091946933550"
+      },
+      {
+        "id": "PS05",
+        "repository": "https://github.com/Hexalith/Hexalith.Parties.git",
+        "mainRevision": "a4c1f5a7eb5c8327385284fd0ffc28d39bd742e6",
+        "projectPath": "src/Hexalith.Parties.Mcp/Hexalith.Parties.Mcp.csproj",
+        "projectSha256": "727f59225605f1f7b6b3c93b7d4570c76ca55ff5ef9464c7f75c42719bd830ab"
+      },
+      {
+        "id": "PS07",
+        "repository": "https://github.com/Hexalith/Hexalith.Memories.git",
+        "mainRevision": "85b44f3118ca568ef7b66ef132b2512c635da081",
+        "projectPath": "src/Hexalith.Memories.Mcp/Hexalith.Memories.Mcp.csproj",
+        "projectSha256": "6d55d584f7174d66347f12d1664a0b8a775c623269af75ffd29b5e4bbb4375c6"
+      },
+      {
+        "id": "PS09",
+        "repository": "https://github.com/Hexalith/Hexalith.Projects.git",
+        "mainRevision": "0875db9fbbae037bf2eebc8560c76aa66077f191",
+        "projectPath": "src/Hexalith.Projects.Mcp/Hexalith.Projects.Mcp.csproj",
+        "projectSha256": "06075e809b8ac524982b69f8f9901f089587fc5cc79eee2544d1b3ce6d346067"
+      },
+      {
+        "id": "PS11",
+        "repository": "https://github.com/Hexalith/Hexalith.Folders.git",
+        "mainRevision": "d4a22d510a26df4e836b108369c86377ffc67d88",
+        "projectPath": "src/Hexalith.Folders.Mcp/Hexalith.Folders.Mcp.csproj",
+        "projectSha256": "82ac80d33724e8b0795248a0dc4625caf29e3e0ad1abff997efe2b13d05c9b78"
+      },
+      {
+        "id": "PS13",
+        "repository": "https://github.com/Hexalith/Hexalith.ChatBot.git",
+        "mainRevision": "7a41ef50b49ea6cff50db36df74cc4e9c6014297",
+        "projectPath": "src/Hexalith.ChatBot.Mcp/Hexalith.ChatBot.Mcp.csproj",
+        "projectSha256": "e8f3dc551064a90312337f9d2f1c110d902e1ef9889f689171e7f8dacd66a4d8"
+      }
+    ]
   },
   "finalPlanApproval": {
     "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/final-plan-approval.json",
@@ -320,5 +366,117 @@
         "validation": "shared Builds guard, Release build and 992 unit tests passed"
       }
     }
-  }
+  },
+  "completionApproval": {
+    "source": "Story 5.11 completion conversation, 2026-12-01",
+    "recordedOn": "2026-12-01",
+    "evidenceReviewedRevision": "1ac601b6c781804c0d35386d49021b3e69b92abe",
+    "ledgerOwnerConfirmation": "I confirm that I cover all 24 recorded ledger-owner roles and approve their resolutions.",
+    "releaseOwnerConfirmation": "As the authorized [Hexalith.CiCd or Hexalith.Builds] owner, I approve AC3 ledger entry 77748cf5a6cb9421 for McpCli v5.0.1 and release run 46285853838."
+  },
+  "deferralResolutions": {
+    "1c8ef2a87fc429cc": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/1c8ef2a87fc429cc.json",
+      "sha256": "3f07220f310577a39c8df35a13edc58032aa4c4a88a7bfa364333c615976d0ce"
+    },
+    "ea9d3ee950934c10": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/ea9d3ee950934c10.json",
+      "sha256": "a7863b298dfd903be631b20305da1780eb40ae07ffa9c956d867d35f696d178e"
+    },
+    "cb256bc9ea051e97": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/cb256bc9ea051e97.json",
+      "sha256": "7c0104e98b2e5bc7467026c1499ed9f837ba27f56b435c317be7631d297152d0"
+    },
+    "cb5fc897454fbeac": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/cb5fc897454fbeac.json",
+      "sha256": "1e20a4bd8f93d904f88510bc20520a8ab1533fe3a51f415bea17f2c304b31b03"
+    },
+    "52e621923be2365a": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/52e621923be2365a.json",
+      "sha256": "63ca3651b0bf44ffa21f751fa651516951f63df67fd2675a17fc1865a05f1ef4"
+    },
+    "97ff87a26c46ec8b": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/97ff87a26c46ec8b.json",
+      "sha256": "41acf149301f339d15189e7f6b285f53fc03d508b7cd20306fd5e088dedc5909"
+    },
+    "e237a31da32a3ab2": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/e237a31da32a3ab2.json",
+      "sha256": "0dd6ecd73d6dce0c37691a8ceeed6f1ce39b6272d73e89613d188868f993c052"
+    },
+    "ed8b36e5612e24e5": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/ed8b36e5612e24e5.json",
+      "sha256": "cf2c346923dd89e79ac6806397d056124ce07e387b29d01e5d8011aa0530f98a"
+    },
+    "4fdf5ec4cd690c8d": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/4fdf5ec4cd690c8d.json",
+      "sha256": "c4023fd58061759707523729b82426836027149c0dcf8f4f5f069ae44356a4e2"
+    },
+    "2825bc0195c0d54d": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/2825bc0195c0d54d.json",
+      "sha256": "ce93ae1f3c399ad3201b5fba68c0e6cafc652c9b88e36968969dcd0a729987db"
+    },
+    "ad73be0f7f31edc3": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/ad73be0f7f31edc3.json",
+      "sha256": "2322476b2f50a8da4487be20206442ac8dfb74bea7486f51a8f7f44de255191e"
+    },
+    "bcf011d9603aebe0": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/bcf011d9603aebe0.json",
+      "sha256": "889147f8e66aae5957f25dc69b84ffbdd354b6db110e317677680188cccb3b72"
+    },
+    "db3f193610c6db23": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/db3f193610c6db23.json",
+      "sha256": "c8fcde8ef5bdc43a070a95813aba95fe8f487c2d1905f1f0f5212f61cc6d5f3d"
+    },
+    "79dda498e65f04a7": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/79dda498e65f04a7.json",
+      "sha256": "ec0358925204ea36d7a2198b24b083640ea99fe12557e539fc04f79f75178095"
+    },
+    "7ea2341374f1a5cb": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/7ea2341374f1a5cb.json",
+      "sha256": "ad8bca6489b3f21e0d568034aea511a1b5661a478093412ca3815aaf8317d722"
+    },
+    "4e04f81796f9a56c": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/4e04f81796f9a56c.json",
+      "sha256": "a72aed50e85027d402405c8cf3ced8fc0427d4f9fb311d4e44ab1cd3bd131563"
+    },
+    "cb83b6da301fa987": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/cb83b6da301fa987.json",
+      "sha256": "5aa4c4f9e18e11c84a4d5cdf150e87044fad63a0b4c0dbb642a4b705067a5913"
+    },
+    "c92a970254e1caba": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/c92a970254e1caba.json",
+      "sha256": "24f3303d43f4b13b65329ac384d1bf0ea1a0b07dc00ac40420d71c09a0d2d085"
+    },
+    "260eb8ddd9199993": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/260eb8ddd9199993.json",
+      "sha256": "c79ee92ccb216df5f2d354b991d214cabb89174c76932342e40cfe93167fc776"
+    },
+    "345a3ead37540792": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/345a3ead37540792.json",
+      "sha256": "a499fbc37f81d08ee1897ca5929d01d585d77839fb0fe18b3f2eceecac79c271"
+    },
+    "7394777debdb0693": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/7394777debdb0693.json",
+      "sha256": "4b1760e344eb984e92afa35aa5ccb5d794a93de01ea8618b0f556b99ab981c91"
+    },
+    "84668e94b642bd73": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/84668e94b642bd73.json",
+      "sha256": "9c7b7befff1f97299f54ccdb497be537f039b634ee355417d9087c9f794887eb"
+    },
+    "ddfd98571de3514a": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/ddfd98571de3514a.json",
+      "sha256": "e11780b7693757d3f1b930e7add2838f06cb38fd8d9d010b2c5871eb175f3599"
+    },
+    "a03161fe049a33d2": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/a03161fe049a33d2.json",
+      "sha256": "db9a07734768ff4661f969dd4ee9fdaf232188a6b78baf52999842255464f734"
+    }
+  },
+  "releaseNotesResolution": {
+    "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/completion/77748cf5a6cb9421.json",
+    "sha256": "cc47db8738bb10bd8221fae66bff08ccd4415f1ed4247f90556a6c3211e973d2"
+  },
+  "pendingFollowUp": [
+    "Seven status-neutral wording patches (EventStore, Folders, FrontComposer, Memories, Parties, Projects and Tenants) await fresh owner approval and integration."
+  ]
 }

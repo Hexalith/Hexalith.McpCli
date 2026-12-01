@@ -1447,7 +1447,7 @@ status: resolved (2026-11-23) in `spec-close-cli-mcp-execution-deferrals.md`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-11-reconcile-product-claims-and-the-migration-plan.md`
   summary: Epic 5 GitHub release notes do not include the committed migration status. Hexalith.CiCd owns notes generation; a module `.releaserc.json` hook is forbidden. Keep `docs/release/migration-status.md` as the status document. Append happens only if Builds `invoke_plugins.mjs` is changed upstream.
   owner: Hexalith.CiCd / Hexalith.Builds for GitHub notes composition; McpCli product owner for the committed status file and honest README claims.
-  status: open; deferred by user decision (2026-11-19) as review option 3. Do not restore `.releaserc.json` or `scripts/migration-release-notes.mjs`. Story 5.11 AC3 stays unmet for generated notes until that CiCd change.
+  status: resolved 2026-12-01
   evidence:
     - Spec AC3 and task at `spec-5-11-reconcile-product-claims-and-the-migration-plan.md:57` and `:64`.
     - `3511afd` added the hook; `aad8894` deleted it with `.releaserc.json`.
@@ -1455,6 +1455,7 @@ status: resolved (2026-11-23) in `spec-close-cli-mcp-execution-deferrals.md`.
     - `references/Hexalith.Builds/Github/release-version/invoke_plugins.mjs` runs pinned `generateNotes` only.
     - README.md:85 still says "release notes append that committed status".
     - Ledger greps for "migration-status", "releaserc" and "notes append" found no existing equivalent entry.
+  resolution: The authorized CiCd/Builds owner approved AC3 against the published [McpCli v5.0.1 release](https://github.com/Hexalith/Hexalith.McpCli/releases/tag/v5.0.1) and successful [release run 46285853838](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/46285853838). The published notes end with the exact migration status from tagged source `b82657a2d4323428c529a09dd959e34fbb2f4539`. The [approval receipt](evidence/story-5-11/completion/77748cf5a6cb9421.json) binds the committed captures and this ledger resolution.
 
 ## Resolved in the private evidence redaction follow-up (2026-11-22)
 

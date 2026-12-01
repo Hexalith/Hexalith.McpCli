@@ -31,6 +31,12 @@ def data(name):
     return json.loads((ROOT/E/name).read_text())
 
 
+def open_story_statuses():
+    revision = '1ac601b6c781804c0d35386d49021b3e69b92abe'
+    return {ROOT/path: recorded_git(ROOT,'show',revision+':'+str(path)).decode()
+            for path in (B.SPEC,B.A/'sprint-status.yaml')}
+
+
 def pending():
     receipt = data('approval.json')
     receipt['decision'] = 'pending'
@@ -323,14 +329,19 @@ def without_guard(token):
 
 
 class ReconciliationTests(unittest.TestCase):
-    def main(self,overrides=None,completion=False,replay_patches=False):
+    def main(self,overrides=None,completion=False,replay_patches=False,status_overrides=None):
         candidate = dict(data('integration.json'), state='blocked')
         overrides = {str(E/'integration.json'):candidate, **(overrides or {})}
         original = V.read
+        read_text = Path.read_text
+        statuses = open_story_statuses()
+        statuses.update(status_overrides or {})
         def read(root,path):
             return copy.deepcopy((overrides or {}).get(str(path),original(root,path)))
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.object(V,'read',side_effect=read))
+            stack.enter_context(mock.patch.object(Path,'read_text',lambda path,*a,**kw:
+                statuses[path] if path in statuses else read_text(path,*a,**kw)))
             if not replay_patches and str(E/'upstream/manifest.json') not in overrides:
                 stack.enter_context(mock.patch.object(V,'check_patches'))
             return streams(lambda:V.main(['--approved-completion'] if completion else []))
@@ -599,16 +610,15 @@ class ReconciliationTests(unittest.TestCase):
                 self.refusal({},'prepared plan lost independent gate/exemption: '+token)
 
     def test_completion_automatically_triggers_for_done_spec_and_sprint(self):
-        original=Path.read_text
+        statuses = open_story_statuses()
         for path,key,value in [(ROOT/B.SPEC,'status','done'),
                                (ROOT/B.A/'sprint-status.yaml','  5-11-reconcile-product-claims-and-the-migration-plan','done'),
                                (ROOT/B.A/'sprint-status.yaml','  5-11-reconcile-product-claims-and-the-migration-plan',"'done'"),
                                (ROOT/B.A/'sprint-status.yaml','  5-11-reconcile-product-claims-and-the-migration-plan','"done"')]:
-            def read_text(p,*args,**kwargs):
-                text=original(p,*args,**kwargs)
-                return V.re.subn(r'^'+V.re.escape(key)+r': \S+',key+': '+value,text,count=1,flags=V.re.M)[0] if p==path else text
-            with self.subTest(path=path,value=value),mock.patch.object(Path,'read_text',read_text):
-                self.refusal({str(E/'approval.json'):pending()},'completion requires fresh exact-byte successor approval')
+            marked_done = V.re.sub(r'^'+V.re.escape(key)+r': \S+',key+': '+value,statuses[path],count=1,flags=V.re.M)
+            with self.subTest(path=path,value=value):
+                self.assertEqual(self.main({str(E/'approval.json'):pending()},status_overrides={path:marked_done}),
+                                 (1,'','FAIL: completion requires fresh exact-byte successor approval\n'))
 
     def test_integrated_state_triggers_completion_from_both_records(self):
         for record in ('integration.json','labels.json'):
@@ -691,6 +701,8 @@ class CompletionBindingTests(unittest.TestCase):
         completion_date = '2026-11-22'
         integration.update(state='delivered' if default else 'integrated',
                            completedOn=None if default else completion_date)
+        integration.pop('releaseNotesResolution',None)
+        integration.pop('deferralResolutions',None)
         integration['sm3Assessment']['assessedOn'] = completion_date
         git = recorded_git
         ai_repo = ROOT.parent/'aitools'
@@ -836,7 +848,14 @@ class CompletionBindingTests(unittest.TestCase):
 
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.object(Path,'read_bytes',lambda path: files[path] if path in files else read_bytes(path)))
-            stack.enter_context(mock.patch.object(Path,'read_text',lambda path,*a,**kw: files[path].decode() if path in files else read_text(path,*a,**kw)))
+            statuses = open_story_statuses()
+            def fixture_text(path,*args,**kwargs):
+                if path in files:
+                    return files[path].decode()
+                if path in statuses:
+                    return statuses[path]
+                return read_text(path,*args,**kwargs)
+            stack.enter_context(mock.patch.object(Path,'read_text',fixture_text))
             stack.enter_context(mock.patch.object(V,'read',side_effect=lambda root,path: integration if path==E/'integration.json' else read(root,path)))
             stack.enter_context(mock.patch.object(B,'git',side_effect=git_fixture))
             stack.enter_context(mock.patch.object(V,'check_owner_conflicts',side_effect=check_conflicts))
@@ -1911,7 +1930,7 @@ class CompletionBindingTests(unittest.TestCase):
 
 
 class RecordedAuthorityAndLifecycleTests(unittest.TestCase):
-    def test_live_ledger_matches_recorded_deferral_blockers(self):
+    def test_live_ledger_matches_recorded_owner_resolutions(self):
         audit = data('deferral-dispositions.json')['entries']
         integration = data('integration.json')
         expected_ids = (
@@ -1925,18 +1944,46 @@ class RecordedAuthorityAndLifecycleTests(unittest.TestCase):
         changed = list(V.retained_deferral_changes(ROOT,audit))
         self.assertEqual(sorted(approved['id'] for approved,_ in changed),sorted(expected_ids))
         self.assertTrue(all(approved['sourceStatus'] != current['sourceStatus'] for approved,current in changed))
-        self.assertEqual(integration.get('deferralResolutions',{}),{})
-        self.assertIn(f'{len(expected_ids)} of the {len(audit)} approved audit entries have changed ledger statuses. '
-                      f'The first refusal is {expected_ids[0]}. '
-                      'No separate owner-approved resolutions are recorded.',integration['blockers'])
+        self.assertEqual(sorted(integration['deferralResolutions']),sorted(expected_ids))
         text = (HERE/'verification.md').read_text()
         table = text.rsplit('| Audited owner | Changed ledger entries awaiting resolution evidence |',1)[1].split('\n\n',1)[0]
         owners_by_id = [(entry_id,owner) for owner,ids in re.findall(r'^\| `([^`]+)` \| (.+) \|$',table,re.M)
                         for entry_id in re.findall(r'`([a-f0-9]{16})`',ids)]
         self.assertEqual(sorted(owners_by_id),sorted((approved['id'],approved['owner']) for approved,_ in changed))
+        completed = V.date.fromisoformat(integration['completedOn'])
+        V.check_retained_deferrals(ROOT,integration,audit,completed)
+        approval = integration['completionApproval']
+        self.assertEqual(approval['recordedOn'],integration['completedOn'])
+        recorded_git(ROOT,'merge-base','--is-ancestor',approval['evidenceReviewedRevision'],'origin/main')
+        for binding in [*integration['deferralResolutions'].values(),integration['releaseNotesResolution']]:
+            receipt = json.loads(V.checked(ROOT,binding))
+            self.assertEqual((receipt['source'],receipt['decidedOn']),(approval['source'],approval['recordedOn']))
+        incomplete = dict(integration,deferralResolutions={})
         with self.assertRaises(ValueError) as refused:
-            V.check_retained_deferrals(ROOT,integration,audit,V.date.fromisoformat('2026-12-01'))
+            V.check_retained_deferrals(ROOT,incomplete,audit,completed)
         self.assertEqual(str(refused.exception),'audited deferral changed without a separate resolution: '+expected_ids[0])
+
+    def test_completion_date_sm3_observations_bind_owner_main_projects(self):
+        integration = data('integration.json')
+        assessment = integration['sm3Assessment']
+        self.assertEqual(assessment['assessedOn'],integration['completedOn'])
+        self.assertEqual((assessment['outcome'],assessment['retirements']),('pending-not-met',[]))
+        inventory = B.rows((ROOT/B.A/'technical-tools-migration-inventory-v1.0.4.md').read_text())
+        labels = {row['id']:row for row in data('labels.json')['rows']}
+        owners = {owner['name']:owner for owner in data('upstream/manifest.json')['owners']}
+        observations = assessment['retainedMcpProjects']
+        self.assertEqual(sorted(row['id'] for row in observations),
+                         sorted(key for key in labels if 'MCP' in inventory[key]['Kind and transport'].split()))
+        for row in observations:
+            with self.subTest(surface=row['id']):
+                owner = owners[labels[row['id']]['repository']]
+                repo = (ROOT/owner['ownerCheckout']).resolve()
+                path = inventory[row['id']]['Project'].strip('`')
+                self.assertEqual((row['repository'],row['projectPath']),(owner['repository'],path))
+                revision = row['mainRevision']
+                self.assertRegex(revision,r'^[0-9a-f]{40}$')
+                recorded_git(repo,'merge-base','--is-ancestor',revision,'origin/main')
+                self.assertEqual(B.sha(recorded_git(repo,'show',revision+':'+path)),row['projectSha256'])
 
     def test_parties_original_scope_and_later_owner_authority_are_distinct(self):
         chain=data('inputs.json')['inventoryHistories']['parties']

@@ -1,0 +1,11 @@
+{
+  "entryId": "7394777debdb0693",
+  "auditedEntrySha256": "48dd54240dc8e8ea9e7a7d5fcadc53004f9dd04de817fb05908c6091af81271c",
+  "resolvedEntrySha256": "cab021c83d162d1245ac67e2ca0ded0c0c2ffa1f212ed937a602ea99e256b7bd",
+  "owner": "McpCli maintainer (proprietary-surface census).",
+  "decision": "resolved",
+  "exactWords": "approve",
+  "source": "Story 5.11 completion conversation, 2026-12-01",
+  "decidedOn": "2026-12-01",
+  "revision": "4c4977500e3d482c90b9ef0a7e1a919fcf2f8fd7"
+}

@@ -1,0 +1,11 @@
+{
+  "entryId": "a03161fe049a33d2",
+  "auditedEntrySha256": "79b04f9152fd99d12f506f33b534cb9d2332b0e9612e74988ba44363cb8b91eb",
+  "resolvedEntrySha256": "22dc0b64d6686120d7df34f0e0e94f7a27195135a468542aa4d732402a256a12",
+  "owner": "McpCli CI and live-topology maintenance owners.",
+  "decision": "resolved",
+  "exactWords": "approve",
+  "source": "Story 5.11 completion conversation, 2026-12-01",
+  "decidedOn": "2026-12-01",
+  "revision": "6a9b545b4512977276b5c8977e1a03df4659a993"
+}

@@ -1,0 +1,26 @@
+{
+  "entryId": "77748cf5a6cb9421",
+  "auditedEntrySha256": "6194ef1ea94549e9018d95a1b49149a6becbe249f7f1b2425d73321983809772",
+  "resolvedEntrySha256": "45bc250e4c4cb55bb550d7966af466912acce0e28418c0db3c85e7ef6cd56564",
+  "owner": "Hexalith.CiCd / Hexalith.Builds",
+  "decision": "resolved",
+  "exactWords": "approve",
+  "source": "Story 5.11 completion conversation, 2026-12-01",
+  "decidedOn": "2026-12-01",
+  "releaseRevision": "b82657a2d4323428c529a09dd959e34fbb2f4539",
+  "releaseTag": "v5.0.1",
+  "releaseRunId": 46285853838,
+  "evidenceRevision": "4e13a0c96eefcc29b1d69adc371ecebc6b7a7ca8",
+  "publishedRelease": {
+    "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/release-v5.0.1/published-release.json",
+    "sha256": "8fb84d91117d104c5016d6e4b7bac8a99ecb89a258df5f8ddec07de6d5ba332d"
+  },
+  "releaseRun": {
+    "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/release-v5.0.1/release-run.json",
+    "sha256": "42faa011acc016f4213f8ca1bd6395297a5e4c022b3beb173d34947c753395fd"
+  },
+  "generatedNotes": {
+    "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/release-v5.0.1/generated-notes.md",
+    "sha256": "2d97c4f7427fe401c734dcfc3abe1882e3f47cf4f5e72855dfbf913d74fc92f5"
+  }
+}

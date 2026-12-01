@@ -1,0 +1,11 @@
+{
+  "entryId": "1c8ef2a87fc429cc",
+  "auditedEntrySha256": "3f986ae04af974ae04790b416d0d493dc9ddbcaad6768f5a780b9c519211098c",
+  "resolvedEntrySha256": "f2a3613d482da605722ae02128616d4e789fe2362ee6f2c23602e3d356c9984c",
+  "owner": "Unrecorded; proposed McpCli product/architecture owner",
+  "decision": "resolved",
+  "exactWords": "approve",
+  "source": "Story 5.11 completion conversation, 2026-12-01",
+  "decidedOn": "2026-12-01",
+  "revision": "4e13fbe382244479cc4a77a6c43b6b51cf90e337"
+}

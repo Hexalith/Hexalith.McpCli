@@ -1,0 +1,11 @@
+{
+  "entryId": "cb83b6da301fa987",
+  "auditedEntrySha256": "f2a0c8d46d6249e8a9241a51d1461b6ef3d6b9d824bdf27eb870bc74223ef7c8",
+  "resolvedEntrySha256": "b859698b0b5c759bc1cb593cb27def7edac3f28f4127efb2ae0a5e49791dd957",
+  "owner": "McpCli maintainer (agent-instruction entry points).",
+  "decision": "resolved",
+  "exactWords": "approve",
+  "source": "Story 5.11 completion conversation, 2026-12-01",
+  "decidedOn": "2026-12-01",
+  "revision": "f090a3efe5760069fd66853de04dbb0109a19679"
+}

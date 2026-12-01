@@ -1,0 +1,11 @@
+{
+  "entryId": "4e04f81796f9a56c",
+  "auditedEntrySha256": "dc417e4da1985c03c9be3229890fc97c6ef2f2b0624443d165ecd75bc9e96a14",
+  "resolvedEntrySha256": "c29acb6dd0cbbedf15f28950a4511c2ebdcdd8497bdaceb5988a679b47cad677",
+  "owner": "Parties and Tenants maintainers, for the amended vectors and companion plans; McpCli maintainer, for the re-approval.",
+  "decision": "resolved",
+  "exactWords": "approve",
+  "source": "Story 5.11 completion conversation, 2026-12-01",
+  "decidedOn": "2026-12-01",
+  "revision": "bb1cf41bd8cb736965d4b1ccedcd3f3ebd57d933"
+}

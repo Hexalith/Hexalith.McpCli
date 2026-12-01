@@ -659,3 +659,32 @@ McpCli main contains the release captures at
 on that commit. The user’s ledger approval is recorded in this conversation.
 The remaining receipts require confirmation of the covered ledger owners
 and the specific CiCd or Builds owner decision for AC3.
+
+## Approved completion on 1 December 2026
+
+The user confirmed coverage of all 24 recorded ledger-owner roles and
+approved their resolutions. The receipts bind the audited and closed entry
+hashes to the commits that introduced the current ledger text on McpCli main.
+[Approval and receipt index](integration.json) · [Ledger receipts](completion/)
+
+The user also approved entry `77748cf5a6cb9421` in the authorized CiCd/Builds
+owner role. The AC3 receipt binds the resolved ledger entry, the v5.0.1 source
+tag, and the committed publication capture for successful run `46285853838`.
+The published body ends with the exact migration status from the tagged
+source. [AC3 receipt](completion/77748cf5a6cb9421.json) ·
+[Published release](https://github.com/Hexalith/Hexalith.McpCli/releases/tag/v5.0.1)
+
+The completion-date SM-3 assessment checked all seven inventoried MCP project
+files against fetched owner main revisions. Each project is present, and
+SM-3 remains `pending-not-met` ahead of the 2027-02-05 deadline. The recorded
+“Labels + slip” decision and the independent removal gates still apply.
+[Owner source checks](integration.json)
+
+`verify_reconciliation.py --approved-completion` passed. Seven status-neutral
+wording patches still await owner approval and integration.
+[Patch index](owner-doc-follow-up/README.md)
+
+The completion review corrected stale AC3 and patch-delivery wording. The
+focused tests cross-check the completion approval source and date against all
+25 receipts, and verify the seven project paths and hashes at their recorded
+owner revisions. The approval statements are transcribed from this conversation.
