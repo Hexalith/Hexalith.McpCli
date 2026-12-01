@@ -27,12 +27,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import native_cohort
 import native_audit
 import native_sources
-from retained_output import OUTPUT_LIMIT, read_capped
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from evidence_redaction import require_evidence_credentials, sanitized, sanitized_values, sanitized_xml
 from product_packages import canonical_digest, source_changes, source_sha
+from retained_output import OUTPUT_LIMIT, read_capped
 PROJECT = 'tests/Hexalith.McpCli.Integration.Tests'
 TESTS = ROOT / PROJECT / 'bin/Release/net11.0/Hexalith.McpCli.Integration.Tests.dll'
 MODULES = native_cohort.MODULES
@@ -683,19 +683,22 @@ def require_prepared_source(expected: str | None) -> None:
         raise ValueError('Live CI requires the exact clean McpCli checkout SHA from preparation; source drift is refused.')
 
 
-def require_prepared_provenance(prepared: dict) -> dict:
+def require_prepared_provenance(prepared: dict, evidence: Path) -> dict:
     selection = native_cohort.manifest(NATIVE_SELECTION)
     if prepared.get('selection') != selection:
         raise ValueError('The authenticated native source/package selection changed after preparation.')
     require_source_catalog(prepared)
     discovery = prepared.get('discovery')
-    if discovery is not None:
-        discovered_path = Path(discovery['path'])
-        if hashlib.sha256(discovered_path.read_bytes()).hexdigest() != discovery['sha256']:
-            raise ValueError('Prepared Integration test discovery changed after preparation.')
-        discovered = json.loads(discovered_path.read_text())
-        if discovered['tests'] != expected_discovery() or discovered['binarySha256'] != hashlib.sha256(TESTS.read_bytes()).hexdigest():
-            raise ValueError('Prepared Integration test discovery or binary changed after preparation.')
+    discovered_path = evidence / 'integration-discovery.json'
+    if not isinstance(discovery, dict) or discovery.get('path') != str(discovered_path.resolve()):
+        raise ValueError('Prepared Integration test discovery receipt is required in the current evidence directory.')
+    discovery_bytes = read_receipt_bytes(discovered_path)
+    if hashlib.sha256(discovery_bytes).hexdigest() != discovery.get('sha256'):
+        raise ValueError('Prepared Integration test discovery changed after preparation.')
+    discovered = json.loads(discovery_bytes)
+    if (not isinstance(discovered, dict) or discovered.get('tests') != expected_discovery()
+            or discovered.get('binarySha256') != hashlib.sha256(TESTS.read_bytes()).hexdigest()):
+        raise ValueError('Prepared Integration test discovery or binary changed after preparation.')
     if 'sourceAdvisories' in prepared:
         private_root = Path(prepared['privateDirectory']).resolve()
         source_advisories = prepared['sourceAdvisories']
@@ -770,13 +773,22 @@ def expected_discovery() -> list[str]:
 
 
 def discover_integration(evidence: Path) -> dict:
-    output = bounded(['dotnet', str(TESTS), '-preEnumerateTheories', '-list', 'tests'], 60, evidence / 'integration-discovery')
-    found = sorted(line for line in output.splitlines() if line.startswith('Hexalith.McpCli.Integration.Tests.'))
-    expected = expected_discovery()
-    if found != expected:
+    binary_sha256 = hashlib.sha256(TESTS.read_bytes()).hexdigest()
+    output = bounded(['dotnet', str(TESTS), '-preEnumerateTheories', '-list', 'full/json'], 60, evidence / 'integration-discovery')
+    if hashlib.sha256(TESTS.read_bytes()).hexdigest() != binary_sha256:
+        raise ValueError('The built Integration test binary changed during discovery.')
+    discovered = json.loads(output)
+    if not isinstance(discovered, list) or any(
+            not isinstance(row, dict) or any(not isinstance(row.get(field), str)
+                for field in ('Class', 'Method', 'DisplayName')) or type(row.get('Explicit')) is not bool
+            for row in discovered):
+        raise ValueError('Integration test discovery must return a complete JSON list of test cases.')
+    found = sorted(row['DisplayName'] for row in discovered)
+    if found != expected_discovery() or any(row['Explicit'] or
+            row['DisplayName'].partition('(')[0].rsplit('.', 1) != [row['Class'], row['Method']] for row in discovered):
         raise ValueError('Integration test discovery must equal every approved companion-plan vector and the exact independent smoke/boundary cases; extra, duplicate or missing tests refuse delegation.')
     path = evidence / 'integration-discovery.json'
-    save(path, {'tests': found, 'binarySha256': hashlib.sha256(TESTS.read_bytes()).hexdigest()})
+    save(path, {'tests': found, 'binarySha256': binary_sha256})
     return {'path': str(path.resolve()), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
@@ -1332,7 +1344,7 @@ def load_prepared_context(evidence: Path, *, bind_source: bool = False) -> tuple
         raise ValueError('Current successful preparation receipt is required.')
     if bind_source:
         require_prepared_source(prepared.get('source_sha'))
-    gateway = require_prepared_provenance(prepared)
+    gateway = require_prepared_provenance(prepared, evidence)
     source_overrides = require_source_catalog(prepared)
     reader_audit = require_reader_audit(prepared)
     prepared_runtime = Path(prepared['runtime']).resolve()
@@ -1391,7 +1403,7 @@ def execute_independent_cases(cases, *, generation: Path, prepared: dict, python
         case = generation / name
         case.mkdir()
         try:
-            require_prepared_provenance(prepared)
+            require_prepared_provenance(prepared, generation.parent)
             bounded([str(python), str(ROOT / 'tools/live-topology/run-isolated.py'), '--', 'dotnet', str(TESTS),
                      '-class', class_name, '-failSkips', '-result-xml', str(case / 'tests.xml')],
                     INDEPENDENT_CASE_TIMEOUT, case / 'process', environment={**environment, 'MCPCLI_LIVE_OUTPUT': str(case)})
@@ -1418,7 +1430,7 @@ def execute_vectors_and_post_cases(*, generation: Path, prepared: dict, python: 
     """Execute the remaining cases and match each passing case to a distinct owned run."""
     vectors = generation / 'vectors'
     lane_path = vectors / 'live-lane.json'
-    require_prepared_provenance(prepared)
+    require_prepared_provenance(prepared, generation.parent)
     vector_error = None
     expected = []
     vector_runs: set[Path] = set()
@@ -1631,7 +1643,7 @@ def run_boundary(evidence: Path) -> None:
         if independent_errors:
             report['vectors'] = {'result': 'not-run', 'reason': 'Independent safety cases failed before vector execution.'}
             raise RuntimeError('; '.join(independent_errors))
-        require_prepared_provenance(prepared)
+        require_prepared_provenance(prepared, evidence)
         actual_runs = sorted(path.name for path in (runtime / 'runs').iterdir())
         if len(actual_runs) != len(PRE_VECTOR_CASES):
             raise ValueError(f'Expected exactly {len(PRE_VECTOR_CASES)} fresh boundary runtime(s).')
@@ -1681,13 +1693,19 @@ def run_boundary(evidence: Path) -> None:
         report.update(result='failed', fullLiveAccepted=False, error=f'{type(error).__name__}: {error}')
         raise
     finally:
-        if wrote_receipt and report.get('result') != 'boundary-passed':
-            receipt_path.unlink(missing_ok=True)
-        if runtime and not diagnostics_copied:
-            copy_diagnostics(runtime, evidence / report['runId'] / 'runtime-diagnostics')
-        if not redacted:
-            redact_generation(evidence / report['runId'])
-        save_live_report(evidence, report)
+        try:
+            try:
+                if wrote_receipt and report['result'] != 'boundary-passed':
+                    receipt_path.unlink(missing_ok=True)
+                if runtime and not diagnostics_copied:
+                    copy_diagnostics(runtime, evidence / report['runId'] / 'runtime-diagnostics')
+            finally:
+                if not redacted:
+                    redact_generation(evidence / report['runId'])
+        except Exception as error:
+            report['diagnosticsError'] = f'{type(error).__name__}: {error}'
+        finally:
+            save_live_report(evidence, report)
 
 
 def run_remaining(evidence: Path) -> None:
@@ -1739,7 +1757,7 @@ def run_remaining(evidence: Path) -> None:
             if report['result'] == 'running':
                 require_prepared_source(prepared['source_sha'])
                 verify_boundary_receipt(evidence, prepared, preparation_sha256, runtime, ownership_id, prior_report)
-                require_prepared_provenance(prepared)
+                require_prepared_provenance(prepared, evidence)
                 report.update(result='passed', fullLiveAccepted=True)
         except BaseException as error:
             detail = f'{type(error).__name__}: {error}'
@@ -1777,7 +1795,7 @@ def run(evidence: Path) -> None:
         execute_vectors_and_post_cases(generation=generation, prepared=prepared, python=python,
                                        runtime=runtime, environment=environment, report=report,
                                        independent_receipts=independent_receipts, independent_errors=independent_errors)
-        require_prepared_provenance(prepared)
+        require_prepared_provenance(prepared, evidence)
         report.update(result='passed', fullLiveAccepted=True)
     except BaseException as error:
         report.update(result='failed', error=f'{type(error).__name__}: {error}')

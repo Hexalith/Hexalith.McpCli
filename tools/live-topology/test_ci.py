@@ -114,7 +114,7 @@ if name == 'dotnet':
             files[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
         (bundle / 'manifest.json').write_text(json.dumps({'schemaVersion': 1, 'files': files}))
         sys.exit(0)
-    if '-list' in args and args[-1] == 'tests':
+    if '-list' in args and args[-1] == 'full/json':
         modules = root / 'tools/conformance-vectors/v1/current/modules'
         plans = root / 'tools/live-topology/plans-current'
         operations = sorted(json.loads(path.read_text())['operation'] for path in modules.rglob('*.vector.json')
@@ -124,8 +124,20 @@ if name == 'dotnet':
         cases += ['Hexalith.McpCli.Integration.Tests.LiveVectorTests.ApprovedVectorHasPersistentSemantics(operation: "'+operation+'")' for operation in operations]
         if mode == 'missing-discovered-case': cases.pop()
         if mode == 'extra-discovered-case': cases.append('Hexalith.McpCli.Integration.Tests.OtherTests.Unexpected')
+        if mode == 'other-namespace-discovered-case': cases.append('Other.Namespace.OtherTests.Unexpected')
         if mode == 'duplicate-discovered-case': cases.append(cases[0])
-        print('\n'.join(cases));sys.exit(0)
+        rows = []
+        for case in cases:
+            class_name, method = case.partition('(')[0].rsplit('.', 1)
+            rows.append({'Class': class_name, 'Method': method, 'Explicit': False, 'DisplayName': case})
+        if mode == 'wrong-discovered-class': rows[0]['Class'] = 'Other.Namespace.OtherTests'
+        if mode == 'wrong-discovered-method': rows[0]['Method'] = 'UnrelatedTest'
+        if mode == 'wrong-discovered-identity-split':
+            rows[0]['Class'], class_leaf = rows[0]['Class'].rsplit('.', 1)
+            rows[0]['Method'] = class_leaf + '.' + rows[0]['Method']
+        if mode == 'explicit-discovered-case': rows[0]['Explicit'] = True
+        if mode == 'changed-discovery-binary': pathlib.Path(args[0]).write_bytes(b'different during discovery')
+        print(json.dumps(rows));sys.exit(0)
     def write_advisory_cache(http_dir, revision, updated, update_doc):
         http = pathlib.Path(http_dir) / 'fixture'; http.mkdir(parents=True, exist_ok=True)
         pages = [
@@ -379,10 +391,10 @@ class _CiHooksBase:
         self.runner_temp.mkdir()
         self.tools = self.root / 'tools/live-topology'
         self.tools.mkdir(parents=True)
-        for name in ('prepare-ci.sh', 'run-ci.sh', 'ci.py', 'native_cohort.py', 'native_audit.py', 'native_sources.py', 'retained_output.py'):
+        for name in ('prepare-ci.sh', 'run-ci.sh', 'ci.py', 'native_cohort.py', 'native_audit.py', 'native_sources.py'):
             shutil.copyfile(HERE / name, self.tools / name)
         (self.root / 'scripts').mkdir()
-        for name in ('evidence_redaction.py', 'product_packages.py'):
+        for name in ('evidence_redaction.py', 'product_packages.py', 'retained_output.py'):
             shutil.copyfile(HERE.parents[1] / 'scripts' / name, self.root / 'scripts' / name)
         for name, content in [('bootstrap-runtime.py', BOOTSTRAP), ('run-vectors.py', RUNNERS), ('run-isolated.py', RUNNERS)]:
             (self.tools / name).write_text(content)
@@ -689,12 +701,17 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         return [json.loads(line) for line in (self.root / 'calls.jsonl').read_text().splitlines()]
 
     def test_actual_integration_discovery_refuses_missing_extra_or_duplicate_product_cases(self):
-        for mode in ('missing-discovered-case', 'extra-discovered-case', 'duplicate-discovered-case'):
+        for mode in ('missing-discovered-case', 'extra-discovered-case', 'other-namespace-discovered-case',
+                     'duplicate-discovered-case', 'wrong-discovered-class', 'wrong-discovered-method',
+                     'wrong-discovered-identity-split', 'explicit-discovered-case', 'changed-discovery-binary'):
             with self.subTest(mode=mode):
                 self.fresh_evidence()
                 result = self.invoke('prepare-ci.sh', mode)
                 self.assertNotEqual(0, result.returncode)
-                self.assertIn('Integration test discovery must equal every approved companion-plan vector', result.stderr)
+                message = ('The built Integration test binary changed during discovery.' if mode == 'changed-discovery-binary'
+                           else 'Integration test discovery must equal every approved companion-plan vector')
+                self.assertIn(message, result.stderr)
+                self.assertFalse((self.evidence / 'integration-discovery.json').exists())
                 self.assert_no_build_or_live()
 
     def test_preparation_order_bounds_source_flags_and_nonsecret_exports(self):
@@ -990,7 +1007,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         nested.write_bytes(b'untouched nested checkout')
         with patch.dict(os.environ, self.env, clear=True):
             with self.assertRaisesRegex(ValueError, 'Competing nested Builds catalog'):
-                module.require_prepared_provenance(prepared)
+                module.require_prepared_provenance(prepared, self.evidence)
         self.assertEqual(b'untouched nested checkout', nested.read_bytes())
         result = self.invoke('run-ci.sh')
         self.assertNotEqual(0, result.returncode)
@@ -3260,6 +3277,62 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
         self.assertEqual([41, 25, 1], child.timeouts)
         self.assertEqual([(child.pid, signal.SIGKILL), (child.pid, signal.SIGKILL)], [call.args for call in kill.call_args_list if call.args[1] != 0])
 
+    def test_split_phases_refuse_missing_or_invalid_discovery_before_any_live_child(self):
+        prepared = self.prepare()
+        preparation_path = self.evidence / 'preparation.json'
+        preparation_bytes = preparation_path.read_bytes()
+        discovery_path = Path(prepared['discovery']['path'])
+        discovery_bytes = discovery_path.read_bytes()
+        other_discovery = discovery_path.with_name('other-discovery.json')
+        other_discovery.write_bytes(discovery_bytes)
+        report_path = self.evidence / 'ci-live.json'
+
+        def verify_refusals(phase):
+            prior_report = report_path.read_bytes() if report_path.exists() else None
+            child_count = len(self.calls())
+            for mode in ('missing', 'wrong-path', 'receipt-digest', 'inventory', 'binary-digest'):
+                with self.subTest(phase=phase, mode=mode):
+                    if prior_report is not None:
+                        report_path.write_bytes(prior_report)
+                    discovery_path.write_bytes(discovery_bytes)
+                    modified = json.loads(preparation_bytes)
+                    if mode == 'missing':
+                        del modified['discovery']
+                        expected = 'discovery receipt is required in the current evidence directory'
+                    elif mode == 'wrong-path':
+                        modified['discovery']['path'] = str(other_discovery)
+                        expected = 'discovery receipt is required in the current evidence directory'
+                    elif mode == 'receipt-digest':
+                        modified['discovery']['sha256'] = '0' * 64
+                        expected = 'discovery changed after preparation'
+                    else:
+                        receipt = json.loads(discovery_bytes)
+                        if mode == 'inventory':
+                            receipt['tests'].pop()
+                        else:
+                            receipt['binarySha256'] = '0' * 64
+                        raw = json.dumps(receipt).encode()
+                        discovery_path.write_bytes(raw)
+                        modified['discovery']['sha256'] = hashlib.sha256(raw).hexdigest()
+                        expected = 'discovery or binary changed after preparation'
+                    preparation_path.write_text(json.dumps(modified))
+                    result = self.invoke_ci(phase)
+                    self.assertEqual(1, result.returncode)
+                    self.assertEqual(f'Live CI failed: ValueError: Prepared Integration test {expected}.\n', result.stderr)
+                    report = json.loads(report_path.read_bytes())
+                    self.assertEqual('failed', report['result'])
+                    self.assertIs(False, report['fullLiveAccepted'])
+            self.assertFalse(any(any(value.endswith(('run-vectors.py', 'run-isolated.py')) for value in call)
+                                 for call in self.calls()[child_count:]))
+            preparation_path.write_bytes(preparation_bytes)
+            discovery_path.write_bytes(discovery_bytes)
+
+        verify_refusals('run-boundary')
+        self.assertFalse((self.evidence / 'boundary-receipt.json').exists())
+        boundary = self.invoke_ci('run-boundary')
+        self.assertEqual(0, boundary.returncode, boundary.stderr)
+        verify_refusals('run-remaining')
+
     def test_split_run_boundary_and_run_remaining_completes_full_live_acceptance(self):
         prepared = self.prepare()
         self.assertEqual('a' * 40, prepared['source_sha'])
@@ -3582,6 +3655,26 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                 for run_dir in (Path(prepared['runtime']) / 'runs').iterdir():
                     if run_dir != boundary_run:
                         shutil.rmtree(run_dir)
+
+    def test_run_boundary_preserves_primary_failure_when_copying_diagnostics_fails(self):
+        self.prepare()
+        module = self.ci_module()
+        primary = RuntimeError('fixture boundary case failed')
+        secondary = PermissionError('fixture diagnostics copying failed')
+        with patch.dict(os.environ, self.env, clear=True), \
+                patch.object(module, 'execute_independent_cases', side_effect=primary), \
+                patch.object(module, 'copy_diagnostics', side_effect=secondary), \
+                patch.object(module, 'redact_generation', wraps=module.redact_generation) as redact:
+            with self.assertRaises(RuntimeError) as raised:
+                module.run_boundary(self.evidence)
+        self.assertIs(primary, raised.exception)
+        report = json.loads((self.evidence / 'ci-live.json').read_bytes())
+        self.assertEqual('failed', report['result'])
+        self.assertIs(False, report['fullLiveAccepted'])
+        self.assertEqual(f'RuntimeError: {primary}', report['error'])
+        self.assertEqual(f'PermissionError: {secondary}', report['diagnosticsError'])
+        redact.assert_called_once_with(self.evidence / report['runId'])
+        self.assertFalse((self.evidence / 'boundary-receipt.json').exists())
 
     def test_run_boundary_failure_writes_no_boundary_receipt(self):
         self.prepare()

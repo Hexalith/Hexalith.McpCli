@@ -22,10 +22,11 @@ from product_packages import (canonical_digest, check_prepared, digest, failure_
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def execute(command, *, timeout=900, cwd: Path = ROOT, environment=None):
+def execute(command, *, timeout=900, cwd: Path = ROOT, environment=None, require_complete_output=False):
     print('Product check:', *map(str, command), flush=True)
     output = staging_root() / 'diagnostics' / ('command-' + __import__('uuid').uuid4().hex)
-    return run_owned(command, cwd=cwd, output=output, timeout=timeout, environment=environment)
+    return run_owned(command, cwd=cwd, output=output, timeout=timeout, environment=environment,
+                     require_complete_output=require_complete_output)
 
 
 def staging_root() -> Path:
@@ -49,11 +50,11 @@ def stage_packages() -> None:
     staging.mkdir()
     result = execute(['dotnet', 'msbuild', 'src/Hexalith.McpCli/Hexalith.McpCli.csproj',
                              '-nologo', '-p:Configuration=Release', '-p:UseHexalithProjectReferences=false', '-getProperty:Version'],
-                            timeout=60)
+                            timeout=60, require_complete_output=True)
     version = result.stdout.strip()
     validate_version(version)
     built = execute(['dotnet', 'src/Hexalith.McpCli/bin/Release/net11.0/Hexalith.McpCli.dll', '--version'],
-                           timeout=30)
+                           timeout=30, require_complete_output=True)
     tool_version = built.stdout.strip()
     if built.stderr or tool_version not in (version, version + '+' + source):
         raise ValueError('The existing built tool version does not match this source/package version.')

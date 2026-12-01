@@ -30,7 +30,16 @@ public sealed class CatalogPerformanceTests
     [Fact]
     public async Task FirstConstructionStaysWithinFiveHundredMilliseconds()
     {
+        bool hosted = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true";
+        bool requireV1 = hosted || Environment.GetEnvironmentVariable("MCPCLI_BENCHMARK_REQUIRE_V1") == "true";
         string? configuredOutput = Environment.GetEnvironmentVariable("MCPCLI_BENCHMARK_OUTPUT");
+        if (configuredOutput is null && hosted)
+        {
+            string workspace = Environment.GetEnvironmentVariable("GITHUB_WORKSPACE")
+                ?? throw new InvalidOperationException("GITHUB_WORKSPACE is required to retain the CI catalog benchmark receipt.");
+            configuredOutput = Path.Combine(workspace, "TestResults", "shared-ci", "catalog-benchmark.json");
+        }
+
         string output = configuredOutput
             ?? Path.Combine(Path.GetTempPath(), "mcpcli-catalog-" + Path.GetRandomFileName() + ".json");
         InvalidateOutput(output);
@@ -47,12 +56,13 @@ public sealed class CatalogPerformanceTests
             start.ArgumentList.Add(typeof(CatalogPerformanceTests).FullName + "." + nameof(MeasureFirstConstruction));
             start.Environment["MCPCLI_BENCHMARK_PROBE"] = "1";
             start.Environment["MCPCLI_BENCHMARK_OUTPUT"] = output;
+            start.Environment["MCPCLI_BENCHMARK_REQUIRE_V1"] = requireV1 ? "true" : "false";
             using Process process = Process.Start(start)!;
             Task<string> stdout = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
             Task<string> stderr = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
             await process.WaitForExitAsync(TestContext.Current.CancellationToken);
             process.ExitCode.ShouldBe(0, await stdout + await stderr + (File.Exists(output) ? File.ReadAllText(output) : "Missing benchmark evidence."));
-            AssertCompletedEvidence(File.ReadAllText(output), true, Environment.ProcessId);
+            AssertCompletedEvidence(File.ReadAllText(output), requireV1, Environment.ProcessId);
         }
         catch (Exception exception)
         {
@@ -90,7 +100,7 @@ public sealed class CatalogPerformanceTests
             sample.GetCustomAttribute<HexalithModuleAttribute>()!.IdentifierKind.ShouldBe(IdentifierKind.Ulid);
             using JsonDocument scope = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "conformance", "v1-scope.json")));
             string[] required = scope.RootElement.GetProperty("requiredModules").EnumerateArray().Select(value => value.GetString()!).ToArray();
-            bool requireV1 = true;
+            bool requireV1 = Environment.GetEnvironmentVariable("MCPCLI_BENCHMARK_REQUIRE_V1") == "true";
             var outcome = ConstructionOutcome(catalog.Diagnostics.Select(diagnostic => diagnostic.Message), clock.Elapsed.TotalMilliseconds,
                 required, catalog.Modules.Select(module => module.Name), requireV1);
             string evidence = JsonSerializer.Serialize(new

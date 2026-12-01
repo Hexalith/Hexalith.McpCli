@@ -228,6 +228,68 @@ class ProductProcessTests(unittest.TestCase):
 
         return patch.object(subprocess.Popen, 'wait', wait)
 
+    def test_oversized_diagnostics_are_omitted_without_rereading_retained_files(self):
+        output = self.root / 'bounded'
+        environment = {**os.environ, 'PRODUCT_SECRET': 'credential-crosses-cap'}
+        code = ('import os, sys; sys.stdout.write("x" * 120 + os.environ["PRODUCT_SECRET"]); '
+                'sys.stderr.write("y" * 128)')
+        read_text = Path.read_text
+        temporary_file = tempfile.TemporaryFile
+
+        class CheckedSpool:
+            def __init__(self):
+                self.stream = temporary_file()
+
+            def __enter__(self):
+                self.stream.__enter__()
+                return self
+
+            def __exit__(self, *exc):
+                return self.stream.__exit__(*exc)
+
+            def __getattr__(self, name):
+                return getattr(self.stream, name)
+
+            def read(self, size=-1):
+                if not 0 <= size <= 129:
+                    raise AssertionError(f'Raw spool read exceeded the capture bound: {size}')
+                return self.stream.read(size)
+
+        def guarded_read(path, *args, **kwargs):
+            self.assertNotEqual(output.parent, path.parent, 'retained evidence was reread')
+            return read_text(path, *args, **kwargs)
+
+        with patch.object(product_process, 'OUTPUT_LIMIT', 128), \
+                patch.object(product_process.tempfile, 'TemporaryFile', side_effect=CheckedSpool), \
+                patch.object(Path, 'read_text', new=guarded_read):
+            result = product_process.run([sys.executable, '-c', code], cwd=self.root, output=output, timeout=5,
+                                         environment=environment)
+        size = 120 + len(environment['PRODUCT_SECRET'])
+        self.assertEqual(f'[Output omitted: {size} bytes exceed the 128-byte limit.]\n', result.stdout)
+        self.assertEqual('y' * 128, result.stderr)
+        self.assertEqual(result.stdout, output.with_suffix('.stdout.txt').read_text(encoding='utf-8'))
+        self.assertEqual(result.stderr, output.with_suffix('.stderr.txt').read_text(encoding='utf-8'))
+        receipt = json.loads(output.with_suffix('.command.json').read_text(encoding='utf-8'))
+        self.assertEqual({'stdout': size}, receipt['omittedOutputBytes'])
+        self.assertIsNone(receipt['error'])
+
+    def test_oversized_machine_output_refuses_success_with_a_retained_receipt(self):
+        for channel in ('stdout', 'stderr'):
+            with self.subTest(channel=channel):
+                output = self.root / channel
+                message = 'Product command output required by a caller exceeded the evidence capture limit: ' + channel
+                code = f'import sys; sys.{channel}.write("x" * 129)'
+                with patch.object(product_process, 'OUTPUT_LIMIT', 128), self.assertRaisesRegex(ValueError, message):
+                    product_process.run([sys.executable, '-c', code], cwd=self.root, output=output, timeout=5,
+                                        require_complete_output=True)
+                receipt = json.loads(output.with_suffix('.command.json').read_text(encoding='utf-8'))
+                self.assertEqual({'omittedOutputBytes': {channel: 129}, 'error': message, 'exitCode': 0},
+                                 {key: receipt[key] for key in ('omittedOutputBytes', 'error', 'exitCode')})
+                self.assertEqual('[Output omitted: 129 bytes exceed the 128-byte limit.]\n',
+                                 output.with_suffix(f'.{channel}.txt').read_text(encoding='utf-8'))
+                other = 'stderr' if channel == 'stdout' else 'stdout'
+                self.assertEqual('', output.with_suffix(f'.{other}.txt').read_text(encoding='utf-8'))
+
     def test_timeout_stops_and_reaps_detached_grandchild_while_preserving_foreign_process(self):
         self.assertTrue(sys.platform.startswith('linux'), 'This retained suite runs in the Linux product hook.')
         marker = self.root / 'child.pid'

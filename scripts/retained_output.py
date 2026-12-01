@@ -1,4 +1,4 @@
-"""Bound reads of completed subprocess output before decoding or redaction."""
+"""Bound reads of retained evidence before decoding or redaction."""
 
 import os
 from typing import BinaryIO

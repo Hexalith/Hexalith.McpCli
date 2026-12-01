@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 from evidence_redaction import known_credentials, require_evidence_credentials, sanitized
+from retained_output import OUTPUT_LIMIT, read_capped
 
 
 class LinuxTree:
@@ -426,7 +427,8 @@ def _fallback_cleanup(supervisor, child) -> list[BaseException]:
     return errors
 
 
-def run(command, *, cwd: Path, output: Path, timeout: float, environment=None, grace=20, redaction_environment=None):
+def run(command, *, cwd: Path, output: Path, timeout: float, environment=None, grace=20,
+        redaction_environment=None, require_complete_output=False):
     """Execute once; nonzero, timeout and cleanup failures retain a failing command receipt."""
     environment = dict(os.environ if environment is None else environment)
     if redaction_environment is None:
@@ -472,23 +474,36 @@ def run(command, *, cwd: Path, output: Path, timeout: float, environment=None, g
                     cleanup_errors.append(error)
             elif child is None and isinstance(supervisor, WindowsJob):
                 supervisor.kernel.CloseHandle(supervisor.handle)
-            stdout.seek(0); stderr.seek(0)
-            output.with_suffix('.stdout.txt').write_text(sanitized(stdout.read().decode(errors='replace'), environment=redaction_env), encoding='utf-8', newline='\n')
-            output.with_suffix('.stderr.txt').write_text(sanitized(stderr.read().decode(errors='replace'), environment=redaction_env), encoding='utf-8', newline='\n')
-            output.with_suffix('.command.json').write_text(sanitized(json.dumps({'command': command,
+            captured, omitted = {}, {}
+            for name, stream in (('stdout', stdout), ('stderr', stderr)):
+                content, size = read_capped(stream, OUTPUT_LIMIT)
+                if content is None:
+                    # Full-channel redaction cannot safely retain a fragment of a credential.
+                    retained = f'[Output omitted: {size} bytes exceed the {OUTPUT_LIMIT}-byte limit.]\n'
+                    omitted[name] = size
+                else:
+                    retained = sanitized(content.decode(errors='replace'), environment=redaction_env)
+                output.with_suffix(f'.{name}.txt').write_text(retained, encoding='utf-8', newline='\n')
+                captured[name] = retained.replace('\r\n', '\n').replace('\r', '\n')
+            incomplete = None
+            if require_complete_output and omitted:
+                incomplete = 'Product command output required by a caller exceeded the evidence capture limit: ' + ', '.join(omitted)
+            receipt = {'command': command,
                 'exitCode': child.returncode if child else None, 'timeoutSeconds': timeout, 'timedOut': timed_out,
-                'error': str(failure) if failure else None,
+                'error': str(failure) if failure else incomplete,
                 'cleanup': 'failed' if cleanup_errors else 'complete',
-                'cleanupError': '\n'.join(map(str, cleanup_errors)) if cleanup_errors else None}),
-                environment=redaction_env)+'\n', encoding='utf-8', newline='\n')
+                'cleanupError': '\n'.join(map(str, cleanup_errors)) if cleanup_errors else None}
+            if omitted:
+                receipt['omittedOutputBytes'] = omitted
+            output.with_suffix('.command.json').write_text(sanitized(json.dumps(receipt), environment=redaction_env)+'\n',
+                encoding='utf-8', newline='\n')
             if cleanup_errors:
                 cause = (cleanup_errors[0] if len(cleanup_errors) == 1
                          else BaseExceptionGroup('Product process cleanup errors', cleanup_errors))
                 raise RuntimeError('Product process cleanup failed; see ' + str(output)) from cause
     if child.returncode:
         raise subprocess.CalledProcessError(child.returncode, command,
-            output=output.with_suffix('.stdout.txt').read_text(encoding='utf-8'),
-            stderr=output.with_suffix('.stderr.txt').read_text(encoding='utf-8'))
-    return subprocess.CompletedProcess(command, child.returncode,
-        stdout=output.with_suffix('.stdout.txt').read_text(encoding='utf-8'),
-        stderr=output.with_suffix('.stderr.txt').read_text(encoding='utf-8'))
+                                            output=captured['stdout'], stderr=captured['stderr'])
+    if incomplete:
+        raise ValueError(incomplete)
+    return subprocess.CompletedProcess(command, child.returncode, **captured)

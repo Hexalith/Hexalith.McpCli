@@ -60,8 +60,10 @@ class ProductControllerTests(unittest.TestCase):
         def execute(command, **kwargs):
             commands.append(list(map(str, command)))
             if command[:2] == ['dotnet', 'msbuild']:
+                self.assertIs(True, kwargs.get('require_complete_output'))
                 return subprocess.CompletedProcess(command, 0, stdout='1.0.0\n', stderr='')
             if command[0] == 'dotnet' and command[1].endswith('.dll'):
+                self.assertIs(True, kwargs.get('require_complete_output'))
                 return subprocess.CompletedProcess(command, 0, stdout='1.0.0+' + SHA + '\n', stderr='')
             if command[:2] == ['dotnet', 'pack']:
                 package_id = Path(command[2]).stem
@@ -79,6 +81,36 @@ class ProductControllerTests(unittest.TestCase):
         self.assertEqual(SHA, receipt['source_sha'])
         self.assertEqual('1.0.0+' + SHA, receipt['tool_version'])
         self.fixture.assert_no_push()
+
+    def test_real_staging_refuses_oversized_version_output_before_pack_or_receipt(self):
+        shutil.rmtree(self.staged)
+        self.fixture.executable('dotnet', '''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+args = sys.argv[1:]
+with (Path(os.environ['RELEASE_TEST_ROOT']) / 'dotnet.log').open('a') as log:
+    log.write(json.dumps(args) + '\\n')
+if args[0] == 'msbuild':
+    print('1.0.0')
+elif args[-1] == '--version':
+    sys.stdout.write('x' * 129)
+else:
+    sys.exit(7)
+''')
+        with patch.dict(os.environ, {'PATH': str(self.fixture.bin) + os.pathsep + os.environ['PATH'],
+                                     'RELEASE_TEST_ROOT': str(self.fixture.root)}), \
+                patch('product_process.OUTPUT_LIMIT', 128), \
+                self.assertRaisesRegex(ValueError, 'required by a caller exceeded the evidence capture limit: stdout'):
+            product_ci.stage_packages()
+        calls = self.fixture.calls()
+        self.assertEqual(2, len(calls))
+        self.assertEqual('msbuild', calls[0][0])
+        self.assertEqual('--version', calls[1][-1])
+        self.assertFalse(self.prepared.exists())
+        self.assertEqual([], list((self.staged / 'packages').iterdir()))
+        receipts = [json.loads(path.read_bytes()) for path in (self.product / 'diagnostics').glob('*.command.json')]
+        oversized, = [receipt for receipt in receipts if receipt['command'][-1] == '--version']
+        self.assertEqual({'stdout': 129}, oversized['omittedOutputBytes'])
 
     def test_source_or_package_drift_refuses_before_children(self):
         for defect in ('head', 'tracked', 'untracked', 'package'):
@@ -480,6 +512,8 @@ class ProductControllerTests(unittest.TestCase):
                 ('wrong-phase', [], [], 0, invalid),
                 ('wrong-schema', [], [], 0, invalid),
                 ('content-hash', [], [], 0, invalid),
+                ('wrong-receipt-path', [SHA, SHA], ['', ''], 0, invalid),
+                ('wrong-receipt-digest', [SHA, SHA], ['', ''], 0, invalid),
                 ('different-boundary-run', [], [], 0, invalid),
                 ('missing-run-ids', [], [], 0, invalid)):
             with self.subTest(mode=mode):
@@ -500,6 +534,13 @@ class ProductControllerTests(unittest.TestCase):
                         for key in keys:
                             document.pop(key)
                 seal(payload, prior, digest='invalid' if mode == 'content-hash' else None)
+                if mode in ('wrong-receipt-path', 'wrong-receipt-digest'):
+                    report_document = json.loads(report.read_bytes())
+                    if mode == 'wrong-receipt-path':
+                        report_document['boundaryReceipt']['path'] = str(boundary.with_name('different-receipt.json'))
+                    else:
+                        report_document['boundaryReceipt']['sha256'] = '0' * 64
+                    report.write_text(json.dumps(report_document))
                 if mode == 'unsealed-preparation':
                     preparation.write_text(json.dumps({**preparation_data, 'source_sha': 'b' * 40}))
 
