@@ -24,7 +24,8 @@
   },
   "verdict": {
     "status": "Qualified (non-retirement)",
-    "ownerConfirmation": "pending-human-review",
+    "ownerConfirmation": "confirmed",
+    "confirmedAtUtc": "2026-12-01T18:37:19Z",
     "legacyRetirement": {
       "ps08": "open (retained compatibility; distinct from DW-82 read qualification)",
       "ps09": "open (retained plug-in; distinct from DW-82 read qualification)"
