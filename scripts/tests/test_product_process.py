@@ -1,4 +1,5 @@
 """Actual timeout/exit cleanup, including Linux grandchildren that detach from the session."""
+import ctypes
 import importlib.util
 import json
 import os
@@ -6,12 +7,39 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from evidence_redaction import is_credential_variable
 import product_process
+
+
+def _linux_subreaper_state() -> int:
+    value = ctypes.c_int()
+    result = product_process.ctypes.CDLL(None, use_errno=True).prctl(37, ctypes.byref(value), 0, 0, 0)
+    if result != 0:
+        raise OSError(ctypes.get_errno(), 'prctl(PR_GET_CHILD_SUBREAPER) failed')
+    return value.value
+
+
+def _make_fake_proc(root: Path, *, include_stat: bool = True, stat_text: str | None = None,
+                    include_task: bool = True, include_children: bool = True, children_text: str = '') -> Path:
+    pid = os.getpid()
+    tid = threading.get_native_id()
+    proc_root = root / 'fake-proc'
+    pid_dir = proc_root / str(pid)
+    pid_dir.mkdir(parents=True, exist_ok=True)
+    if include_stat:
+        real_stat = Path(f'/proc/{pid}/stat').read_text(encoding='utf-8') if stat_text is None else stat_text
+        (pid_dir / 'stat').write_text(real_stat, encoding='utf-8')
+    if include_task:
+        tid_dir = pid_dir / 'task' / str(tid)
+        tid_dir.mkdir(parents=True, exist_ok=True)
+        if include_children:
+            (tid_dir / 'children').write_text(children_text, encoding='utf-8')
+    return proc_root
 
 
 class ProductProcessTests(unittest.TestCase):
@@ -131,11 +159,33 @@ class ProductProcessTests(unittest.TestCase):
         self.assertFalse(receipt['timedOut'])
         self.assertEqual(7, receipt['exitCode'])
 
+    def _assert_prelaunch_refusal_receipt(self, output: Path, expected_substring: str) -> None:
+        self.assertEqual('', output.with_suffix('.stdout.txt').read_text(encoding='utf-8'))
+        self.assertEqual('', output.with_suffix('.stderr.txt').read_text(encoding='utf-8'))
+        receipt = json.loads(output.with_suffix('.command.json').read_text(encoding='utf-8'))
+        self.assertIsNone(receipt['exitCode'])
+        self.assertFalse(receipt['timedOut'])
+        self.assertEqual('complete', receipt['cleanup'])
+        self.assertIsNone(receipt['cleanupError'])
+        self.assertIn(expected_substring, receipt['error'])
+
     def test_timeout_stops_and_reaps_detached_grandchild_while_preserving_foreign_process(self):
         self.assertTrue(sys.platform.startswith('linux'), 'This retained suite runs in the Linux product hook.')
         marker = self.root / 'child.pid'
-        child_code = 'import os,signal,time;from pathlib import Path;signal.signal(signal.SIGTERM,signal.SIG_IGN);Path('+repr(str(marker))+').write_text(str(os.getpid()));time.sleep(60)'
-        parent_code = 'import subprocess,sys,time;subprocess.Popen([sys.executable,"-c",'+repr(child_code)+'],start_new_session=True);print("parent ready",flush=True);time.sleep(60)'
+        child_code = (
+            'import os,signal,time;from pathlib import Path;'
+            'signal.signal(signal.SIGTERM,signal.SIG_IGN);'
+            'marker=Path('+repr(str(marker))+');tmp=marker.with_suffix(".tmp");'
+            'tmp.write_text(str(os.getpid()),encoding="utf-8");os.replace(tmp,marker);time.sleep(60)'
+        )
+        parent_code = (
+            'import subprocess,sys,time;from pathlib import Path;'
+            'subprocess.Popen([sys.executable,"-c",'+repr(child_code)+'],start_new_session=True);'
+            'marker=Path('+repr(str(marker))+');'
+            'deadline=time.monotonic()+5\n'
+            'while not marker.is_file() and time.monotonic()<deadline: time.sleep(.01)\n'
+            'print("parent ready",flush=True);time.sleep(60)'
+        )
         foreign = subprocess.Popen([sys.executable, '-c', 'import time;time.sleep(60)'])
         try:
             output = self.root / 'timeout'
@@ -147,9 +197,556 @@ class ProductProcessTests(unittest.TestCase):
             receipt = json.loads(output.with_suffix('.command.json').read_text())
             self.assertTrue(receipt['timedOut'])
             self.assertEqual('complete', receipt['cleanup'])
+            self.assertIsNone(receipt['cleanupError'])
             self.assertIn('parent ready', output.with_suffix('.stdout.txt').read_text())
         finally:
+            if marker.is_file():
+                try: os.kill(int(marker.read_text()), 9)
+                except (ProcessLookupError, ValueError): pass
             foreign.kill(); foreign.wait(timeout=5)
+
+    def test_unavailable_linux_child_list_refuses_before_launch_without_orphans(self):
+        self.assertTrue(sys.platform.startswith('linux'))
+        fake_proc = _make_fake_proc(self.root / 'no-children', include_children=False)
+        marker = self.root / 'must-not-run'
+        output = self.root / 'unsupported' / 'check'
+        command = [
+            sys.executable, '-c',
+            'from pathlib import Path; import sys; Path(sys.argv[1]).write_text("launched")',
+            str(marker),
+        ]
+        before = _linux_subreaper_state()
+        with patch.object(product_process.LinuxTree, 'PROC_ROOT', fake_proc), \
+                patch.object(product_process.subprocess, 'Popen', wraps=subprocess.Popen) as popen_spy:
+            with self.assertRaises(RuntimeError) as caught:
+                product_process.run(command, cwd=self.root, output=output, timeout=5)
+        self.assertIn('Unsupported Linux process supervision', str(caught.exception))
+        self.assertIn('CONFIG_PROC_CHILDREN', str(caught.exception))
+        self.assertIn('children', str(caught.exception))
+        popen_spy.assert_not_called()
+        self.assertFalse(marker.exists())
+        self.assertEqual(before, _linux_subreaper_state())
+        self._assert_prelaunch_refusal_receipt(output, 'Unsupported Linux process supervision')
+
+    def test_unavailable_linux_stat_or_subreaper_refuses_before_launch_and_restores_state(self):
+        self.assertTrue(sys.platform.startswith('linux'))
+        before = _linux_subreaper_state()
+        command = [sys.executable, '-c', 'print("must not launch")']
+
+        with self.subTest('missing stat'):
+            fake_proc = _make_fake_proc(self.root / 'no-stat', include_stat=False)
+            output = self.root / 'no-stat-out'
+            with patch.object(product_process.LinuxTree, 'PROC_ROOT', fake_proc), \
+                    patch.object(product_process.subprocess, 'Popen', wraps=subprocess.Popen) as popen_spy:
+                with self.assertRaisesRegex(RuntimeError, r'Unsupported Linux process supervision.*stat'):
+                    product_process.run(command, cwd=self.root, output=output, timeout=5)
+            popen_spy.assert_not_called()
+            self.assertEqual(before, _linux_subreaper_state())
+            self._assert_prelaunch_refusal_receipt(output, 'Unsupported Linux process supervision')
+
+        with self.subTest('missing task directory'):
+            fake_proc = _make_fake_proc(self.root / 'no-task', include_task=False)
+            output = self.root / 'no-task-out'
+            with patch.object(product_process.LinuxTree, 'PROC_ROOT', fake_proc), \
+                    patch.object(product_process.subprocess, 'Popen', wraps=subprocess.Popen) as popen_spy:
+                with self.assertRaisesRegex(RuntimeError, r'Unsupported Linux process supervision.*task directory'):
+                    product_process.run(command, cwd=self.root, output=output, timeout=5)
+            popen_spy.assert_not_called()
+            self.assertEqual(before, _linux_subreaper_state())
+            self._assert_prelaunch_refusal_receipt(output, 'task directory')
+
+        with self.subTest('mismatched /proc/self symlink'):
+            fake_proc = _make_fake_proc(self.root / 'bad-self-link')
+            (fake_proc / 'self').symlink_to('999999')
+            output = self.root / 'bad-self-out'
+            with patch.object(product_process.LinuxTree, 'PROC_ROOT', fake_proc), \
+                    patch.object(product_process.subprocess, 'Popen', wraps=subprocess.Popen) as popen_spy:
+                with self.assertRaisesRegex(RuntimeError, r'Unsupported Linux process supervision.*resolves to PID 999999'):
+                    product_process.run(command, cwd=self.root, output=output, timeout=5)
+            popen_spy.assert_not_called()
+            self.assertEqual(before, _linux_subreaper_state())
+            self._assert_prelaunch_refusal_receipt(output, 'resolves to PID 999999')
+
+        with self.subTest('malformed stat, wrong pid prefix, truncated or non-numeric starttime'):
+            pid = os.getpid()
+            for label, stat_text, pattern in (
+                ('missing paren', f'{pid} (broken', r'malformed process stat'),
+                ('wrong pid prefix', '999999 (python3) S ' + '0 ' * 20, r'malformed process stat'),
+                ('truncated fields', f'{pid} (python3) S 1 2 3\n', r'missing start time'),
+                ('non-numeric starttime', f'{pid} (python3) S ' + '0 ' * 18 + 'abc\n', r'missing start time'),
+            ):
+                fake_proc = _make_fake_proc(self.root / f'bad-stat-{label.replace(" ", "-")}', stat_text=stat_text)
+                output = self.root / f'bad-stat-{label.replace(" ", "-")}-out'
+                with patch.object(product_process.LinuxTree, 'PROC_ROOT', fake_proc), \
+                        patch.object(product_process.subprocess, 'Popen', wraps=subprocess.Popen) as popen_spy:
+                    with self.assertRaisesRegex(RuntimeError, r'Unsupported Linux process supervision.*' + pattern):
+                        product_process.run(command, cwd=self.root, output=output, timeout=5)
+                popen_spy.assert_not_called()
+                self.assertEqual(before, _linux_subreaper_state())
+                self._assert_prelaunch_refusal_receipt(output, 'Unsupported Linux process supervision')
+
+        with self.subTest('non-UTF-8 comm bytes in stat are parsed safely'):
+            pid = os.getpid()
+            fake_proc = _make_fake_proc(self.root / 'non-utf8-comm')
+            raw_stat = f'{pid} ('.encode('ascii') + b'\xff\xfeproc' + b') S ' + b'0 ' * 18 + b'7654321 0\n'
+            (fake_proc / str(pid) / 'stat').write_bytes(raw_stat)
+            supervisor = product_process.LinuxTree(proc_root=fake_proc)
+            try:
+                self.assertEqual('7654321', supervisor.identity(pid))
+            finally:
+                supervisor.restore()
+            self.assertEqual(before, _linux_subreaper_state())
+
+        with self.subTest('malformed or non-positive children tokens are refused before launch'):
+            for label, payload in (
+                ('zero', b'0\n'),
+                ('negative', b'-1\n'),
+                ('non-ascii-digits', '١٢٣\n'.encode('utf-8')),
+                ('non-utf8', b'\xff\xfe\n'),
+                ('non-numeric', b'notapid\n'),
+            ):
+                fake_proc = _make_fake_proc(self.root / f'bad-children-{label}')
+                tid = threading.get_native_id()
+                (fake_proc / str(os.getpid()) / 'task' / str(tid) / 'children').write_bytes(payload)
+                output = self.root / f'bad-children-{label}-out'
+                with patch.object(product_process.LinuxTree, 'PROC_ROOT', fake_proc), \
+                        patch.object(product_process.subprocess, 'Popen', wraps=subprocess.Popen) as popen_spy:
+                    with self.assertRaisesRegex(RuntimeError, r'Unsupported Linux process supervision.*child list'):
+                        product_process.run(command, cwd=self.root, output=output, timeout=5)
+                popen_spy.assert_not_called()
+                self.assertEqual(before, _linux_subreaper_state())
+                self._assert_prelaunch_refusal_receipt(output, 'child list')
+
+        with self.subTest('live sibling thread missing children refuses before launch'):
+            fake_proc = _make_fake_proc(self.root / 'prelaunch-sibling-missing')
+            (fake_proc / str(os.getpid()) / 'task' / '777771').mkdir(parents=True)
+            output = self.root / 'prelaunch-sibling-out'
+            with patch.object(product_process.LinuxTree, 'PROC_ROOT', fake_proc), \
+                    patch.object(product_process.subprocess, 'Popen', wraps=subprocess.Popen) as popen_spy:
+                with self.assertRaisesRegex(RuntimeError, r'Unsupported Linux process supervision.*777771/children'):
+                    product_process.run(command, cwd=self.root, output=output, timeout=5)
+            popen_spy.assert_not_called()
+            self.assertEqual(before, _linux_subreaper_state())
+            self._assert_prelaunch_refusal_receipt(output, '777771/children')
+
+        with self.subTest('libc without prctl symbol refuses before launch'):
+            output = self.root / 'no-prctl-out'
+            with patch.object(product_process.ctypes, 'CDLL', return_value=object()), \
+                    patch.object(product_process.subprocess, 'Popen', wraps=subprocess.Popen) as popen_spy:
+                with self.assertRaisesRegex(RuntimeError, r'Unsupported Linux process supervision.*prctl'):
+                    product_process.run(command, cwd=self.root, output=output, timeout=5)
+            popen_spy.assert_not_called()
+            self.assertEqual(before, _linux_subreaper_state())
+            self._assert_prelaunch_refusal_receipt(output, 'prctl')
+
+        with self.subTest('prctl initial get fails'):
+            class FailingGetPrctl:
+                def prctl(self, option, arg2, arg3, arg4, arg5):
+                    ctypes.set_errno(1)
+                    return -1
+
+            output = self.root / 'prctl-get-fail-out'
+            with patch.object(product_process.ctypes, 'CDLL', return_value=FailingGetPrctl()), \
+                    patch.object(product_process.subprocess, 'Popen', wraps=subprocess.Popen) as popen_spy:
+                with self.assertRaisesRegex(OSError, r'Unsupported Linux process supervision.*PR_GET_CHILD_SUBREAPER'):
+                    product_process.run(command, cwd=self.root, output=output, timeout=5)
+            popen_spy.assert_not_called()
+            self.assertEqual(before, _linux_subreaper_state())
+            self._assert_prelaunch_refusal_receipt(output, 'PR_GET_CHILD_SUBREAPER')
+
+        with self.subTest('prctl set fails'):
+            class FailingPrctl:
+                def prctl(self, option, arg2, arg3, arg4, arg5):
+                    if option == 37:
+                        arg2._obj.value = 0
+                        return 0
+                    ctypes.set_errno(1)
+                    return -1
+
+            output = self.root / 'prctl-fail-out'
+            with patch.object(product_process.ctypes, 'CDLL', return_value=FailingPrctl()), \
+                    patch.object(product_process.subprocess, 'Popen', wraps=subprocess.Popen) as popen_spy:
+                with self.assertRaisesRegex(OSError, r'Unsupported Linux process supervision.*PR_SET_CHILD_SUBREAPER'):
+                    product_process.run(command, cwd=self.root, output=output, timeout=5)
+            popen_spy.assert_not_called()
+            self.assertEqual(before, _linux_subreaper_state())
+            self._assert_prelaunch_refusal_receipt(output, 'PR_SET_CHILD_SUBREAPER')
+
+        with self.subTest('prctl confirmation get fails and restores prior state'):
+            class FailingConfirmPrctl:
+                def __init__(self):
+                    self.calls = []
+                    self.get_count = 0
+                def prctl(self, option, arg2, arg3, arg4, arg5):
+                    self.calls.append(option)
+                    if option == 37:
+                        self.get_count += 1
+                        if self.get_count == 1:
+                            arg2._obj.value = 0
+                            return 0
+                        ctypes.set_errno(1)
+                        return -1
+                    return 0
+
+            stub = FailingConfirmPrctl()
+            output = self.root / 'prctl-confirm-fail-out'
+            with patch.object(product_process.ctypes, 'CDLL', return_value=stub), \
+                    patch.object(product_process.subprocess, 'Popen', wraps=subprocess.Popen) as popen_spy:
+                with self.assertRaisesRegex(OSError, r'Unsupported Linux process supervision.*confirm PR_GET_CHILD_SUBREAPER'):
+                    product_process.run(command, cwd=self.root, output=output, timeout=5)
+            popen_spy.assert_not_called()
+            self.assertEqual([37, 36, 37, 36], stub.calls)
+            self.assertEqual(before, _linux_subreaper_state())
+            self._assert_prelaunch_refusal_receipt(output, 'confirm PR_GET_CHILD_SUBREAPER')
+
+        with self.subTest('prctl set appears ignored by kernel'):
+            class IgnoredSubreaperPrctl:
+                def __init__(self):
+                    self.calls = []
+                def prctl(self, option, arg2, arg3, arg4, arg5):
+                    self.calls.append(option)
+                    if option == 37:
+                        arg2._obj.value = 0
+                    return 0
+
+            stub = IgnoredSubreaperPrctl()
+            output = self.root / 'prctl-ignored-out'
+            with patch.object(product_process.ctypes, 'CDLL', return_value=stub), \
+                    patch.object(product_process.subprocess, 'Popen', wraps=subprocess.Popen) as popen_spy:
+                with self.assertRaisesRegex(RuntimeError, r'Unsupported Linux process supervision.*did not take effect'):
+                    product_process.run(command, cwd=self.root, output=output, timeout=5)
+            popen_spy.assert_not_called()
+            self.assertEqual([37, 36, 37, 36], stub.calls)
+            self.assertEqual(before, _linux_subreaper_state())
+            self._assert_prelaunch_refusal_receipt(output, 'did not take effect')
+
+        with self.subTest('baseline failure after enabling subreaper restores prior prctl state'):
+            original_read = product_process.LinuxTree._read_self_children
+            calls = {'count': 0}
+
+            def fail_on_baseline(tree_self, self_pid, *, phase):
+                calls['count'] += 1
+                if calls['count'] == 2:
+                    raise RuntimeError('Unsupported Linux process supervision: child list vanished during baseline.')
+                return original_read(tree_self, self_pid, phase=phase)
+
+            output = self.root / 'baseline-fail-out'
+            with patch.object(product_process.LinuxTree, '_read_self_children', new=fail_on_baseline), \
+                    patch.object(product_process.subprocess, 'Popen', wraps=subprocess.Popen) as popen_spy:
+                with self.assertRaisesRegex(RuntimeError, r'vanished during baseline'):
+                    product_process.run(command, cwd=self.root, output=output, timeout=5)
+            popen_spy.assert_not_called()
+            self.assertEqual(before, _linux_subreaper_state())
+            self._assert_prelaunch_refusal_receipt(output, 'vanished during baseline')
+
+    def test_lost_supervisor_child_list_during_cleanup_reports_failure(self):
+        self.assertTrue(sys.platform.startswith('linux'))
+        before = _linux_subreaper_state()
+        broken_proc = _make_fake_proc(self.root / 'broken-cleanup', include_children=False)
+        original_close = product_process.LinuxTree.close
+
+        def lose_visibility_in_close(tree_self, child, grace):
+            tree_self.proc_root = broken_proc
+            return original_close(tree_self, child, grace)
+
+        with self.subTest('timed-out check kills direct child and process group and retains receipt'):
+            marker = self.root / 'timed-out.pid'
+            member_marker = self.root / 'pg-member.pid'
+            output = self.root / 'lost-cleanup-timeout'
+            member_code = (
+                'import os,time;from pathlib import Path;'
+                'm=Path('+repr(str(member_marker))+');t=m.with_suffix(".tmp");'
+                't.write_text(str(os.getpid()),encoding="utf-8");os.replace(t,m);time.sleep(60)'
+            )
+            parent_code = (
+                'import os,subprocess,sys,time;from pathlib import Path;'
+                'subprocess.Popen([sys.executable,"-c",'+repr(member_code)+']);'
+                'mm=Path('+repr(str(member_marker))+');deadline=time.monotonic()+5\n'
+                'while not mm.is_file() and time.monotonic()<deadline: time.sleep(.01)\n'
+                'm=Path('+repr(str(marker))+');t=m.with_suffix(".tmp");'
+                't.write_text(str(os.getpid()),encoding="utf-8");os.replace(t,m);time.sleep(60)'
+            )
+            try:
+                with patch.object(product_process.LinuxTree, 'close', new=lose_visibility_in_close):
+                    with self.assertRaises(RuntimeError) as caught:
+                        product_process.run(
+                            [sys.executable, '-c', parent_code],
+                            cwd=self.root, output=output, timeout=1.0, grace=0.1,
+                        )
+                self.assertIn('Product process cleanup failed', str(caught.exception))
+                self.assertIsInstance(caught.exception.__cause__, RuntimeError)
+                self.assertIn('Lost Linux process ownership visibility during cleanup', str(caught.exception.__cause__))
+                self.assertIn('children', str(caught.exception.__cause__))
+                self.assertTrue(marker.is_file())
+                self.assertTrue(member_marker.is_file())
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(int(marker.read_text(encoding='utf-8')), 0)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(int(member_marker.read_text(encoding='utf-8')), 0)
+                receipt = json.loads(output.with_suffix('.command.json').read_text(encoding='utf-8'))
+                self.assertIsNotNone(receipt['exitCode'])
+                self.assertTrue(receipt['timedOut'])
+                self.assertIn('timed out', receipt['error'])
+                self.assertEqual('failed', receipt['cleanup'])
+                self.assertIn('Lost Linux process ownership visibility during cleanup', receipt['cleanupError'])
+                self.assertEqual(before, _linux_subreaper_state())
+            finally:
+                for path in (marker, member_marker):
+                    if path.is_file():
+                        try: os.kill(int(path.read_text(encoding='utf-8')), 9)
+                        except (ProcessLookupError, ValueError): pass
+
+        with self.subTest('normal exit still checks cleanup visibility'):
+            output = self.root / 'lost-cleanup-normal'
+            with patch.object(product_process.LinuxTree, 'close', new=lose_visibility_in_close):
+                with self.assertRaises(RuntimeError) as caught:
+                    product_process.run([sys.executable, '-c', 'print("done")'], cwd=self.root, output=output, timeout=5)
+            self.assertIn('Product process cleanup failed', str(caught.exception))
+            receipt = json.loads(output.with_suffix('.command.json').read_text(encoding='utf-8'))
+            self.assertEqual(0, receipt['exitCode'])
+            self.assertFalse(receipt['timedOut'])
+            self.assertEqual('failed', receipt['cleanup'])
+            self.assertIn('Lost Linux process ownership visibility during cleanup', receipt['cleanupError'])
+            self.assertEqual(before, _linux_subreaper_state())
+
+        with self.subTest('subreaper restore failure during close reports cleanup failure'):
+            output = self.root / 'restore-fail-normal'
+            original_restore = product_process.LinuxTree.restore
+
+            def fail_restore(tree_self):
+                original_restore(tree_self)
+                raise OSError(1, 'Lost Linux process ownership visibility during cleanup: cannot restore PR_SET_CHILD_SUBREAPER.')
+
+            with patch.object(product_process.LinuxTree, 'restore', new=fail_restore):
+                with self.assertRaises(RuntimeError) as caught:
+                    product_process.run([sys.executable, '-c', 'print("done")'], cwd=self.root, output=output, timeout=5)
+            self.assertIn('Product process cleanup failed', str(caught.exception))
+            receipt = json.loads(output.with_suffix('.command.json').read_text(encoding='utf-8'))
+            self.assertEqual('failed', receipt['cleanup'])
+            self.assertIn('cannot restore PR_SET_CHILD_SUBREAPER', receipt['cleanupError'])
+            self.assertEqual(before, _linux_subreaper_state())
+
+    def test_lost_descendant_visibility_during_cleanup_and_vanished_process_tolerance(self):
+        self.assertTrue(sys.platform.startswith('linux'))
+        before = _linux_subreaper_state()
+        descendant_pid = 999991
+        fake_stat = f'{descendant_pid} (worker) S ' + '0 ' * 18 + '123456 0 0\n'
+
+        class FakeLiveChild:
+            pid = descendant_pid
+            returncode = None
+            def poll(self): return None
+
+        with self.subTest('supervisor stat missing during cleanup raises visibility loss'):
+            proc_root = _make_fake_proc(self.root / 'self-no-stat-cleanup', children_text='')
+            supervisor = product_process.LinuxTree(proc_root=proc_root)
+            try:
+                (proc_root / str(os.getpid()) / 'stat').unlink()
+                with self.assertRaisesRegex(RuntimeError, r'Lost Linux process ownership visibility during cleanup.*supervisor identity'):
+                    supervisor.owned(FakeLiveChild())
+            finally:
+                supervisor.restore()
+            self.assertEqual(before, _linux_subreaper_state())
+
+        with self.subTest('live sibling thread missing children raises visibility loss'):
+            proc_root = _make_fake_proc(self.root / 'sibling-no-children', children_text='')
+            supervisor = product_process.LinuxTree(proc_root=proc_root)
+            try:
+                (proc_root / str(os.getpid()) / 'task' / '777777').mkdir(parents=True)
+                with self.assertRaisesRegex(RuntimeError, r'Lost Linux process ownership visibility during cleanup.*777777/children'):
+                    supervisor.children(os.getpid())
+            finally:
+                supervisor.restore()
+            self.assertEqual(before, _linux_subreaper_state())
+
+        with self.subTest('live descendant empty task dir raises visibility loss'):
+            proc_root = _make_fake_proc(self.root / 'desc-empty-task', children_text=str(descendant_pid))
+            desc_dir = proc_root / str(descendant_pid)
+            (desc_dir / 'task').mkdir(parents=True)
+            (desc_dir / 'stat').write_text(fake_stat, encoding='utf-8')
+            supervisor = product_process.LinuxTree(proc_root=proc_root)
+            try:
+                with self.assertRaisesRegex(RuntimeError, r'Lost Linux process ownership visibility during cleanup.*no readable child lists'):
+                    supervisor.owned(FakeLiveChild())
+            finally:
+                supervisor.restore()
+            self.assertEqual(before, _linux_subreaper_state())
+
+        with self.subTest('permission denied reading descendant stat, task dir, or children raises visibility loss'):
+            proc_root = _make_fake_proc(self.root / 'desc-perm', children_text=str(descendant_pid))
+            desc_dir = proc_root / str(descendant_pid)
+            (desc_dir / 'task' / str(descendant_pid)).mkdir(parents=True)
+            (desc_dir / 'stat').write_text(fake_stat, encoding='utf-8')
+            (desc_dir / 'task' / str(descendant_pid) / 'children').write_text('', encoding='utf-8')
+            supervisor = product_process.LinuxTree(proc_root=proc_root)
+            original_read_bytes = Path.read_bytes
+            original_iterdir = Path.iterdir
+            try:
+                def deny_descendant_children(path_self, *args, **kwargs):
+                    if path_self == desc_dir / 'task' / str(descendant_pid) / 'children':
+                        raise PermissionError(13, 'Permission denied', str(path_self))
+                    return original_read_bytes(path_self, *args, **kwargs)
+
+                with patch.object(Path, 'read_bytes', new=deny_descendant_children):
+                    with self.assertRaisesRegex(RuntimeError, r'Lost Linux process ownership visibility during cleanup.*cannot read'):
+                        supervisor.owned(FakeLiveChild())
+
+                def deny_descendant_stat(path_self, *args, **kwargs):
+                    if path_self == desc_dir / 'stat':
+                        raise PermissionError(13, 'Permission denied', str(path_self))
+                    return original_read_bytes(path_self, *args, **kwargs)
+
+                with patch.object(Path, 'read_bytes', new=deny_descendant_stat):
+                    with self.assertRaisesRegex(RuntimeError, r'Lost Linux process ownership visibility during cleanup.*cannot read'):
+                        supervisor.owned(FakeLiveChild())
+
+                def deny_descendant_task_dir(path_self, *args, **kwargs):
+                    if path_self == desc_dir / 'task':
+                        raise PermissionError(13, 'Permission denied', str(path_self))
+                    return original_iterdir(path_self, *args, **kwargs)
+
+                with patch.object(Path, 'iterdir', new=deny_descendant_task_dir):
+                    with self.assertRaisesRegex(RuntimeError, r'Lost Linux process ownership visibility during cleanup.*cannot list task directory'):
+                        supervisor.owned(FakeLiveChild())
+            finally:
+                supervisor.restore()
+            self.assertEqual(before, _linux_subreaper_state())
+
+        with self.subTest('live descendant missing children file raises visibility loss'):
+            proc_root = _make_fake_proc(self.root / 'desc-missing-list', children_text=str(descendant_pid))
+            desc_dir = proc_root / str(descendant_pid)
+            (desc_dir / 'task' / str(descendant_pid)).mkdir(parents=True)
+            (desc_dir / 'task' / str(descendant_pid) / 'children').write_text('', encoding='utf-8')
+            (desc_dir / 'task' / str(descendant_pid + 1)).mkdir(parents=True)
+            (desc_dir / 'stat').write_text(fake_stat, encoding='utf-8')
+            supervisor = product_process.LinuxTree(proc_root=proc_root)
+            try:
+                with self.assertRaisesRegex(
+                    RuntimeError,
+                    r'Lost Linux process ownership visibility during cleanup: child list .* unavailable',
+                ):
+                    supervisor.owned(FakeLiveChild())
+            finally:
+                supervisor.restore()
+            self.assertEqual(before, _linux_subreaper_state())
+
+        with self.subTest('live descendant missing task dir raises visibility loss'):
+            proc_root = _make_fake_proc(self.root / 'desc-no-task', children_text=str(descendant_pid))
+            desc_dir = proc_root / str(descendant_pid)
+            desc_dir.mkdir(parents=True)
+            (desc_dir / 'stat').write_text(fake_stat, encoding='utf-8')
+            supervisor = product_process.LinuxTree(proc_root=proc_root)
+            try:
+                with self.assertRaisesRegex(RuntimeError, r'Lost Linux process ownership visibility during cleanup.*task directory'):
+                    supervisor.owned(FakeLiveChild())
+                with self.assertRaisesRegex(RuntimeError, r'Lost Linux process ownership visibility during cleanup.*task directory'):
+                    supervisor.children(descendant_pid)
+            finally:
+                supervisor.restore()
+            self.assertEqual(before, _linux_subreaper_state())
+
+        with self.subTest('live direct child missing stat raises visibility loss'):
+            proc_root = _make_fake_proc(self.root / 'child-no-stat', children_text='')
+            supervisor = product_process.LinuxTree(proc_root=proc_root)
+            try:
+                with self.assertRaisesRegex(RuntimeError, r'Lost Linux process ownership visibility during cleanup.*cannot observe live child'):
+                    supervisor.owned(FakeLiveChild())
+            finally:
+                supervisor.restore()
+            self.assertEqual(before, _linux_subreaper_state())
+
+        with self.subTest('live non-direct descendant missing stat raises visibility loss'):
+            live_other = subprocess.Popen([sys.executable, '-c', 'import time;time.sleep(60)'])
+            try:
+                proc_root = _make_fake_proc(self.root / 'live-desc-no-stat', children_text='')
+                supervisor = product_process.LinuxTree(proc_root=proc_root)
+                try:
+                    (proc_root / str(os.getpid()) / 'task' / str(threading.get_native_id()) / 'children').write_text(
+                        str(live_other.pid), encoding='utf-8'
+                    )
+                    class ExitedRoot:
+                        pid = descendant_pid
+                        returncode = 0
+                        def poll(self): return 0
+                    with self.assertRaisesRegex(
+                        RuntimeError,
+                        rf'Lost Linux process ownership visibility during cleanup: cannot observe live descendant {live_other.pid}',
+                    ):
+                        supervisor.owned(ExitedRoot())
+                    with patch.object(product_process.os, 'kill', side_effect=PermissionError(1, 'Operation not permitted')):
+                        with self.assertRaisesRegex(
+                            RuntimeError,
+                            rf'Lost Linux process ownership visibility during cleanup: cannot observe live descendant {live_other.pid}',
+                        ):
+                            supervisor.owned(ExitedRoot())
+                finally:
+                    supervisor.restore()
+            finally:
+                live_other.kill(); live_other.wait(timeout=5)
+            self.assertEqual(before, _linux_subreaper_state())
+
+        with self.subTest('descendant exiting mid-children scan is tolerated without false failure'):
+            proc_root = _make_fake_proc(self.root / 'desc-vanished-mid-scan', children_text='')
+            desc_dir = proc_root / str(descendant_pid)
+            (desc_dir / 'task' / str(descendant_pid)).mkdir(parents=True)
+            (desc_dir / 'stat').write_text(fake_stat, encoding='utf-8')
+            supervisor = product_process.LinuxTree(proc_root=proc_root)
+            original_iterdir = Path.iterdir
+            original_read_bytes = Path.read_bytes
+            try:
+                (proc_root / str(os.getpid()) / 'task' / str(threading.get_native_id()) / 'children').write_text(
+                    str(descendant_pid), encoding='utf-8'
+                )
+                class FakeExitedChild:
+                    pid = descendant_pid
+                    returncode = 0
+                    def poll(self): return 0
+
+                # Branch 1: descendant exits right as task_dir is listed.
+                def vanish_on_iterdir(path_self, *args, **kwargs):
+                    if path_self == desc_dir / 'task':
+                        (desc_dir / 'stat').unlink()
+                        raise FileNotFoundError(2, 'No such file or directory', str(path_self))
+                    return original_iterdir(path_self, *args, **kwargs)
+
+                with patch.object(Path, 'iterdir', new=vanish_on_iterdir):
+                    self.assertEqual({descendant_pid: '123456'}, supervisor.owned(FakeExitedChild()))
+                self.assertEqual(set(), supervisor.children(descendant_pid))
+
+                # Branch 2: descendant exits right as its thread's children file is read.
+                (desc_dir / 'stat').write_text(fake_stat, encoding='utf-8')
+                def vanish_on_children_read(path_self, *args, **kwargs):
+                    if path_self == desc_dir / 'task' / str(descendant_pid) / 'children':
+                        (desc_dir / 'stat').unlink()
+                        raise FileNotFoundError(2, 'No such file or directory', str(path_self))
+                    return original_read_bytes(path_self, *args, **kwargs)
+
+                with patch.object(Path, 'read_bytes', new=vanish_on_children_read):
+                    self.assertEqual(set(), supervisor.children(descendant_pid, expected_identity='123456'))
+                self.assertEqual({}, supervisor.owned(FakeExitedChild()))
+            finally:
+                supervisor.restore()
+            self.assertEqual(before, _linux_subreaper_state())
+
+        with self.subTest('concurrently exited sibling thread is tolerated without false failure'):
+            proc_root = _make_fake_proc(self.root / 'vanished-thread', children_text='')
+            supervisor = product_process.LinuxTree(proc_root=proc_root)
+            try:
+                exited_tid_dir = proc_root / str(os.getpid()) / 'task' / '888888'
+                exited_tid_dir.mkdir(parents=True)
+                original_read_bytes = Path.read_bytes
+
+                def disappear_on_read(path_self, *args, **kwargs):
+                    if path_self == exited_tid_dir / 'children':
+                        exited_tid_dir.rmdir()
+                        raise FileNotFoundError(2, 'No such file or directory', str(path_self))
+                    return original_read_bytes(path_self, *args, **kwargs)
+
+                with patch.object(Path, 'read_bytes', new=disappear_on_read):
+                    self.assertEqual(set(), supervisor.children(os.getpid()))
+            finally:
+                supervisor.restore()
+            self.assertEqual(before, _linux_subreaper_state())
 
     def test_reaped_root_identity_is_not_treated_as_a_live_owned_process(self):
         self.assertTrue(sys.platform.startswith('linux'))
