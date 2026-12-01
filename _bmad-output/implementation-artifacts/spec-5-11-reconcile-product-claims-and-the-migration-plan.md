@@ -66,7 +66,7 @@ Align MR1/MR6 and FR-21 with adopted AD-23: confidential UI, explicit withdrawal
 
 ## Verification
 
-- Run the story verifier, its focused tests and the Node notes tests under `run-with-temp`; save useful logs in `E`.
+- Run the story verifier, its focused tests and the pinned Builds draft and publication tests under `run-with-temp`. Save useful logs in `E` and verify the hosted publication evidence separately for AC3.
 - Recheck adopted AD-23, all upstream patch applications and changed owner documentation tests; validate new command examples against the built CLI without Gateway calls.
 - Run the shared evidence secret scan, `scripts/check-agent-instructions-sync.sh` and `git diff --check`.
 - Before authorized Git delivery, require each owner's pinned commitlint and mandatory Builds check. No bypass of the recorded missing-CI-configuration blocker.
@@ -766,3 +766,21 @@ evidence in the integration record.
 - **Low · Continuation lines that look like `word:` become fields (edge).** The same parser produces the audited and live fields, so a misparse applies equally to both sides. No wrong comparison is shown.
 - **False · The Kelvin "historical acceptance record" status was removed (edge).** Pass-2 decision 2 restored the open gate, and passes 3 to 6 rejected this.
 - **False · The restored Kelvin status is verified (verification-gap).** The finding confirms that the live-ledger test pins the restored status. It reports no defect.
+
+## Completion recheck on 1 December 2026
+
+Plan 1.3.0 and the approved inventories remain delivered. The pinned Builds
+release path now appends the committed migration status. AC3 still requires a
+published release body tied to its source and successful release run, plus
+the release owner's approval of the ledger resolution.
+
+All nine follow-up patches apply and reverse byte-for-byte against the locally
+observed owner main revisions. The FrontComposer patch was refreshed to
+preserve the owner's revised PRD retirement criteria and GOV-1 architecture
+scope. The ChatBot and Works guidance still requires owner integration for
+completion. The seven status-neutral corrections await owner approval.
+
+Completion also requires separate owner-approved resolutions for the 24
+changed audited ledger statuses and reassessment of SM-3 on the completion
+date. [Current evidence](evidence/story-5-11/verification.md) ·
+[Integration record](evidence/story-5-11/integration.json)

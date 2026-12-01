@@ -1909,7 +1909,7 @@ class CompletionBindingTests(unittest.TestCase):
 
 
 class RecordedAuthorityAndLifecycleTests(unittest.TestCase):
-    def test_live_ledger_matches_the_22_recorded_deferral_blockers(self):
+    def test_live_ledger_matches_recorded_deferral_blockers(self):
         audit = data('deferral-dispositions.json')['entries']
         integration = data('integration.json')
         expected_ids = (
@@ -1918,22 +1918,22 @@ class RecordedAuthorityAndLifecycleTests(unittest.TestCase):
             '2825bc0195c0d54d ad73be0f7f31edc3 bcf011d9603aebe0 db3f193610c6db23 '
             '79dda498e65f04a7 7ea2341374f1a5cb cb83b6da301fa987 c92a970254e1caba '
             '260eb8ddd9199993 345a3ead37540792 7394777debdb0693 84668e94b642bd73 '
-            'ddfd98571de3514a a03161fe049a33d2'
+            'ddfd98571de3514a a03161fe049a33d2 4e04f81796f9a56c ea9d3ee950934c10'
         ).split()
         changed = list(V.retained_deferral_changes(ROOT,audit))
         self.assertEqual(sorted(approved['id'] for approved,_ in changed),sorted(expected_ids))
         self.assertTrue(all(approved['sourceStatus'] != current['sourceStatus'] for approved,current in changed))
         self.assertEqual(integration.get('deferralResolutions',{}),{})
-        self.assertIn(f'{len(expected_ids)} of the {len(audit)} approved audit entries still have changed ledger statuses '
-                      f'after restoring ea9d3ee950934c10. The first refusal is {expected_ids[0]}. '
+        self.assertIn(f'{len(expected_ids)} of the {len(audit)} approved audit entries have changed ledger statuses. '
+                      f'The first refusal is {expected_ids[0]}. '
                       'No separate owner-approved resolutions are recorded.',integration['blockers'])
         text = (HERE/'verification.md').read_text()
-        table = text.split('| Audited owner | Changed ledger entries awaiting resolution evidence |',1)[1].split('\n\n',1)[0]
+        table = text.rsplit('| Audited owner | Changed ledger entries awaiting resolution evidence |',1)[1].split('\n\n',1)[0]
         owners_by_id = [(entry_id,owner) for owner,ids in re.findall(r'^\| `([^`]+)` \| (.+) \|$',table,re.M)
                         for entry_id in re.findall(r'`([a-f0-9]{16})`',ids)]
         self.assertEqual(sorted(owners_by_id),sorted((approved['id'],approved['owner']) for approved,_ in changed))
         with self.assertRaises(ValueError) as refused:
-            V.check_retained_deferrals(ROOT,integration,audit,V.date.fromisoformat('2026-11-26'))
+            V.check_retained_deferrals(ROOT,integration,audit,V.date.fromisoformat('2026-12-01'))
         self.assertEqual(str(refused.exception),'audited deferral changed without a separate resolution: '+expected_ids[0])
 
     def test_parties_original_scope_and_later_owner_authority_are_distinct(self):

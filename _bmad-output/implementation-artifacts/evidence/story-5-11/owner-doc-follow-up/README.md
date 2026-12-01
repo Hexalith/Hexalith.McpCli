@@ -27,9 +27,11 @@ original CLI request.
 
 The other edits remove provisional headings and banners from delivered
 guidance. FrontComposer and Tenants cite the approved AI.Tools migration plan
-without a version number. Projects ties tool discovery to enrollment of
-Projects.Contracts 2.0.0 in a published McpCli release. The approved PS03 and
-PS14 labels retain their citations to plan 1.2.0, which adopted the exemptions.
+without a version number. The refreshed FrontComposer patch preserves the
+owner’s revised PRD retirement criteria and GOV-1 architecture scope. Projects
+ties tool discovery to enrollment of Projects.Contracts 2.0.0 in a published
+McpCli release. The approved PS03 and PS14 labels retain their citations to
+plan 1.2.0, which adopted the exemptions.
 
 Each patch applied with `git apply --whitespace=error` in a disposable Git
 repository containing the listed revision’s target files. The resulting files
@@ -40,7 +42,7 @@ matched the prepared bytes, including the original line endings.
 | [ChatBot](chatbot.patch) | `794753deb77b636f59f0f94e64ad4fbccdbf13da` | 6 | `5db5edb74a3c7790075df6789e59d85b6c3bbbe6de010911d278565dbc4776c8` |
 | [EventStore](eventstore.patch) | `7a42a0f01cfc6cafe6aa2d3e5ef05cbc370b22cb` | 4 | `0d1173c15a08ce6cb9d0d671e83db9a1009c1f86c700ce5fa2fb8be7fc55e90d` |
 | [Folders](folders.patch) | `20b7a0a82d1056030088e7e94cadcc2d416d4f73` | 3 | `14f81f29ce1b47e5dee36e3c4e19bdf52002d0b5070d35c72cdaf426a1099da2` |
-| [FrontComposer](frontcomposer.patch) | `ac145de3bfe5aaf1614cecf0feed7c7b732847ee` | 5 | `11ca64e06997822e639aeaf0564b2cfa350c6f3565a905887f4f54d753630d45` |
+| [FrontComposer](frontcomposer.patch) | `ada7f8659eefcd9a8d1b580260173201b28a4703` | 5 | `0e4dd8cf598c66de922d8e735144b1230a2829e59d21af3eb37692f9a210a4d8` |
 | [Memories](memories.patch) | `1f68406be7a61064044963139941c9ba2c117947` | 5 | `3ae9261858501b510d3b1e842ff00612c091c5a83d3968119d718cc75a52e276` |
 | [Parties](parties.patch) | `c2af56d09ae5c638775dfb18066db2db91473286` | 1 | `d065b2f7fbba3789edd262bdb67ebf47451ee574877e9eaad05ca0cd8f5d3f2e` |
 | [Projects](projects.patch) | `4d740a889787bb095b16303ed749ec7f165e5683` | 3 | `816e13ab12c636738ba9a3a27e7da409a104706d9aee4ffb2c68bdc717ccf1f5` |

@@ -572,3 +572,73 @@ all 517 test counts and the first failure for each detected removal.
 [Runner](review-pass-7-20261126/sweep_guards.py) ·
 [Sweep result](review-pass-7-20261126/guard-removal-result.json) ·
 [Final disposition check](review-pass-7-20261126/guard-account.stdout.txt)
+
+## Completion evidence check on 1 December 2026
+
+Hexalith.Builds added the McpCli migration status to generated release drafts
+in `e20081d64fcc25513f4a4b10a8144516c2f18145` and verified the suffix on create
+and retry in `8fdfd7159e388210d01303c1e232ec0ba193aa32`. Both changes are in the
+current McpCli Builds pin `dd4b4864bc44cdde05e9273b1654eeaef56befde`. Three
+focused Builds tests passed, covering invalid migration status, exact draft
+suffix on create and retry, and the published body in the test fixture.
+
+The local McpCli tags `v5.0.0` and `v5.0.1` both reference the shared `v6.11.3`
+workflow containing the change. The local records do not include a published
+McpCli release body tied to a successful generation run for either tag or an
+explicit CiCd/Builds owner approval of the ledger resolution. AC3 stays open
+until those records are bound to ledger entry `77748cf5a6cb9421`.
+[Current blockers](integration.json)
+
+All 98 focused tests passed. The delivery verifier exited 0 and reported
+owner-main text changes in the EventStore PRD and the FrontComposer PRD and
+governance spine. With `--approved-completion`, it exited 1 with empty stdout
+and `FAIL: AC3 generated release notes remain deferred by the owner` after
+the drift reports. The adopted AD-23, instruction synchronization and
+whitespace checks passed. The secret scan passed for the changed evidence
+and documentation. The full sprint-status file returned the same redaction
+finding as HEAD, and its changed lines passed the scan.
+
+All nine follow-up patches applied and reversed to the same Git blob bytes
+at their indexed and locally observed owner main revisions. The refreshed
+FrontComposer patch passed its focused CI governance documentation test in a
+disposable export with the existing Debug test assembly. The built McpCli
+Release executable at `ea8bc7701697013cf68f70fa3601c4299203ac49` passed offline
+CLI discovery, typed description, refusal, help and all five stdio tool names.
+[Owner patch index](owner-doc-follow-up/README.md)
+
+The current ledger has 24 audited status changes. Story 5.18 closed the Kelvin
+alias limitation in `6738d4a4d627e40b5426a47fb7309712c37590ed`. Story 5.27 closed
+the keyed second-Command scenario in `bb1cf41bd8cb736965d4b1ccedcd3f3ebd57d933`.
+Each closed entry still needs a separate owner decision bound to the approved
+audit and committed ledger revision. The first refusal remains
+`1c8ef2a87fc429cc`. The AC3 release-note entry has its own check.
+[Approved audit](deferral-dispositions.md) · [Current ledger](../../deferred-work.md)
+
+| Audited owner | Changed ledger entries awaiting resolution evidence |
+| --- | --- |
+| `Unrecorded; proposed McpCli product/architecture owner` | `1c8ef2a87fc429cc` |
+| `Parties maintainer and EventStore Gateway maintainer.` | `cb256bc9ea051e97` |
+| `McpCli maintainer / CI redaction maintainer.` | `cb5fc897454fbeac`, `52e621923be2365a`, `97ff87a26c46ec8b`, `e237a31da32a3ab2`, `ed8b36e5612e24e5`, `4fdf5ec4cd690c8d`, `2825bc0195c0d54d`, `ad73be0f7f31edc3`, `bcf011d9603aebe0`, `db3f193610c6db23`, `79dda498e65f04a7`, `7ea2341374f1a5cb` |
+| `McpCli maintainer (agent-instruction entry points).` | `cb83b6da301fa987` |
+| `McpCli maintainer (paired-release source gate).` | `c92a970254e1caba` |
+| `McpCli maintainer (proprietary-surface census).` | `260eb8ddd9199993`, `345a3ead37540792`, `7394777debdb0693` |
+| `McpCli product/architecture owner; reconcile MR1, and its Epic 6 "as written" application, before any Admin or diagnostic-surface retirement spec relies on it, at the latest in Story 5.11.` | `84668e94b642bd73` |
+| `McpCli maintainer with the Commons and Builds owning maintainers.` | `ddfd98571de3514a` |
+| `McpCli CI and live-topology maintenance owners.` | `a03161fe049a33d2` |
+| `Parties and Tenants maintainers, for the amended vectors and companion plans; McpCli maintainer, for the re-approval.` | `4e04f81796f9a56c` |
+| `McpCli maintainer; the Parties owner accepted the limited Story 5.4 use on 2026-11-09.` | `ea9d3ee950934c10` |
+
+### Hosted release evidence
+
+The published v5.0.1 release body ends with the exact migration status from
+tagged McpCli source `b82657a2d4323428c529a09dd959e34fbb2f4539`. Release run
+`46285853838` used that source and concluded successfully. The captures passed
+the evidence secret scan. AC3 requires approval from the recorded CiCd or
+Builds owner and the ledger resolution bound to these committed captures.
+[Published release](https://github.com/Hexalith/Hexalith.McpCli/releases/tag/v5.0.1) ·
+[Release run](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/46285853838) ·
+[Captured evidence](release-v5.0.1/)
+
+The user replied “approve ledger and SM3”. The current SM-3 assessment is
+`pending-not-met` with zero evidenced Legacy Server retirements before the
+2027-02-05 deadline. Completion will bind the assessment to its recorded date.
