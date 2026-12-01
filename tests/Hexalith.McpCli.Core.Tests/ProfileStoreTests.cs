@@ -249,16 +249,19 @@ public sealed class ProfileStoreTests
     {
         const int Limit = 1_048_576;
         const string Actor = "caf\u00E9\"";
+        const string OverflowMessage = "The mcpcli profile file would exceed 1,048,576 bytes. Shorten profile values or remove an unused profile and retry.";
+        string sizingDirectory = TemporaryDirectory();
         string directory = TemporaryDirectory();
         try
         {
-            var sizingStore = new ProfileStore(Path.Combine(directory, "sizing.json"));
+            var sizingStore = new ProfileStore(Path.Combine(sizingDirectory, "sizing.json"));
             sizingStore.Add("dev", new ConnectionProfile(Actor: Actor));
             int padding = Limit - (int)new FileInfo(sizingStore.ProfilePath).Length;
             string exactActor = Actor + new string('x', padding);
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
 
-            Should.Throw<InvalidDataException>(() => store.Add("dev", new ConnectionProfile(Actor: exactActor + "x")));
+            Should.Throw<InvalidDataException>(() => store.Add("dev", new ConnectionProfile(Actor: exactActor + "x")))
+                .Message.ShouldBe(OverflowMessage);
             File.Exists(store.ProfilePath).ShouldBeFalse();
             ProfileSnapshot afterRefusal = new ProfileStore(store.ProfilePath).Read();
             afterRefusal.ActiveProfile.ShouldBeNull();
@@ -270,20 +273,20 @@ public sealed class ProfileStoreTests
             ProfileSnapshot reopened = new ProfileStore(store.ProfilePath).Read();
             reopened.ActiveProfile.ShouldBeNull();
             reopened.Profiles["dev"].Actor.ShouldBe(exactActor);
-            if (OperatingSystem.IsWindows())
-            {
-                AssertPrivateAcl(new FileInfo(store.ProfilePath).GetAccessControl());
-            }
-            else
-            {
-                File.GetUnixFileMode(store.ProfilePath).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
-
+            AssertPrivateProfilePermissions(store.ProfilePath);
             TemporaryFiles(store).ShouldBeEmpty();
         }
         finally
         {
-            Directory.Delete(directory, recursive: true);
+            if (Directory.Exists(sizingDirectory))
+            {
+                Directory.Delete(sizingDirectory, recursive: true);
+            }
+
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
         }
     }
 
@@ -293,6 +296,7 @@ public sealed class ProfileStoreTests
     {
         const int Limit = 1_048_576;
         const string Actor = "caf\u00E9\"";
+        const string OverflowMessage = "The mcpcli profile file would exceed 1,048,576 bytes. Shorten profile values or remove an unused profile and retry.";
         string directory = TemporaryDirectory();
         try
         {
@@ -305,23 +309,112 @@ public sealed class ProfileStoreTests
             store.Set("dev", "actor", exactActor);
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
             previous.Length.ShouldBe(Limit);
-            string permissions = ReadProfilePermissions(store.ProfilePath);
+            AssertPrivateProfilePermissions(store.ProfilePath);
             ProfileSnapshot reopened = new ProfileStore(store.ProfilePath).Read();
             reopened.ActiveProfile.ShouldBe("dev");
             reopened.Profiles["dev"].Actor.ShouldBe(exactActor);
 
-            Should.Throw<InvalidDataException>(() => store.Set("dev", "actor", exactActor + "x"));
+            // Distinguish untouched target permissions from a premature reset to private permissions.
+            if (OperatingSystem.IsWindows())
+            {
+                var profile = new FileInfo(store.ProfilePath);
+                var everyone = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
+                FileSecurity security = profile.GetAccessControl(AccessControlSections.Access);
+                security.AddAccessRule(new FileSystemAccessRule(everyone, FileSystemRights.Read, AccessControlType.Allow));
+                profile.SetAccessControl(security);
+            }
+            else
+            {
+                File.SetUnixFileMode(store.ProfilePath, UnixFileMode.UserRead);
+            }
+
+            string permissions = ReadProfilePermissions(store.ProfilePath);
+
+            Should.Throw<InvalidDataException>(() => store.Set("dev", "actor", exactActor + "x"))
+                .Message.ShouldBe(OverflowMessage);
             File.ReadAllBytes(store.ProfilePath).ShouldBe(previous);
             ReadProfilePermissions(store.ProfilePath).ShouldBe(permissions);
             ProfileSnapshot afterRefusal = new ProfileStore(store.ProfilePath).Read();
             afterRefusal.ActiveProfile.ShouldBe("dev");
             afterRefusal.Profiles["dev"].Actor.ShouldBe(exactActor);
             TemporaryFiles(store).ShouldBeEmpty();
+
+            store.Set("dev", "actor", "after-refusal");
+            ProfileSnapshot recovered = new ProfileStore(store.ProfilePath).Read();
+            recovered.ActiveProfile.ShouldBe("dev");
+            recovered.Profiles["dev"].Actor.ShouldBe("after-refusal");
+            AssertPrivateProfilePermissions(store.ProfilePath);
+            TemporaryFiles(store).ShouldBeEmpty();
         }
         finally
         {
             Directory.Delete(directory, recursive: true);
         }
+    }
+
+    /// <summary>An oversized serialization stops writing to the staging file at or below the byte limit.</summary>
+    [Fact]
+    public void OversizedProfileStopsWritingToStagingFileBeforeLimit()
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            store.Add("dev", new ConnectionProfile("https://gateway.example/"));
+            byte[] previous = File.ReadAllBytes(store.ProfilePath);
+            long observedStageLength = -1;
+            JsonSerializerOptions options = ConnectionProfileProbeConverter.Options(index =>
+            {
+                if (index == 2)
+                {
+                    observedStageLength = new FileInfo(TemporaryFiles(store).Single()).Length;
+                }
+            });
+
+            Should.Throw<InvalidDataException>(() => new ProfileFileTransaction(store.ProfilePath).Apply(
+                store.Read,
+                snapshot => snapshot with
+                {
+                    Profiles = new Dictionary<string, ConnectionProfile>(snapshot.Profiles, StringComparer.Ordinal)
+                    {
+                        ["oversized"] = new ConnectionProfile(Actor: new string('a', ProfileStore.MaximumFileBytes + 65_536)),
+                        ["tail"] = new ConnectionProfile(Actor: "tail"),
+                    },
+                },
+                options))
+                .Message.ShouldBe("The mcpcli profile file would exceed 1,048,576 bytes. Shorten profile values or remove an unused profile and retry.");
+
+            observedStageLength.ShouldBeGreaterThanOrEqualTo(0);
+            observedStageLength.ShouldBeLessThanOrEqualTo(ProfileStore.MaximumFileBytes);
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(previous);
+            TemporaryFiles(store).ShouldBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>The bounded write stream enforces the exact inclusive limit and suppresses overflow writes and flushes.</summary>
+    [Fact]
+    public void BoundedWriteStreamCapsOutputAtInclusiveLimit()
+    {
+        using var inner = new TrackingWriteStream();
+        using var bounded = new BoundedWriteStream(inner, 4);
+
+        bounded.Write([1, 2], 0, 2);
+        bounded.WriteByte(3);
+        bounded.Write([4]);
+        bounded.Flush();
+        bounded.Exceeded.ShouldBeFalse();
+        inner.ToArray().ShouldBe([1, 2, 3, 4]);
+        inner.FlushCount.ShouldBe(1);
+
+        bounded.WriteByte(5);
+        bounded.Flush();
+        bounded.Exceeded.ShouldBeTrue();
+        inner.ToArray().ShouldBe([1, 2, 3, 4]);
+        inner.FlushCount.ShouldBe(1);
     }
 
     /// <summary>Concurrent writers reload under the lock, preserving every update.</summary>
@@ -1170,6 +1263,18 @@ public sealed class ProfileStoreTests
         // A process running as LocalSystem has one identity, so its ACL legitimately holds only that SID.
         SecurityIdentifier[] expected = user == system ? [system] : [user, system];
         rules.Select(rule => (SecurityIdentifier)rule.IdentityReference).Distinct().ShouldBe(expected, ignoreOrder: true);
+    }
+
+    private static void AssertPrivateProfilePermissions(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            AssertPrivateAcl(new FileInfo(path).GetAccessControl());
+        }
+        else
+        {
+            File.GetUnixFileMode(path).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
     }
 
     private static string ReadProfilePermissions(string path)

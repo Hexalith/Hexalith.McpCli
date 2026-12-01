@@ -2353,6 +2353,65 @@ public sealed class ConfigCommandTests
         }
     }
 
+    /// <summary>The CLI refuses an oversized initial creation without writing a file and accepts the exact limit.</summary>
+    [Fact]
+    public async Task ProfileCreationSizeBoundaryEnforcesLimitThroughCliAsync()
+    {
+        const int Limit = 1_048_576;
+        const string Gateway = "https://gateway.example/";
+        const string TokenPrefix = "caf\u00E9\"";
+        string sizingDirectory = TemporaryDirectory();
+        string directory = TemporaryDirectory();
+        try
+        {
+            var sizingStore = new ProfileStore(Path.Combine(sizingDirectory, "sizing.json"));
+            sizingStore.Add("dev", new ConnectionProfile(Gateway, TokenPrefix));
+            int padding = Limit - (int)new FileInfo(sizingStore.ProfilePath).Length;
+            string exactToken = TokenPrefix + new string('x', padding);
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+
+            (int exit, string output, string error) = await InvokeAsync(
+                store, "config", "profile", "add", "dev", "--url", Gateway, "--token", exactToken + "x");
+
+            exit.ShouldBe(2);
+            output.ShouldBe(McpCliJson.SerializeText(new
+            {
+                error = new OperationError("configuration_invalid",
+                    Message: "The mcpcli profile file would exceed 1,048,576 bytes. Shorten profile values or remove an unused profile and retry."),
+            }) + "\n");
+            error.ShouldBeEmpty();
+            File.Exists(store.ProfilePath).ShouldBeFalse();
+            ProfileSnapshot afterRefusal = new ProfileStore(store.ProfilePath).Read();
+            afterRefusal.ActiveProfile.ShouldBeNull();
+            afterRefusal.Profiles.ShouldBeEmpty();
+            Directory.GetFiles(directory, "mcpcli.json.tmp-*").ShouldBeEmpty();
+
+            (int acceptExit, string acceptOutput, string acceptError) = await InvokeAsync(
+                store, "config", "profile", "add", "dev", "--url", Gateway, "--token", exactToken);
+
+            acceptExit.ShouldBe(0, acceptOutput);
+            acceptError.ShouldBeEmpty();
+            new FileInfo(store.ProfilePath).Length.ShouldBe(Limit);
+            ProfileSnapshot reopened = new ProfileStore(store.ProfilePath).Read();
+            reopened.ActiveProfile.ShouldBeNull();
+            reopened.Profiles["dev"].Url.ShouldBe(Gateway);
+            reopened.Profiles["dev"].Token.ShouldBe(exactToken);
+            Directory.GetFiles(directory, "mcpcli.json.tmp-*").ShouldBeEmpty();
+        }
+        finally
+        {
+            if (Directory.Exists(sizingDirectory))
+            {
+                Directory.Delete(sizingDirectory, recursive: true);
+            }
+
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
     /// <summary>Setting one field through the parser changes only that field.</summary>
     [Fact]
     public async Task SetChangesOnlyTheNamedFieldAsync()

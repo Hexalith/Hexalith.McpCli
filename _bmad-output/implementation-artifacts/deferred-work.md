@@ -1977,3 +1977,12 @@ required the dependencies below or had been superseded. The ledger has
 | Folders K12, its builder guards (`db1d1d8500dc80a8`), ChatBot and Memories, and the Story 5.11 audit | The recorded successors, source re-pins and exact-byte approvals are prerequisites. The Folders guards are future-pin checks. Both approved historical Git objects resolve. |
 | Release proposal and platform gates (`4a5b764ee95d97be`), environment reviewers, and generated migration notes | These require action by Hexalith.CiCd or the release environment owners. |
 | Topology tooling self-tests in product CI (`77994111d431d829`) | Obsolete under approved Story 5.26. The self-tests still run locally. |
+
+## Deferred from: code review of spec-5-19-enforce-the-profile-size-limit-before-replacement.md (2026-11-30)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-19-enforce-the-profile-size-limit-before-replacement.md`
+  summary: Restore active Epic 5 constraints and cross-story dependencies dropped by the `epic-5-context.md` rewrite.
+  evidence: Medium; fix edits an agent-context file. Commit `c2d214ff` rewrote `_bmad-output/implementation-artifacts/epic-5-context.md:4-60` and dropped concrete specifications needed by remaining backlog stories, including safe Linux descendant reaping or refusal (Story 5.20), the 262,144-byte inline/stream limit, `allowTenantOverride`/`system`/Admin `profiles.json` rules, EventStore `TenantCanonicalizer` `cf79e5cc`, live/loopback plan counts (8 live / 26 loopback), and the story-numbered Cross-Story Dependencies map (`5.1`–`5.28`).
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-19-enforce-the-profile-size-limit-before-replacement.md`
+  summary: Add a reader-side 1,048,577-byte boundary test and include `MaximumFileBytes` in the reader size-limit diagnostic.
+  evidence: Low; pre-existing gap not caused by Story 5.19. `src/Hexalith.McpCli.Core/Settings/ProfileStore.cs:94-97` checks `information.Length > MaximumFileBytes` and throws `"The mcpcli profile file exceeds the size limit."` without stating `1,048,576 bytes`, and no test in `tests/Hexalith.McpCli.Core.Tests/ProfileStoreTests.cs` exercises `ProfileStore.Read()` rejecting a 1,048,577-byte file.

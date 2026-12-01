@@ -40,17 +40,21 @@ internal sealed class ProfileFileTransaction(string path, Action? onLockRetry = 
             bool encrypt = OperatingSystem.IsWindows()
                 && File.Exists(path)
                 && (File.GetAttributes(path) & FileAttributes.Encrypted) != 0;
-            long serializedLength;
+            bool exceeded;
             using (FileStream temporary = CreatePrivateFile(temporaryPath, encrypt))
             {
-                JsonSerializer.Serialize(temporary, next, options);
-                temporary.Flush(flushToDisk: true);
-                serializedLength = temporary.Length;
+                using var bounded = new BoundedWriteStream(temporary, ProfileStore.MaximumFileBytes);
+                JsonSerializer.Serialize(bounded, next, options);
+                exceeded = bounded.Exceeded;
+                if (!exceeded)
+                {
+                    temporary.Flush(flushToDisk: true);
+                }
             }
 
             RejectNonRegularFile(path);
             cancellationToken.ThrowIfCancellationRequested();
-            if (serializedLength > ProfileStore.MaximumFileBytes)
+            if (exceeded)
             {
                 throw new InvalidDataException(FormattableString.Invariant(
                     $"The mcpcli profile file would exceed {ProfileStore.MaximumFileBytes:N0} bytes. Shorten profile values or remove an unused profile and retry."));
