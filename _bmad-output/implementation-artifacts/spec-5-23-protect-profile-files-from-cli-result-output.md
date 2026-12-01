@@ -2,7 +2,7 @@
 title: '5.23 Protect profile files from CLI result output'
 type: 'feature'
 created: '2026-12-01'
-status: 'done'
+status: 'in-progress'
 baseline_commit: 'd92d6db08fe3e62221cf04c027f4c34c2de2ee55'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -67,6 +67,28 @@ context: []
 - Given an isolated store (`ProfileStore(path)` or `MCPCLI_HOME`) with an active profile and private permissions, when any of the 12 result-writing CLI verbs aliases the profile, lock, or `.tmp-*` paths (directly or via any alias), then it exits `2` with one `internal_error` JSON object on stdout, makes zero Gateway calls and zero profile mutations, and a fresh `ProfileStore.Read()` confirms intact bytes, selection, fields, and permissions.
 - Given a valid `--output` target (missing or existing) replaced with a profile symlink or hard link after preflight, when result writing runs, then the write is refused before modifying the profile and the store remains readable and intact.
 - Given an ordinary non-reserved `--output` path (including a sibling beside `mcpcli.json`), when a result-writing CLI verb succeeds, then `--output` receives the result with exit `0` and empty stdout.
+
+### Review Findings
+
+- [ ] [Review][Patch] (`high`, `blind-hunter+edge-case-hunter`) Windows drive-relative (`C:mcpcli.json*`) and root-relative (`\...`) paths bypass `ResolveSymlinks` (`Path.IsPathRooted` instead of fully qualified expansion) and `ProtectProfileFiles` (`destinationParent == ""`) [`src/Hexalith.McpCli/Cli/CliOutput.cs:150-167,499-502`]
+- [ ] [Review][Patch] (`medium`, `blind-hunter+edge-case-hunter+acceptance-auditor`) Multi-hop symlinks traversing a reserved profile, `.lock`, or `.tmp-*` symlink bypass pre-leaf dangling-symlink protection because `ResolveSymlinks` does not check intermediate leaf symlink hops against `ProtectProfileFiles` [`src/Hexalith.McpCli/Cli/CliOutput.cs:43-48,354-360,490-574`]
+- [ ] [Review][Patch] (`medium`, `blind-hunter+edge-case-hunter`) Volume short-circuit (`file.Volume == parentIdentity.Value.Volume`) skips `HasMatchingTemporaryFile` when a directory and its child `.tmp-*` file report different `st_dev` (Linux OverlayFS, bind mounts) [`src/Hexalith.McpCli/Cli/CliOutput.cs:183-188`]
+- [ ] [Review][Patch] (`medium`, `blind-hunter+edge-case-hunter`) `HasMatchingTemporaryFile` and `IsSameFile` let `IOException` from stale `.tmp-*` symlink loops (`ELOOP`), Windows delete-pending `.tmp-*` files (`ERROR_ACCESS_DENIED`), or a replaced profile parent abort unrelated ordinary `--output` writes [`src/Hexalith.McpCli/Cli/CliOutput.cs:190-219`]
+- [ ] [Review][Patch] (`medium`, `blind-hunter+edge-case-hunter`) Concurrent deletion of a profile parent ancestor between `Directory.Exists(parent)` and `ResolveFinalSymlink(trimmedParent)` throws unhandled `IOException` on unrelated ordinary `--output` writes [`src/Hexalith.McpCli/Cli/CliOutput.cs:112-120`]
+- [ ] [Review][Patch] (`medium`, `blind-hunter`) Windows `OutputFileType.DirectoryIdentity` omits a `GetFileType(handle) == 1` (`FILE_TYPE_DISK`) check before calling `WindowsIdentity`, throwing `IOException` on non-disk parent handles (e.g. `\\.\pipe\...`) [`src/Hexalith.McpCli/Cli/OutputFileType.cs:116-125`]
+- [ ] [Review][Patch] (`medium`, `edge-case-hunter`) Windows `OutputFileType.DirectoryIdentity` fails with `IOException` on UNC share roots without a trailing backslash (`\\server\share`) and on Win32 `ERROR_DIRECTORY` (267, file-as-parent) instead of normalizing UNC roots and returning `null` on error 267 [`src/Hexalith.McpCli/Cli/OutputFileType.cs:116-122`]
+- [ ] [Review][Patch] (`medium`, `blind-hunter+verification-gap+acceptance-auditor`) Case-insensitive `.tmp-*` matching on non-`Missing` targets (`CliOutput.cs:131-132,208`) and hidden/dotfile `.tmp-*` enumeration (`AttributesToSkip = 0` at `CliOutput.cs:206`) lack tests that fail when removed (violates frozen `Always` #6) [`tests/Hexalith.McpCli.Cli.Tests/CliOutputContractTests.cs:1809-1850,2288,2336-2339`]
+- [ ] [Review][Patch] (`medium`, `blind-hunter+verification-gap`) Drive-relative colon guard (`leafStart == 0`) in `NormalizeWindowsComparisonPath` (`CliOutput.cs:247-250`) has zero test coverage across all 24 `[InlineData]` cases (violates frozen `Always` #6) [`tests/Hexalith.McpCli.Cli.Tests/CliOutputContractTests.cs:1853-1879`]
+- [ ] [Review][Patch] (`medium`, `verification-gap`) Pre-leaf `ResolveParentSymlinks` physical traversal (`CliOutput.cs:43-44,354-355`) lacks a directory-symlink-plus-`..` dangling-reserved-symlink test that fails if replaced with lexical `Path.GetFullPath` (violates frozen `Always` #6) [`tests/Hexalith.McpCli.Cli.Tests/CliOutputContractTests.cs:2174-2246`]
+- [ ] [Review][Patch] (`low`, `blind-hunter`) Windows E2E tests skip differing-parent-path `DirectoryIdentity` matching (a Windows `mklink /J` junction needs no elevation) and omit `\\.\`, `//?/`, `//./`, intermediate-segment trailing dots/spaces, and NTFS ADS candidates [`tests/Hexalith.McpCli.Cli.Tests/CliOutputContractTests.cs:1890-1898,2270-2284`]
+- [ ] [Review][Patch] (`low`, `blind-hunter`) `ARCHITECTURE-SPINE.md` AD-14 lags behind patched `ProtectProfileFiles` behavior (omits pre-leaf/multi-hop symlink protection, missing-target parent `DirectoryIdentity`, Unix `Pipe`/`Device` identity checks, and `\\.\`/`//?/`/NTFS ADS normalization) [`_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md:183`]
+- [ ] [Review][Patch] (`low`, `blind-hunter`) `sprint-status.yaml` marks `epic-2-retro-item-1-protect-profile-output: done` while Story 5.23 is still in `review` [`_bmad-output/implementation-artifacts/sprint-status.yaml:117,214`]
+
+#### Rejected
+
+- `blind-hunter` (`low`): Temporary-prefix string check (`CliOutput.cs:135`) matches paths inside a subdirectory named `<profile>.tmp-*` while `DirectoryIdentity` (`:150-168`) matches direct children only — rejected as unlikely in everyday use inside the private `0700` profile directory and fixing requires adding a separator-boundary guard.
+- `blind-hunter` (`low`, spec-edit portion of status/Code Map finding): Contradictory `status: 'done'`, `review_loop_iteration: 0`, `Code Map:52`, and `Implementation Notes:77` inside `spec-5-23` — rejected per triage rule ("Reject any finding whose fix is to edit the spec under review").
+- `acceptance-auditor` (`low`): `spec-5-23` `Code Map:52` ("`OutputFileType.cs` ... do not change") and execution checklist contradict the diff's addition of `OutputFileType.DirectoryIdentity` — rejected per triage rule ("Reject any finding whose fix is to edit the spec under review").
 
 ## Implementation Notes
 

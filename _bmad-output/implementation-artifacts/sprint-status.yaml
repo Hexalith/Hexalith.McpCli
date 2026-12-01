@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-23-2026 07:41
-last_updated: '12-01-2026 20:31'
+last_updated: '12-02-2026 00:45'
 project: mcpcli
 project_key: NOKEY
 tracking_system: file-system
@@ -114,7 +114,7 @@ development_status:
   # Full review follow-up: all 9 patches applied, 165/165 script tests passed directly and through the product CI launcher, and 10/10 guard removals detected. Two pre-existing issues are deferred.
   5-21-qualify-populated-projects-reads-and-access-denial: done # 2026-12-01: Story 5.21 live DW-82 qualification passed all 13 dual-head CLI/MCP scenarios plus preserved empty/Unavailable baseline; 19 review patches applied, 0 deferred, 2 rejected; owner verdict Qualified (non-retirement) confirmed 2026-12-01 (PS08/PS09 retirement remains separate and open).
   5-22-validate-gateway-query-paging-in-both-heads: done
-  5-23-protect-profile-files-from-cli-result-output: review # 2026-12-01: hardened CliOutput.ProtectProfileFiles & OutputFileType.DirectoryIdentity, closed 19 review patches across 6 groups (0 deferred, 3 rejected); Release build + all 6 ordinary suites pass (2,457 passed, 0 failed).
+  5-23-protect-profile-files-from-cli-result-output: in-progress # 2026-12-02 code review of df6dbf2f: 13 open patch action items recorded (1 high, 9 medium, 3 low), 0 deferred, 3 rejected.
   5-24-reject-invalid-default-query-ids-at-catalog-admission: done # 2026-11-23, implemented in spec-reconcile-deferred-query-contract.md. 2026-11-27, six review patches verified.
   5-25-fail-fast-and-reorder-product-ci-gates: in-progress # 2026-11-29 code review of 5.25-2 (4aa663a9..14b2ffb4): 13 open patch action items recorded (including resolved Decision 1 for standalone ci.py run SHA binding), 0 deferred, 3 rejected.
   5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci: review # 2026-11-27 CI/CD optimization proposal.
