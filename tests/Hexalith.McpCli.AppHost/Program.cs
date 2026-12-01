@@ -162,7 +162,8 @@ if (usePackagedGateway)
         .WithEnvironment("Authentication__DaprInternal__AllowedCallers__0", "tenants");
     if (projects is not null)
         gateway.WithEnvironment("EventStore__Publisher__TopicOverrides__tenants", "system.tenants.events")
-            .WithEnvironment("Authentication__QueryAuthority__RequiredQueries__projects__0", "Hexalith.Projects.Queries.ListProjects.v2");
+            .WithEnvironment("Authentication__QueryAuthority__RequiredQueries__projects__0", "Hexalith.Projects.Queries.ListProjects.v2")
+            .WithEnvironment("Authentication__QueryAuthority__RequiredQueries__projects__1", "Hexalith.Projects.Queries.GetProject.v1");
 }
 
 foreach (IResourceBuilder<ProjectResource> resource in launched)
@@ -253,6 +254,9 @@ if (inspectComposition)
                 .Select(endpoint => new { name = endpoint.Name, port = endpoint.Port, targetPort = endpoint.TargetPort }),
             gatewaySettings = appEnvironment.Keys.Where(name => name.StartsWith("EventStore__DomainServices__Registrations__", StringComparison.Ordinal)
                 || name.StartsWith("EventStore__Publisher__TopicOverrides__", StringComparison.Ordinal))
+                .ToDictionary(name => name, name => appEnvironment[name].ToString()),
+            queryAuthorityRequiredQueries = appEnvironment.Keys
+                .Where(name => name.StartsWith("Authentication__QueryAuthority__RequiredQueries__", StringComparison.Ordinal))
                 .ToDictionary(name => name, name => appEnvironment[name].ToString()),
             authentication = new
             {

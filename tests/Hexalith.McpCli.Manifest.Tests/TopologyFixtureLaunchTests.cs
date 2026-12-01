@@ -16,6 +16,8 @@ public sealed class TopologyFixtureLaunchTests
     [InlineData("LiveVectorTests", "Staging", "Production")]
     [InlineData("GatewaySmokeTests", "Production", "Staging")]
     [InlineData("GatewaySmokeTests", "Staging", "Production")]
+    [InlineData("ProjectsReadQualificationTests", "Production", "Staging")]
+    [InlineData("ProjectsReadQualificationTests", "Staging", "Production")]
     public async Task SharedFixtureArgumentsSelectExplicitDevelopment(string consumerName, string dotnetEnvironment, string aspnetEnvironment)
     {
         string configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;

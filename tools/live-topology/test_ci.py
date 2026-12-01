@@ -120,6 +120,7 @@ if name == 'dotnet':
         operations = sorted(json.loads(path.read_text())['operation'] for path in modules.rglob('*.vector.json')
                             if (plans / (json.loads(path.read_text())['operation'] + '.json')).is_file())
         cases = ['Hexalith.McpCli.Integration.Tests.GatewaySmokeTests.AuthenticatedQueryReturnsSuccessfulDocument',
+                 'Hexalith.McpCli.Integration.Tests.ProjectsReadQualificationTests.QualifiesPopulatedReadsAndAccessDenial',
                  'Hexalith.McpCli.Integration.Tests.SharedHeadBoundaryTests.SharedHeadsPreserveAuthorizationAndDeactivationSafety']
         cases += ['Hexalith.McpCli.Integration.Tests.LiveVectorTests.ApprovedVectorHasPersistentSemantics(operation: "'+operation+'")' for operation in operations]
         if mode == 'missing-discovered-case': cases.pop()
@@ -899,7 +900,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertTrue(prepared_calls[0][0].endswith('/Hexalith.McpCli.AppHost.dll'))
         self.assertEqual(0, (result := self.invoke('run-ci.sh')).returncode, result.stderr)
         inherited = [json.loads(line) for line in (self.root / 'runner-catalog-bundle.jsonl').read_text().splitlines()]
-        self.assertEqual([receipt] * 3, inherited)
+        self.assertEqual([receipt] * 4, inherited)
         self.assertEqual(1, sum('--Topology:PrepareNativeCatalog=true' in call for call in self.calls()
                                 if call[0] == 'dotnet'))
 
@@ -1050,11 +1051,11 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         result = self.invoke('run-ci.sh')
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         inherited = [json.loads(line) for line in (self.root / 'runner-source-overrides.jsonl').read_text().splitlines()]
-        self.assertEqual([str(override)] * 3, inherited)
+        self.assertEqual([str(override)] * 4, inherited)
         inherited_after = [json.loads(line) for line in (self.root / 'runner-after-directory.jsonl').read_text().splitlines()]
-        self.assertEqual([str(after_directory)] * 3, inherited_after)
+        self.assertEqual([str(after_directory)] * 4, inherited_after)
         inherited_restore = [json.loads(line) for line in (self.root / 'runner-restore.jsonl').read_text().splitlines()]
-        self.assertEqual([{'config': str(config), 'httpCache': str(http_cache)}] * 3, inherited_restore)
+        self.assertEqual([{'config': str(config), 'httpCache': str(http_cache)}] * 4, inherited_restore)
 
     def test_source_targets_select_and_validate_only_the_tenants_logging_generator(self):
         prepared = self.prepare()
@@ -1125,7 +1126,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         result = self.invoke('run-ci.sh')
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         inherited = [json.loads(line) for line in (self.root / 'runner-reader-audit.jsonl').read_text().splitlines()]
-        self.assertEqual([audit] * 3, inherited)
+        self.assertEqual([audit] * 4, inherited)
         Path(audit['path']).write_text('{}')
         with self.assertRaisesRegex(ValueError, 'online audit proof changed'):
             self.ci_module().require_reader_audit(prepared)
@@ -1177,7 +1178,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertEqual(0, run_result.returncode, run_result.stdout + run_result.stderr)
         inherited_restore = [json.loads(line) for line in (self.root / 'runner-restore.jsonl').read_text().splitlines()]
         config = str(private / 'source-restore.config')
-        self.assertEqual([{'config': config, 'httpCache': expected_http}] * 3, inherited_restore)
+        self.assertEqual([{'config': config, 'httpCache': expected_http}] * 4, inherited_restore)
         with patch.dict(os.environ, self.env, clear=True):
             _, _, _, env_map, _, _ = self.ci_module().load_prepared_context(self.evidence)
         self.assertEqual(expected_packages, env_map['NUGET_PACKAGES'])
@@ -1446,7 +1447,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         result = self.invoke('run-ci.sh')
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         inherited = [json.loads(line) for line in (self.root / 'runner-reader-audit.jsonl').read_text().splitlines()]
-        self.assertEqual(3, len(inherited))
+        self.assertEqual(4, len(inherited))
         self.assertTrue(all(item == prepared['readerAudit'] for item in inherited))
         (self.root / relative).write_text('// unexpected new source')
         with self.assertRaisesRegex(ValueError, 'online audit proof changed'):
@@ -1682,7 +1683,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         result = self.invoke('run-ci.sh')
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         actual = [json.loads(line) for line in (self.root / 'runner-gateway-environment.jsonl').read_text().splitlines()]
-        self.assertEqual([{'profile': 'true', 'sourceCommit': 'a' * 40}] * 3, actual)
+        self.assertEqual([{'profile': 'true', 'sourceCommit': 'a' * 40}] * 4, actual)
 
     def test_changed_gateway_package_bytes_refuse_before_any_live_runner(self):
         self.prepare()
@@ -2165,10 +2166,11 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         receipt = json.loads((self.evidence / 'ci-live.json').read_text())
         self.assertIs(True, receipt['fullLiveAccepted'])
         self.assertEqual(21, receipt['vectors']['count'])
+        self.assertEqual('passed', receipt['projects-qualification']['result'])
         self.assertEqual('passed', receipt['smoke']['result'])
         self.assertEqual('passed', receipt['boundary']['result'])
         files = list(Path(receipt['output']).rglob('*'))
-        self.assertEqual(23, len([file for file in files if file.name == 'result.json']))
+        self.assertEqual(24, len([file for file in files if file.name == 'result.json']))
         self.assertFalse(any(file.name in ('issuer.key', 'dump.rdb') for file in files))
         content = ''.join(file.read_text() for file in files if file.is_file())
         secrets = ['fixture credential', 'fixture-secret-token', 'eyJfixture.payload.signature',
@@ -2176,7 +2178,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         for secret in secrets:
             self.assertNotIn(secret, content)
         deadlines = [call[4] for call in self.calls() if call[0] == 'timeout' and any(value.endswith(('run-vectors.py', 'run-isolated.py')) for value in call)]
-        self.assertEqual(['960', '11280', '960'], deadlines)
+        self.assertEqual(['960', '10320', '960', '960'], deadlines)
         vector_process = json.loads((Path(receipt['output']) / 'vectors-process.command.json').read_text())
         self.assertEqual(['--max-workers', '1', '--output', str(Path(receipt['output']) / 'vectors')],
                          vector_process['command'][-4:])
@@ -2207,6 +2209,56 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                 self.assertEqual('failed', receipt['boundary']['result'])
                 self.assertIn('SharedHeadBoundaryTests.SharedHeadsPreserveAuthorizationAndDeactivationSafety', result.stderr)
 
+    def test_projects_qualification_skip_or_wrong_case_cannot_grant_live_acceptance(self):
+        for phase in ('standalone', 'remaining'):
+            for mode in ('skipped-projects-qualification', 'wrong-projects-qualification-case'):
+                with self.subTest(phase=phase, mode=mode):
+                    self.fresh_evidence()
+                    self.prepare()
+                    if phase == 'remaining':
+                        boundary = self.invoke_ci('run-boundary')
+                        self.assertEqual(0, boundary.returncode, boundary.stdout + boundary.stderr)
+                        result = self.invoke_ci('run-remaining', mode)
+                    else:
+                        result = self.invoke('run-ci.sh', mode)
+                    self.assertNotEqual(0, result.returncode)
+                    receipt = json.loads((self.evidence / 'ci-live.json').read_text())
+                    self.assertFalse(receipt['fullLiveAccepted'])
+                    self.assertEqual('passed', receipt['boundary']['result'])
+                    self.assertEqual('passed', receipt['vectors']['result'])
+                    self.assertEqual('failed', receipt['projects-qualification']['result'])
+                    self.assertEqual('passed', receipt['smoke']['result'])
+                    self.assertIn('ProjectsReadQualificationTests.QualifiesPopulatedReadsAndAccessDenial', result.stderr)
+
+    def test_post_vector_unexpected_error_after_vector_failure_names_missing_cases(self):
+        for phase in ('standalone', 'remaining'):
+            with self.subTest(phase=phase):
+                self.fresh_evidence()
+                self.prepare()
+                if phase == 'remaining':
+                    boundary = self.invoke_ci('run-boundary')
+                    self.assertEqual(0, boundary.returncode, boundary.stdout + boundary.stderr)
+                module = self.ci_module()
+                original_execute = module.execute_independent_cases
+
+                def fail_before_post_cases(cases, **kwargs):
+                    if cases == module.POST_VECTOR_CASES:
+                        raise RuntimeError('post-vector harness fault')
+                    return original_execute(cases, **kwargs)
+
+                self.env['FIXTURE_MODE'] = 'failed-vectors'
+                with patch.dict(os.environ, self.env, clear=True), \
+                        patch.object(module, 'execute_independent_cases', side_effect=fail_before_post_cases):
+                    with self.assertRaisesRegex(RuntimeError, r'independent projects-qualification, smoke failed: post-vector harness fault'):
+                        if phase == 'remaining':
+                            module.run_remaining(self.evidence)
+                        else:
+                            module.run(self.evidence)
+                receipt = json.loads((self.evidence / 'ci-live.json').read_text())
+                self.assertEqual('failed', receipt['result'])
+                self.assertIs(False, receipt['fullLiveAccepted'])
+                self.assertIn('independent projects-qualification, smoke failed: post-vector harness fault', receipt['error'])
+
     def test_independent_cases_cannot_share_one_runtime_receipt(self):
         self.prepare()
         result = self.invoke('run-ci.sh', 'reused-independent-receipt')
@@ -2229,7 +2281,8 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         receipt = json.loads((self.evidence / 'ci-live.json').read_text())
         self.assertEqual(22, receipt['vectors']['count'])
         self.assertEqual('passed', receipt['boundary']['result'])
-        self.assertEqual(24, len(list((Path(receipt['output']) / 'runtime-diagnostics').glob('*/result.json'))))
+        self.assertEqual('passed', receipt['projects-qualification']['result'])
+        self.assertEqual(25, len(list((Path(receipt['output']) / 'runtime-diagnostics').glob('*/result.json'))))
 
     def test_inventory_growth_after_preparation_refuses_before_any_live_child(self):
         self.prepare()
@@ -2255,7 +2308,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         receipt = json.loads((self.evidence / 'ci-live.json').read_text())
         self.assertEqual(21, receipt['vectors']['count'])
-        self.assertEqual(23, len(list((Path(receipt['output']) / 'runtime-diagnostics').glob('*/result.json'))))
+        self.assertEqual(24, len(list((Path(receipt['output']) / 'runtime-diagnostics').glob('*/result.json'))))
 
     def test_early_independent_rebuild_drift_is_refused_before_any_vector(self):
         self.prepare()
@@ -2440,7 +2493,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                 self.assertEqual('passed', receipt['vectors']['result'])
                 self.assertEqual('passed', receipt['smoke']['result'])
                 self.assertIs(False, receipt['fullLiveAccepted'])
-                self.assertIn('Expected exactly 21 fresh vector runtimes and 2 independent runtimes matching the verified receipts.', result.stderr)
+                self.assertIn('Expected exactly 21 fresh vector runtimes and 3 independent runtimes matching the verified receipts.', result.stderr)
 
     def test_generation_child_logs_and_xml_are_redacted(self):
         self.prepare()
@@ -2619,8 +2672,11 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         result = self.invoke('run-ci.sh')
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         recorded = [json.loads(line) for line in (self.root / 'runner-environment.jsonl').read_text().splitlines()]
-        self.assertEqual([['run-isolated.py', ['MCPCLI_LIVE_OUTPUT']], ['run-vectors.py', []], ['run-isolated.py', ['MCPCLI_LIVE_OUTPUT']]], recorded)
+        self.assertEqual([['run-isolated.py', ['MCPCLI_LIVE_OUTPUT']], ['run-vectors.py', []],
+                          ['run-isolated.py', ['MCPCLI_LIVE_OUTPUT']], ['run-isolated.py', ['MCPCLI_LIVE_OUTPUT']]], recorded)
         receipt = json.loads((self.evidence / 'ci-live.json').read_text())
+        self.assertEqual(str(Path(receipt['output']) / 'projects-qualification'),
+                         json.loads((self.root / 'runner-projects-qualification-output.json').read_text()))
         self.assertEqual(str(Path(receipt['output']) / 'smoke'),
                          json.loads((self.root / 'runner-smoke-output.json').read_text()))
         self.assertFalse(inherited_output.exists())
@@ -3379,13 +3435,15 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
         self.assertEqual('passed', final_ci['boundary']['result'])
         self.assertEqual('passed', final_ci['vectors']['result'])
         self.assertEqual(21, final_ci['vectors']['count'])
+        self.assertEqual('passed', final_ci['projects-qualification']['result'])
         self.assertEqual('passed', final_ci['smoke']['result'])
-        self.assertEqual(23, len(list((Path(final_ci['output']) / 'runtime-diagnostics').glob('*/result.json'))))
+        self.assertEqual(24, len(list((Path(final_ci['output']) / 'runtime-diagnostics').glob('*/result.json'))))
         vector_process = json.loads((Path(final_ci['output']) / 'vectors-process.command.json').read_text())
         self.assertEqual(['--max-workers', '1', '--output', str(Path(final_ci['output']) / 'vectors')],
                          vector_process['command'][-4:])
         for output, expected in ((Path(boundary_ci['output']) / 'boundary/process.command.json', 960),
-                                 (Path(final_ci['output']) / 'vectors-process.command.json', 11280),
+                                 (Path(final_ci['output']) / 'vectors-process.command.json', 10320),
+                                 (Path(final_ci['output']) / 'projects-qualification/process.command.json', 960),
                                  (Path(final_ci['output']) / 'smoke/process.command.json', 960)):
             self.assertEqual(expected, json.loads(output.read_text())['timeoutSeconds'])
 

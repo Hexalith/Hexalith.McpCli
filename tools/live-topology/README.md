@@ -434,12 +434,12 @@ Its prepared runtime must
 have no previous runs and still contain the qualified binaries. The standalone
 `run-ci.sh` (`ci.py run`) hook has a 13800-second outer deadline, giving
 `run-vectors.py` the outer budget minus 960 seconds for each independent case and
-600 seconds of provenance/cleanup headroom (11280 seconds). In Linux product CI,
+600 seconds of provenance/cleanup headroom (10320 seconds). In Linux product CI,
 the split hooks run `ci.py run-boundary` (1080-second outer deadline, writing
 hash-bound `boundary-receipt.json` with `fullLiveAccepted: false`) ahead of
 `product_ci.py linux-conformance --live-preparation TestResults/live-ci/preparation.json`
 and then `ci.py run-remaining` (12840-second outer deadline, giving
-`run-vectors.py` 12840 minus 960 for `smoke` minus 600 headroom = 11280 seconds).
+`run-vectors.py` 12840 minus 960 each for `projects-qualification` and `smoke` minus 600 headroom = 10320 seconds).
 Preparation records the clean McpCli root checkout SHA. Both split live phases
 and split conformance require that SHA and a clean root on entry and exit.
 Conformance verifies that the successful boundary sealed the supplied preparation
@@ -449,7 +449,8 @@ fresh boundary-only runtime before vectors. After smoke, the run directories
 must match the verified receipts for every approved live vector and independent
 case, with one directory per case. A symbolic link at `ci-live.json` causes the
 live phase to refuse the run and preserve the link and its destination.
-Both independent wrappers, `GatewaySmokeTests` and `SharedHeadBoundaryTests`, get
+All three independent wrappers, `SharedHeadBoundaryTests`, `ProjectsReadQualificationTests`,
+and `GatewaySmokeTests`, get
 960 seconds with `-failSkips`. Each owns a separate isolated runtime.
 The vector runner's 960-second child and wrapper's 900-second command limits
 remain enforced. The active monolithic `ci` job (`after-unit-tests`) has a
@@ -499,9 +500,9 @@ Each run invalidates
 `ci-live.json` before execution and writes a new generation directory. Acceptance
 requires every approved live vector outcome to pass, complete coverage, fresh matching
 semantic receipts, successful cleanup and separate one-case, unskipped passing
-authenticated smoke and shared-head boundary XML. Each declared Query observation runs through CLI and MCP; MCP never submits a vector Command. The early boundary already has its own result before vectors;
-vector assertion failures still allow the independent smoke attempt. Neither independent case nor preflight/subset evidence can replace vectors.
-Each independent child receives its current generation's `smoke/` or `boundary/` directory as
+authenticated smoke, Projects read qualification, and shared-head boundary XML. Each declared Query observation runs through CLI and MCP; MCP never submits a vector Command. The early boundary already has its own result before vectors;
+vector assertion failures still allow the post-vector independent cases (`projects-qualification` and `smoke`) to run. Neither independent case nor preflight/subset evidence can replace vectors.
+Each independent child receives its current generation's `boundary/`, `projects-qualification/`, or `smoke/` directory as
 `MCPCLI_LIVE_OUTPUT` for the writer-bootstrap receipt, after inherited live and
 Gateway settings have been removed.
 Pending Operations marked `running` at a deadline or cancellation are retained

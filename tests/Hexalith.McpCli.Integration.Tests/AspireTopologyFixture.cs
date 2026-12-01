@@ -106,18 +106,58 @@ public sealed class AspireTopologyFixture : IsolatedTopologyLifecycle<Projects.H
 
     /// <summary>Signs a credential limited to the Projects list action on the seeded tenant.</summary>
     internal string CreateProjectsListIdentity()
+        => CreateProjectsIdentity(NativeProjectsListSetup.ReaderId, NativeProjectsListSetup.TenantId, "agent",
+            ["query:read", "projects:list"], "projects.list", "TenantOperator");
+
+    /// <summary>Signs the UI-surface seeder credential for synthetic Projects creation and folder binding.</summary>
+    internal string CreateProjectsUiSeederIdentity()
+        => CreateProjectsIdentity(NativeProjectsQualificationSetup.SeederId, NativeProjectsQualificationSetup.TenantId, "ui",
+            ["command:submit", "projects:create", "projects:set_folder"], scope: null, "TenantProjectAdministrator");
+
+    /// <summary>Signs the authorized agent reader credential for list, detail, and descriptive inspection.</summary>
+    internal string CreateProjectsAuthorizedReaderIdentity()
+        => CreateProjectsIdentity(NativeProjectsQualificationSetup.ReaderId, NativeProjectsQualificationSetup.TenantId, "agent",
+            ["query:read", "projects:list", "projects:read", "projects:inspect_descriptive_metadata"],
+            "projects.list projects.read", "TenantOperator");
+
+    /// <summary>Signs a member credential on tenant-a/projects missing Gateway query:read.</summary>
+    internal string CreateProjectsGatewayDeniedIdentity()
+        => CreateProjectsIdentity(NativeProjectsQualificationSetup.ReaderId, NativeProjectsQualificationSetup.TenantId, "agent",
+            ["projects:list", "projects:read", "projects:inspect_descriptive_metadata"],
+            "projects.list projects.read", "TenantOperator");
+
+    /// <summary>Signs a member credential with query:read and projects:list but missing projects:read.</summary>
+    internal string CreateProjectsListOnlyIdentity()
+        => CreateProjectsIdentity(NativeProjectsQualificationSetup.ReaderId, NativeProjectsQualificationSetup.TenantId, "agent",
+            ["query:read", "projects:list"], "projects.list projects.read", "TenantOperator");
+
+    /// <summary>Signs a member credential with list and read but missing projects:inspect_descriptive_metadata.</summary>
+    internal string CreateProjectsReadWithoutInspectIdentity()
+        => CreateProjectsIdentity(NativeProjectsQualificationSetup.ReaderId, NativeProjectsQualificationSetup.TenantId, "agent",
+            ["query:read", "projects:list", "projects:read"], "projects.list projects.read", "TenantOperator");
+
+    /// <summary>Signs a nonmember credential carrying full Projects permissions to prove owner tenant denial.</summary>
+    internal string CreateProjectsNonmemberIdentity()
+        => CreateProjectsIdentity(NativeFixtureIdentity.NonmemberId, NativeProjectsQualificationSetup.TenantId, "agent",
+            ["query:read", "projects:list", "projects:read", "projects:inspect_descriptive_metadata"],
+            "projects.list projects.read", "TenantOperator");
+
+    private string CreateProjectsIdentity(string subject, string tenantId, string surface,
+        IReadOnlyList<string> permissions, string? scope, string role)
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        return Sign(new Dictionary<string, object>
+        var claims = new Dictionary<string, object>
         {
-            ["iss"] = "mcpcli-live-tests", ["aud"] = "hexalith-eventstore", ["sub"] = NativeProjectsListSetup.ReaderId,
-            ["eventstore:surface"] = "agent",
-            ["eventstore:tenant"] = NativeProjectsListSetup.TenantId,
+            ["iss"] = "mcpcli-live-tests", ["aud"] = "hexalith-eventstore", ["sub"] = subject,
+            ["eventstore:surface"] = surface,
+            ["eventstore:tenant"] = tenantId,
             ["eventstore:domain"] = "projects",
-            ["eventstore:permission"] = new[] { "query:read", "projects:list" },
-            ["scope"] = "projects.list", ["role"] = "TenantOperator",
-            ["iat"] = now, ["nbf"] = now - 30, ["exp"] = now + 300,
-        });
+            ["eventstore:permission"] = permissions,
+            ["role"] = role,
+            ["iat"] = now, ["nbf"] = now - 30, ["exp"] = now + 960,
+        };
+        if (scope is not null) claims["scope"] = scope;
+        return Sign(claims);
     }
 
     /// <summary>Creates the short-lived delegated identity shared privately with one runner.</summary>

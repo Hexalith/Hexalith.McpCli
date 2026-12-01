@@ -157,7 +157,12 @@ if pathlib.Path(__file__).name == 'run-vectors.py':
         'failed-vectors', 'fail-fast-vectors', 'both-fail', 'cancel-smoke-after-vector-failure',
         'lane-preflight', 'lane-admission', 'lane-coverage', 'lane-runtime') else 0)
 else:
-    independent = 'boundary' if 'Hexalith.McpCli.Integration.Tests.SharedHeadBoundaryTests' in sys.argv else 'smoke'
+    if 'Hexalith.McpCli.Integration.Tests.SharedHeadBoundaryTests' in sys.argv:
+        independent = 'boundary'
+    elif 'Hexalith.McpCli.Integration.Tests.ProjectsReadQualificationTests' in sys.argv:
+        independent = 'projects-qualification'
+    else:
+        independent = 'smoke'
     output = pathlib.Path(os.environ['MCPCLI_LIVE_OUTPUT'])
     expected = pathlib.Path(sys.argv[sys.argv.index('-result-xml') + 1]).parent
     if output != expected or not output.is_dir():
@@ -178,6 +183,10 @@ else:
         xml = xml.replace('GatewaySmokeTests', 'SharedHeadBoundaryTests').replace('AuthenticatedQueryReturnsSuccessfulDocument', 'SharedHeadsPreserveAuthorizationAndDeactivationSafety')
         if mode == 'wrong-boundary-case': xml = xml.replace('SharedHeadsPreserveAuthorizationAndDeactivationSafety', 'OtherTest')
         if mode == 'skipped-boundary': xml = xml.replace('result="Pass"', 'result="Skip"')
+    elif independent == 'projects-qualification':
+        xml = xml.replace('GatewaySmokeTests', 'ProjectsReadQualificationTests').replace('AuthenticatedQueryReturnsSuccessfulDocument', 'QualifiesPopulatedReadsAndAccessDenial')
+        if mode == 'wrong-projects-qualification-case': xml = xml.replace('QualifiesPopulatedReadsAndAccessDenial', 'OtherTest')
+        if mode == 'skipped-projects-qualification': xml = xml.replace('result="Pass"', 'result="Skip"')
     if mode == 'wrong-smoke-case': xml = xml.replace('AuthenticatedQueryReturnsSuccessfulDocument', 'OtherTest')
     if mode == 'skipped-smoke-count' and independent == 'smoke': xml = xml.replace('skipped="0"', 'skipped="1"')
     if mode == 'empty-smoke' and independent == 'smoke': xml = '<assemblies><assembly total="0" passed="0" failed="0" skipped="0" errors="0" /></assemblies>'

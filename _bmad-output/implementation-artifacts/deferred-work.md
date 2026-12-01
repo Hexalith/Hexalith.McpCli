@@ -1361,12 +1361,14 @@ status: resolved (2026-11-23) in `spec-close-cli-mcp-execution-deferrals.md`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-9-refresh-and-re-disposition-projects-and-frontcomposer-inventories.md`
   summary: Reconcile Projects ListProjectsQuery Payload paging with adopted AD-23 K03 / AD-20 Envelope-only paging before claiming conformity, readiness or parity. The owner-approved spec's intended Envelope-paging difference has not been established by the pinned Payload-declared contract; replacement/include remains a documentary migration target only.
   owner: Projects query/Contracts, EventStore/Gateway and McpCli product/architecture maintainers.
-  status: open; no payload-to-envelope conversion or production/enrollment change is authorized by Story 5.9.
+  status: resolved 2026-12-01 (Story 5.21 / DW-82 — Qualified (non-retirement), pending human review confirmation; legacy `PS08`/`PS09` retirement gates remain separate and open).
+  resolution: Enrolled `Hexalith.Projects.Contracts` `2.1.0` (`ListProjectsV2Query`, `Hexalith.Projects.Queries.ListProjects.v2`) adopts EventStore Envelope paging under AD-20. Story 5.21 proved populated ordered paging and cursor continuation, authorized safe and descriptive-metadata detail reads (`projects.describe`), and Gateway (`403 insufficient_permission`) plus owner (`404 query_projection_missing`) denials with CLI/MCP parity and zero protected-data leakage against pinned Projects host `e2490842fffba312e1d6caf13cc883ce4e828bde` (`v2.1.0`), while retaining the empty/`Unavailable` `projects.list` baseline. Recorded in `_bmad-output/implementation-artifacts/evidence/story-5-21/dw-82-qualification.json`.
   evidence:
     - `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md:127` requires Envelope paging and says Payload paging supplies no generic paging.
     - At Projects pin `bf9f98969efa036fd60700c627e712b4375e654a`, `src/Hexalith.Projects.Contracts/Queries/ListProjectsQuery.cs:22` and `:26` declare Payload cursor/pageSize, default 50 and maximum 200.
     - `src/Hexalith.McpCli.Core/Execution/OperationExecutor.cs:270` forwards the rebuilt Payload and `:275` constructs separate Envelope Paging from call options; `tools/conformance-vectors/v1/current/modules/Hexalith.Projects.Contracts/list.vector.json:14` supplies Payload pageSize.
     - `_bmad-output/implementation-artifacts/projects-migration-inventory-v2.1.0.md:51` and G1/G3/V01 record this unresolved gap. Ledger searches for `Projects.*paging`, `K03.*Projects` and `payload.*paging` found no existing equivalent entry before appending.
+    - Story 5.21 live resolution: `_bmad-output/implementation-artifacts/evidence/story-5-21/dw-82-qualification.json`, `tests/Hexalith.McpCli.Integration.Tests/ProjectsReadQualificationTests.cs`, and `tools/live-topology/ci.py` (`projects-qualification` in `POST_VECTOR_CASES`).
 
 ## Deferred from: code review of spec-5-10-refresh-and-re-disposition-chatbot-and-memories-inventories.md (2026-11-16)
 

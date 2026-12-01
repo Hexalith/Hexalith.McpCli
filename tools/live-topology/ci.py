@@ -1305,6 +1305,7 @@ PRE_VECTOR_CASES = (
     ('boundary', 'Hexalith.McpCli.Integration.Tests.SharedHeadBoundaryTests', 'SharedHeadsPreserveAuthorizationAndDeactivationSafety'),
 )
 POST_VECTOR_CASES = (
+    ('projects-qualification', 'Hexalith.McpCli.Integration.Tests.ProjectsReadQualificationTests', 'QualifiesPopulatedReadsAndAccessDenial'),
     ('smoke', 'Hexalith.McpCli.Integration.Tests.GatewaySmokeTests', 'AuthenticatedQueryReturnsSuccessfulDocument'),
 )
 INDEPENDENT_CASES = (*PRE_VECTOR_CASES, *POST_VECTOR_CASES)
@@ -1744,8 +1745,10 @@ def run_remaining(evidence: Path) -> None:
                                        vector_budget=remaining_vector_budget)
     except BaseException as error:
         report.update(result='failed', fullLiveAccepted=False, error=f'{type(error).__name__}: {error}')
-        if isinstance(error, Exception) and report.get('vectors', {}).get('result') == 'failed' and not report.get('smoke'):
-            combined = RuntimeError(f'{report["vectors"]["error"]}; independent smoke failed: {error}')
+        missing = [name for name, _, _ in POST_VECTOR_CASES if not report.get(name)]
+        if isinstance(error, Exception) and report.get('vectors', {}).get('result') == 'failed' and missing:
+            label = 'smoke' if missing == ['smoke'] else ', '.join(missing)
+            combined = RuntimeError(f'{report["vectors"]["error"]}; independent {label} failed: {error}')
             report['error'] = f'RuntimeError: {combined}'
             raise combined from error
         raise
@@ -1799,8 +1802,10 @@ def run(evidence: Path) -> None:
         report.update(result='passed', fullLiveAccepted=True)
     except BaseException as error:
         report.update(result='failed', error=f'{type(error).__name__}: {error}')
-        if isinstance(error, Exception) and report.get('vectors', {}).get('result') == 'failed' and not report.get('smoke'):
-            combined = RuntimeError(f'{report["vectors"]["error"]}; independent smoke failed: {error}')
+        missing = [name for name, _, _ in POST_VECTOR_CASES if not report.get(name)]
+        if isinstance(error, Exception) and report.get('vectors', {}).get('result') == 'failed' and missing:
+            label = 'smoke' if missing == ['smoke'] else ', '.join(missing)
+            combined = RuntimeError(f'{report["vectors"]["error"]}; independent {label} failed: {error}')
             report['error'] = f'RuntimeError: {combined}'
             raise combined from error
         raise

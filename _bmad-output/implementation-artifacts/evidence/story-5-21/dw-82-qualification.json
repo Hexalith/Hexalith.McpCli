@@ -1,0 +1,409 @@
+{
+  "schema": "mcpcli-dw82-projects-qualification/v1",
+  "story": "5.21",
+  "deferredWorkId": "DW-82",
+  "recordedAtUtc": "2026-12-01T17:40:06Z",
+  "provenance": {
+    "baselineCommit": "07b52cd0e66efe83a56b1fdeec802927a7136e05",
+    "executionMode": "isolated-native-candidate-clone",
+    "candidateRuntime": {
+      "dotnetRuntime": "11.0.0",
+      "aspireCli": "17.0.0",
+      "daprCli": "1.19.1",
+      "daprRuntime": "1.19.2"
+    },
+    "testEmittedReceiptName": "projects-qualification-result.json",
+    "liveVerificationDigests": {
+      "projectsQualificationResultSha256": "151aaa7d454b28997d079908b42aea3ed7a29a699c556175240070709f3cfdf8",
+      "projectsQualificationXmlSha256": "97ed112e87918fea0d3d55a1033726db28a5da368ff0c18ff0ddf6b338739022"
+    },
+    "positiveControlsAddedInReview": [
+      "positive-control-list-only-list",
+      "positive-control-read-without-inspect-describe"
+    ]
+  },
+  "verdict": {
+    "status": "Qualified (non-retirement)",
+    "ownerConfirmation": "pending-human-review",
+    "legacyRetirement": {
+      "ps08": "open (retained compatibility; distinct from DW-82 read qualification)",
+      "ps09": "open (retained plug-in; distinct from DW-82 read qualification)"
+    }
+  },
+  "cohort": {
+    "contractsPackage": "Hexalith.Projects.Contracts",
+    "contractsVersion": "2.1.0",
+    "projectsHost": {
+      "repository": "https://github.com/Hexalith/Hexalith.Projects.git",
+      "releaseTag": "v2.1.0",
+      "commit": "e2490842fffba312e1d6caf13cc883ce4e828bde"
+    },
+    "eventStore": {
+      "packageVersion": "5.7.1",
+      "commit": "cc768bd17988dad90b8b2382fb65f1bf5bf26989"
+    },
+    "tenants": {
+      "packageVersion": "8.1.1",
+      "commit": "5b97ef94de2d94f79da177817cfb8b9d371a6faa"
+    },
+    "parties": {
+      "commit": "11f8a6cba608ef79a5c8fe96c789c3fe6ab66b05"
+    },
+    "platform": {
+      "commit": "54d90be3b661591048640d3585a8eab4aea0e534"
+    },
+    "appHostResources": [
+      "eventstore",
+      "tenants",
+      "parties",
+      "projects",
+      "projects-workers"
+    ],
+    "queryAuthorityRequiredQueries": [
+      "Hexalith.Projects.Queries.ListProjects.v2",
+      "Hexalith.Projects.Queries.GetProject.v1"
+    ]
+  },
+  "ad20PagingResolution": {
+    "supersededContract": "Hexalith.Projects.Contracts.Queries.ListProjectsQuery (v1 Payload paging)",
+    "adoptedContract": "Hexalith.Projects.Contracts.Queries.ListProjectsV2Query (Hexalith.Projects.Queries.ListProjects.v2, EventStore Envelope paging)",
+    "envelopeOnlyVerified": true
+  },
+  "syntheticSeeds": {
+    "tenantId": "tenant-a",
+    "seedingCommands": [
+      "Hexalith.Projects.Commands.CreateProject",
+      "Hexalith.Projects.Commands.SetProjectFolder"
+    ],
+    "records": [
+      {
+        "projectId": "project-a",
+        "folderId": "folder-a",
+        "folderDisplayName": "Synthetic Alpha Folder",
+        "name": "Synthetic Qualification Alpha",
+        "description": "Confidential synthetic alpha description for DW-82 read qualification."
+      },
+      {
+        "projectId": "project-b",
+        "folderId": "folder-b",
+        "folderDisplayName": "Synthetic Beta Folder",
+        "name": "Synthetic Qualification Beta",
+        "description": "Confidential synthetic beta description for DW-82 read qualification."
+      }
+    ]
+  },
+  "testedIdentities": {
+    "redactionPolicy": "Tokens, signing keys, and per-run JWT credentials omitted; only static synthetic claim structures are recorded.",
+    "uiSeeder": {
+      "subject": "mcpcli-project-seeder",
+      "surface": "ui",
+      "tenant": "tenant-a",
+      "domain": "projects",
+      "jwtRole": "TenantProjectAdministrator",
+      "permissions": [
+        "command:submit",
+        "projects:create",
+        "projects:set_folder"
+      ]
+    },
+    "authorizedReader": {
+      "subject": "mcpcli-project-qualification-reader",
+      "surface": "agent",
+      "tenant": "tenant-a",
+      "domain": "projects",
+      "tenantMembershipRole": "TenantReader",
+      "jwtRole": "TenantOperator",
+      "scopes": [
+        "projects.list",
+        "projects.read"
+      ],
+      "permissions": [
+        "query:read",
+        "projects:list",
+        "projects:read",
+        "projects:inspect_descriptive_metadata"
+      ]
+    },
+    "gatewayDenied": {
+      "subject": "mcpcli-project-qualification-reader",
+      "surface": "agent",
+      "tenant": "tenant-a",
+      "domain": "projects",
+      "tenantMembershipRole": "TenantReader",
+      "jwtRole": "TenantOperator",
+      "scopes": [
+        "projects.list",
+        "projects.read"
+      ],
+      "permissions": [
+        "projects:list",
+        "projects:read",
+        "projects:inspect_descriptive_metadata"
+      ],
+      "missing": "query:read"
+    },
+    "listOnly": {
+      "subject": "mcpcli-project-qualification-reader",
+      "surface": "agent",
+      "tenant": "tenant-a",
+      "domain": "projects",
+      "tenantMembershipRole": "TenantReader",
+      "jwtRole": "TenantOperator",
+      "scopes": [
+        "projects.list",
+        "projects.read"
+      ],
+      "permissions": [
+        "query:read",
+        "projects:list"
+      ],
+      "missing": "projects:read"
+    },
+    "readWithoutInspect": {
+      "subject": "mcpcli-project-qualification-reader",
+      "surface": "agent",
+      "tenant": "tenant-a",
+      "domain": "projects",
+      "tenantMembershipRole": "TenantReader",
+      "jwtRole": "TenantOperator",
+      "scopes": [
+        "projects.list",
+        "projects.read"
+      ],
+      "permissions": [
+        "query:read",
+        "projects:list",
+        "projects:read"
+      ],
+      "missing": "projects:inspect_descriptive_metadata"
+    },
+    "nonmember": {
+      "subject": "mcpcli-live-nonmember",
+      "surface": "agent",
+      "tenant": "tenant-a",
+      "domain": "projects",
+      "jwtRole": "TenantOperator",
+      "scopes": [
+        "projects.list",
+        "projects.read"
+      ],
+      "permissions": [
+        "query:read",
+        "projects:list",
+        "projects:read",
+        "projects:inspect_descriptive_metadata"
+      ],
+      "missing": "tenant-membership"
+    }
+  },
+  "liveEvidence": {
+    "emptyUnavailableBaseline": {
+      "runner": "tools/live-topology/run-vectors.py --operation projects.list",
+      "vector": "tools/conformance-vectors/v1/current/modules/Hexalith.Projects.Contracts/list.vector.json",
+      "companionPlan": "tools/live-topology/plans-current/projects.list.json",
+      "result": "passed",
+      "exitCode": 0,
+      "responseState": "Unavailable",
+      "enumerationFreshness": "Unavailable",
+      "itemsCount": 0,
+      "pagingPageSize": 50,
+      "cliMcpParity": true
+    },
+    "qualificationSuite": {
+      "testCase": "Hexalith.McpCli.Integration.Tests.ProjectsReadQualificationTests.QualifiesPopulatedReadsAndAccessDenial",
+      "postVectorRegistration": "projects-qualification",
+      "result": "passed",
+      "exitCode": 0,
+      "gatewayEndpoint": "POST /api/v1/queries",
+      "ownerSafeDenialReasonNote": "EventStore 5.7.1 QueryProblemReasonCodes.ProjectionMissing emits the wire literal 'query_projection_missing' on HTTP 404 safe-denial responses.",
+      "cases": [
+        {
+          "scenario": "populated-list-page-1",
+          "operation": "projects.list",
+          "httpStatus": 200,
+          "items": [
+            "project-a"
+          ],
+          "responseState": "Complete",
+          "enumerationFreshness": "Current",
+          "paging": {
+            "pageSize": 1,
+            "hasMore": true,
+            "nextCursorPresent": true
+          },
+          "descriptiveMetadataOmitted": true,
+          "cliMcpParity": true
+        },
+        {
+          "scenario": "populated-list-cursor-page-2",
+          "operation": "projects.list",
+          "httpStatus": 200,
+          "items": [
+            "project-b"
+          ],
+          "responseState": "Complete",
+          "enumerationFreshness": "Current",
+          "paging": {
+            "pageSize": 1,
+            "hasMore": false,
+            "nextCursorPresent": false
+          },
+          "descriptiveMetadataOmitted": true,
+          "cliMcpParity": true
+        },
+        {
+          "scenario": "authorized-detail-safe",
+          "operation": "projects.describe",
+          "aggregateId": "project-a",
+          "httpStatus": 200,
+          "responseState": "Unavailable",
+          "lifecycleState": "Active",
+          "components": {
+            "Project": "Current",
+            "Setup": "Current",
+            "Authorization": "Current",
+            "Folder": "Unavailable"
+          },
+          "descriptiveMetadataOmitted": true,
+          "cliMcpParity": true
+        },
+        {
+          "scenario": "authorized-detail-inspected",
+          "operation": "projects.describe",
+          "aggregateId": "project-a",
+          "httpStatus": 200,
+          "responseState": "Unavailable",
+          "lifecycleState": "Active",
+          "components": {
+            "Project": "Current",
+            "Setup": "Current",
+            "Authorization": "Current",
+            "Folder": "Unavailable"
+          },
+          "returnedName": "Synthetic Qualification Alpha",
+          "returnedDescription": "Confidential synthetic alpha description for DW-82 read qualification.",
+          "cliMcpParity": true
+        },
+        {
+          "scenario": "gateway-denial-missing-query-read-list",
+          "operation": "projects.list",
+          "httpStatus": 403,
+          "errorCode": "gateway_error",
+          "reason": "insufficient_permission",
+          "gatewayRequestsPerHead": 1,
+          "cliExitCode": 2,
+          "mcpIsError": true,
+          "cliMcpParity": true,
+          "zeroProtectedDataLeaked": true
+        },
+        {
+          "scenario": "gateway-denial-missing-query-read-describe",
+          "operation": "projects.describe",
+          "aggregateId": "project-a",
+          "httpStatus": 403,
+          "errorCode": "gateway_error",
+          "reason": "insufficient_permission",
+          "gatewayRequestsPerHead": 1,
+          "cliExitCode": 2,
+          "mcpIsError": true,
+          "cliMcpParity": true,
+          "zeroProtectedDataLeaked": true
+        },
+        {
+          "scenario": "positive-control-list-only-list",
+          "operation": "projects.list",
+          "httpStatus": 200,
+          "items": [],
+          "responseState": "Complete",
+          "enumerationFreshness": "Current",
+          "paging": {
+            "pageSize": 1,
+            "hasMore": false,
+            "nextCursorPresent": false
+          },
+          "zeroProtectedDataLeaked": true,
+          "cliMcpParity": true
+        },
+        {
+          "scenario": "owner-denial-missing-projects-read-describe",
+          "operation": "projects.describe",
+          "aggregateId": "project-a",
+          "httpStatus": 404,
+          "errorCode": "gateway_error",
+          "reason": "query_projection_missing",
+          "gatewayRequestsPerHead": 1,
+          "cliExitCode": 2,
+          "mcpIsError": true,
+          "cliMcpParity": true,
+          "zeroProtectedDataLeaked": true
+        },
+        {
+          "scenario": "positive-control-read-without-inspect-describe",
+          "operation": "projects.describe",
+          "aggregateId": "project-a",
+          "httpStatus": 200,
+          "responseState": "Unavailable",
+          "lifecycleState": "Active",
+          "components": {
+            "Project": "Current",
+            "Setup": "Current",
+            "Authorization": "Current",
+            "Folder": "Unavailable"
+          },
+          "descriptiveMetadataOmitted": true,
+          "cliMcpParity": true
+        },
+        {
+          "scenario": "owner-denial-missing-inspect-describe",
+          "operation": "projects.describe",
+          "aggregateId": "project-a",
+          "httpStatus": 404,
+          "errorCode": "gateway_error",
+          "reason": "query_projection_missing",
+          "gatewayRequestsPerHead": 1,
+          "cliExitCode": 2,
+          "mcpIsError": true,
+          "cliMcpParity": true,
+          "zeroProtectedDataLeaked": true
+        },
+        {
+          "scenario": "owner-denial-missing-inspect-list",
+          "operation": "projects.list",
+          "httpStatus": 404,
+          "errorCode": "gateway_error",
+          "reason": "query_projection_missing",
+          "gatewayRequestsPerHead": 1,
+          "cliExitCode": 2,
+          "mcpIsError": true,
+          "cliMcpParity": true,
+          "zeroProtectedDataLeaked": true
+        },
+        {
+          "scenario": "owner-denial-nonmember-list",
+          "operation": "projects.list",
+          "httpStatus": 404,
+          "errorCode": "gateway_error",
+          "reason": "query_projection_missing",
+          "gatewayRequestsPerHead": 1,
+          "cliExitCode": 2,
+          "mcpIsError": true,
+          "cliMcpParity": true,
+          "zeroProtectedDataLeaked": true
+        },
+        {
+          "scenario": "owner-denial-nonmember-describe",
+          "operation": "projects.describe",
+          "aggregateId": "project-a",
+          "httpStatus": 404,
+          "errorCode": "gateway_error",
+          "reason": "query_projection_missing",
+          "gatewayRequestsPerHead": 1,
+          "cliExitCode": 2,
+          "mcpIsError": true,
+          "cliMcpParity": true,
+          "zeroProtectedDataLeaked": true
+        }
+      ]
+    }
+  }
+}
