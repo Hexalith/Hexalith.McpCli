@@ -21,6 +21,19 @@ class LinuxTree:
 
     def __init__(self, proc_root: Path | None = None):
         self.proc_root = self.PROC_ROOT if proc_root is None else Path(proc_root)
+        self.previous: int | None = None
+        try:
+            self.libc = ctypes.CDLL(None, use_errno=True)
+            self._prctl = self.libc.prctl
+        except (OSError, AttributeError) as exc:
+            raise RuntimeError(
+                f'Unsupported Linux process supervision: cannot load libc prctl ({exc}).'
+            ) from exc
+        if isinstance(self._prctl, ctypes._CFuncPtr):
+            self._prctl.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+            self._prctl.restype = ctypes.c_int
+
+    def prepare(self) -> None:
         self_pid = os.getpid()
         self_link = self.proc_root / 'self'
         if self_link.is_symlink():
@@ -42,55 +55,41 @@ class LinuxTree:
                 'Run in a Linux environment with readable procfs process metadata and child lists.'
             )
         self._read_self_children(self_pid, phase='pre-launch')
+        prefix = 'Unsupported Linux process supervision'
+        previous = self._get_subreaper(f'{prefix}: cannot query PR_GET_CHILD_SUBREAPER via prctl.')
+        if previous != 1:
+            self.previous = previous
         try:
-            self.libc = ctypes.CDLL(None, use_errno=True)
-            self._prctl = self.libc.prctl
-        except (OSError, AttributeError) as exc:
-            raise RuntimeError(
-                f'Unsupported Linux process supervision: cannot load libc prctl ({exc}).'
-            ) from exc
-        if isinstance(self._prctl, ctypes._CFuncPtr):
-            self._prctl.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
-            self._prctl.restype = ctypes.c_int
-        previous = ctypes.c_int()
-        ctypes.set_errno(0)
-        if self._prctl(self._PR_GET_CHILD_SUBREAPER, ctypes.byref(previous), 0, 0, 0):
-            raise OSError(
-                ctypes.get_errno(),
-                'Unsupported Linux process supervision: cannot query PR_GET_CHILD_SUBREAPER via prctl.',
-            )
-        ctypes.set_errno(0)
-        if self._prctl(self._PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0):
-            raise OSError(
-                ctypes.get_errno(),
-                'Unsupported Linux process supervision: cannot enable PR_SET_CHILD_SUBREAPER via prctl.',
-            )
-        self.previous = previous.value
-        try:
-            active = ctypes.c_int()
-            ctypes.set_errno(0)
-            if self._prctl(self._PR_GET_CHILD_SUBREAPER, ctypes.byref(active), 0, 0, 0):
-                raise OSError(
-                    ctypes.get_errno(),
-                    'Unsupported Linux process supervision: cannot confirm PR_GET_CHILD_SUBREAPER via prctl.',
-                )
-            if not active.value:
-                raise RuntimeError(
-                    'Unsupported Linux process supervision: PR_SET_CHILD_SUBREAPER did not take effect.'
-                )
-            self.baseline = self._read_self_children(self_pid, phase='pre-launch')
-        except BaseException:
-            ctypes.set_errno(0)
-            self._prctl(self._PR_SET_CHILD_SUBREAPER, self.previous, 0, 0, 0)
+            self._set_subreaper(1, f'{prefix}: cannot enable PR_SET_CHILD_SUBREAPER via prctl.')
+        except OSError:
+            self.previous = None
             raise
+        if not self._get_subreaper(f'{prefix}: cannot confirm PR_GET_CHILD_SUBREAPER via prctl.'):
+            raise RuntimeError(f'{prefix}: PR_SET_CHILD_SUBREAPER did not take effect.')
+        self.baseline = self._read_self_children(self_pid, phase='pre-launch')
+
+    def _get_subreaper(self, message: str) -> int:
+        state = ctypes.c_int(-1)
+        ctypes.set_errno(0)
+        if self._prctl(self._PR_GET_CHILD_SUBREAPER, ctypes.byref(state), 0, 0, 0):
+            raise OSError(ctypes.get_errno(), message)
+        if state.value not in (0, 1):
+            raise RuntimeError(message)
+        return state.value
+
+    def _set_subreaper(self, state: int, message: str) -> None:
+        ctypes.set_errno(0)
+        if self._prctl(self._PR_SET_CHILD_SUBREAPER, state, 0, 0, 0):
+            raise OSError(ctypes.get_errno(), message)
 
     def restore(self) -> None:
-        ctypes.set_errno(0)
-        if self._prctl(self._PR_SET_CHILD_SUBREAPER, self.previous, 0, 0, 0):
-            raise OSError(
-                ctypes.get_errno(),
-                'Lost Linux process ownership visibility during cleanup: cannot restore PR_SET_CHILD_SUBREAPER.',
-            )
+        if self.previous is None:
+            return
+        message = 'Cannot restore PR_SET_CHILD_SUBREAPER to its previous value.'
+        self._set_subreaper(self.previous, message)
+        if self._get_subreaper(message) != self.previous:
+            raise RuntimeError(message)
+        self.previous = None
 
     @staticmethod
     def _parse_children(raw: bytes, path: Path, prefix: str) -> set[int]:
@@ -108,11 +107,44 @@ class LinuxTree:
             found.add(pid)
         return found
 
-    def _descendant_alive(self, pid: int, expected_identity: str | None) -> bool:
+    @staticmethod
+    def _process_exists(pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+
+    def _thread_exited(self, pid: int, entry: Path) -> bool:
+        try:
+            entry.stat()
+        except (FileNotFoundError, ProcessLookupError):
+            tid = int(entry.name)
+            tgkill = getattr(self.libc, 'tgkill', None)
+            if tgkill is None:
+                # Older libc versions do not expose tgkill. Signal zero can still probe the TID.
+                return not self._process_exists(tid)
+            ctypes.set_errno(0)
+            return tgkill(pid, tid, 0) != 0 and ctypes.get_errno() == errno.ESRCH
+        except OSError:
+            # An inaccessible task entry does not establish that the thread exited.
+            return False
+        return False
+
+    def _visible_descendant_identity(self, pid: int) -> str | None:
         current = self.identity(pid)
-        if expected_identity is not None:
-            return current == expected_identity
-        return current is not None
+        if current is None and self._process_exists(pid):
+            raise RuntimeError(
+                'Lost Linux process ownership visibility during cleanup: cannot observe live descendant '
+                f'{pid} at {self.proc_root / str(pid) / "stat"}.'
+            )
+        return current
+
+    def _descendant_alive(self, pid: int, expected_identity: str | None) -> bool:
+        current = self._visible_descendant_identity(pid)
+        return current is not None and (expected_identity is None or current == expected_identity)
 
     def _read_self_children(self, self_pid: int, *, phase: str) -> set[int]:
         prefix = (
@@ -145,7 +177,7 @@ class LinuxTree:
             try:
                 found.update(self._parse_children(child_file.read_bytes(), child_file, prefix))
             except OSError as exc:
-                if exc.errno in (errno.ENOENT, errno.ESRCH) and not entry.exists():
+                if exc.errno in (errno.ENOENT, errno.ESRCH) and self._thread_exited(self_pid, entry):
                     continue
                 raise RuntimeError(
                     f'{prefix}: cannot read child list {child_file} ({exc}). '
@@ -177,7 +209,7 @@ class LinuxTree:
                 observed = True
             except OSError as exc:
                 if exc.errno in (errno.ENOENT, errno.ESRCH):
-                    if entry.exists() and self._descendant_alive(pid, expected_identity):
+                    if self._descendant_alive(pid, expected_identity) and not self._thread_exited(pid, entry):
                         raise RuntimeError(
                             f'{prefix}: child list {child_file} unavailable for live descendant {pid}.'
                         ) from exc
@@ -228,25 +260,11 @@ class LinuxTree:
             pid = pending.pop()
             if pid in result or pid == self_pid:
                 continue
-            identity = self.identity(pid)
+            identity = self.identity(pid) if pid == child.pid else self._visible_descendant_identity(pid)
             if identity is None:
                 if pid == child.pid and child.returncode is None and child.poll() is None:
                     raise RuntimeError(
                         f'Lost Linux process ownership visibility during cleanup: cannot observe live child '
-                        f'{pid} at {self.proc_root / str(pid) / "stat"}.'
-                    )
-                if pid != child.pid:
-                    try:
-                        os.kill(pid, 0)
-                    except ProcessLookupError:
-                        continue
-                    except PermissionError as exc:
-                        raise RuntimeError(
-                            f'Lost Linux process ownership visibility during cleanup: cannot observe live descendant '
-                            f'{pid} at {self.proc_root / str(pid) / "stat"}.'
-                        ) from exc
-                    raise RuntimeError(
-                        f'Lost Linux process ownership visibility during cleanup: cannot observe live descendant '
                         f'{pid} at {self.proc_root / str(pid) / "stat"}.'
                     )
                 continue
@@ -255,35 +273,51 @@ class LinuxTree:
         return result
 
     def close(self, child, grace):
-        primary_error = False
+        deadline = time.monotonic() + grace
+        while True:
+            child.poll()
+            owned = self.owned(child)
+            if not owned:
+                break
+            current_signal = signal.SIGTERM if time.monotonic() < deadline else signal.SIGKILL
+            for pid, identity in owned.items():
+                if self._visible_descendant_identity(pid) == identity:
+                    try:
+                        os.kill(pid, current_signal)
+                    except ProcessLookupError:
+                        pass
+            for pid in owned:
+                if pid != child.pid:
+                    try:
+                        os.waitpid(pid, os.WNOHANG)
+                    except ChildProcessError:
+                        pass
+            if time.monotonic() > deadline + 5:
+                raise RuntimeError('Owned product descendants did not stop within cleanup grace.')
+            time.sleep(.02)
+        child.wait(timeout=5)
+
+    def kill_owned_group(self, child) -> bool:
+        # A live session leader keeps its original group ID reserved through the signal.
+        if child.poll() is not None:
+            return False
         try:
-            deadline = time.monotonic() + grace
-            while True:
-                child.poll()
-                owned = self.owned(child)
-                if not owned: break
-                current_signal = signal.SIGTERM if time.monotonic() < deadline else signal.SIGKILL
-                for pid, identity in owned.items():
-                    if self.identity(pid) == identity:
-                        try: os.kill(pid, current_signal)
-                        except ProcessLookupError: pass
-                for pid in owned:
-                    if pid != child.pid:
-                        try: os.waitpid(pid, os.WNOHANG)
-                        except ChildProcessError: pass
-                if time.monotonic() > deadline + 5:
-                    raise RuntimeError('Owned product descendants did not stop within cleanup grace.')
-                time.sleep(.02)
-            child.wait(timeout=5)
-        except BaseException:
-            primary_error = True
-            raise
-        finally:
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            return False
+        return True
+
+    def reap_owned_group(self, group: int) -> None:
+        deadline = time.monotonic() + 5
+        while True:
             try:
-                self.restore()
-            except BaseException:
-                if not primary_error:
-                    raise
+                reaped, _ = os.waitpid(-group, os.WNOHANG)
+            except ChildProcessError:
+                return
+            if time.monotonic() >= deadline:
+                raise RuntimeError('Owned product process group did not reap within cleanup grace.')
+            if not reaped:
+                time.sleep(.02)
 
 
 class PosixGroup:
@@ -371,6 +405,27 @@ sys.exit(subprocess.call(sys.argv[2:]))
 """
 
 
+def _fallback_cleanup(supervisor, child) -> list[BaseException]:
+    errors: list[BaseException] = []
+    killed_group = False
+    if isinstance(supervisor, LinuxTree):
+        try:
+            killed_group = supervisor.kill_owned_group(child)
+        except BaseException as error:
+            errors.append(error)
+    try:
+        child.kill()
+    except BaseException as error:
+        errors.append(error)
+    try:
+        child.wait(timeout=5)
+        if killed_group:
+            supervisor.reap_owned_group(child.pid)
+    except BaseException as error:
+        errors.append(error)
+    return errors
+
+
 def run(command, *, cwd: Path, output: Path, timeout: float, environment=None, grace=20, redaction_environment=None):
     """Execute once; nonzero, timeout and cleanup failures retain a failing command receipt."""
     environment = dict(os.environ if environment is None else environment)
@@ -387,13 +442,16 @@ def run(command, *, cwd: Path, output: Path, timeout: float, environment=None, g
     require_evidence_credentials(redaction_env)
     command = list(map(str, command)); output.parent.mkdir(parents=True, exist_ok=True)
     supervisor = None
-    child = None; timed_out = False; cleanup_error = None
+    child = None; timed_out = False
+    cleanup_errors: list[BaseException] = []
     with tempfile.TemporaryDirectory(prefix='mcpcli-process-', dir=os.environ.get('RUNNER_TEMP') or os.environ.get('TMPDIR')) as temporary, \
             tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
         gate = Path(temporary) / 'assigned'
         actual = [sys.executable, '-c', _GATE, str(gate), *command] if os.name == 'nt' else command
         try:
             supervisor = WindowsJob() if os.name == 'nt' else LinuxTree() if sys.platform.startswith('linux') else PosixGroup()
+            if isinstance(supervisor, LinuxTree):
+                supervisor.prepare()
             child = subprocess.Popen(actual, cwd=cwd, env=environment, stdout=stdout, stderr=stderr,
                                      start_new_session=os.name != 'nt')
             if os.name == 'nt': supervisor.assign(child); gate.touch()
@@ -406,20 +464,13 @@ def run(command, *, cwd: Path, output: Path, timeout: float, environment=None, g
             if child is not None:
                 try: supervisor.close(child, grace)
                 except BaseException as error:
-                    cleanup_error = error
-                    try:
-                        if os.name != 'nt':
-                            try: os.killpg(child.pid, signal.SIGKILL)
-                            except ProcessLookupError: pass
-                        if child.poll() is None: child.kill()
-                        if child.poll() is None: child.wait(timeout=5)
-                    except BaseException:
-                        pass
-            elif isinstance(supervisor, LinuxTree):
+                    cleanup_errors.append(error)
+                    cleanup_errors.extend(_fallback_cleanup(supervisor, child))
+            if isinstance(supervisor, LinuxTree):
                 try: supervisor.restore()
                 except BaseException as error:
-                    cleanup_error = error
-            elif isinstance(supervisor, WindowsJob):
+                    cleanup_errors.append(error)
+            elif child is None and isinstance(supervisor, WindowsJob):
                 supervisor.kernel.CloseHandle(supervisor.handle)
             stdout.seek(0); stderr.seek(0)
             output.with_suffix('.stdout.txt').write_text(sanitized(stdout.read().decode(errors='replace'), environment=redaction_env), encoding='utf-8', newline='\n')
@@ -427,8 +478,13 @@ def run(command, *, cwd: Path, output: Path, timeout: float, environment=None, g
             output.with_suffix('.command.json').write_text(sanitized(json.dumps({'command': command,
                 'exitCode': child.returncode if child else None, 'timeoutSeconds': timeout, 'timedOut': timed_out,
                 'error': str(failure) if failure else None,
-                'cleanup': 'failed' if cleanup_error else 'complete', 'cleanupError': str(cleanup_error) if cleanup_error else None}), environment=redaction_env)+'\n', encoding='utf-8', newline='\n')
-            if cleanup_error: raise RuntimeError('Product process cleanup failed; see ' + str(output)) from cleanup_error
+                'cleanup': 'failed' if cleanup_errors else 'complete',
+                'cleanupError': '\n'.join(map(str, cleanup_errors)) if cleanup_errors else None}),
+                environment=redaction_env)+'\n', encoding='utf-8', newline='\n')
+            if cleanup_errors:
+                cause = (cleanup_errors[0] if len(cleanup_errors) == 1
+                         else BaseExceptionGroup('Product process cleanup errors', cleanup_errors))
+                raise RuntimeError('Product process cleanup failed; see ' + str(output)) from cause
     if child.returncode:
         raise subprocess.CalledProcessError(child.returncode, command,
             output=output.with_suffix('.stdout.txt').read_text(encoding='utf-8'),

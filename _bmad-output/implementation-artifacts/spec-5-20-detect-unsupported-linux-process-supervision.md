@@ -40,3 +40,34 @@ Before launching a Linux product check, establish that `PR_SET_CHILD_SUBREAPER` 
 - Medium, patched. Added `_assert_prelaunch_refusal_receipt` across every pre-launch refusal subtest and added direct coverage for missing `/proc/<self>/task`, initial/confirmation `PR_GET_CHILD_SUBREAPER` failure, missing `prctl`, truncated/non-numeric `starttime`, pre-launch missing sibling `children`, and `PermissionError` listing a descendant's `task` directory.
 - Low, rejected. `LinuxTree.baseline` storing PIDs without start-time identities is pre-existing before Story 5.20 and requires PID wraparound across Linux's PID space during a single check to collide with a pre-existing child of the supervisor.
 - Low, patched. `test_timeout_stops_and_reaps_detached_grandchild_while_preserving_foreign_process` now writes `child.pid` via a temporary file and `os.replace` to eliminate the non-atomic marker race.
+
+### Review Findings
+
+Reviewed `4dea2534..63c7b9b4` on 2026-12-01. All four review layers reported. The 160 script tests passed directly. The same 160 tests run through `product_ci.execute` had one failure at `scripts/tests/test_product_process.py:484`. The focused 12-test run through that launcher reproduced it.
+
+All nine patches were applied. The 165 script tests passed directly and through the Linux product CI launcher. The cleanup regression also passed with subreaper mode already enabled. The focused tests detected all 10 guard removals in disposable copies.
+
+- [x] [Review][Patch] High. Attempt direct-child termination even if the group signal fails [scripts/product_process.py:408]
+  A simulated `killpg` permission error left a real timed-out child running and the receipt had `exitCode: null`.
+- [x] [Review][Patch] High. Reap owned group members before releasing subreaper supervision [scripts/product_process.py:423]
+  The fallback restores the prior state before signaling the group and waits only for the direct child. The grandchild remained a zombie when the Linux product launcher reached the test assertion at `scripts/tests/test_product_process.py:484`.
+- [x] [Review][Patch] High. Distinguish a live descendant with missing procfs data from an exited process [scripts/product_process.py:136]
+  A timed-out child was still running when both its task directory and stat became temporarily unavailable. The receipt reported `cleanup: complete`, and the caller received `TimeoutExpired`.
+- [x] [Review][Patch] Medium. Verify that a sibling thread exited before ignoring its missing child list [scripts/product_process.py:120]
+  A real sibling thread stayed alive while its task path disappeared from the simulated procfs, and the command launched. Descendant scans use the same path-existence heuristic at `scripts/product_process.py:180`. On Python 3.14, `Path.exists` can also return false for an inaccessible path.
+- [x] [Review][Patch] Medium. Check subreaper rollback when pre-launch setup fails [scripts/product_process.py:85]
+  Denying the rollback after a simulated baseline failure left subreaper mode enabled while the refusal receipt reported `cleanup: complete` and no cleanup error.
+- [x] [Review][Patch] Medium. Preserve subreaper restoration errors alongside ownership-scan errors [scripts/product_process.py:470]
+  The cleanup path discards the restoration exception whenever the ownership scan has already failed. The receipt then omits the possible process-wide state change.
+- [x] [Review][Patch] Medium. Verify process-group ownership before signaling after the group leader was reaped [scripts/product_process.py:300]
+  After a normal command exit, the fallback signals the old numeric group ID without an ownership check. If the ID has been recycled, the signal reaches the replacement group.
+- [x] [Review][Patch] Medium. Exercise a rejected restoration syscall through `run` [scripts/tests/test_product_process.py:766]
+  The current test raises after a successful real restore. All 12 focused tests still passed when the reviewer removed the syscall return check. Cover both normal exit and failed launch at the `prctl` boundary.
+- [x] [Review][Patch] Low. Synchronize fixture readiness before triggering timeout cleanup [scripts/tests/test_product_process.py:215]
+  The test requires two Python processes to publish markers within a one-second command timeout. An execution delay can prevent it from reaching the cleanup assertions. The detached-grandchild test has the same timing dependency at `scripts/tests/test_product_process.py:193`.
+- [x] [Review][Defer] Medium. Verify descendant identity across a successful child-list scan [scripts/product_process.py:208] — deferred: pre-existing PID reuse window during ownership traversal.
+- [x] [Review][Defer] Medium. Verify cleanup completion beyond a single empty procfs scan [scripts/product_process.py:280] — deferred: pre-existing reliance on a procfs snapshot that Linux documents can skip children during concurrent exit.
+
+#### Rejected
+
+- Low. Reject decimal PID tokens outside the native PID range before conversion. Kernel procfs emits native-range PIDs. Out-of-range values require synthetic or corrupted input and already fail without signaling the value. `scripts/product_process.py:105`

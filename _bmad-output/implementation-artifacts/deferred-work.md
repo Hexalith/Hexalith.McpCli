@@ -1987,3 +1987,12 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-19-enforce-the-profile-size-limit-before-replacement.md`
   summary: Add a reader-side 1,048,577-byte boundary test and include `MaximumFileBytes` in the reader size-limit diagnostic.
   evidence: Low; pre-existing gap not caused by Story 5.19. `src/Hexalith.McpCli.Core/Settings/ProfileStore.cs:94-97` checks `information.Length > MaximumFileBytes` and throws `"The mcpcli profile file exceeds the size limit."` without stating `1,048,576 bytes`, and no test in `tests/Hexalith.McpCli.Core.Tests/ProfileStoreTests.cs` exercises `ProfileStore.Read()` rejecting a 1,048,577-byte file.
+
+## Deferred from: code review of spec-5-20-detect-unsupported-linux-process-supervision.md (2026-12-01)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-20-detect-unsupported-linux-process-supervision.md`
+  summary: Verify descendant identity across a successful child-list scan.
+  evidence: Medium, pre-existing. `scripts/product_process.py:263` reads the descendant identity before `scripts/product_process.py:272` queues its children. The successful list read at `scripts/product_process.py:208` can observe a replacement process after PID reuse, causing cleanup to walk its children. The baseline uses the same identity-then-list order.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-20-detect-unsupported-linux-process-supervision.md`
+  summary: Verify cleanup completion beyond a single empty procfs scan.
+  evidence: Medium, pre-existing. `scripts/product_process.py:280` completes cleanup after the first empty ownership scan, as in the baseline. The Linux procfs documentation explains that a concurrent exit can cause the child-list read to omit a still-running child. [Linux kernel procfs documentation](https://docs.kernel.org/6.14/filesystems/proc.html#proc-pid-task-tid-children-information-about-task-children)
