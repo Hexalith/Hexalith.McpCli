@@ -92,8 +92,7 @@
     ]
   },
   "blockers": [
-    "AC3 generated release notes: v5.0.1 and successful release run 46285853838 verify the exact migration-status suffix. Ledger entry 77748cf5a6cb9421 awaits committed release evidence and an explicit CiCd/Builds owner decision.",
-    "The ChatBot and Works owner documentation follow-up awaits fresh approval and integration into owner main.",
+    "AC3 generated release notes: v5.0.1 and successful release run 46285853838 verify the exact migration-status suffix. Ledger entry 77748cf5a6cb9421 awaits an explicit CiCd/Builds owner decision.",
     "The status-neutral guidance patches for EventStore, Folders, FrontComposer, Memories, Parties, Projects and Tenants await fresh owner approval and integration into owner main.",
     "24 of the 65 approved audit entries have changed ledger statuses. The first refusal is 1c8ef2a87fc429cc. No separate owner-approved resolutions are recorded.",
     "The McpCli product owner must reassess SM-3 on the recorded completion date against the 2027-02-05 deadline and record the reason for any overdue slip."
@@ -102,12 +101,12 @@
   "completedOn": null,
   "rootIntegrationRevision": "eed86f296244454c9c8c27f7c8a55eb308026224",
   "sm3Assessment": {
-    "assessedOn": "2026-11-22",
+    "assessedOn": "2026-12-01",
     "deadline": "2027-02-05",
     "outcome": "pending-not-met",
     "retirements": [],
     "owner": "McpCli product/architecture owner",
-    "source": "The approved inventories retain the legacy servers. The existing owner decision is “Labels + slip”. Reassess on story completion."
+    "source": "The approvals and plan preserve the Legacy Servers and independent removal gates. The recorded decision is “Labels + slip”. On 2026-12-01 the user said “approve ledger and SM3”. Reassess SM-3 on story completion."
   },
   "finalPlanApproval": {
     "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/final-plan-approval.json",
@@ -277,5 +276,49 @@
     "state": "merged",
     "mergeCommit": "2e591bddc6c951ee8a2018c2bac05755f2f5af00"
   },
-  "integratedOn": "2026-11-22"
+  "integratedOn": "2026-11-22",
+  "releaseNotesEvidence": {
+    "releaseRevision": "b82657a2d4323428c529a09dd959e34fbb2f4539",
+    "releaseTag": "v5.0.1",
+    "releaseRunId": 46285853838,
+    "evidenceRevision": "4e13a0c96eefcc29b1d69adc371ecebc6b7a7ca8",
+    "publishedRelease": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/release-v5.0.1/published-release.json",
+      "sha256": "8fb84d91117d104c5016d6e4b7bac8a99ecb89a258df5f8ddec07de6d5ba332d"
+    },
+    "releaseRun": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/release-v5.0.1/release-run.json",
+      "sha256": "42faa011acc016f4213f8ca1bd6395297a5e4c022b3beb173d34947c753395fd"
+    },
+    "generatedNotes": {
+      "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/release-v5.0.1/generated-notes.md",
+      "sha256": "2d97c4f7427fe401c734dcfc3abe1882e3f47cf4f5e72855dfbf913d74fc92f5"
+    }
+  },
+  "ownerGuidanceFollowUp": {
+    "decision": "approved",
+    "approvalSource": "Story 5.11 delivery conversation, 2026-12-01",
+    "approvalInstruction": "I approve chatbot and works integration.",
+    "integratedOn": "2026-12-01",
+    "owners": {
+      "chatbot": {
+        "commit": "7a41ef50b49ea6cff50db36df74cc4e9c6014297",
+        "patch": {
+          "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/owner-doc-follow-up/chatbot.patch",
+          "sha256": "5db5edb74a3c7790075df6789e59d85b6c3bbbe6de010911d278565dbc4776c8"
+        },
+        "commitlint": "passed",
+        "validation": "two focused architecture documentation tests passed"
+      },
+      "works": {
+        "commit": "8432db849cb7bae9470818a73d12d4243a615c39",
+        "patch": {
+          "path": "_bmad-output/implementation-artifacts/evidence/story-5-11/owner-doc-follow-up/works.patch",
+          "sha256": "a5e9ea4e244ff2d62cdb45c954c67740d8ec496e96b5261f8ccad82cee534f4e"
+        },
+        "commitlint": "passed",
+        "validation": "shared Builds guard, Release build and 992 unit tests passed"
+      }
+    }
+  }
 }

@@ -642,3 +642,20 @@ Builds owner and the ledger resolution bound to these committed captures.
 The user replied “approve ledger and SM3”. The current SM-3 assessment is
 `pending-not-met` with zero evidenced Legacy Server retirements before the
 2027-02-05 deadline. Completion will bind the assessment to its recorded date.
+
+### Owner guidance delivery
+
+The user approved the indexed ChatBot and Works patches. Both owner main
+branches contain the exact patch changes, and the published-guidance check
+passed against both. ChatBot commit `7a41ef50b49ea6cff50db36df74cc4e9c6014297`
+passed its two focused documentation tests. Works commit
+`8432db849cb7bae9470818a73d12d4243a615c39` passed the shared Builds check,
+including its Release build and 992 unit tests. Both commit messages passed
+their owning repositories’ pinned commitlint checks.
+[Patch and integration bindings](integration.json)
+
+McpCli main contains the release captures at
+`4e13a0c96eefcc29b1d69adc371ecebc6b7a7ca8`. The McpCli pre-push check passed
+on that commit. The user’s ledger approval is recorded in this conversation.
+The remaining receipts require confirmation of the covered ledger owners
+and the specific CiCd or Builds owner decision for AC3.

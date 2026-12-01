@@ -688,8 +688,10 @@ class CompletionBindingTests(unittest.TestCase):
         manifest = data('upstream/manifest.json')
         integration = data('integration.json')
         final = data('final-plan-approval.json')
+        completion_date = '2026-11-22'
         integration.update(state='delivered' if default else 'integrated',
-                           completedOn=None if default else '2026-11-22')
+                           completedOn=None if default else completion_date)
+        integration['sm3Assessment']['assessedOn'] = completion_date
         git = recorded_git
         ai_repo = ROOT.parent/'aitools'
         if plan_mutation:
