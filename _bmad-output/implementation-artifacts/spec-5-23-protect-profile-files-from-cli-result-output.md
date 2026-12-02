@@ -2,7 +2,7 @@
 title: '5.23 Protect profile files from CLI result output'
 type: 'feature'
 created: '2026-12-01'
-status: 'in-progress'
+status: 'in-review'
 baseline_commit: 'd92d6db08fe3e62221cf04c027f4c34c2de2ee55'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -70,19 +70,19 @@ context: []
 
 ### Review Findings
 
-- [ ] [Review][Patch] (`high`, `blind-hunter+edge-case-hunter`) Windows drive-relative (`C:mcpcli.json*`) and root-relative (`\...`) paths bypass `ResolveSymlinks` (`Path.IsPathRooted` instead of fully qualified expansion) and `ProtectProfileFiles` (`destinationParent == ""`) [`src/Hexalith.McpCli/Cli/CliOutput.cs:150-167,499-502`]
-- [ ] [Review][Patch] (`medium`, `blind-hunter+edge-case-hunter+acceptance-auditor`) Multi-hop symlinks traversing a reserved profile, `.lock`, or `.tmp-*` symlink bypass pre-leaf dangling-symlink protection because `ResolveSymlinks` does not check intermediate leaf symlink hops against `ProtectProfileFiles` [`src/Hexalith.McpCli/Cli/CliOutput.cs:43-48,354-360,490-574`]
-- [ ] [Review][Patch] (`medium`, `blind-hunter+edge-case-hunter`) Volume short-circuit (`file.Volume == parentIdentity.Value.Volume`) skips `HasMatchingTemporaryFile` when a directory and its child `.tmp-*` file report different `st_dev` (Linux OverlayFS, bind mounts) [`src/Hexalith.McpCli/Cli/CliOutput.cs:183-188`]
-- [ ] [Review][Patch] (`medium`, `blind-hunter+edge-case-hunter`) `HasMatchingTemporaryFile` and `IsSameFile` let `IOException` from stale `.tmp-*` symlink loops (`ELOOP`), Windows delete-pending `.tmp-*` files (`ERROR_ACCESS_DENIED`), or a replaced profile parent abort unrelated ordinary `--output` writes [`src/Hexalith.McpCli/Cli/CliOutput.cs:190-219`]
-- [ ] [Review][Patch] (`medium`, `blind-hunter+edge-case-hunter`) Concurrent deletion of a profile parent ancestor between `Directory.Exists(parent)` and `ResolveFinalSymlink(trimmedParent)` throws unhandled `IOException` on unrelated ordinary `--output` writes [`src/Hexalith.McpCli/Cli/CliOutput.cs:112-120`]
-- [ ] [Review][Patch] (`medium`, `blind-hunter`) Windows `OutputFileType.DirectoryIdentity` omits a `GetFileType(handle) == 1` (`FILE_TYPE_DISK`) check before calling `WindowsIdentity`, throwing `IOException` on non-disk parent handles (e.g. `\\.\pipe\...`) [`src/Hexalith.McpCli/Cli/OutputFileType.cs:116-125`]
-- [ ] [Review][Patch] (`medium`, `edge-case-hunter`) Windows `OutputFileType.DirectoryIdentity` fails with `IOException` on UNC share roots without a trailing backslash (`\\server\share`) and on Win32 `ERROR_DIRECTORY` (267, file-as-parent) instead of normalizing UNC roots and returning `null` on error 267 [`src/Hexalith.McpCli/Cli/OutputFileType.cs:116-122`]
-- [ ] [Review][Patch] (`medium`, `blind-hunter+verification-gap+acceptance-auditor`) Case-insensitive `.tmp-*` matching on non-`Missing` targets (`CliOutput.cs:131-132,208`) and hidden/dotfile `.tmp-*` enumeration (`AttributesToSkip = 0` at `CliOutput.cs:206`) lack tests that fail when removed (violates frozen `Always` #6) [`tests/Hexalith.McpCli.Cli.Tests/CliOutputContractTests.cs:1809-1850,2288,2336-2339`]
-- [ ] [Review][Patch] (`medium`, `blind-hunter+verification-gap`) Drive-relative colon guard (`leafStart == 0`) in `NormalizeWindowsComparisonPath` (`CliOutput.cs:247-250`) has zero test coverage across all 24 `[InlineData]` cases (violates frozen `Always` #6) [`tests/Hexalith.McpCli.Cli.Tests/CliOutputContractTests.cs:1853-1879`]
-- [ ] [Review][Patch] (`medium`, `verification-gap`) Pre-leaf `ResolveParentSymlinks` physical traversal (`CliOutput.cs:43-44,354-355`) lacks a directory-symlink-plus-`..` dangling-reserved-symlink test that fails if replaced with lexical `Path.GetFullPath` (violates frozen `Always` #6) [`tests/Hexalith.McpCli.Cli.Tests/CliOutputContractTests.cs:2174-2246`]
-- [ ] [Review][Patch] (`low`, `blind-hunter`) Windows E2E tests skip differing-parent-path `DirectoryIdentity` matching (a Windows `mklink /J` junction needs no elevation) and omit `\\.\`, `//?/`, `//./`, intermediate-segment trailing dots/spaces, and NTFS ADS candidates [`tests/Hexalith.McpCli.Cli.Tests/CliOutputContractTests.cs:1890-1898,2270-2284`]
-- [ ] [Review][Patch] (`low`, `blind-hunter`) `ARCHITECTURE-SPINE.md` AD-14 lags behind patched `ProtectProfileFiles` behavior (omits pre-leaf/multi-hop symlink protection, missing-target parent `DirectoryIdentity`, Unix `Pipe`/`Device` identity checks, and `\\.\`/`//?/`/NTFS ADS normalization) [`_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md:183`]
-- [ ] [Review][Patch] (`low`, `blind-hunter`) `sprint-status.yaml` marks `epic-2-retro-item-1-protect-profile-output: done` while Story 5.23 is still in `review` [`_bmad-output/implementation-artifacts/sprint-status.yaml:117,214`]
+- [x] [Review][Patch] (`high`, `blind-hunter+edge-case-hunter`) Windows drive-relative (`C:mcpcli.json*`) and root-relative (`\...`) paths bypass `ResolveSymlinks` (`Path.IsPathRooted` instead of fully qualified expansion) and `ProtectProfileFiles` (`destinationParent == ""`) [`src/Hexalith.McpCli/Cli/CliOutput.cs:150-167,499-502`]
+- [x] [Review][Patch] (`medium`, `blind-hunter+edge-case-hunter+acceptance-auditor`) Multi-hop symlinks traversing a reserved profile, `.lock`, or `.tmp-*` symlink bypass pre-leaf dangling-symlink protection because `ResolveSymlinks` does not check intermediate leaf symlink hops against `ProtectProfileFiles` [`src/Hexalith.McpCli/Cli/CliOutput.cs:43-48,354-360,490-574`]
+- [x] [Review][Patch] (`medium`, `blind-hunter+edge-case-hunter`) Volume short-circuit (`file.Volume == parentIdentity.Value.Volume`) skips `HasMatchingTemporaryFile` when a directory and its child `.tmp-*` file report different `st_dev` (Linux OverlayFS, bind mounts) [`src/Hexalith.McpCli/Cli/CliOutput.cs:183-188`]
+- [x] [Review][Patch] (`medium`, `blind-hunter+edge-case-hunter`) `HasMatchingTemporaryFile` and `IsSameFile` let `IOException` from stale `.tmp-*` symlink loops (`ELOOP`), Windows delete-pending `.tmp-*` files (`ERROR_ACCESS_DENIED`), or a replaced profile parent abort unrelated ordinary `--output` writes [`src/Hexalith.McpCli/Cli/CliOutput.cs:190-219`]
+- [x] [Review][Patch] (`medium`, `blind-hunter+edge-case-hunter`) Concurrent deletion of a profile parent ancestor between `Directory.Exists(parent)` and `ResolveFinalSymlink(trimmedParent)` throws unhandled `IOException` on unrelated ordinary `--output` writes [`src/Hexalith.McpCli/Cli/CliOutput.cs:112-120`]
+- [x] [Review][Patch] (`medium`, `blind-hunter`) Windows `OutputFileType.DirectoryIdentity` omits a `GetFileType(handle) == 1` (`FILE_TYPE_DISK`) check before calling `WindowsIdentity`, throwing `IOException` on non-disk parent handles (e.g. `\\.\pipe\...`) [`src/Hexalith.McpCli/Cli/OutputFileType.cs:116-125`]
+- [x] [Review][Patch] (`medium`, `edge-case-hunter`) Windows `OutputFileType.DirectoryIdentity` fails with `IOException` on UNC share roots without a trailing backslash (`\\server\share`) and on Win32 `ERROR_DIRECTORY` (267, file-as-parent) instead of normalizing UNC roots and returning `null` on error 267 [`src/Hexalith.McpCli/Cli/OutputFileType.cs:116-122`]
+- [x] [Review][Patch] (`medium`, `blind-hunter+verification-gap+acceptance-auditor`) Case-insensitive `.tmp-*` matching on non-`Missing` targets (`CliOutput.cs:131-132,208`) and hidden/dotfile `.tmp-*` enumeration (`AttributesToSkip = 0` at `CliOutput.cs:206`) lack tests that fail when removed (violates frozen `Always` #6) [`tests/Hexalith.McpCli.Cli.Tests/CliOutputContractTests.cs:1809-1850,2288,2336-2339`]
+- [x] [Review][Patch] (`medium`, `blind-hunter+verification-gap`) Drive-relative colon guard (`leafStart == 0`) in `NormalizeWindowsComparisonPath` (`CliOutput.cs:247-250`) has zero test coverage across all 24 `[InlineData]` cases (violates frozen `Always` #6) [`tests/Hexalith.McpCli.Cli.Tests/CliOutputContractTests.cs:1853-1879`]
+- [x] [Review][Patch] (`medium`, `verification-gap`) Pre-leaf `ResolveParentSymlinks` physical traversal (`CliOutput.cs:43-44,354-355`) lacks a directory-symlink-plus-`..` dangling-reserved-symlink test that fails if replaced with lexical `Path.GetFullPath` (violates frozen `Always` #6) [`tests/Hexalith.McpCli.Cli.Tests/CliOutputContractTests.cs:2174-2246`]
+- [x] [Review][Patch] (`low`, `blind-hunter`) Windows E2E tests skip differing-parent-path `DirectoryIdentity` matching (a Windows `mklink /J` junction needs no elevation) and omit `\\.\`, `//?/`, `//./`, intermediate-segment trailing dots/spaces, and NTFS ADS candidates [`tests/Hexalith.McpCli.Cli.Tests/CliOutputContractTests.cs:1890-1898,2270-2284`]
+- [x] [Review][Patch] (`low`, `blind-hunter`) `ARCHITECTURE-SPINE.md` AD-14 lags behind patched `ProtectProfileFiles` behavior (omits pre-leaf/multi-hop symlink protection, missing-target parent `DirectoryIdentity`, Unix `Pipe`/`Device` identity checks, and `\\.\`/`//?/`/NTFS ADS normalization) [`_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md:183`]
+- [x] [Review][Patch] (`low`, `blind-hunter`) `sprint-status.yaml` marks `epic-2-retro-item-1-protect-profile-output: done` while Story 5.23 is still in `review` [`_bmad-output/implementation-artifacts/sprint-status.yaml:117,214`]
 
 #### Rejected
 
@@ -127,7 +127,36 @@ context: []
 - [VG-2] `medium` (patch) — Pre-verified at `CliOutput.cs:145-146` and `CliOutputContractTests.cs:2163-2238`: no test overwrites an existing ordinary regular `--output` file while a stale `.tmp-*` file exists in the profile directory.
 - [VG-3] `medium` (patch) — Confirmed at `CliOutput.cs:159-173` (shared root cause with BH-3/ECH-1): `NormalizeWindowsComparisonPath` omits `\\.\` and `\\.\UNC\` device namespace prefixes.
 
+### Follow-up review
+
+- [R2-BH-1] `high` (patch) — Staging a missing destination uses the parent path after the initial check. A substituted parent can place staging and publication in the protected store.
+- [R2-BH-2] `high` (patch) — On Unix, a transaction can publish its staged inode between the old profile identity check and the temporary scan, evading both.
+- [R2-BH-3] `high` (patch) — The enumeration default silently skips a directory that can be traversed but cannot be listed. An opened transaction alias can then evade the identity check.
+- [R2-BH-4] `medium` (patch) — A missing Windows stream does not supply an identity for its aliased base file. Check the base before using missing-target rules.
+- [R2-BH-5] `maybe-false` (defer) — Case-variant reservation is intentional on Windows and macOS. An unusual Linux case-folded mount would need a native fixture to establish the behavior for missing targets.
+- [R2-BH-6] `false` (reject) — The CLI junction case may resolve to the protected path before comparing directory identities, but the paired direct invocation uses the still-distinct path and fails if the identity guard is removed.
+- [R2-BH-7] `low` (patch) — The subprocess helper requested child termination but did not wait for fixture files to be released or drain its stream tasks.
+- [R2-BH-8] `low` (reject) — Recording which systems were actually tested is verification bookkeeping in this spec, not a product finding.
+- [R2-BH-9] `low` (patch) — The sprint comment still described the initial findings as open after their checklist was closed. Final tracking must report the review outcome.
+- [R2-BH-10] `false` (reject) — The Builds pin and CI files in the baseline diff come from a separate committed Hexalith.CiCd delivery, not this working-tree patch.
+- [R2-EC-1] `low` (reject) — A hard link to a dangling symlink object itself would create an outside target without changing the symlink object. The frozen identity rule covers existing regular destinations, not identities of dangling links.
+- [R2-EC-2] `high` (patch) — The same incomplete temporary enumeration as R2-BH-3 can miss a transaction alias in a directory that denies listing.
+- [R2-EC-3] `high` (patch) — A redirected parent can send the missing-file path into a reserved directory between inspection and publication, as in R2-BH-1.
+- [R2-EC-4] `medium` (patch) — Native .NET 11 confirms that expanding a Windows profile leaf strips terminal dots or spaces, but those characters are significant inside the actual lock and temporary names.
+- [R2-EC-5] `medium` (patch) — Native .NET 11 confirms that combining a parent with a single-letter ADS component drops the parent and treats that component as drive-relative.
+- [R2-EC-6] `low` (patch) — Child process termination can race fixture cleanup on timeout, as in R2-BH-7.
+- [R2-EC-7] `false` (reject) — The story explicitly reserves Windows and macOS case variants, including existing non-Missing targets. Distinct-case paths on these platforms are intentionally conservative.
+- [R2-EC-8] `low` (reject) — A native Windows junction, hard-link identities, and direct missing-parent alias checks exercise the mechanisms. An additional Windows 8.3 fixture would depend on the volume's short-name settings.
+- [R2-VG-1] `medium` (patch) — Verification confirmed the allowed case did not use a reserved leaf in a different directory and would miss a mutation that removed the directory identity equality check.
+
 ## Verification
+
+**2026-12-02 follow-up evidence**
+
+- Closed all 13 recorded patch items. The follow-up review also added a final protection check before publishing a new result, checks the published profile after scanning temporary entries, refuses an incomplete directory scan, and validates the base identity of Windows stream aliases. The user-facing error and output contracts remain unchanged.
+- Restore and Release solution build passed with zero warnings and errors. The six ordinary Linux suites passed with 2,468 successes, 27 skips, and zero failures (CLI 873, Core 984, Manifest 465, MCP 107, Abstractions 20, Analyzers 19). Native Windows output-contract tests passed with 100 successes, 32 skips, and zero failures. A macOS run and a live SMB share were not available.
+- The new Windows relative-path case and the Linux symlink-chain, cross-volume, and stale-entry cases failed against the pre-fix product and passed on the updated product. Guard-removal checks also detected lexical parent normalization, missing-ancestor error propagation, hidden-file omission, and incorrect drive-colon handling.
+- `python3 references/Hexalith.Builds/check.py` exited 1 at its clean-tree guard because this patch is uncommitted. No staging, commit, or push was requested. The story remains in review pending that check on a committed candidate.
 
 **Commands:**
 - `dotnet restore Hexalith.McpCli.slnx && dotnet build Hexalith.McpCli.slnx --no-restore --configuration Release -warnaserror` -- expected: 0 warnings, 0 errors.

@@ -40,9 +40,7 @@ internal static class CliOutput
             return;
         }
 
-        string preLeafPath = ResolveParentSymlinks(output);
-        ProtectProfileFiles(preLeafPath, OutputTargetKind.Missing, profilePath);
-        string path = ResolveFinalSymlink(output);
+        string path = ResolveOutputPath(output, profilePath);
         OutputTarget expected = OutputFileType.Inspect(path);
         OutputTargetKind kind = expected.Kind;
         ProtectProfileFiles(path, kind, profilePath);
@@ -99,8 +97,9 @@ internal static class CliOutput
     /// <param name="kind">The inspected target kind.</param>
     /// <param name="profilePath">The protected profile file path, when present.</param>
     /// <param name="opened">Optional opened file handle for identity verification.</param>
+    /// <param name="beforeTemporaryIdentityCheck">Test seam before inspecting a temporary entry.</param>
     internal static void ProtectProfileFiles(string destination, OutputTargetKind kind, string? profilePath,
-        SafeFileHandle? opened = null)
+        SafeFileHandle? opened = null, Action? beforeTemporaryIdentityCheck = null)
     {
         if (profilePath is null)
         {
@@ -109,14 +108,13 @@ internal static class CliOutput
 
         string profile = Path.GetFullPath(profilePath);
         string? parent = Path.GetDirectoryName(profile);
-        bool parentExists = parent is not null && Directory.Exists(parent);
-        if (parentExists)
+        if (parent is not null)
         {
-            string trimmedParent = Path.TrimEndingDirectorySeparator(parent!);
-            parent = Path.EndsInDirectorySeparator(trimmedParent)
-                ? trimmedParent
-                : ResolveFinalSymlink(trimmedParent);
-            profile = Path.Combine(parent, Path.GetFileName(profile));
+            parent = ResolveProfileParent(parent);
+            // Windows can trim the original leaf before lookup, but those characters still
+            // belong to the lock and temporary filenames when followed by a suffix.
+            string profileLeaf = Path.GetFileName(OperatingSystem.IsWindows() ? profilePath : profile);
+            profile = Path.Join(parent, profileLeaf);
         }
 
         string compareDestination = OperatingSystem.IsWindows()
@@ -126,8 +124,11 @@ internal static class CliOutput
             ? NormalizeWindowsComparisonPath(profile)
             : profile;
         string lockFile = profile + ProfileFileTransaction.LockSuffix;
-        string compareLockFile = compareProfile + ProfileFileTransaction.LockSuffix;
-        string compareTemporaryPrefix = compareProfile + ProfileFileTransaction.TemporarySuffix;
+        string temporaryPrefix = profile + ProfileFileTransaction.TemporarySuffix;
+        string compareLockFile = OperatingSystem.IsWindows() ? NormalizeWindowsComparisonPath(lockFile) : lockFile;
+        string compareTemporaryPrefix = OperatingSystem.IsWindows()
+            ? NormalizeWindowsComparisonPath(temporaryPrefix)
+            : temporaryPrefix;
         StringComparison comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
             ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         if (compareDestination.Equals(compareProfile, comparison)
@@ -137,59 +138,85 @@ internal static class CliOutput
             throw new ProfileOutputConflictException();
         }
 
-        if (!parentExists)
+        if (parent is null || !Directory.Exists(parent))
         {
             return;
         }
 
-        (ulong Volume, ulong Low, ulong High)? parentIdentity = OutputFileType.DirectoryIdentity(parent!);
         string profileFileName = Path.GetFileName(compareProfile);
-        string lockFileName = profileFileName + ProfileFileTransaction.LockSuffix;
-        string temporaryFilePrefix = profileFileName + ProfileFileTransaction.TemporarySuffix;
+        string lockFileName = Path.GetFileName(compareLockFile);
+        string temporaryFilePrefix = Path.GetFileName(compareTemporaryPrefix);
 
+        (ulong Volume, ulong Low, ulong High) file;
         if (kind == OutputTargetKind.Missing)
         {
-            string? destinationParent = Path.GetDirectoryName(destination);
-            if (parentIdentity is { } profileDirectory
-                && destinationParent is not null
+            string destinationFileName = Path.GetFileName(compareDestination);
+            if ((destinationFileName.Equals(profileFileName, comparison)
+                    || destinationFileName.Equals(lockFileName, comparison)
+                    || destinationFileName.StartsWith(temporaryFilePrefix, comparison))
+                && Path.GetDirectoryName(destination) is { Length: > 0 } destinationParent
+                && OutputFileType.DirectoryIdentity(parent) is { } profileDirectory
                 && OutputFileType.DirectoryIdentity(destinationParent) is { } destinationDirectory
                 && destinationDirectory == profileDirectory)
             {
-                string destinationFileName = Path.GetFileName(compareDestination);
-                if (destinationFileName.Equals(profileFileName, comparison)
-                    || destinationFileName.Equals(lockFileName, comparison)
-                    || destinationFileName.StartsWith(temporaryFilePrefix, comparison))
-                {
-                    throw new ProfileOutputConflictException();
-                }
+                throw new ProfileOutputConflictException();
             }
 
-            return;
-        }
+            int adsColon = OperatingSystem.IsWindows() ? WindowsStreamSeparator(destination) : -1;
+            if (adsColon < 0 || OutputFileType.Inspect(destination[..adsColon]) is not { Kind: OutputTargetKind.Regular } baseFile)
+            {
+                return;
+            }
 
-        bool canHaveFileIdentity = kind == OutputTargetKind.Regular
-            || (!OperatingSystem.IsWindows() && kind is OutputTargetKind.Pipe or OutputTargetKind.Device);
-        if (!canHaveFileIdentity)
+            // A missing Windows stream can still belong to an existing protected file via a hard link.
+            file = (baseFile.Volume, baseFile.Low, baseFile.High);
+        }
+        else
         {
-            return;
+            bool canHaveFileIdentity = kind == OutputTargetKind.Regular
+                || (!OperatingSystem.IsWindows() && kind is OutputTargetKind.Pipe or OutputTargetKind.Device);
+            if (!canHaveFileIdentity)
+            {
+                return;
+            }
+
+            var identity = opened is null ? OutputFileType.FileIdentity(destination) : OutputFileType.FileIdentity(opened);
+            if (identity is not { } existing)
+            {
+                return;
+            }
+
+            file = (existing.Volume, existing.Low, existing.High);
         }
 
-        var identity = opened is null ? OutputFileType.FileIdentity(destination) : OutputFileType.FileIdentity(opened);
-        if (identity is not { } file)
-        {
-            return;
-        }
-
-        if (IsSameFile(profile) || IsSameFile(lockFile)
-            || (parentIdentity is null || file.Volume == parentIdentity.Value.Volume)
-                && HasMatchingTemporaryFile(parent!, temporaryFilePrefix, comparison, IsSameFile))
+        // A directory entry can refer to a different volume than its parent (e.g. a mount or link).
+        // Check the published profile last, in case a transaction was promoted during the scan.
+        if (IsSameFile(lockFile) || HasMatchingTemporaryFile(parent, temporaryFilePrefix, comparison, MatchesTemporaryFile)
+            || IsSameFile(profile))
         {
             throw new ProfileOutputConflictException();
         }
 
+        bool MatchesTemporaryFile(string candidate)
+        {
+            beforeTemporaryIdentityCheck?.Invoke();
+            return IsSameFile(candidate);
+        }
+
         bool IsSameFile(string candidate)
-            => OutputFileType.FileIdentity(candidate) is { } other
-                && (file.Volume, file.Low, file.High) == (other.Volume, other.Low, other.High);
+        {
+            try
+            {
+                return OutputFileType.FileIdentity(candidate) is { } other
+                    && file == (other.Volume, other.Low, other.High);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // A stale or inaccessible store entry (e.g. a dangling loop or delete-pending
+                // file) must not prevent use of an unrelated destination that was inspected successfully.
+                return false;
+            }
+        }
     }
 
     /// <summary>Checks whether a profile directory contains a temporary transaction file matching the destination identity.</summary>
@@ -203,7 +230,8 @@ internal static class CliOutput
     {
         try
         {
-            foreach (string entry in Directory.EnumerateFiles(parent, "*", new EnumerationOptions { AttributesToSkip = 0 }))
+            var options = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false };
+            foreach (string entry in Directory.EnumerateFiles(parent, "*", options))
             {
                 if (Path.GetFileName(entry).StartsWith(temporaryFilePrefix, comparison) && isSameFile(entry))
                 {
@@ -213,7 +241,7 @@ internal static class CliOutput
 
             return false;
         }
-        catch (DirectoryNotFoundException)
+        catch (IOException) when (!Directory.Exists(parent))
         {
             return false;
         }
@@ -243,13 +271,7 @@ internal static class CliOutput
             normalized = normalized[@"\\.\".Length..];
         }
 
-        int leafStart = normalized.LastIndexOf('\\') + 1;
-        if (leafStart == 0 && normalized.Length >= 2 && normalized[1] == ':' && char.IsAsciiLetter(normalized[0]))
-        {
-            leafStart = 2;
-        }
-
-        int adsColon = normalized.IndexOf(':', leafStart);
+        int adsColon = WindowsStreamSeparator(normalized);
         if (adsColon >= 0)
         {
             normalized = normalized[..adsColon];
@@ -280,6 +302,20 @@ internal static class CliOutput
         return string.Join('\\', segments);
     }
 
+    private static int WindowsStreamSeparator(string path)
+    {
+        int leafStart = Math.Max(path.LastIndexOf('\\'), path.LastIndexOf('/')) + 1;
+        bool startsWithDevicePrefix = leafStart == 4 && path[0] is '\\' or '/' && path[1] is '\\' or '/'
+            && path[2] is '.' or '?';
+        if ((leafStart == 0 || startsWithDevicePrefix) && path.Length >= leafStart + 2
+            && char.IsAsciiLetter(path[leafStart]) && path[leafStart + 1] == ':')
+        {
+            leafStart += 2;
+        }
+
+        return path.IndexOf(':', leafStart);
+    }
+
     private static void ProbeStagingDirectory(string directory)
     {
         string path = Path.Combine(directory, ".mcpcli-probe-" + Guid.NewGuid().ToString("N"));
@@ -299,11 +335,12 @@ internal static class CliOutput
     /// <param name="afterDestinationTruncated">Test seam for a recoverable failure after existing-file truncation.</param>
     /// <param name="profilePath">The profile store protected from result writes, when present.</param>
     /// <param name="beforeExistingDestinationOpen">Test seam for a destination change after inspection.</param>
+    /// <param name="beforeNewDestinationStaging">Test seam for a parent change after inspecting a missing destination.</param>
     /// <returns>Zero for a result or two for an error.</returns>
     internal static async Task<int> WriteAsync(object? document, OperationError? error,
         ResolvedSettings settings, CancellationToken cancellationToken, string? tableHeader = null,
         Func<FileStream, CancellationToken, Task>? afterDestinationTruncated = null, string? profilePath = null,
-        Action? beforeExistingDestinationOpen = null)
+        Action? beforeExistingDestinationOpen = null, Action? beforeNewDestinationStaging = null)
     {
         bool table = error is null && settings.Format == "table" && tableHeader is not null;
         string terminator = table ? Environment.NewLine : "\n";
@@ -315,7 +352,7 @@ internal static class CliOutput
         if (error is null && settings.Output is not null)
         {
             await WriteResultFileAsync(settings.Output, output + terminator, cancellationToken,
-                afterDestinationTruncated, profilePath, beforeExistingDestinationOpen).ConfigureAwait(false);
+                afterDestinationTruncated, profilePath, beforeExistingDestinationOpen, beforeNewDestinationStaging).ConfigureAwait(false);
         }
         else
         {
@@ -343,7 +380,8 @@ internal static class CliOutput
     }
 
     private static async Task WriteResultFileAsync(string path, string output, CancellationToken cancellationToken,
-        Func<FileStream, CancellationToken, Task>? afterDestinationTruncated, string? profilePath, Action? beforeExistingDestinationOpen)
+        Func<FileStream, CancellationToken, Task>? afterDestinationTruncated, string? profilePath,
+        Action? beforeExistingDestinationOpen, Action? beforeNewDestinationStaging)
     {
         if (WindowsOutputDevice.Resolve(path) is string device)
         {
@@ -351,9 +389,7 @@ internal static class CliOutput
             return;
         }
 
-        string preLeafPath = ResolveParentSymlinks(path);
-        ProtectProfileFiles(preLeafPath, OutputTargetKind.Missing, profilePath);
-        path = ResolveFinalSymlink(path);
+        path = ResolveOutputPath(path, profilePath);
         cancellationToken.ThrowIfCancellationRequested();
         OutputTarget expected = OutputFileType.Inspect(path);
         OutputTargetKind kind = expected.Kind;
@@ -391,6 +427,11 @@ internal static class CliOutput
         string? backupPath = null;
         try
         {
+            if (!existing)
+            {
+                beforeNewDestinationStaging?.Invoke();
+            }
+
             await using (FileStream stage = CreatePrivateTemporaryFile(stagedPath))
             {
                 await stage.WriteAsync(Encoding.UTF8.GetBytes(output), cancellationToken).ConfigureAwait(false);
@@ -399,6 +440,12 @@ internal static class CliOutput
 
             if (!existing)
             {
+                if (profilePath is not null)
+                {
+                    // The parent may have changed since inspection, even before staging began.
+                    _ = ResolveOutputPath(path, profilePath);
+                }
+
                 File.Move(stagedPath, path);
                 return;
             }
@@ -481,13 +528,45 @@ internal static class CliOutput
         _ = destination.SafeFileHandle;
     }
 
-    private static string ResolveFinalSymlink(string path)
-        => ResolveSymlinks(path, followFinalLeaf: true);
+    private static string ResolveOutputPath(string path, string? profilePath)
+        => ResolveSymlinks(path, profilePath is null
+            ? null
+            : candidate => ProtectProfileFiles(candidate, OutputTargetKind.Missing, profilePath));
 
-    private static string ResolveParentSymlinks(string path)
-        => ResolveSymlinks(path, followFinalLeaf: false);
+    private static string ResolveProfileParent(string parent)
+    {
+        string trimmed = Path.TrimEndingDirectorySeparator(parent);
+        if (Path.EndsInDirectorySeparator(trimmed))
+        {
+            return trimmed;
+        }
 
-    private static string ResolveSymlinks(string path, bool followFinalLeaf)
+        try
+        {
+            return ResolveSymlinks(trimmed);
+        }
+        catch (IOException) when (!Directory.Exists(trimmed))
+        {
+            return trimmed;
+        }
+    }
+
+    private static string QualifyPath(string path)
+    {
+        if (Path.IsPathFullyQualified(path))
+        {
+            return path;
+        }
+
+        string? root = Path.GetPathRoot(path);
+        // On Windows a drive-relative or root-relative prefix has its own base. Expand only
+        // that prefix, keeping subsequent ".." components for physical traversal.
+        return root is { Length: > 0 }
+            ? Path.Join(Path.GetFullPath(root), path[root.Length..])
+            : Path.Combine(Directory.GetCurrentDirectory(), path);
+    }
+
+    private static string ResolveSymlinks(string path, Action<string>? beforeFollowingLeaf = null)
     {
         if (Path.EndsInDirectorySeparator(path))
         {
@@ -496,7 +575,7 @@ internal static class CliOutput
 
         // Resolve one component at a time: lexical normalization of ".." before following a
         // directory link can select a different file than the operating system would open.
-        string absolute = Path.IsPathRooted(path) ? path : Path.Combine(Directory.GetCurrentDirectory(), path);
+        string absolute = QualifyPath(path);
         string root = Path.GetPathRoot(absolute)!;
         string current = root;
         var remaining = new LinkedList<string>(SplitComponents(absolute[root.Length..]));
@@ -520,11 +599,11 @@ internal static class CliOutput
                 continue;
             }
 
-            string candidate = Path.Combine(current, part);
-            if (!followFinalLeaf && remaining.Count == 0)
+            // A Windows component such as d:stream is an ADS leaf here, not a new drive root.
+            string candidate = Path.Join(current, part);
+            if (remaining.Count == 0)
             {
-                current = candidate;
-                continue;
+                beforeFollowingLeaf?.Invoke(candidate);
             }
 
             string? target = new FileInfo(candidate).LinkTarget;
@@ -554,8 +633,10 @@ internal static class CliOutput
             bool directoryRequired = Path.EndsInDirectorySeparator(target);
             if (Path.IsPathRooted(target))
             {
-                current = Path.GetPathRoot(target)!;
-                target = target[current.Length..];
+                target = QualifyPath(target);
+                root = Path.GetPathRoot(target)!;
+                current = root;
+                target = target[root.Length..];
             }
 
             string[] targetParts = SplitComponents(target);

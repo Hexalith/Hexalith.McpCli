@@ -1998,3 +1998,9 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-20-detect-unsupported-linux-process-supervision.md`
   summary: Verify cleanup completion beyond a single empty procfs scan.
   evidence: Medium, pre-existing. `scripts/product_process.py:280` completes cleanup after the first empty ownership scan, as in the baseline. The Linux procfs documentation explains that a concurrent exit can cause the child-list read to omit a still-running child. [Linux kernel procfs documentation](https://docs.kernel.org/6.14/filesystems/proc.html#proc-pid-task-tid-children-information-about-task-children)
+
+## Deferred from: build review of spec-5-23-protect-profile-files-from-cli-result-output.md (2026-12-02)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-23-protect-profile-files-from-cli-result-output.md`
+  summary: Verify missing-result reservation on a Linux filesystem that folds filename case.
+  evidence: Medium if confirmed. `src/Hexalith.McpCli/Cli/CliOutput.cs:132-159` uses ordinal matching on Linux. An isolated case-folding Linux mount and a differently cased missing profile or transaction filename would establish whether filesystem lookup aliases the reserved name despite that comparison.

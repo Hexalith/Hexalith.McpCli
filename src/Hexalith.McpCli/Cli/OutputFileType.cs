@@ -89,7 +89,7 @@ internal static class OutputFileType
 
     /// <summary>Reads the filesystem identity for an existing directory.</summary>
     /// <param name="path">The directory path to inspect.</param>
-    /// <returns>The directory's volume and file identifier, or null when the directory does not exist.</returns>
+    /// <returns>The directory's volume and file identifier, or null when the path does not identify a disk directory.</returns>
     internal static (ulong Volume, ulong Low, ulong High)? DirectoryIdentity(string path)
     {
         if (!OperatingSystem.IsWindows())
@@ -113,16 +113,38 @@ internal static class OutputFileType
         const uint ShareReadWriteDelete = 7;
         const uint OpenExisting = 3;
         const uint BackupSemantics = 0x02000000;
-        using SafeFileHandle handle = OpenWindowsFile(WindowsMetadataPath(path), 0, ShareReadWriteDelete, 0,
+        using SafeFileHandle handle = OpenWindowsFile(WindowsDirectoryMetadataPath(path), 0, ShareReadWriteDelete, 0,
             OpenExisting, BackupSemantics, 0);
         if (handle.IsInvalid)
         {
-            return Marshal.GetLastPInvokeError() is 2 or 3
+            return Marshal.GetLastPInvokeError() is 2 or 3 or 267 // ERROR_DIRECTORY (a path component is not a directory)
                 ? null : throw new IOException("The directory identity cannot be opened.");
+        }
+
+        if (GetFileType(handle) != 1) // FILE_TYPE_DISK
+        {
+            return null;
         }
 
         var identity = WindowsIdentity(handle, out bool isDirectory);
         return isDirectory ? (identity.Volume, identity.Low, identity.High) : null;
+    }
+
+    /// <summary>Prepares a Windows directory path for a metadata open, including UNC share roots.</summary>
+    internal static string WindowsDirectoryMetadataPath(string path)
+    {
+        string normalized = WindowsMetadataPath(path);
+        if (normalized.StartsWith(@"\\", StringComparison.Ordinal)
+            && (!normalized.StartsWith(@"\\?\", StringComparison.Ordinal)
+                && !normalized.StartsWith(@"\\.\", StringComparison.Ordinal)
+                || normalized.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
+                || normalized.StartsWith(@"\\.\UNC\", StringComparison.OrdinalIgnoreCase))
+            && !Path.EndsInDirectorySeparator(normalized) && Path.GetPathRoot(normalized) == normalized)
+        {
+            return normalized + '\\';
+        }
+
+        return normalized;
     }
 
     private static string WindowsMetadataPath(string path)

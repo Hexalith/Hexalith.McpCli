@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Net.Sockets;
@@ -12,6 +13,7 @@ using Hexalith.McpCli.Cli;
 using Hexalith.McpCli.Core.Catalog;
 using Hexalith.McpCli.Core.Settings;
 using Hexalith.McpCli.Sample.Contracts;
+using Microsoft.Win32.SafeHandles;
 using Shouldly;
 
 namespace Hexalith.McpCli.Cli.Tests;
@@ -543,6 +545,79 @@ public sealed class CliOutputContractTests
         }
     }
 
+    /// <summary>A directory swap before staging cannot publish a missing result in the private store.</summary>
+    [Fact]
+    public async Task MissingResultCannotPublishAfterParentSwapsToProfileDirectoryAsync()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Swapping a directory for a symlink requires Unix.");
+        string directory = NewDirectory();
+        try
+        {
+            const string token = "s3cret-publish-race-token";
+            string profileParent = Path.Combine(directory, "store");
+            var store = CreateOutputProtectionProfile(Path.Combine(profileParent, "mcpcli.json"), token);
+            byte[] profileBytes = File.ReadAllBytes(store.ProfilePath);
+            string permissions = CaptureProfilePermissions(store.ProfilePath);
+            string resultParent = Directory.CreateDirectory(Path.Combine(directory, "result")).FullName;
+            string destination = Path.Combine(resultParent, "mcpcli.json.tmp-missing");
+            string reserved = Path.Combine(profileParent, Path.GetFileName(destination));
+            string displacedParent = Path.Combine(directory, "displaced");
+            var settings = new SettingsResolver(store, new Dictionary<string, string?>())
+                .Resolve(new SettingsInput(Output: destination)).Settings.ShouldNotBeNull();
+
+            var conflict = await Should.ThrowAsync<ProfileOutputConflictException>(() => CliOutput.WriteAsync(
+                new { result = 1 }, null, settings, TestContext.Current.CancellationToken, profilePath: store.ProfilePath,
+                beforeNewDestinationStaging: () =>
+                {
+                    Directory.Move(resultParent, displacedParent);
+                    Directory.CreateSymbolicLink(resultParent, profileParent);
+                }));
+            conflict.Message.ShouldBe("The result destination belongs to the profile store.");
+            AssertProfileAndTargetIntact(store.ProfilePath, profileBytes, permissions, reserved, null, token);
+            Directory.EnumerateFiles(profileParent, ".mcpcli-result-*").ShouldBeEmpty();
+            Directory.EnumerateFileSystemEntries(displacedParent).ShouldBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>An output linked to a transaction still conflicts after the transaction becomes the profile.</summary>
+    [Fact]
+    public async Task TemporaryIdentityPromotedDuringScanStillConflictsAsync()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("This fixture preserves the Unix private file mode across publication.");
+            return;
+        }
+
+        string directory = NewDirectory();
+        try
+        {
+            const string token = "s3cret-published-identity-token";
+            var store = CreateOutputProtectionProfile(Path.Combine(directory, "store", "mcpcli.json"), token);
+            byte[] bytes = File.ReadAllBytes(store.ProfilePath);
+            string permissions = CaptureProfilePermissions(store.ProfilePath);
+            string temporary = store.ProfilePath + ".tmp-publishing";
+            File.WriteAllBytes(temporary, bytes);
+            File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            string destination = Path.Combine(directory, "alias");
+            await CreateHardLinkAsync(destination, temporary);
+
+            Should.Throw<ProfileOutputConflictException>(() => CliOutput.ProtectProfileFiles(
+                destination, OutputTargetKind.Regular, store.ProfilePath,
+                beforeTemporaryIdentityCheck: () => File.Move(temporary, store.ProfilePath, overwrite: true)));
+            File.Exists(temporary).ShouldBeFalse();
+            AssertProfileAndTargetIntact(store.ProfilePath, bytes, permissions, destination, bytes, token);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     /// <summary>Writing or preflighting an existing result refuses a different file at the same path.</summary>
     [Fact]
     public async Task ReplacedRegularResultIsPreservedAsync()
@@ -686,6 +761,14 @@ public sealed class CliOutputContractTests
     [DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CreateHardLink(string path, string existing, nint reserved);
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern SafeFileHandle OpenWindowsFile(string path, uint access, uint share,
+        nint security, uint disposition, uint flags, nint template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle handle, int informationClass, in byte information, uint size);
 
     /// <summary>Known no-result errors win over an unusable destination, while valid mutations are blocked.</summary>
     [Fact]
@@ -1875,6 +1958,10 @@ public sealed class CliOutputContractTests
     [InlineData(@"\\?\C:\Users\dev\.eventstore\mcpcli.json:stream", @"C:\Users\dev\.eventstore\mcpcli.json")]
     [InlineData(@"C:\Users\dev\.eventstore\mcpcli.json.lock:ads", @"C:\Users\dev\.eventstore\mcpcli.json.lock")]
     [InlineData(@"C:\Users\dev\.eventstore\mcpcli.json.tmp-abc::$DATA", @"C:\Users\dev\.eventstore\mcpcli.json.tmp-abc")]
+    [InlineData("C:mcpcli.json", "C:mcpcli.json")]
+    [InlineData("C:mcpcli.json:stream", "C:mcpcli.json")]
+    [InlineData("C:mcpcli.json.tmp-abc::$DATA", "C:mcpcli.json.tmp-abc")]
+    [InlineData("C:", "C:")]
     public void WindowsComparisonPathNormalizesExtendedLengthAndTrailingDotsSpaces(string input, string expected)
         => CliOutput.NormalizeWindowsComparisonPath(input).ShouldBe(expected);
 
@@ -1892,6 +1979,13 @@ public sealed class CliOutputContractTests
                 @"\\?\" + store.ProfilePath,
                 @"\\?\" + store.ProfilePath + ".lock",
                 @"\\?\" + store.ProfilePath + ".tmp-abc",
+                @"\\.\" + store.ProfilePath,
+                "//?/" + (store.ProfilePath + ".lock").Replace('\\', '/'),
+                "//./" + (store.ProfilePath + ".tmp-abc").Replace('\\', '/'),
+                directory + @" .\mcpcli.json",
+                store.ProfilePath + ":stream",
+                store.ProfilePath + ".lock::$DATA",
+                store.ProfilePath + ".tmp-abc:stream",
                 store.ProfilePath + " ",
                 store.ProfilePath + ".lock.",
                 store.ProfilePath + ".tmp-abc ",
@@ -1926,6 +2020,154 @@ public sealed class CliOutputContractTests
                 var reversedProfile = Should.Throw<OutputPreflightException>(() =>
                     CliOutput.Preflight(plainTarget, extendedProfile));
                 reversedProfile.InnerException.ShouldBeOfType<ProfileOutputConflictException>();
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Windows preserves exact transaction suffixes and the parent of single-letter stream paths.</summary>
+    [Theory]
+    [InlineData("mcpcli.json.", ".lock")]
+    [InlineData("mcpcli.json.", ".tmp-missing")]
+    [InlineData("mcpcli.json ", ".lock")]
+    [InlineData("mcpcli.json ", ".tmp-missing")]
+    [InlineData("d", ":unused-stream")]
+    public async Task WindowsExplicitProfileFileNamesRetainTransactionAndStreamProtectionAsync(string leaf, string suffix)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows file-name and stream semantics are required.");
+        string directory = NewDirectory();
+        string previous = Directory.GetCurrentDirectory();
+        try
+        {
+            const string token = "s3cret-explicit-path-token";
+            var store = new ProfileStore(Path.Combine(directory, leaf));
+            store.Add("dev", new ConnectionProfile("https://gateway.example/", token, "json"));
+            store.Use("dev");
+            store.Set("dev", "actor", "original-actor");
+            store.Set("dev", "tenant", "acme");
+            store.Add("other", new ConnectionProfile("https://other.example/"));
+            string target = store.ProfilePath + suffix;
+            byte[] profileBytes = File.ReadAllBytes(store.ProfilePath);
+            string permissions = CaptureProfilePermissions(store.ProfilePath);
+            byte[]? targetBytes = File.Exists(target) ? File.ReadAllBytes(target) : null;
+            bool stream = suffix.StartsWith(':');
+            Directory.SetCurrentDirectory(directory);
+            string[] candidates = stream ? [target, target[..2] + leaf + suffix] : [target];
+            foreach (string candidate in candidates)
+            {
+                (int exit, string output, string error) = await InvokeAsync(store, ["config", "current", "--output", candidate]);
+                exit.ShouldBe(2, output + error);
+                AssertProfileStoreConflictError(output);
+                error.ShouldBeEmpty();
+                (exit, output, error) = await InvokeAsync(store,
+                    ["config", "set", "dev", "actor", "changed", "--output", candidate]);
+                exit.ShouldBe(2, output + error);
+                AssertPreflightError(output);
+                error.ShouldBeEmpty();
+                AssertProfileAndTargetIntact(store.ProfilePath, profileBytes, permissions, target, targetBytes, token);
+            }
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(previous);
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Drive-relative and root-relative aliases use the child's current drive and directory.</summary>
+    [Fact]
+    public async Task WindowsPartiallyQualifiedOutputProtectsProfileFilesAsync()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows drive-relative paths are required.");
+        string directory = NewDirectory();
+        try
+        {
+            const string token = "s3cret-relative-token";
+            string home = Path.Combine(directory, "home");
+            string parent = Path.Combine(home, ".eventstore");
+            var store = new ProfileStore(Path.Combine(parent, "mcpcli.json"));
+            store.Add("dev", new ConnectionProfile("https://gateway.example/", token, "json"));
+            store.Use("dev");
+            store.Set("dev", "actor", "original-actor");
+            store.Set("dev", "tenant", "acme");
+            store.Add("other", new ConnectionProfile("https://other.example/"));
+            byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
+            string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
+
+            foreach (string suffix in new[] { "", ".lock", ".tmp-missing" })
+            {
+                string target = store.ProfilePath + suffix;
+                byte[]? originalTargetBytes = File.Exists(target) ? File.ReadAllBytes(target) : null;
+                foreach (string alias in new[] { target[..2] + Path.GetFileName(target), target[2..] })
+                {
+                    (int exit, string output, string error) = await RunCliSubprocessAsync(home,
+                        ["config", "current", "--output", alias], workingDirectory: parent);
+                    exit.ShouldBe(2, output + error);
+                    AssertProfileStoreConflictError(output);
+                    error.ShouldBeEmpty();
+
+                    (exit, output, error) = await RunCliSubprocessAsync(home,
+                        ["config", "set", "dev", "actor", "changed", "--output", alias], workingDirectory: parent);
+                    exit.ShouldBe(2, output + error);
+                    AssertPreflightError(output);
+                    error.ShouldBeEmpty();
+                    AssertProfileAndTargetIntact(store.ProfilePath, originalProfileBytes, originalPermissions,
+                        target, originalTargetBytes, token);
+                }
+            }
+
+            string ordinary = Path.Combine(parent, "ordinary.json");
+            foreach (string alias in new[] { ordinary[..2] + Path.GetFileName(ordinary), ordinary[2..] })
+            {
+                (int exit, string output, string error) = await RunCliSubprocessAsync(home,
+                    ["config", "current", "--output", alias], workingDirectory: parent);
+                exit.ShouldBe(0, output + error);
+                output.ShouldBeEmpty();
+                error.ShouldBeEmpty();
+                using JsonDocument result = JsonDocument.Parse(File.ReadAllText(ordinary));
+                result.RootElement.GetProperty("profile").GetString().ShouldBe("dev");
+                File.Delete(ordinary);
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Missing alternate streams still inherit the identity of a hard-linked profile file.</summary>
+    [Fact]
+    public async Task WindowsMissingAlternateDataStreamOnHardLinkIsProtectedAsync()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "NTFS alternate data streams are required.");
+        string directory = NewDirectory();
+        try
+        {
+            const string token = "s3cret-stream-token";
+            var store = CreateOutputProtectionProfile(Path.Combine(directory, "store", "mcpcli.json"), token);
+            byte[] bytes = File.ReadAllBytes(store.ProfilePath);
+            string permissions = CaptureProfilePermissions(store.ProfilePath);
+            string alias = Path.Combine(directory, "alias");
+            await CreateHardLinkAsync(alias, store.ProfilePath);
+            string stream = alias + ":unwritten";
+            foreach (string outputPath in new[] { stream, @"\\?\" + stream })
+            {
+                OutputFileType.Inspect(outputPath).Kind.ShouldBe(OutputTargetKind.Missing);
+                (int exit, string output, string error) = await InvokeAsync(store,
+                    ["config", "set", "dev", "actor", "changed", "--output", outputPath]);
+                exit.ShouldBe(2, output + error);
+                AssertPreflightError(output);
+                error.ShouldBeEmpty();
+
+                (exit, output, error) = await InvokeAsync(store, ["config", "current", "--output", outputPath]);
+                exit.ShouldBe(2, output + error);
+                AssertProfileStoreConflictError(output);
+                error.ShouldBeEmpty();
+                OutputFileType.Inspect(outputPath).Kind.ShouldBe(OutputTargetKind.Missing);
+                AssertProfileAndTargetIntact(store.ProfilePath, bytes, permissions, alias, bytes, token);
             }
         }
         finally
@@ -2186,14 +2428,22 @@ public sealed class CliOutputContractTests
             // Case 1: dangling symlink at profilePath itself pointing into existing outside directory
             string outsideProfileTarget = Path.Combine(outsideDir, "created-from-profile-link.json");
             File.CreateSymbolicLink(profilePath, outsideProfileTarget);
-            var preflightProfile = Should.Throw<OutputPreflightException>(() => CliOutput.Preflight(profilePath, profilePath));
-            preflightProfile.InnerException.ShouldBeOfType<ProfileOutputConflictException>();
-            var writeProfileSettings = new ResolvedSettings(null, null, null, null, false,
-                new HashSet<string>(StringComparer.OrdinalIgnoreCase), "json", profilePath, false, false, null,
-                new Dictionary<string, string>());
-            await Should.ThrowAsync<ProfileOutputConflictException>(() => CliOutput.WriteAsync(
-                new { ok = true }, null, writeProfileSettings, TestContext.Current.CancellationToken, profilePath: profilePath));
-            File.Exists(outsideProfileTarget).ShouldBeFalse();
+            string profileHop = Path.Combine(outsideDir, "profile-hop");
+            string profileChain = Path.Combine(outsideDir, "profile-chain");
+            File.CreateSymbolicLink(profileHop, profilePath);
+            File.CreateSymbolicLink(profileChain, Path.GetFileName(profileHop));
+            foreach (string output in new[] { profilePath, profileChain })
+            {
+                var preflight = Should.Throw<OutputPreflightException>(() => CliOutput.Preflight(output, profilePath));
+                preflight.InnerException.ShouldBeOfType<ProfileOutputConflictException>();
+                var settings = new ResolvedSettings(null, null, null, null, false,
+                    new HashSet<string>(StringComparer.OrdinalIgnoreCase), "json", output, false, false, null,
+                    new Dictionary<string, string>());
+                await Should.ThrowAsync<ProfileOutputConflictException>(() => CliOutput.WriteAsync(
+                    new { ok = true }, null, settings, TestContext.Current.CancellationToken, profilePath: profilePath));
+                File.Exists(outsideProfileTarget).ShouldBeFalse();
+            }
+
             File.Delete(profilePath);
 
             // Case 2: valid profile store with dangling symlinks at .lock and .tmp-* pointing into existing outside directory
@@ -2216,24 +2466,42 @@ public sealed class CliOutputContractTests
             string outsideTmpTarget = Path.Combine(outsideDir, "created-from-tmp-link.json");
             File.CreateSymbolicLink(tmpLink, outsideTmpTarget);
 
+            var destinations = new List<(string Alias, string OutsideTarget)>();
             foreach ((string reservedLink, string outsideTarget) in new[]
                 {
                     (lockLink, outsideLockTarget),
                     (tmpLink, outsideTmpTarget),
                 })
             {
-                (int modExit, string modOut, string modErr) = await InvokeAsync(store, ["modules", "--output", reservedLink]);
-                modExit.ShouldBe(2, reservedLink + modOut + modErr);
+                string hop = Path.Combine(outsideDir, Path.GetFileName(reservedLink) + "-hop");
+                string chain = Path.Combine(outsideDir, Path.GetFileName(reservedLink) + "-chain");
+                File.CreateSymbolicLink(hop, Path.Combine("..", "store", Path.GetFileName(reservedLink)));
+                File.CreateSymbolicLink(chain, Path.GetFileName(hop));
+                destinations.Add((reservedLink, outsideTarget));
+                destinations.Add((chain, outsideTarget));
+            }
+
+            // Lexically eliminating ".." first would select outside/mcpcli.json.tmp-dangling123.
+            string child = Directory.CreateDirectory(Path.Combine(storeDir, "child")).FullName;
+            string directoryLink = Path.Combine(outsideDir, "linked-child");
+            Directory.CreateSymbolicLink(directoryLink, child);
+            destinations.Add((Path.Combine(directoryLink, "..", Path.GetFileName(tmpLink)), outsideTmpTarget));
+
+            foreach ((string alias, string outsideTarget) in destinations)
+            {
+                (int modExit, string modOut, string modErr) = await InvokeAsync(store, ["modules", "--output", alias]);
+                modExit.ShouldBe(2, alias + modOut + modErr);
                 modErr.ShouldBeEmpty();
                 AssertProfileStoreConflictError(modOut);
                 File.Exists(outsideTarget).ShouldBeFalse();
 
                 (int setExit, string setOut, string setErr) = await InvokeAsync(store,
-                    ["config", "set", "dev", "actor", "changed", "--output", reservedLink]);
-                setExit.ShouldBe(2, reservedLink + setOut + setErr);
+                    ["config", "set", "dev", "actor", "changed", "--output", alias]);
+                setExit.ShouldBe(2, alias + setOut + setErr);
                 setErr.ShouldBeEmpty();
                 AssertPreflightError(setOut);
                 File.Exists(outsideTarget).ShouldBeFalse();
+                File.Exists(Path.Combine(outsideDir, Path.GetFileName(tmpLink))).ShouldBeFalse();
             }
 
             AssertProfileAndTargetIntact(profilePath, originalProfileBytes, originalPermissions,
@@ -2265,23 +2533,50 @@ public sealed class CliOutputContractTests
             string regularFile = Path.Combine(otherDir, "regular.txt");
             File.WriteAllText(regularFile, "not a directory");
             OutputFileType.DirectoryIdentity(regularFile).ShouldBeNull();
+            OutputFileType.DirectoryIdentity(regularFile + Path.DirectorySeparatorChar).ShouldBeNull();
+            OutputFileType.DirectoryIdentity(Path.Combine(regularFile, "cannot-exist")).ShouldBeNull();
 
             // Missing-target parent-directory identity check when path strings differ (simulating mount/subst/8.3 alias)
-            if (!OperatingSystem.IsWindows())
+            string linkedDir = Path.Combine(directory, "linked-store");
+            if (OperatingSystem.IsWindows())
             {
-                string linkedDir = Path.Combine(directory, "linked-store");
-                Directory.CreateSymbolicLink(linkedDir, realDir);
-                OutputFileType.DirectoryIdentity(linkedDir).ShouldBe(realIdentity);
-
-                string realProfile = Path.Combine(realDir, "mcpcli.json");
-                foreach (string name in new[] { "mcpcli.json", "mcpcli.json.lock", "mcpcli.json.tmp-missing" })
+                var start = new ProcessStartInfo
                 {
-                    Should.Throw<ProfileOutputConflictException>(() =>
-                        CliOutput.ProtectProfileFiles(Path.Combine(linkedDir, name), OutputTargetKind.Missing, realProfile));
-                }
-
-                CliOutput.ProtectProfileFiles(Path.Combine(linkedDir, "ordinary.json"), OutputTargetKind.Missing, realProfile);
+                    FileName = "cmd.exe",
+                    UseShellExecute = false,
+                    RedirectStandardError = true,
+                    RedirectStandardOutput = true,
+                    ArgumentList = { "/d", "/c", "mklink", "/J", linkedDir, realDir },
+                };
+                using Process junction = Process.Start(start).ShouldNotBeNull();
+                Task<string> stdout = junction.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+                Task<string> stderr = junction.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+                await junction.WaitForExitAsync(TestContext.Current.CancellationToken);
+                junction.ExitCode.ShouldBe(0, await stdout + await stderr);
             }
+            else
+            {
+                Directory.CreateSymbolicLink(linkedDir, realDir);
+            }
+
+            OutputFileType.DirectoryIdentity(linkedDir).ShouldBe(realIdentity);
+            string realProfile = Path.Combine(realDir, "mcpcli.json");
+            string[] reservedNames = ["mcpcli.json", "mcpcli.json.lock", "mcpcli.json.tmp-missing"];
+            foreach (string name in reservedNames)
+            {
+                string alias = Path.Combine(linkedDir, name);
+                Should.Throw<ProfileOutputConflictException>(() =>
+                    CliOutput.ProtectProfileFiles(alias, OutputTargetKind.Missing, realProfile));
+                (int exit, string output, string error) = await InvokeAsync(new ProfileStore(realProfile),
+                    ["modules", "--output", alias]);
+                exit.ShouldBe(2, output + error);
+                AssertProfileStoreConflictError(output);
+                error.ShouldBeEmpty();
+                File.Exists(Path.Combine(realDir, name)).ShouldBeFalse();
+            }
+
+            CliOutput.ProtectProfileFiles(Path.Combine(linkedDir, "ordinary.json"), OutputTargetKind.Missing, realProfile);
+            Directory.Delete(linkedDir);
 
             // Disappearing parent directory does not fail HasMatchingTemporaryFile
             string vanishedDir = Path.Combine(directory, "vanished");
@@ -2290,12 +2585,23 @@ public sealed class CliOutputContractTests
 
             // Overwriting existing ordinary single-link sibling and external output while a stale .tmp-* exists succeeds
             const string secretToken = "s3cret-stale-tmp-token";
-            var store = new ProfileStore(Path.Combine(realDir, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", secretToken, "json"));
-            store.Use("dev");
-            store.Set("dev", "actor", "original-actor");
-            store.Set("dev", "tenant", "acme");
-            store.Add("other", new ConnectionProfile("https://other.example/"));
+            var store = CreateOutputProtectionProfile(realProfile, secretToken);
+            byte[] profileBytes = File.ReadAllBytes(realProfile);
+            string profilePermissions = CaptureProfilePermissions(realProfile);
+            foreach (string name in reservedNames)
+            {
+                string protectedPath = Path.Combine(realDir, name);
+                byte[]? protectedBytes = File.Exists(protectedPath) ? File.ReadAllBytes(protectedPath) : null;
+                string unrelatedOutput = Path.Combine(otherDir, name);
+                (int exit, string output, string error) = await InvokeAsync(store, ["config", "current", "--output", unrelatedOutput]);
+                exit.ShouldBe(0, output + error);
+                output.ShouldBeEmpty();
+                error.ShouldBeEmpty();
+                using JsonDocument result = JsonDocument.Parse(File.ReadAllText(unrelatedOutput));
+                result.RootElement.GetProperty("profile").GetString().ShouldBe("dev");
+                AssertProfileAndTargetIntact(realProfile, profileBytes, profilePermissions, protectedPath, protectedBytes, secretToken);
+            }
+
             string staleTmp = store.ProfilePath + ".tmp-stale0123456789";
             File.WriteAllText(staleTmp, "stale transaction bytes");
 
@@ -2352,6 +2658,262 @@ public sealed class CliOutputContractTests
         {
             Directory.Delete(directory, recursive: true);
         }
+    }
+
+    /// <summary>A traversable but non-listable store cannot conceal a temporary file identity.</summary>
+    [Fact]
+    public async Task UnlistableProfileStoreRefusesExternalTemporaryAliasAsync()
+    {
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess)
+        {
+            Assert.Skip("An unprivileged Unix process is required for this fixture.");
+            return;
+        }
+
+        string directory = NewDirectory();
+        string profileParent = Directory.CreateDirectory(Path.Combine(directory, "store")).FullName;
+        UnixFileMode originalMode = File.GetUnixFileMode(profileParent);
+        try
+        {
+            const string token = "s3cret-unlistable-profile-token";
+            var store = CreateOutputProtectionProfile(Path.Combine(profileParent, "mcpcli.json"), token);
+            originalMode = File.GetUnixFileMode(profileParent);
+            byte[] profileBytes = File.ReadAllBytes(store.ProfilePath);
+            string profilePermissions = CaptureProfilePermissions(store.ProfilePath);
+            string temporary = store.ProfilePath + ".tmp-active";
+            File.WriteAllText(temporary, "private temporary data");
+            byte[] temporaryBytes = File.ReadAllBytes(temporary);
+            string alias = Path.Combine(directory, "alias");
+            await CreateHardLinkAsync(alias, temporary);
+
+            File.SetUnixFileMode(profileParent, UnixFileMode.UserExecute);
+            Should.Throw<UnauthorizedAccessException>(() => Directory.GetFileSystemEntries(profileParent));
+            store.Read().ActiveProfile.ShouldBe("dev");
+            (int exit, string output, string error) = await InvokeAsync(store, ["config", "current", "--output", alias]);
+            exit.ShouldBe(2, output + error);
+            AssertErrorJson(output, """{"error":{"code":"internal_error","message":"The CLI action failed."}}""");
+            error.ShouldBeEmpty();
+
+            (exit, output, error) = await InvokeAsync(store,
+                ["config", "set", "dev", "actor", "changed", "--output", alias]);
+            exit.ShouldBe(2, output + error);
+            AssertPreflightError(output);
+            error.ShouldBeEmpty();
+            File.SetUnixFileMode(profileParent, originalMode);
+            AssertProfileAndTargetIntact(store.ProfilePath, profileBytes, profilePermissions, temporary, temporaryBytes, token);
+            File.ReadAllBytes(alias).ShouldBe(temporaryBytes);
+        }
+        finally
+        {
+            File.SetUnixFileMode(profileParent, originalMode);
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>A stale transaction entry cannot block an unrelated result.</summary>
+    [Fact]
+    public async Task OrdinaryOutputIgnoresUninspectableTemporaryEntryAsync()
+    {
+        string directory = NewDirectory();
+        try
+        {
+            const string token = "s3cret-stale-entry-token";
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            store.Add("dev", new ConnectionProfile("https://gateway.example/", token, "json"));
+            store.Use("dev");
+            store.Set("dev", "actor", "original-actor");
+            store.Set("dev", "tenant", "acme");
+            store.Add("other", new ConnectionProfile("https://other.example/"));
+            byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
+            string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
+            string output = Path.Combine(directory, "ordinary.json");
+            File.WriteAllText(output, "previous output");
+
+            string stale = store.ProfilePath + ".tmp-stale";
+            using SafeFileHandle? outstanding = OperatingSystem.IsWindows() ? CreateDeletePendingFile(stale) : null;
+            if (outstanding is null)
+            {
+                File.CreateSymbolicLink(stale, Path.GetFileName(stale));
+            }
+
+            Directory.EnumerateFiles(directory).ShouldContain(stale);
+            Should.Throw<IOException>(() => OutputFileType.FileIdentity(stale));
+            (int exit, string stdout, string stderr) = await InvokeAsync(store, ["config", "current", "--output", output]);
+            exit.ShouldBe(0, stdout + stderr);
+            stdout.ShouldBeEmpty();
+            stderr.ShouldBeEmpty();
+            using JsonDocument result = JsonDocument.Parse(File.ReadAllText(output));
+            result.RootElement.GetProperty("profile").GetString().ShouldBe("dev");
+            AssertProfileAndTargetIntact(store.ProfilePath, originalProfileBytes, originalPermissions,
+                store.ProfilePath, originalProfileBytes, token);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static SafeFileHandle CreateDeletePendingFile(string path)
+    {
+        const uint DeleteAccess = 0x00010000;
+        const uint ShareReadWriteDelete = 7;
+        const uint CreateNew = 1;
+        const int FileDispositionInfo = 4;
+        // Request legacy deletion so the name remains visible until this handle closes.
+        SafeFileHandle handle = OpenWindowsFile(path, DeleteAccess, ShareReadWriteDelete, 0, CreateNew, 0, 0);
+        if (!handle.IsInvalid && SetFileInformationByHandle(handle, FileDispositionInfo, 1, 1))
+        {
+            return handle;
+        }
+
+        int error = Marshal.GetLastPInvokeError();
+        handle.Dispose();
+        throw new IOException($"Could not create a delete-pending test fixture. Win32 error: {error}.");
+    }
+
+    /// <summary>An absent profile parent ancestor does not prevent output to an ordinary existing file.</summary>
+    [Fact]
+    public async Task OrdinaryOutputWorksWhenProfileParentAncestorHasDisappearedAsync()
+    {
+        string directory = NewDirectory();
+        try
+        {
+            string ancestor = Directory.CreateDirectory(Path.Combine(directory, "ancestor")).FullName;
+            string parent = Directory.CreateDirectory(Path.Combine(ancestor, "store")).FullName;
+            var store = new ProfileStore(Path.Combine(parent, "mcpcli.json"));
+            string destination = Path.Combine(directory, "ordinary.json");
+            File.WriteAllText(destination, "previous output");
+            Directory.Delete(ancestor, recursive: true);
+
+            (int exit, string stdout, string stderr) = await InvokeAsync(store, ["modules", "--output", destination]);
+            exit.ShouldBe(0, stdout + stderr);
+            stdout.ShouldBeEmpty();
+            stderr.ShouldBeEmpty();
+            using JsonDocument result = JsonDocument.Parse(File.ReadAllText(destination));
+            result.RootElement.GetProperty("modules").GetArrayLength().ShouldBeGreaterThan(0);
+            Directory.Exists(ancestor).ShouldBeFalse();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>A reserved transaction entry can identify a target on a different volume from the store.</summary>
+    [Fact]
+    public async Task TemporaryTransactionAliasOnDifferentVolumeIsProtectedAsync()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Linux supplies a separate device filesystem.");
+        string directory = NewDirectory();
+        try
+        {
+            const string token = "s3cret-cross-volume-token";
+            const string destination = "/dev/null";
+            OutputFileType.FileIdentity(destination).ShouldNotBeNull().Volume
+                .ShouldNotBe(OutputFileType.DirectoryIdentity(directory).ShouldNotBeNull().Volume);
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            store.Add("dev", new ConnectionProfile("https://gateway.example/", token, "json"));
+            store.Use("dev");
+            store.Set("dev", "actor", "original-actor");
+            store.Set("dev", "tenant", "acme");
+            store.Add("other", new ConnectionProfile("https://other.example/"));
+            byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
+            string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
+            string temporary = store.ProfilePath + ".tmp-device";
+            File.CreateSymbolicLink(temporary, destination);
+
+            (int exit, string stdout, string stderr) = await InvokeAsync(store, ["config", "current", "--output", destination]);
+            exit.ShouldBe(2, stdout + stderr);
+            AssertProfileStoreConflictError(stdout);
+            stderr.ShouldBeEmpty();
+            (exit, stdout, stderr) = await InvokeAsync(store,
+                ["config", "set", "dev", "actor", "changed", "--output", destination]);
+            exit.ShouldBe(2, stdout + stderr);
+            AssertPreflightError(stdout);
+            stderr.ShouldBeEmpty();
+            File.ResolveLinkTarget(temporary, returnFinalTarget: false).ShouldNotBeNull().FullName.ShouldBe(destination);
+            AssertProfileAndTargetIntact(store.ProfilePath, originalProfileBytes, originalPermissions,
+                store.ProfilePath, originalProfileBytes, token);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>The primary result file must not identify a hidden or differently-cased transaction file.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TemporaryIdentityScanIncludesHiddenAndCaseVariantEntriesAsync(bool caseVariant)
+    {
+        Assert.SkipWhen(caseVariant && !OperatingSystem.IsMacOS() && !OperatingSystem.IsWindows(),
+            "The case-variant reservation applies to Windows and macOS.");
+        string directory = NewDirectory();
+        try
+        {
+            const string token = "s3cret-hidden-token";
+            var store = new ProfileStore(Path.Combine(directory, ".mcpcli.json"));
+            store.Add("dev", new ConnectionProfile("https://gateway.example/", token, "json"));
+            store.Use("dev");
+            store.Set("dev", "actor", "original-actor");
+            store.Set("dev", "tenant", "acme");
+            store.Add("other", new ConnectionProfile("https://other.example/"));
+            byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
+            string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
+            string temporary = Path.Combine(directory, caseVariant ? ".MCPCLI.JSON.TMP-ACTIVE" : ".mcpcli.json.tmp-active");
+            File.WriteAllText(temporary, "private temporary result");
+            if (OperatingSystem.IsWindows() && !caseVariant)
+            {
+                File.SetAttributes(temporary, File.GetAttributes(temporary) | FileAttributes.Hidden);
+            }
+
+            byte[] originalTemporaryBytes = File.ReadAllBytes(temporary);
+            string destination = Path.Combine(directory, "ordinary-looking.json");
+            await CreateHardLinkAsync(destination, temporary);
+            (int exit, string stdout, string stderr) = await InvokeAsync(store, ["config", "current", "--output", destination]);
+            exit.ShouldBe(2, stdout + stderr);
+            AssertProfileStoreConflictError(stdout);
+            stderr.ShouldBeEmpty();
+            (exit, stdout, stderr) = await InvokeAsync(store,
+                ["config", "set", "dev", "actor", "changed", "--output", destination]);
+            exit.ShouldBe(2, stdout + stderr);
+            AssertPreflightError(stdout);
+            stderr.ShouldBeEmpty();
+            AssertProfileAndTargetIntact(store.ProfilePath, originalProfileBytes, originalPermissions,
+                temporary, originalTemporaryBytes, token);
+
+            if (caseVariant)
+            {
+                // This existing target has no usable file identity. Its reserved name still conflicts.
+                string existingDirectory = Directory.CreateDirectory(Path.Combine(directory, ".MCPCLI.JSON.TMP-DIRECTORY")).FullName;
+                OutputFileType.Inspect(existingDirectory).Kind.ShouldBe(OutputTargetKind.Unsupported);
+                Should.Throw<ProfileOutputConflictException>(() =>
+                    CliOutput.ProtectProfileFiles(existingDirectory, OutputTargetKind.Unsupported, store.ProfilePath));
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Windows metadata opens recognize UNC share roots and do not treat pipe or character handles as directories.</summary>
+    [Fact]
+    public void WindowsDirectoryIdentityAcceptsUncShareRootSpellingsAndIgnoresNonDiskHandles()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows handle metadata is required.");
+        foreach (string unc in new[] { @"\\server\share", @"\\?\UNC\server\share", @"\\.\UNC\server\share" })
+        {
+            OutputFileType.WindowsDirectoryMetadataPath(unc).ShouldBe(unc + "\\");
+            OutputFileType.WindowsDirectoryMetadataPath(unc + "\\").ShouldBe(unc + "\\");
+            OutputFileType.WindowsDirectoryMetadataPath(unc + @"\ordinary").ShouldBe(unc + @"\ordinary");
+        }
+
+        OutputFileType.DirectoryIdentity(@"\\.\NUL").ShouldBeNull();
+        string pipeName = "mcpcli-output-contract-" + Guid.NewGuid().ToString("N");
+        using var pipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut);
+        OutputFileType.DirectoryIdentity(@"\\.\pipe\" + pipeName).ShouldBeNull();
     }
 
     /// <summary>A FIFO placed at or hard-linked to a reserved lock or temporary path is refused without blocking.</summary>
@@ -2634,6 +3196,17 @@ public sealed class CliOutputContractTests
         File.Move(preparedHardLink, destination, overwrite: true);
     }
 
+    private static ProfileStore CreateOutputProtectionProfile(string path, string token)
+    {
+        var store = new ProfileStore(path);
+        store.Add("dev", new ConnectionProfile("https://gateway.example/", token, "json"));
+        store.Use("dev");
+        store.Set("dev", "actor", "original-actor");
+        store.Set("dev", "tenant", "acme");
+        store.Add("other", new ConnectionProfile("https://other.example/"));
+        return store;
+    }
+
     private static string CaptureProfilePermissions(string profilePath)
     {
         if (OperatingSystem.IsWindows())
@@ -2672,11 +3245,12 @@ public sealed class CliOutputContractTests
     }
 
     private static async Task<(int Exit, string Output, string Error)> RunCliSubprocessAsync(
-        string mcpCliHome, string[] arguments, bool keepStdinOpen = false)
+        string mcpCliHome, string[] arguments, bool keepStdinOpen = false, string? workingDirectory = null)
     {
         var start = new ProcessStartInfo
         {
             FileName = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet",
+            WorkingDirectory = workingDirectory ?? string.Empty,
             RedirectStandardInput = keepStdinOpen,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -2696,8 +3270,8 @@ public sealed class CliOutputContractTests
         }
 
         using Process process = Process.Start(start).ShouldNotBeNull();
-        Task<string> stdout = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
-        Task<string> stderr = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+        Task<string> stdout = process.StandardOutput.ReadToEndAsync();
+        Task<string> stderr = process.StandardError.ReadToEndAsync();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         try
@@ -2706,7 +3280,17 @@ public sealed class CliOutputContractTests
         }
         catch (OperationCanceledException)
         {
-            process.Kill(entireProcessTree: true);
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or Win32Exception && process.HasExited)
+            {
+                // The child exited between cancellation and the kill request.
+            }
+
+            await process.WaitForExitAsync(CancellationToken.None);
+            await Task.WhenAll(stdout, stderr);
             throw;
         }
 
