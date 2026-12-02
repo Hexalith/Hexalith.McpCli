@@ -11,8 +11,10 @@ namespace Hexalith.McpCli.Core.Catalog;
 /// <param name="Example">The optional example payload.</param>
 /// <param name="Envelope">The applicable envelope fields.</param>
 /// <param name="LintFindings">Description quality findings.</param>
-/// <param name="Submittable">Whether this session can submit the operation.</param>
-/// <param name="Reason">The reason submission is unavailable.</param>
+/// <param name="Executable">Whether this session can execute the operation.</param>
+/// <param name="NonExecutableReason">The closed reason execution is unavailable when <paramref name="Executable" /> is <see langword="false" />.</param>
+/// <param name="ServedEligibility">The gateway-served surface eligibility when connected and served.</param>
+/// <param name="ContractDigestMatch">Whether the served digest matches the verified local contract digest when connected and served.</param>
 public sealed record OperationDescriptionDocument(
     string Name,
     string Kind,
@@ -21,5 +23,7 @@ public sealed record OperationDescriptionDocument(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonNode? Example,
     OperationEnvelopeDocument Envelope,
     IReadOnlyList<LintFinding> LintFindings,
-    bool Submittable,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Reason);
+    bool Executable,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NonExecutableReason = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ServedEligibility = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ContractDigestMatch = null);

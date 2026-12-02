@@ -49,7 +49,9 @@ public sealed class CliMcpQueryParityTests
                     new { path = "/" + member, message = "All values fail against the false schema" },
                 ];
             string expected = JsonSerializer.Serialize(new { error = new { code = "validation_failed", operation, violations } });
-            string[] globals = ["--url", gateway.Url, "--tenant", "session-tenant", "--actor", "operator-1"];
+            string[] globals = ["--gateway", gateway.Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "parity-token",
+                "--tenant", "session-tenant", "--actor", "operator-1"];
             IReadOnlyDictionary<string, string?> environment = new Dictionary<string, string?>();
 
             HeadResult cli = await BothHeads.InvokeCliAsync(store, manifest, environment,
@@ -97,7 +99,8 @@ public sealed class CliMcpQueryParityTests
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             Func<IReadOnlyList<Assembly>> manifest = () => [typeof(GetItemQuery).Assembly];
             IReadOnlyDictionary<string, string?> environment = new Dictionary<string, string?>();
-            string[] globals = ["--url", gateway.Url];
+            string[] globals = ["--gateway", gateway.Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "parity-token"];
             string payload = $$"""{"ItemId":"{{ItemId}}"}""";
             HeadResult cli = await BothHeads.InvokeCliAsync(store, manifest, environment,
                 ["query", "sample.get-item", "--payload", payload, .. globals]);
@@ -146,7 +149,8 @@ public sealed class CliMcpQueryParityTests
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             Func<IReadOnlyList<Assembly>> manifest = () => [typeof(GetItemQuery).Assembly];
             IReadOnlyDictionary<string, string?> environment = new Dictionary<string, string?>();
-            string[] globals = ["--url", gateway.Url];
+            string[] globals = ["--gateway", gateway.Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "parity-token"];
             string payload = $$"""{"ItemId":"{{ItemId}}"}""";
             HeadResult cli = await BothHeads.InvokeCliAsync(store, manifest, environment,
                 ["query", "sample.get-item", "--payload", payload, "--page-size", "25", .. globals]);

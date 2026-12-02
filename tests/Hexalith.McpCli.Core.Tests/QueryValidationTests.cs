@@ -354,11 +354,11 @@ public sealed class QueryValidationTests
         gateway.ReceivedCalls().ShouldBeEmpty();
 
         var catalog = new CatalogService(Provider(), new ExecutionAvailability(false, false), strict: false);
-        catalog.ListModules().Error.ShouldBeNull();
-        catalog.ListOperations("routing-fixture").Error.ShouldBeNull();
-        OperationDescriptionDocument described = catalog.Describe("routing-fixture.get-http2-status").Document.ShouldNotBeNull();
-        described.Submittable.ShouldBeFalse();
-        described.Reason.ShouldBe("configuration_invalid");
+        (await catalog.ListModulesAsync(TestContext.Current.CancellationToken)).Error.ShouldBeNull();
+        (await catalog.ListOperationsAsync("routing-fixture", cancellationToken: TestContext.Current.CancellationToken)).Error.ShouldBeNull();
+        OperationDescriptionDocument described = (await catalog.DescribeAsync("routing-fixture.get-http2-status", TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
+        described.Executable.ShouldBeFalse();
+        described.NonExecutableReason.ShouldBe(NonExecutableReasons.Offline);
         gateway.ReceivedCalls().ShouldBeEmpty();
     }
 }

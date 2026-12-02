@@ -441,9 +441,9 @@ public sealed class McpExecutionTests
         await using McpTestSession session = await CreateAsync(version, configure: (services, _) =>
         {
             ICatalog catalog = Substitute.For<ICatalog>();
-            catalog.ListModules().Returns(_ => throw new InvalidOperationException("secret-token catalog"));
-            catalog.ListOperations(Arg.Any<string>(), Arg.Any<string?>()).Returns(_ => throw new InvalidOperationException("secret-token catalog"));
-            catalog.Describe(Arg.Any<string>()).Returns(_ => throw new InvalidOperationException("secret-token catalog"));
+            catalog.ListModulesAsync(Arg.Any<CancellationToken>()).Returns<Task<CatalogLookupResult<ModulesDocument>>>(_ => throw new InvalidOperationException("secret-token catalog"));
+            catalog.ListOperationsAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns<Task<CatalogLookupResult<OperationsDocument>>>(_ => throw new InvalidOperationException("secret-token catalog"));
+            catalog.DescribeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns<Task<CatalogLookupResult<OperationDescriptionDocument>>>(_ => throw new InvalidOperationException("secret-token catalog"));
             services.AddSingleton(catalog);
             IOperationExecutor executor = Substitute.For<IOperationExecutor>();
             executor.ExecuteAsync(Arg.Any<OperationCall>(), Arg.Any<EnvelopeContext>(), Arg.Any<CancellationToken>(),

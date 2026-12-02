@@ -4,6 +4,7 @@ using Hexalith.EventStore.Client.Gateway;
 using Hexalith.EventStore.Contracts.Commands;
 using Hexalith.EventStore.Contracts.Queries;
 using Hexalith.McpCli.Core;
+using Hexalith.McpCli.Core.Catalog;
 using Hexalith.McpCli.Core.Execution;
 using Hexalith.McpCli.Core.Serialization;
 using Hexalith.McpCli.Core.Settings;
@@ -49,9 +50,26 @@ internal sealed class McpTestSession : IAsyncDisposable
 
     internal static ResolvedSettings Settings(string? tenant = "session-tenant", bool allowOverride = false,
         bool hasUrl = true, bool readOnly = false)
-        => new(hasUrl ? new Uri("https://gateway.example/") : null, null, tenant, "operator-1", allowOverride,
+        => new(hasUrl ? new Uri("https://gateway.example/") : null,
+            hasUrl ? new Uri("https://auth.example/realms/hexalith") : null,
+            hasUrl ? "hexalith-eventstore" : null,
+            hasUrl ? TokenSourceKinds.BearerEnv : null,
+            null, tenant, "operator-1", allowOverride,
             new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "task-id" }, "json", null, readOnly,
             false, null, new Dictionary<string, string>());
+
+    internal static IGatewayCatalogMetadataClient SampleMetadataClient()
+    {
+        IGatewayCatalogMetadataClient metadata = Substitute.For<IGatewayCatalogMetadataClient>();
+        GatewayServedOperation[] served = SampleCatalogDeclarations.Operations.Select(op =>
+            new GatewayServedOperation(op.RouteId, op.ContractVersion, op.Eligibility, op.Digest,
+                op.RequestSchema, op.ResultSchema, op.Kind!, op.Domain!, op.MessageType!)).ToArray();
+        var document = new GatewayCatalogMetadataDocument(3, 1,
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", served);
+        metadata.FetchAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new GatewayCatalogMetadataResult(document, null)));
+        return metadata;
+    }
 
     internal static async Task<McpTestSession> CreateAsync(string version, ResolvedSettings? settings = null,
         Action<IServiceCollection, IEventStoreGatewayClient>? configure = null)
@@ -68,6 +86,7 @@ internal sealed class McpTestSession : IAsyncDisposable
         services.AddMcpCliCore(settings, () => [typeof(CreateItemCommand).Assembly,
             typeof(global::Catalog.Routing.Contracts.Module).Assembly, typeof(global::Catalog.Lint.Contracts.Module).Assembly], _ => { });
         services.AddSingleton(gateway);
+        services.AddSingleton(SampleMetadataClient());
         configure?.Invoke(services, gateway);
         services.AddMcpCliMcpServer(settings);
         ServiceProvider provider = services.BuildServiceProvider();

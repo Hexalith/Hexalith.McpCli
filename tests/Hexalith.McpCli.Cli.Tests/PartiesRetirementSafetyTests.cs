@@ -40,25 +40,43 @@ public sealed class PartiesRetirementSafetyTests
                 status == 401 ? "Unauthorized" : "Forbidden", "application/problem+json", body));
             string expected = JsonSerializer.Serialize(new { error = new { code = "gateway_error", status, detail,
                 reason = "access-denied", correlationId = Correlation } });
-            var environment = new Dictionary<string, string?> { ["EVENTSTORE_URL"] = gateway.Url, ["EVENTSTORE_TOKEN"] = credential };
+            var environment = new Dictionary<string, string?>
+            {
+                ["EVENTSTORE_GATEWAY"] = gateway.Url,
+                ["EVENTSTORE_ISSUER"] = "http://127.0.0.1:18080/realms/hexalith",
+                ["EVENTSTORE_AUDIENCE"] = "hexalith-eventstore",
+                ["EVENTSTORE_TOKEN_SOURCE"] = TokenSourceKinds.BearerEnv,
+                ["EVENTSTORE_TOKEN"] = credential,
+            };
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             string operation = Operation(command);
             HeadResult cli = await BothHeads.InvokeCliAsync(store, Manifest, environment,
                 [command ? "send" : "query", operation, "--payload", Payload, "--tenant", "tenant-b"]);
             HeadResult mcp = await BothHeads.InvokeMcpAsync(store, Manifest, environment, ["--tenant", "tenant-b"],
                 command ? "send_command" : "run_query", new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = Payload });
+            if (credential is null)
+            {
+                foreach (HeadResult result in new[] { cli, mcp })
+                {
+                    JsonDocument.Parse(result.Tool?.StructuredContent?.GetRawText() ?? result.Output)
+                        .RootElement.GetProperty("error").GetProperty("code").GetString().ShouldBe("unauthorized");
+                }
+
+                gateway.Requests.ShouldBeEmpty();
+                return;
+            }
+
             foreach (HeadResult result in new[] { cli, mcp })
             {
                 BothHeads.AssertDocument(result, expected, isError: true);
                 HeadDiagnostics.AssertGatewayOnly(result, gateway.Url, command ? "/api/v1/commands" : "/api/v1/queries", status);
-                if (credential is not null)
-                    (result.Output + result.Error + result.Tool?.StructuredContent + JsonSerializer.Serialize(result.Tool?.Content)).ShouldNotContain(credential);
+                (result.Output + result.Error + result.Tool?.StructuredContent + JsonSerializer.Serialize(result.Tool?.Content)).ShouldNotContain(credential);
             }
             gateway.Requests.Count.ShouldBe(2);
             foreach (GatewayRequest request in gateway.Requests)
             {
-                request.Headers.TryGetValue("Authorization", out string? authorization).ShouldBe(credential is not null);
-                authorization.ShouldBe(credential is null ? null : "Bearer " + credential);
+                request.Headers.TryGetValue("Authorization", out string? authorization).ShouldBeTrue();
+                authorization.ShouldBe("Bearer " + credential);
                 JsonDocument.Parse(request.Body).RootElement.GetProperty("tenant").GetString().ShouldBe("tenant-b");
             }
         }
@@ -92,14 +110,14 @@ public sealed class PartiesRetirementSafetyTests
                 ? "The public tenant 'system' is reserved." : "The tenant does not match the Gateway tenant pattern.";
             string expected = TenantError(operation, message);
             HeadResult cli = await BothHeads.InvokeCliAsync(store, Manifest, EmptyEnvironment,
-                [command ? "send" : "query", operation, "--payload", Payload, "--url", gateway.Url, "--tenant", tenant]);
+                [command ? "send" : "query", operation, "--payload", Payload, .. Connect(gateway.Url), "--tenant", tenant]);
             AssertRefused(cli, expected);
             foreach (bool perCall in new[] { false, true })
             {
                 var arguments = new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = Payload };
                 if (perCall) arguments["tenant"] = tenant;
                 HeadResult mcp = await BothHeads.InvokeMcpAsync(store, Manifest, EmptyEnvironment,
-                    perCall ? ["--url", gateway.Url] : ["--url", gateway.Url, "--tenant", tenant],
+                    perCall ? [.. Connect(gateway.Url)] : [.. Connect(gateway.Url), "--tenant", tenant],
                     command ? "send_command" : "run_query", arguments);
                 AssertRefused(mcp, expected);
             }
@@ -118,7 +136,7 @@ public sealed class PartiesRetirementSafetyTests
         {
             string operation = Operation(command);
             HeadResult result = await BothHeads.InvokeMcpAsync(store, Manifest, EmptyEnvironment,
-                ["--url", gateway.Url, "--tenant", "tenant-a"], command ? "send_command" : "run_query",
+                [.. Connect(gateway.Url), "--tenant", "tenant-a"], command ? "send_command" : "run_query",
                 new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = Payload, ["tenant"] = "tenant-b" });
             AssertRefused(result, TenantError(operation, "Per-call tenant override is disabled."));
             gateway.Requests.ShouldBeEmpty();
@@ -137,7 +155,7 @@ public sealed class PartiesRetirementSafetyTests
             string operation = Operation(command);
             string expected = TenantError(operation, "The tenant does not match the Gateway tenant pattern.");
             HeadResult cli = await BothHeads.InvokeCliAsync(store, Manifest, EmptyEnvironment,
-                [command ? "send" : "query", operation, "--payload", Payload, "--url", gateway.Url, "--tenant", alias]);
+                [command ? "send" : "query", operation, "--payload", Payload, .. Connect(gateway.Url), "--tenant", alias]);
             AssertRefused(cli, expected);
 
             (string? Session, string? PerCall, bool AllowOverride)[] cases =
@@ -154,7 +172,7 @@ public sealed class PartiesRetirementSafetyTests
             ];
             foreach ((string? session, string? perCall, bool allowOverride) in cases)
             {
-                string[] globals = session is null ? ["--url", gateway.Url] : ["--url", gateway.Url, "--tenant", session];
+                string[] globals = session is null ? [.. Connect(gateway.Url)] : [.. Connect(gateway.Url), "--tenant", session];
                 if (allowOverride)
                 {
                     globals = [.. globals, "--allow-tenant-override"];
@@ -187,17 +205,17 @@ public sealed class PartiesRetirementSafetyTests
             string expected = TenantError(operation, "The tenant does not match the Gateway tenant pattern.");
             var environment = new Dictionary<string, string?> { ["EVENTSTORE_TENANT"] = "\u00A0" };
             HeadResult cli = await BothHeads.InvokeCliAsync(store, Manifest, environment,
-                [command ? "send" : "query", operation, "--payload", Payload, "--url", gateway.Url]);
+                [command ? "send" : "query", operation, "--payload", Payload, .. Connect(gateway.Url)]);
             AssertRefused(cli, expected);
 
             string tool = command ? "send_command" : "run_query";
             var arguments = new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = Payload };
-            HeadResult session = await BothHeads.InvokeMcpAsync(store, Manifest, environment, ["--url", gateway.Url], tool, arguments);
+            HeadResult session = await BothHeads.InvokeMcpAsync(store, Manifest, environment, [.. Connect(gateway.Url)], tool, arguments);
             AssertRefused(session, expected);
 
             arguments["tenant"] = "acme";
             HeadResult overridden = await BothHeads.InvokeMcpAsync(store, Manifest, environment,
-                ["--url", gateway.Url, "--allow-tenant-override"], tool, arguments);
+                [.. Connect(gateway.Url), "--allow-tenant-override"], tool, arguments);
             AssertRefused(overridden, expected);
             gateway.Requests.ShouldBeEmpty();
         });
@@ -229,16 +247,16 @@ public sealed class PartiesRetirementSafetyTests
                 },
             });
             AssertRefused(await BothHeads.InvokeCliAsync(store, Manifest, EmptyEnvironment,
-                [verb, operation, "--payload", "{", "--url", gateway.Url, "--tenant", tenant]), payloadError);
+                [verb, operation, "--payload", "{", .. Connect(gateway.Url), "--tenant", tenant]), payloadError);
             if (command)
             {
                 AssertRefused(await BothHeads.InvokeCliAsync(store, Manifest, EmptyEnvironment,
-                    ["--read-only", verb, operation, "--payload", Payload, "--url", gateway.Url, "--tenant", tenant]), readOnly);
+                    ["--read-only", verb, operation, "--payload", Payload, .. Connect(gateway.Url), "--tenant", tenant]), readOnly);
             }
 
             foreach ((string? session, string? perCall) in new (string?, string?)[] { (tenant, null), (null, tenant) })
             {
-                string[] globals = session is null ? ["--url", gateway.Url] : ["--url", gateway.Url, "--tenant", session];
+                string[] globals = session is null ? [.. Connect(gateway.Url)] : [.. Connect(gateway.Url), "--tenant", session];
                 var arguments = new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = "{" };
                 if (perCall is not null)
                 {
@@ -268,7 +286,7 @@ public sealed class PartiesRetirementSafetyTests
             IReadOnlyDictionary<string, string?> environment = fromEnvironment
                 ? new Dictionary<string, string?> { [environmentVariable] = tenant }
                 : EmptyEnvironment;
-            string[] globals = fromEnvironment ? ["--url", gateway.Url] : ["--url", gateway.Url, "--tenant", tenant];
+            string[] globals = fromEnvironment ? [.. Connect(gateway.Url)] : [.. Connect(gateway.Url), "--tenant", tenant];
             string source = fromEnvironment ? environmentVariable : "flag";
             string expected = McpCliJson.SerializeText(new
             {
@@ -300,7 +318,8 @@ public sealed class PartiesRetirementSafetyTests
         await WithStoreAsync(async (store, gateway) =>
         {
             const string alias = "\u212Aelvin";
-            store.Add("legacy", new ConnectionProfile(gateway.Url, Tenant: "kelvin"));
+            store.Add("legacy", new ConnectionProfile(gateway.Url, "http://127.0.0.1:18080/realms/hexalith",
+                "hexalith-eventstore", TokenSourceKinds.LoopbackToken, Token: "safety-token", Tenant: "kelvin"));
             string legacy = File.ReadAllText(store.ProfilePath).Replace("kelvin", alias, StringComparison.Ordinal);
             File.WriteAllText(store.ProfilePath, legacy);
             store.Read().Profiles["legacy"].Tenant.ShouldBe(alias);
@@ -350,7 +369,7 @@ public sealed class PartiesRetirementSafetyTests
         await WithStoreAsync(async (store, gateway) =>
         {
             string operation = Operation(command);
-            string[] cliArguments = [command ? "send" : "query", operation, "--payload", Payload, "--url", gateway.Url, "--tenant", "AcMe"];
+            string[] cliArguments = [command ? "send" : "query", operation, "--payload", Payload, .. Connect(gateway.Url), "--tenant", "AcMe"];
             if (command)
             {
                 cliArguments = [.. cliArguments, "--correlation-id", Correlation];
@@ -367,12 +386,12 @@ public sealed class PartiesRetirementSafetyTests
 
             string tool = command ? "send_command" : "run_query";
             HeadResult matching = await BothHeads.InvokeMcpAsync(store, Manifest, EmptyEnvironment,
-                ["--url", gateway.Url, "--tenant", "AcMe"], tool, mcpArguments);
+                [.. Connect(gateway.Url), "--tenant", "AcMe"], tool, mcpArguments);
             AssertSubmitted(matching, gateway, command, operation, "acme", "safety-party");
 
             mcpArguments["tenant"] = "OtHeR";
             HeadResult overridden = await BothHeads.InvokeMcpAsync(store, Manifest, EmptyEnvironment,
-                ["--url", gateway.Url, "--tenant", "AcMe", "--allow-tenant-override"], tool, mcpArguments);
+                [.. Connect(gateway.Url), "--tenant", "AcMe", "--allow-tenant-override"], tool, mcpArguments);
             AssertSubmitted(overridden, gateway, command, operation, "other", "safety-party");
             AssertRequestTenants(gateway, "acme", "acme", "other");
         });
@@ -394,7 +413,7 @@ public sealed class PartiesRetirementSafetyTests
             string payload = command ? $$"""{"TenantId":"{{tenantId}}","Name":"Safety test tenant","Description":null}""" : "{}";
             bool platform = scope.StartsWith("platform:", StringComparison.Ordinal);
             Func<IReadOnlyList<Assembly>> manifest = platform ? Manifest : () => [typeof(StringContracts.Module).Assembly];
-            string[] cliArguments = [command ? "send" : "query", operation, "--payload", payload, "--url", gateway.Url, "--tenant", sessionTenant];
+            string[] cliArguments = [command ? "send" : "query", operation, "--payload", payload, .. Connect(gateway.Url), "--tenant", sessionTenant];
             if (command)
             {
                 cliArguments = [.. cliArguments, "--correlation-id", Correlation];
@@ -410,7 +429,7 @@ public sealed class PartiesRetirementSafetyTests
             }
 
             string tool = command ? "send_command" : "run_query";
-            string[] globals = ["--url", gateway.Url, "--allow-tenant-override"];
+            string[] globals = [.. Connect(gateway.Url), "--allow-tenant-override"];
             var environment = new Dictionary<string, string?> { ["EVENTSTORE_TENANT"] = sessionTenant };
             HeadResult matching = await BothHeads.InvokeMcpAsync(store, manifest, environment, globals, tool, mcpArguments);
             AssertSubmitted(matching, gateway, command, operation, scope, tenantId);
@@ -448,8 +467,8 @@ public sealed class PartiesRetirementSafetyTests
         excluded.Length.ShouldBe(6);
         string[] restricted = [.. admin, .. excluded];
         var provider = new CatalogProvider(Manifest, NullLogger<CatalogProvider>.Instance);
-        var catalog = new CatalogService(provider, new ExecutionAvailability(false, true), strict: true);
-        string[] modules = catalog.ListModules().Document!.Modules.Select(module => module.Name).ToArray();
+        var catalog = new CatalogService(provider, new ExecutionAvailability(false, false), strict: true);
+        string[] modules = (await catalog.ListModulesAsync(TestContext.Current.CancellationToken)).Document!.Modules.Select(module => module.Name).ToArray();
         await WithStoreAsync(async (store, gateway) =>
         {
             foreach (string module in modules)
@@ -457,7 +476,7 @@ public sealed class PartiesRetirementSafetyTests
                 HeadResult cli = await BothHeads.InvokeCliAsync(store, Manifest, EmptyEnvironment, ["operations", module]);
                 HeadResult mcp = await BothHeads.InvokeMcpAsync(store, Manifest, EmptyEnvironment, [], "list_operations",
                     new Dictionary<string, object?> { ["module"] = module, ["confirm"] = true });
-                string expected = McpCliJson.SerializeText(catalog.ListOperations(module).Document);
+                string expected = McpCliJson.SerializeText((await catalog.ListOperationsAsync(module, cancellationToken: TestContext.Current.CancellationToken)).Document);
                 BothHeads.AssertDocument(cli, expected, isError: false);
                 BothHeads.AssertDocument(mcp, expected, isError: false);
                 HeadDiagnostics.AssertNoGateway(cli);
@@ -469,7 +488,7 @@ public sealed class PartiesRetirementSafetyTests
             foreach (string name in restricted)
             {
                 // Suggestions belong to discovery; the exact whole lookup error must be preserved by execution.
-                OperationError lookup = catalog.Describe(name).Error.ShouldNotBeNull();
+                OperationError lookup = (await catalog.DescribeAsync(name, TestContext.Current.CancellationToken)).Error.ShouldNotBeNull();
                 lookup.Code.ShouldBe("unknown_operation");
                 string expected = McpCliJson.SerializeText(new { error = lookup });
                 foreach (bool confirm in new[] { false, true })
@@ -478,12 +497,12 @@ public sealed class PartiesRetirementSafetyTests
                     foreach (bool command in new[] { false, true })
                     {
                         HeadResult cli = await BothHeads.InvokeCliAsync(store, Manifest, EmptyEnvironment,
-                            [command ? "send" : "query", name, "--payload", payload, "--url", gateway.Url, "--tenant", "tenant-a"]);
+                            [command ? "send" : "query", name, "--payload", payload, .. Connect(gateway.Url), "--tenant", "tenant-a"]);
                         AssertRefused(cli, expected);
                         var arguments = new Dictionary<string, object?> { ["operation"] = name, ["payload"] = payload };
                         if (confirm) arguments["confirm"] = true;
                         HeadResult mcp = await BothHeads.InvokeMcpAsync(store, Manifest, EmptyEnvironment,
-                            ["--url", gateway.Url, "--tenant", "tenant-a"], command ? "send_command" : "run_query", arguments);
+                            [.. Connect(gateway.Url), "--tenant", "tenant-a"], command ? "send_command" : "run_query", arguments);
                         AssertRefused(mcp, expected);
                     }
                 }
@@ -495,6 +514,10 @@ public sealed class PartiesRetirementSafetyTests
             gateway.Requests.ShouldBeEmpty();
         });
     }
+
+    private static string[] Connect(string gatewayUrl) =>
+        ["--gateway", gatewayUrl, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+            "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "safety-token"];
 
     private const string Payload = """{"PartyId":"safety-party"}""";
     private static string Operation(bool command) => command ? "parties.deactivate-party" : "parties.get-party";

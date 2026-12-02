@@ -35,7 +35,9 @@ public sealed class ExecutionFailureCommandTests
             }
 
             (int exit, string output, string error) = await InvokeCliAsync(
-                ["send", "sample.create-item", "--payload", $$"""{"ItemId":"{{Id}}","Title":"Hello"}""", "--url", gateway.Url],
+                ["send", "sample.create-item", "--payload", $$"""{"ItemId":"{{Id}}","Title":"Hello"}""",
+                    "--gateway", gateway.Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                    "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "exec-token"],
                 directory, caller.Token, Manifest);
 
             exit.ShouldBe(130);
@@ -66,7 +68,9 @@ public sealed class ExecutionFailureCommandTests
                 return ScriptedGateway.AcceptCommand(request);
             });
             Task<(int Exit, string Output, string Error)> invocation = InvokeCliAsync(
-                ["send", "sample.create-item", "--payload", $$"""{"ItemId":"{{Id}}","Title":"Hello"}""", "--url", gateway.Url],
+                ["send", "sample.create-item", "--payload", $$"""{"ItemId":"{{Id}}","Title":"Hello"}""",
+                    "--gateway", gateway.Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                    "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "exec-token"],
                 directory, caller.Token);
             try
             {
@@ -190,7 +194,9 @@ public sealed class ExecutionFailureCommandTests
 
             (int exit, string output, string stderr) = await InvokeCliAsync(
                 ["send", "sample.create-item", "--payload", "@" + missing, "--output", result,
-                    "--url", "http://127.0.0.1:1/"], directory, TestContext.Current.CancellationToken);
+                    "--gateway", "http://127.0.0.1:1/", "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                    "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "exec-token"],
+                directory, TestContext.Current.CancellationToken);
 
             exit.ShouldBe(2, output);
             AssertJson(output, """{"error":{"code":"invalid_arguments","message":"Unable to read the payload file.","argument":"payload"}}""");
@@ -293,7 +299,9 @@ public sealed class ExecutionFailureCommandTests
             await File.WriteAllTextAsync(result, "old result", TestContext.Current.CancellationToken);
             (int exit, string output, _) = await InvokeCliAsync(
                 ["query", "string-fixture.list-items", "--payload", "{", "--format", "table", "--output", result,
-                    "--url", "http://127.0.0.1:1/"], directory, TestContext.Current.CancellationToken);
+                    "--gateway", "http://127.0.0.1:1/", "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                    "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "exec-token"],
+                directory, TestContext.Current.CancellationToken);
             exit.ShouldBe(2, output);
             AssertJson(output, """{"error":{"code":"validation_failed","operation":"string-fixture.list-items","violations":[{"path":"/","message":"The payload must be valid JSON without duplicate properties."}]}}""");
             (await File.ReadAllTextAsync(result, TestContext.Current.CancellationToken)).ShouldBe("old result");
@@ -1206,8 +1214,12 @@ public sealed class ExecutionFailureCommandTests
         try
         {
             string[] invocation = command
-                ? ["send", "sample.create-item", "--payload", $"{{\"ItemId\":\"{Id}\",\"Title\":\"Hello\"}}", "--url", url]
-                : ["query", "string-fixture.list-items", "--payload", "{}", "--url", url];
+                ? ["send", "sample.create-item", "--payload", $"{{\"ItemId\":\"{Id}\",\"Title\":\"Hello\"}}",
+                    "--gateway", url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                    "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "exec-token"]
+                : ["query", "string-fixture.list-items", "--payload", "{}",
+                    "--gateway", url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                    "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "exec-token"];
             if (outputPath is not null)
             {
                 invocation = [.. invocation, "--output", outputPath];
@@ -1270,7 +1282,7 @@ public sealed class ExecutionFailureCommandTests
     }
 
     private static ResolvedSettings Settings(string output, string format = "json")
-        => new(null, null, null, null, false, new HashSet<string>(), format, output, false, false, null,
+        => new(null, null, null, null, null, null, null, false, new HashSet<string>(), format, output, false, false, null,
             new Dictionary<string, string>());
 
     private static string NewDirectory()

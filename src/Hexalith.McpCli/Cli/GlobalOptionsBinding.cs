@@ -7,8 +7,11 @@ namespace Hexalith.McpCli.Cli;
 /// <summary>Defines and binds process-wide CLI options without resolving settings twice.</summary>
 internal sealed class GlobalOptionsBinding
 {
-    internal Option<string?> Url { get; } = new("--url") { Description = "Gateway URL (EVENTSTORE_URL). With a token, use HTTPS or HTTP with a loopback IP address. When resolving a connection, supply both from the same source.", Recursive = true };
-    internal Option<string?> Token { get; } = new("--token") { Description = "Gateway bearer token (EVENTSTORE_TOKEN). Other local processes can see token arguments. Use --token-input when saving a profile credential.", Recursive = true };
+    internal Option<string?> Gateway { get; } = new("--gateway", "--url") { Description = "Gateway URL (EVENTSTORE_GATEWAY / EVENTSTORE_URL). Must be bound atomically with --issuer, --audience, and --token-source from one source.", Recursive = true };
+    internal Option<string?> Issuer { get; } = new("--issuer") { Description = "Identity issuer URL (EVENTSTORE_ISSUER). Must be bound atomically with --gateway, --audience, and --token-source.", Recursive = true };
+    internal Option<string?> Audience { get; } = new("--audience") { Description = "Gateway audience (EVENTSTORE_AUDIENCE). Must be bound atomically with --gateway, --issuer, and --token-source.", Recursive = true };
+    internal Option<string?> TokenSource { get; } = new("--token-source") { Description = "Token source: bearer-env, bearer-stdin, loopback-token, or oidc (EVENTSTORE_TOKEN_SOURCE).", Recursive = true };
+    internal Option<string?> Token { get; } = new("--token") { Description = "Loopback-only bearer token (EVENTSTORE_TOKEN). Permitted only with --token-source loopback-token on loopback gateways. Use --token-input when saving a loopback profile.", Recursive = true };
     internal Option<string?> Tenant { get; } = new("--tenant") { Description = "Session tenant (EVENTSTORE_TENANT)", Recursive = true };
     internal Option<string?> Actor { get; } = new("--actor") { Description = "Trusted operator actor (EVENTSTORE_ACTOR)", Recursive = true };
     internal Option<bool> AllowTenantOverride { get; } = new("--allow-tenant-override") { Description = "Allow MCP per-call tenant overrides (EVENTSTORE_ALLOW_TENANT_OVERRIDE). Defaults to true when supplied. Use --allow-tenant-override false to disable.", Recursive = true };
@@ -20,7 +23,10 @@ internal sealed class GlobalOptionsBinding
 
     internal void AddTo(RootCommand root)
     {
-        root.Options.Add(Url);
+        root.Options.Add(Gateway);
+        root.Options.Add(Issuer);
+        root.Options.Add(Audience);
+        root.Options.Add(TokenSource);
         root.Options.Add(Token);
         root.Options.Add(Tenant);
         root.Options.Add(Actor);
@@ -34,7 +40,10 @@ internal sealed class GlobalOptionsBinding
 
     internal SettingsInput Read(ParseResult parsed)
         => new(
-            ExplicitValue(parsed, Url),
+            ExplicitValue(parsed, Gateway),
+            ExplicitValue(parsed, Issuer),
+            ExplicitValue(parsed, Audience),
+            ExplicitValue(parsed, TokenSource),
             ExplicitValue(parsed, Token),
             ExplicitValue(parsed, Tenant),
             ExplicitValue(parsed, Actor),

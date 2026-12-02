@@ -402,7 +402,8 @@ class ExecutionTests(unittest.TestCase):
     def execute(self, selection, documents, report=None, *, validation=None):
         head = Head(documents)
         head.env = {}
-        head.allow_extensions = lambda _: None
+        allowed_calls = []
+        head.allow_extensions = lambda keys, **kwargs: allowed_calls.append((keys, kwargs))
         report = report if report is not None else {'phases': []}
         original = run_live.observe
         tick = [0]
@@ -417,10 +418,11 @@ class ExecutionTests(unittest.TestCase):
         for checked, phase in zip(validate.call_args_list, [item for item in report['phases'] if item['head'] == 'cli']):
             self.assertIs(head, checked.args[0])
             self.assertEqual(phase['resolvedCall'], {key: checked.args[1][key] for key in phase['resolvedCall']})
-        # The identity and its private endpoint reach the CLI together through one private environment, never as
-        # arguments, because McpCli refuses a Gateway URL and token from different sources; every attempt names the envelope.
+        # Atomic v2 profile binds gateway + bearer-env + allowedExtensions while the live token stays in private env.
         self.assertEqual('private-token', head.env['EVENTSTORE_TOKEN'])
-        self.assertEqual('http://127.0.0.1/', head.env['EVENTSTORE_URL'])
+        self.assertNotIn('EVENTSTORE_URL', head.env)
+        self.assertEqual(1, len(allowed_calls))
+        self.assertEqual({'gateway': 'http://127.0.0.1/', 'token_source': 'bearer-env'}, allowed_calls[0][1])
         self.assertEqual([(None, phase['resolvedCall']['envelope']['tenant'], phase['resolvedCall']['envelope'].get('actor'))
                           for phase in report['phases'] if phase['head'] == 'cli' for _ in phase['attempts']],
                          [tuple(arguments[1:]) for arguments, _ in head.calls])
@@ -592,7 +594,7 @@ run_live.preflight=lambda *a,**k:[selection]
 run_live.validate_call=lambda *a:None
 class Head:
  def __init__(self,*a): self.env={}; self.timeout=30; self.count=0
- def allow_extensions(self,*a): pass
+ def allow_extensions(self,*a,**kw): pass
  def cli(self,*a):
   self.count+=1
   if self.count>1:

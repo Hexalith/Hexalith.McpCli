@@ -10,7 +10,8 @@ public sealed class OperationDescriptor
 {
     internal OperationDescriptor(string name, OperationKind kind, string description, string? example, string? platformScope, DerivedSchema schema,
         OperationRouting routing, Func<JsonElement, string?>? aggregateIdAccessor, string? aggregateIdConstant,
-        bool aggregateIdRequired, bool idempotencyKeyRequired, Type contractType, IReadOnlyList<LintFinding> lintFindings)
+        bool aggregateIdRequired, bool idempotencyKeyRequired, Type contractType, IReadOnlyList<LintFinding> lintFindings,
+        string? contractDigest = null)
     {
         Name = name;
         Kind = kind;
@@ -29,6 +30,7 @@ public sealed class OperationDescriptor
             .Select(binding => binding.SerializedName).OrderBy(name => name, StringComparer.Ordinal).ToArray());
         ContractType = contractType;
         LintFindings = Array.AsReadOnly(lintFindings.ToArray());
+        ContractDigest = contractDigest;
     }
 
     /// <summary>Gets the canonical module-qualified operation name.</summary>
@@ -82,4 +84,8 @@ public sealed class OperationDescriptor
     /// <summary>Gets the declared Contracts payload type.</summary>
     [JsonIgnore]
     public Type ContractType { get; }
+
+    /// <summary>Gets the verified local <c>RouteOperationContract.Digest</c> from <c>[RouteCatalogDeclarationSource]</c>, when declared and valid.</summary>
+    [JsonIgnore]
+    public string? ContractDigest { get; }
 }

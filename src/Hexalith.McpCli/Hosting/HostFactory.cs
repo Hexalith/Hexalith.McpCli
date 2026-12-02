@@ -67,16 +67,17 @@ internal static class HostFactory
                     .CreateLogger(category + ".LogicalHandler")), wrapHandlersPipeline: true)
                 .AddLogger(services => new GatewayHandlerHttpLogger(services.GetRequiredService<ILoggerFactory>()
                     .CreateLogger(category + ".ClientHandler")));
-            if (settings.Token is not null)
+            if (settings.Gateway is not null && settings.TokenSource is not null)
             {
-                if (settings.Url is { Scheme: "http" })
+                bool useProxy = !string.Equals(settings.Gateway.Scheme, "http", StringComparison.OrdinalIgnoreCase);
+                _ = gateway.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
                 {
-                    // The only allowed HTTP bearer endpoint is a private loopback forward.
-                    _ = gateway.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseProxy = false });
-                }
+                    AllowAutoRedirect = false,
+                    UseProxy = useProxy,
+                });
 
-                builder.Services.AddTransient(_ => new StaticBearerTokenHandler(settings.Token));
-                _ = gateway.AddHttpMessageHandler<StaticBearerTokenHandler>();
+                _ = gateway.AddHttpMessageHandler(services =>
+                    new StaticBearerTokenHandler(services.GetRequiredService<ITokenSource>()));
             }
         });
         if (mcp)

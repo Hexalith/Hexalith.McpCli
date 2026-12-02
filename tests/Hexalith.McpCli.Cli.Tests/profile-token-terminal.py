@@ -112,7 +112,10 @@ def verify(tool, home):
     xterm_env = env | {"TERM": "xterm-256color"}
     profile = home / ".eventstore" / "mcpcli.json"
     command = [os.environ.get("DOTNET_HOST_PATH") or "dotnet", str(tool), "config", "profile"]
-    add = [*command, "add", "dev", "--url", "https://gateway.example/", "--token-input"]
+    add = [*command, "add", "dev", "--gateway", "http://127.0.0.1:18170/",
+           "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+           "--audience", "hexalith-eventstore",
+           "--token-source", "loopback-token", "--token-input"]
     rotate = [*command, "rotate-token", "dev", "--token-input"]
     success = (0, result({"name": "dev", "activeProfile": None}), PROMPT + b"\n")
     unavailable_stderr = (2, failure("The token prompt could not use the terminal or standard error."), b"")

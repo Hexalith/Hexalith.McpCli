@@ -31,8 +31,11 @@ public sealed class McpStdioProcessTests
             var environment = new Dictionary<string, string>();
             if (useProfile)
             {
-                store.Add("dev", new ConnectionProfile(Url: "https://profile.invalid", Format: "table"));
+                store.Add("dev", new ConnectionProfile("https://profile.invalid", "https://auth.invalid/realms/hexalith",
+                    "hexalith-eventstore", TokenSourceKinds.BearerEnv, Format: "table"));
                 store.Use("dev");
+                environment["MCPCLI_STDIO_GATEWAY"] = "substitute";
+                environment["EVENTSTORE_TOKEN"] = "stdio-test-token";
             }
             else
             {
@@ -63,14 +66,15 @@ public sealed class McpStdioProcessTests
                     new Dictionary<string, object?> { ["operation"] = "sample.get-item" },
                     cancellationToken: timeout.Token);
                 JsonElement operation = description.StructuredContent.ShouldNotBeNull();
-                operation.GetProperty("submittable").GetBoolean().ShouldBe(useProfile);
+                operation.GetProperty("executable").GetBoolean().ShouldBe(useProfile);
                 if (useProfile)
                 {
-                    operation.TryGetProperty("reason", out _).ShouldBeFalse();
+                    operation.TryGetProperty("nonExecutableReason", out _).ShouldBeFalse();
+                    operation.GetProperty("contractDigestMatch").GetBoolean().ShouldBeTrue();
                 }
                 else
                 {
-                    operation.GetProperty("reason").GetString().ShouldBe("configuration_invalid");
+                    operation.GetProperty("nonExecutableReason").GetString().ShouldBe("offline");
                     CallToolResult unavailable = await client.CallToolAsync("run_query", new Dictionary<string, object?>
                     {
                         ["operation"] = "sample.get-item",
@@ -134,7 +138,11 @@ public sealed class McpStdioProcessTests
             Process process = child = Start(directory, new Dictionary<string, string>
             {
                 ["MCPCLI_STDIO_CATALOG"] = "routing",
-                ["EVENTSTORE_URL"] = gateway.Url,
+                ["EVENTSTORE_GATEWAY"] = gateway.Url,
+                ["EVENTSTORE_ISSUER"] = "http://127.0.0.1:18080/realms/hexalith",
+                ["EVENTSTORE_AUDIENCE"] = "hexalith-eventstore",
+                ["EVENTSTORE_TOKEN_SOURCE"] = TokenSourceKinds.LoopbackToken,
+                ["EVENTSTORE_TOKEN"] = "stdio-test-token",
             }, "mcp", "--transport", "stdio");
             Task<string> standardError = process.StandardError.ReadToEndAsync(timeout.Token);
             var transport = new StreamClientTransport(process.StandardInput.BaseStream, process.StandardOutput.BaseStream);
@@ -233,7 +241,11 @@ public sealed class McpStdioProcessTests
             Process process = child = Start(directory, new Dictionary<string, string>
             {
                 ["MCPCLI_STDIO_GATEWAY"] = "substitute",
-                ["EVENTSTORE_URL"] = "https://gateway.invalid",
+                ["EVENTSTORE_GATEWAY"] = "https://gateway.invalid",
+                ["EVENTSTORE_ISSUER"] = "https://auth.invalid/realms/hexalith",
+                ["EVENTSTORE_AUDIENCE"] = "hexalith-eventstore",
+                ["EVENTSTORE_TOKEN_SOURCE"] = TokenSourceKinds.BearerEnv,
+                ["EVENTSTORE_TOKEN"] = "stdio-test-token",
                 ["EVENTSTORE_READ_ONLY"] = readOnly ? "true" : "false",
             }, "mcp", "--transport", "stdio");
             Task<string> standardError = process.StandardError.ReadToEndAsync(timeout.Token);
@@ -557,8 +569,8 @@ public sealed class McpStdioProcessTests
                     new Dictionary<string, object?> { ["operation"] = "sample.create-item" }, cancellationToken: timeout.Token);
                 description.IsError.ShouldBe(false);
                 JsonElement operation = description.StructuredContent.ShouldNotBeNull();
-                operation.GetProperty("submittable").GetBoolean().ShouldBeFalse();
-                operation.GetProperty("reason").GetString().ShouldBe("configuration_invalid");
+                operation.GetProperty("executable").GetBoolean().ShouldBeFalse();
+                operation.GetProperty("nonExecutableReason").GetString().ShouldBe("offline");
                 CallToolResult send = await client.CallToolAsync("send_command", new Dictionary<string, object?>
                 {
                     ["operation"] = "sample.create-item",

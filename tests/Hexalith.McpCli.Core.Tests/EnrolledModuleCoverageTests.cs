@@ -21,7 +21,7 @@ public sealed class EnrolledModuleCoverageTests(ITestOutputHelper output)
 
     /// <summary>Every enrolled Contracts package must have an approved release inventory and lint-clean discovery.</summary>
     [Fact]
-    public void EveryProductionModuleHasApprovedExactCoverageAndReviewedDescriptions()
+    public async Task EveryProductionModuleHasApprovedExactCoverageAndReviewedDescriptions()
     {
         (string PackageId, string AssemblyName)[] entries = ManifestEntries();
         var provider = new CatalogProvider(() => entries.Select(e => Assembly.Load(e.AssemblyName)).ToArray(), new RecordingLogger<CatalogProvider>());
@@ -51,7 +51,7 @@ public sealed class EnrolledModuleCoverageTests(ITestOutputHelper output)
             var findings = new List<(string Operation, LintFinding Finding)>();
             foreach (OperationDescriptor operation in module.Operations)
             {
-                var description = catalog.Describe(operation.Name);
+                var description = await catalog.DescribeAsync(operation.Name, TestContext.Current.CancellationToken);
                 description.Error.ShouldBeNull();
                 findings.AddRange(description.Document.ShouldNotBeNull().LintFindings.Select(f => (operation.Name, f)));
             }

@@ -38,7 +38,12 @@ public sealed class McpProtocolTests
         bool expandedCatalog, string protocolVersion)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        ResolvedSettings settings = new(hasGatewayUrl ? new Uri("https://gateway.example/") : null, null, "session-tenant", null,
+        ResolvedSettings settings = new(
+            hasGatewayUrl ? new Uri("https://gateway.example/") : null,
+            hasGatewayUrl ? new Uri("https://auth.example/realms/hexalith") : null,
+            hasGatewayUrl ? "hexalith-eventstore" : null,
+            hasGatewayUrl ? TokenSourceKinds.BearerEnv : null,
+            null, "session-tenant", null,
             false, new HashSet<string>(), "json", null, readOnly, false, null, new Dictionary<string, string>());
         Assembly[] manifest = expandedCatalog
             ? [typeof(CreateItemCommand).Assembly, typeof(Catalog.Routing.Contracts.Module).Assembly,
@@ -48,6 +53,11 @@ public sealed class McpProtocolTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddMcpCliCore(settings, () => manifest, _ => { });
+        if (hasGatewayUrl)
+        {
+            services.AddSingleton(McpTestSession.SampleMetadataClient());
+        }
+
         services.AddMcpCliMcpServer(settings);
         using ServiceProvider provider = services.BuildServiceProvider();
         McpServerOptions options = provider.GetRequiredService<IOptions<McpServerOptions>>().Value;
@@ -83,7 +93,7 @@ public sealed class McpProtocolTests
             .ShouldContain("Next: Call describe_operation");
         string describeGuidance = tools.Single(tool => tool.Name == "describe_operation")
             .ProtocolTool.Description.ShouldNotBeNull();
-        describeGuidance.ShouldContain("Next: If submittable, call run_query for a read");
+        describeGuidance.ShouldContain("Next: If executable, call run_query for a read");
         describeGuidance.ShouldContain("send_command for a write");
 
         if (!readOnly)
@@ -98,7 +108,7 @@ public sealed class McpProtocolTests
         ICatalog catalog = provider.GetRequiredService<ICatalog>();
         CallToolResult modules = await client.CallToolAsync("list_modules", new Dictionary<string, object?>(),
             cancellationToken: timeout.Token);
-        JsonElement moduleDocument = AssertCoreDocument(modules, catalog.ListModules().Document.ShouldNotBeNull());
+        JsonElement moduleDocument = AssertCoreDocument(modules, (await catalog.ListModulesAsync(timeout.Token)).Document.ShouldNotBeNull());
         moduleDocument.GetProperty("modules").GetArrayLength().ShouldBe(expandedCatalog ? 4 : 1);
         JsonElement sampleModule = moduleDocument.GetProperty("modules").EnumerateArray()
             .Single(item => item.GetProperty("name").GetString() == "sample");
@@ -121,7 +131,7 @@ public sealed class McpProtocolTests
             CallToolResult operations = await client.CallToolAsync("list_operations", arguments,
                 cancellationToken: timeout.Token);
             JsonElement operationDocument = AssertCoreDocument(operations,
-                catalog.ListOperations("sample", kind).Document.ShouldNotBeNull());
+                (await catalog.ListOperationsAsync("sample", kind, timeout.Token)).Document.ShouldNotBeNull());
             operationDocument.GetProperty("module").GetString().ShouldBe("sample");
             JsonElement.ArrayEnumerator rows = operationDocument.GetProperty("operations").EnumerateArray();
             rows.Count().ShouldBe(kind is null ? 3 : kind == "read" ? 1 : 2);
@@ -143,7 +153,7 @@ public sealed class McpProtocolTests
             bool isRead = operation == "sample.get-item";
             CallToolResult description = await client.CallToolAsync("describe_operation",
                 new Dictionary<string, object?> { ["operation"] = operation }, cancellationToken: timeout.Token);
-            JsonElement document = AssertCoreDocument(description, catalog.Describe(operation).Document.ShouldNotBeNull());
+            JsonElement document = AssertCoreDocument(description, (await catalog.DescribeAsync(operation, timeout.Token)).Document.ShouldNotBeNull());
             document.GetProperty("schema").GetProperty("properties").GetProperty("ItemId");
             document.TryGetProperty("example", out _).ShouldBeFalse();
             JsonElement envelope = document.GetProperty("envelope");
@@ -154,15 +164,20 @@ public sealed class McpProtocolTests
                 ? new[] { "aggregateId", "entityId", "pageSize", "offset", "cursor" }
                 : new[] { "aggregateId", "correlationId", "idempotencyKey", "extensions" });
             document.GetProperty("lintFindings").ValueKind.ShouldBe(JsonValueKind.Array);
-            document.GetProperty("submittable").GetBoolean().ShouldBe(hasGatewayUrl && (!readOnly || operation == "sample.get-item"));
-            if (!hasGatewayUrl || (readOnly && operation == "sample.create-item"))
+            document.GetProperty("executable").GetBoolean().ShouldBe(hasGatewayUrl && (!readOnly || operation == "sample.get-item"));
+            if (!hasGatewayUrl)
             {
-                document.GetProperty("reason").GetString().ShouldBe(readOnly && operation == "sample.create-item"
-                    ? "read_only" : "configuration_invalid");
+                document.GetProperty("nonExecutableReason").GetString().ShouldBe(NonExecutableReasons.Offline);
+            }
+            else if (readOnly && operation == "sample.create-item")
+            {
+                document.GetProperty("nonExecutableReason").GetString().ShouldBe(NonExecutableReasons.ReadOnly);
             }
             else
             {
-                document.TryGetProperty("reason", out _).ShouldBeFalse();
+                document.TryGetProperty("nonExecutableReason", out _).ShouldBeFalse();
+                document.GetProperty("servedEligibility").GetString().ShouldBe(ServedEligibilityKinds.AgentEligible);
+                document.GetProperty("contractDigestMatch").GetBoolean().ShouldBeTrue();
             }
         }
 
@@ -171,27 +186,27 @@ public sealed class McpProtocolTests
             CallToolResult emptyOperations = await client.CallToolAsync("list_operations",
                 new Dictionary<string, object?> { ["module"] = "marked-empty" }, cancellationToken: timeout.Token);
             JsonElement emptyDocument = AssertCoreDocument(emptyOperations,
-                catalog.ListOperations("marked-empty").Document.ShouldNotBeNull());
+                (await catalog.ListOperationsAsync("marked-empty", cancellationToken: timeout.Token)).Document.ShouldNotBeNull());
             emptyDocument.GetProperty("module").GetString().ShouldBe("marked-empty");
             emptyDocument.GetProperty("operations").GetArrayLength().ShouldBe(0);
 
             CallToolResult addedOperations = await client.CallToolAsync("list_operations",
                 new Dictionary<string, object?> { ["module"] = "routing-fixture" }, cancellationToken: timeout.Token);
             JsonElement addedDocument = AssertCoreDocument(addedOperations,
-                catalog.ListOperations("routing-fixture").Document.ShouldNotBeNull());
+                (await catalog.ListOperationsAsync("routing-fixture", cancellationToken: timeout.Token)).Document.ShouldNotBeNull());
             addedDocument.GetProperty("operations").GetArrayLength().ShouldBeGreaterThan(0);
             CallToolResult example = await client.CallToolAsync("describe_operation",
                 new Dictionary<string, object?> { ["operation"] = "routing-fixture.envelope-item" },
                 cancellationToken: timeout.Token);
             JsonElement exampleDocument = AssertCoreDocument(example,
-                catalog.Describe("routing-fixture.envelope-item").Document.ShouldNotBeNull());
+                (await catalog.DescribeAsync("routing-fixture.envelope-item", timeout.Token)).Document.ShouldNotBeNull());
             exampleDocument.GetProperty("example").GetProperty("ItemId").GetString()
                 .ShouldBe("01ARZ3NDEKTSV4RRFFQ69G5FAV");
             CallToolResult lint = await client.CallToolAsync("describe_operation",
                 new Dictionary<string, object?> { ["operation"] = "lint-fixture.inspect-item" },
                 cancellationToken: timeout.Token);
             JsonElement lintDocument = AssertCoreDocument(lint,
-                catalog.Describe("lint-fixture.inspect-item").Document.ShouldNotBeNull());
+                (await catalog.DescribeAsync("lint-fixture.inspect-item", timeout.Token)).Document.ShouldNotBeNull());
             lintDocument.GetProperty("lintFindings").GetArrayLength().ShouldBeGreaterThan(0);
         }
 
@@ -201,7 +216,7 @@ public sealed class McpProtocolTests
         CallToolResult unknownModule = await client.CallToolAsync("list_operations",
             new Dictionary<string, object?> { ["module"] = "smple" }, cancellationToken: timeout.Token);
         JsonElement unknownDocument = AssertCoreDocument(unknownModule,
-            new { error = catalog.ListOperations("smple").Error.ShouldNotBeNull() }, isError: true);
+            new { error = (await catalog.ListOperationsAsync("smple", cancellationToken: timeout.Token)).Error.ShouldNotBeNull() }, isError: true);
         unknownDocument.GetProperty("error").GetProperty("code").GetString().ShouldBe("unknown_module");
         JsonElement suggestions = unknownDocument.GetProperty("error").GetProperty("suggestions");
         suggestions.GetArrayLength().ShouldBe(expandedCatalog ? 3 : 1);
@@ -211,7 +226,7 @@ public sealed class McpProtocolTests
             new Dictionary<string, object?> { ["operation"] = "sample.does-not-exist" },
             cancellationToken: timeout.Token);
         JsonElement error = AssertCoreDocument(failure,
-            new { error = catalog.Describe("sample.does-not-exist").Error.ShouldNotBeNull() }, isError: true);
+            new { error = (await catalog.DescribeAsync("sample.does-not-exist", timeout.Token)).Error.ShouldNotBeNull() }, isError: true);
         error.GetProperty("error").GetProperty("code").GetString().ShouldBe("unknown_operation");
 
         foreach (Dictionary<string, object?> arguments in new[]
@@ -252,7 +267,7 @@ public sealed class McpProtocolTests
 
         CallToolResult failure = await session.CallAsync("describe_operation", new Dictionary<string, object?> { ["operation"] = requested });
 
-        OperationError expected = session.Provider.GetRequiredService<ICatalog>().Describe(requested).Error.ShouldNotBeNull();
+        OperationError expected = (await session.Provider.GetRequiredService<ICatalog>().DescribeAsync(requested, session.Token)).Error.ShouldNotBeNull();
         expected.Operation.ShouldBe(requested);
         McpTestSession.AssertDocument(failure, new { error = expected }, isError: true);
         string text = failure.Content.Single().ShouldBeOfType<TextContentBlock>().Text;

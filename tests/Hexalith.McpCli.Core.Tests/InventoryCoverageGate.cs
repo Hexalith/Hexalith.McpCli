@@ -262,7 +262,7 @@ internal static class InventoryCoverageGate
             }
         }
 
-        CatalogLookupResult<OperationsDocument> result = catalog.ListOperations(inventory.Module);
+        CatalogLookupResult<OperationsDocument> result = catalog.ListOperationsAsync(inventory.Module).GetAwaiter().GetResult();
         if (result.Error is not null)
         {
             add("public", $"ListOperations error '{result.Error.Code}': {result.Error.Message ?? "<none>"}");

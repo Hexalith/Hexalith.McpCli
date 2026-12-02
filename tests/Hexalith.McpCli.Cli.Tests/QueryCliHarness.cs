@@ -99,7 +99,10 @@ internal sealed class QueryCliHarness : IAsyncDisposable
             Console.SetError(error);
             ProfileStore profileStore = store ?? new ProfileStore(Path.Combine(_directory, "mcpcli.json"));
             Func<IReadOnlyList<Assembly>> manifest = () => [typeof(Lint.Module).Assembly, typeof(Routing.Module).Assembly, typeof(StringContracts.Module).Assembly];
-            string[] invocation = withUrl ? [.. arguments, "--url", Url] : arguments;
+            string[] invocation = withUrl
+                ? [.. arguments, "--gateway", Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                    "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "harness-token"]
+                : arguments;
             int exit = await new CliRunner(profileStore, manifest, key => key == "EVENTSTORE_READ_ONLY" ? readOnlyEnvironment : null)
                 .InvokeAsync(invocation, _timeout.Token);
             return (exit, output.ToString(), error.ToString());
@@ -178,6 +181,19 @@ internal sealed class QueryCliHarness : IAsyncDisposable
         while (!_timeout.IsCancellationRequested)
         {
             HttpListenerContext context = await _gateway.GetContextAsync().WaitAsync(_timeout.Token);
+            if (string.Equals(context.Request.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(context.Request.Url?.AbsolutePath, "/api/v1/routing/catalog", StringComparison.Ordinal))
+            {
+                byte[] catalog = Encoding.UTF8.GetBytes(
+                    $$"""{"schemaVersion":3,"generation":1,"rootDigest":"{{new string('0', 64)}}","operations":[]}""");
+                context.Response.StatusCode = 200;
+                context.Response.ContentType = "application/json";
+                context.Response.ContentLength64 = catalog.Length;
+                await context.Response.OutputStream.WriteAsync(catalog, _timeout.Token);
+                context.Response.Close();
+                continue;
+            }
+
             using var reader = new StreamReader(context.Request.InputStream);
             string body = await reader.ReadToEndAsync(_timeout.Token);
             using JsonDocument request = JsonDocument.Parse(body);

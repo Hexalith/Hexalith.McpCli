@@ -25,26 +25,26 @@ public static class McpCliMcpServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(settings);
 
         var collection = new McpServerPrimitiveCollection<McpServerTool>();
-        collection.Add(Create((Func<IServiceProvider, ModelContextProtocol.Protocol.CallToolResult>)McpToolHandlers.ListModules,
+        collection.Add(Create((Func<IServiceProvider, CancellationToken, Task<ModelContextProtocol.Protocol.CallToolResult>>)McpToolHandlers.ListModules,
             "list_modules", "Purpose: List modules, descriptions, and operation counts. Use when: Starting catalog discovery. Next: Call list_operations with a module name.",
             typeof(ModulesDocument), readOnly: true));
-        collection.Add(Create((Func<string, IServiceProvider, string?, ModelContextProtocol.Protocol.CallToolResult>)McpToolHandlers.ListOperations,
+        collection.Add(Create((Func<string, IServiceProvider, CancellationToken, string?, Task<ModelContextProtocol.Protocol.CallToolResult>>)McpToolHandlers.ListOperations,
             "list_operations", "Purpose: List a module's operations, optionally filtered by read or write kind. Use when: Choosing an operation in a known module. Next: Call describe_operation with an operation name.",
             typeof(OperationsDocument), readOnly: true));
-        collection.Add(Create((Func<string, IServiceProvider, ModelContextProtocol.Protocol.CallToolResult>)McpToolHandlers.DescribeOperation,
-            "describe_operation", "Purpose: Show payload schema, optional example, envelope arguments, lint findings, and availability. Use when: Preparing a selected operation. Next: If submittable, call run_query for a read or send_command for a write.",
+        collection.Add(Create((Func<string, IServiceProvider, CancellationToken, Task<ModelContextProtocol.Protocol.CallToolResult>>)McpToolHandlers.DescribeOperation,
+            "describe_operation", "Purpose: Show payload schema, optional example, envelope arguments, lint findings, and executability. Use when: Preparing a selected operation. Next: If executable, call run_query for a read or send_command for a write.",
             typeof(OperationDescriptionDocument), readOnly: true));
         if (!settings.ReadOnly)
         {
             collection.Add(Create((Func<string, string, IServiceProvider, CancellationToken, string?, string?, string?, string?,
                 IReadOnlyDictionary<string, string>?, Task<ModelContextProtocol.Protocol.CallToolResult>>)McpToolHandlers.SendCommand,
-                "send_command", "Purpose: Submit a write through EventStore. Use when: describe_operation shows a submittable write and the payload and envelope are ready. Next: Inspect the accepted result or error before any further action. A gateway-timeout or gateway-unreachable error does not prove rejection, so do not resubmit automatically. Cancellation after dispatch can also leave the outcome uncertain.",
+                "send_command", "Purpose: Submit a write through EventStore. Use when: describe_operation shows an executable write and the payload and envelope are ready. Next: Inspect the accepted result or error before any further action. A gateway-timeout or gateway-unreachable error does not prove rejection, so do not resubmit automatically. Cancellation after dispatch can also leave the outcome uncertain.",
                 typeof(CommandResult), readOnly: false));
         }
 
         McpServerTool queryTool = Create((Func<string, string, IServiceProvider, CancellationToken, string?, string?, string?, int?, int?,
             string?, Task<ModelContextProtocol.Protocol.CallToolResult>>)McpToolHandlers.RunQuery,
-            "run_query", "Purpose: Read through EventStore and return a document with optional paging. Use when: describe_operation shows a submittable read and the payload and envelope are ready. Next: Inspect the document and use the returned cursor for another page when present. Use the exact argument names aggregateId, pageSize, offset, and cursor.",
+            "run_query", "Purpose: Read through EventStore and return a document with optional paging. Use when: describe_operation shows an executable read and the payload and envelope are ready. Next: Inspect the document and use the returned cursor for another page when present. Use the exact argument names aggregateId, pageSize, offset, and cursor.",
             typeof(QueryResult), readOnly: true);
         ConstrainQueryArgumentNames(queryTool);
         collection.Add(queryTool);

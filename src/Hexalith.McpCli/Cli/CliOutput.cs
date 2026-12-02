@@ -780,7 +780,7 @@ internal static class CliOutput
         if (document is OperationsDocument operations)
         {
             string[] rows = operations.Operations.Select(operation
-                => $"{TableCell(operation.Name)}\t{TableCell(operation.Kind)}\t{TableCell(operation.Description)}").ToArray();
+                => $"{TableCell(operation.Name)}\t{TableCell(operation.Kind)}\t{(operation.Executable ? "true" : "false")}\t{TableCell(operation.NonExecutableReason ?? string.Empty)}\t{TableCell(operation.Description)}").ToArray();
             return rows.Length == 0 ? header : header + Environment.NewLine + string.Join(Environment.NewLine, rows);
         }
 
