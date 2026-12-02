@@ -7,4 +7,8 @@ namespace Hexalith.McpCli.Core.Settings;
 public sealed record ProfileSnapshot(
     int Version,
     string? ActiveProfile,
-    IReadOnlyDictionary<string, ConnectionProfile> Profiles);
+    IReadOnlyDictionary<string, ConnectionProfile> Profiles)
+{
+    /// <summary>The current profile schema version requiring atomic v2 connection bindings.</summary>
+    public const int CurrentVersion = 2;
+}

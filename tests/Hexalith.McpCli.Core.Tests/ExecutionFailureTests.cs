@@ -79,7 +79,8 @@ public sealed class ExecutionFailureTests
             : new RunQueryArguments(requested, "{}");
         OperationOutcome outcome = await new OperationExecutor(provider, availability, gateway, strict: false)
             .ExecuteAsync(call, Context(), TestContext.Current.CancellationToken);
-        OperationError described = new CatalogService(provider, availability, strict: false).Describe(requested).Error.ShouldNotBeNull();
+        OperationError described = (await new CatalogService(provider, new ExecutionAvailability(false, false), strict: false)
+            .DescribeAsync(requested, TestContext.Current.CancellationToken)).Error.ShouldNotBeNull();
 
         outcome.Document.ShouldBeNull();
         OperationError error = outcome.Error.ShouldNotBeNull();

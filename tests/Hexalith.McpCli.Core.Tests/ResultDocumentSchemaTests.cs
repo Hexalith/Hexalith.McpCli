@@ -69,6 +69,19 @@ public sealed class ResultDocumentSchemaTests
         { typeof(ModulesDocument), """{"modules":[{"name":"sample","description":"","operationCount":0}]}""", false },
         { typeof(OperationsDocument), """{"module":"sample","operations":[]}""", true },
         { typeof(OperationsDocument), """{"module":"Sample","operations":[]}""", false },
+        { typeof(OperationsDocument), """{"module":"sample","operations":[{"name":"sample.get-item","kind":"read","description":"Get.","executable":true,"servedEligibility":"agent-eligible","contractDigestMatch":true}]}""", true },
+        { typeof(OperationsDocument), """{"module":"sample","operations":[{"name":"sample.get-item","kind":"read","description":"Get.","executable":true}]}""", false },
+        { typeof(OperationsDocument), """{"module":"sample","operations":[{"name":"sample.get-item","kind":"read","description":"Get.","executable":false,"nonExecutableReason":"offline"}]}""", true },
+        { typeof(OperationsDocument), """{"module":"sample","operations":[{"name":"sample.get-item","kind":"read","description":"Get.","executable":false,"nonExecutableReason":"offline","servedEligibility":"agent-eligible"}]}""", false },
+        { typeof(OperationsDocument), """{"module":"sample","operations":[{"name":"sample.get-item","kind":"read","description":"Get.","executable":false,"nonExecutableReason":"eligibility_denied","servedEligibility":"UI-only","contractDigestMatch":false}]}""", true },
+        { typeof(OperationsDocument), """{"module":"sample","operations":[{"name":"sample.get-item","kind":"read","description":"Get.","executable":false,"nonExecutableReason":"eligibility_denied","servedEligibility":"agent-eligible","contractDigestMatch":false}]}""", false },
+        { typeof(OperationsDocument), """{"module":"sample","operations":[{"name":"sample.get-item","kind":"read","description":"Get.","executable":false,"nonExecutableReason":"digest_mismatch","servedEligibility":"agent-eligible","contractDigestMatch":false}]}""", true },
+        { typeof(OperationsDocument), """{"module":"sample","operations":[{"name":"sample.get-item","kind":"read","description":"Get.","executable":false,"nonExecutableReason":"digest_mismatch","servedEligibility":"agent-eligible","contractDigestMatch":true}]}""", false },
+        { typeof(OperationsDocument), """{"module":"sample","operations":[{"name":"sample.get-item","kind":"read","description":"Get.","executable":false,"nonExecutableReason":"read_only","servedEligibility":"agent-eligible","contractDigestMatch":true}]}""", false },
+        { typeof(OperationsDocument), """{"module":"sample","operations":[{"name":"sample.create-item","kind":"write","description":"Create.","executable":false,"nonExecutableReason":"read_only","servedEligibility":"agent-eligible","contractDigestMatch":true}]}""", true },
+        { typeof(QueryResult), """{"error":{"code":"gateway_unavailable","message":"Gateway unavailable."}}""", true },
+        { typeof(QueryResult), """{"error":{"code":"unauthorized","message":"Unauthorized."}}""", true },
+        { typeof(QueryResult), """{"error":{"code":"invalid_metadata","message":"Invalid metadata."}}""", true },
         { typeof(QueryResult), """{"operation":"sample.get-item","tenant":"platform:tenant-admin","document":null,"paging":{"pageSize":1,"offset":0,"totalCount":0,"nextCursor":"next"}}""", true },
         { typeof(QueryResult), """{"operation":"sample.get-item","tenant":"acme","document":null,"paging":{"pageSize":0}}""", false },
         { typeof(QueryResult), """{"operation":"sample.get-item","tenant":"acme","document":null,"paging":{"pageSize":1,"offset":-1}}""", false },
@@ -107,8 +120,9 @@ public sealed class ResultDocumentSchemaTests
         {
             var data = new TheoryData<string, bool>();
             foreach (string name in new[] { "module", "kind", "operation", "payload", "tenant", "aggregateId", "correlationId",
-                "idempotencyKey", "extensions", "entityId", "pageSize", "offset", "cursor", "lint", "url", "token", "actor",
-                "allowTenantOverride", "profile", "format", "output", "readOnly", "strict", "name", "set", "arguments", "clear", "transport", "extension" })
+                "idempotencyKey", "extensions", "entityId", "pageSize", "offset", "cursor", "lint", "gateway", "url", "issuer",
+                "audience", "tokenSource", "tokenInput", "token", "actor", "allowTenantOverride", "profile", "format", "output",
+                "readOnly", "strict", "name", "set", "arguments", "clear", "transport", "extension" })
             {
                 data.Add(name, true);
             }

@@ -10,7 +10,11 @@ internal sealed class SettingsBootstrap(ProfileStore profileStore, Func<string, 
     private static readonly string[] EnvironmentNames =
     [
         "EVENTSTORE_PROFILE",
+        "EVENTSTORE_GATEWAY",
         "EVENTSTORE_URL",
+        "EVENTSTORE_ISSUER",
+        "EVENTSTORE_AUDIENCE",
+        "EVENTSTORE_TOKEN_SOURCE",
         "EVENTSTORE_TOKEN",
         "EVENTSTORE_TENANT",
         "EVENTSTORE_ACTOR",
@@ -33,8 +37,8 @@ internal sealed class SettingsBootstrap(ProfileStore profileStore, Func<string, 
     /// Resolves presentation settings for profile-management verbs without selecting a profile or reading the store.
     /// </summary>
     /// <remarks>
-    /// The <c>--profile</c> flag and <c>EVENTSTORE_PROFILE</c> are ignored so a missing selection cannot block the verb
-    /// that repairs it; every other flag and environment value is still validated against an empty snapshot.
+    /// Connection tuple inputs and profile selection are excluded here because profile-management verbs validate their
+    /// own atomic connection arguments directly against <see cref="ProfileStore" />.
     /// </remarks>
     /// <param name="input">The explicit command-line settings.</param>
     /// <returns>The resolved settings or their canonical configuration error.</returns>
@@ -43,11 +47,25 @@ internal sealed class SettingsBootstrap(ProfileStore profileStore, Func<string, 
         ArgumentNullException.ThrowIfNull(input);
         Dictionary<string, string?> environment = CaptureEnvironment();
         _ = environment.Remove("EVENTSTORE_PROFILE");
-        return new SettingsResolver(EmptySnapshot, environment).Resolve(input with { Profile = null });
+        _ = environment.Remove("EVENTSTORE_GATEWAY");
+        _ = environment.Remove("EVENTSTORE_URL");
+        _ = environment.Remove("EVENTSTORE_ISSUER");
+        _ = environment.Remove("EVENTSTORE_AUDIENCE");
+        _ = environment.Remove("EVENTSTORE_TOKEN_SOURCE");
+        _ = environment.Remove("EVENTSTORE_TOKEN");
+        return new SettingsResolver(EmptySnapshot, environment).Resolve(input with
+        {
+            Gateway = null,
+            Issuer = null,
+            Audience = null,
+            TokenSource = null,
+            Token = null,
+            Profile = null,
+        });
     }
 
     private static ProfileSnapshot EmptySnapshot()
-        => new(1, null, new Dictionary<string, ConnectionProfile>(StringComparer.Ordinal));
+        => new(ProfileSnapshot.CurrentVersion, null, new Dictionary<string, ConnectionProfile>(StringComparer.Ordinal));
 
     private Dictionary<string, string?> CaptureEnvironment()
     {

@@ -11,45 +11,51 @@ namespace Hexalith.McpCli.Mcp;
 /// <summary>Translates the five generic MCP tools into Catalog and executor calls.</summary>
 internal static class McpToolHandlers
 {
-    internal static CallToolResult ListModules(IServiceProvider services)
-        => Guard(() =>
+    internal static Task<CallToolResult> ListModules(IServiceProvider services, CancellationToken cancellationToken)
+        => GuardAsync(async () =>
         {
-        CatalogLookupResult<ModulesDocument> result = services.GetRequiredService<ICatalog>().ListModules();
-        return Convert(result.Document, result.Error);
-        });
+            CatalogLookupResult<ModulesDocument> result = await services.GetRequiredService<ICatalog>()
+                .ListModulesAsync(cancellationToken).ConfigureAwait(false);
+            return Convert(result.Document, result.Error);
+        }, cancellationToken);
 
-    internal static CallToolResult ListOperations(
+    internal static Task<CallToolResult> ListOperations(
         [Description("Canonical module name from list_modules.")] string module,
         IServiceProvider services,
+        CancellationToken cancellationToken,
         [Description("Filter by operation kind. Omit to list both read and write operations.")] string? kind = null)
-        => Guard(() =>
+        => GuardAsync(async () =>
         {
-        if (string.IsNullOrWhiteSpace(module))
-        {
-            return Convert(null, new OperationError("invalid_arguments", Argument: "module", Message: "module is required"));
-        }
+            if (string.IsNullOrWhiteSpace(module))
+            {
+                return Convert(null, new OperationError("invalid_arguments", Argument: "module", Message: "module is required"));
+            }
 
-        if (kind is not null && kind is not ("read" or "write"))
-        {
-            return Convert(null, new OperationError("invalid_arguments", Argument: "kind", Message: "kind must be read or write"));
-        }
+            if (kind is not null && kind is not ("read" or "write"))
+            {
+                return Convert(null, new OperationError("invalid_arguments", Argument: "kind", Message: "kind must be read or write"));
+            }
 
-        CatalogLookupResult<OperationsDocument> result = services.GetRequiredService<ICatalog>().ListOperations(module, kind);
-        return Convert(result.Document, result.Error);
-        });
+            CatalogLookupResult<OperationsDocument> result = await services.GetRequiredService<ICatalog>()
+                .ListOperationsAsync(module, kind, cancellationToken).ConfigureAwait(false);
+            return Convert(result.Document, result.Error);
+        }, cancellationToken);
 
-    internal static CallToolResult DescribeOperation(
-        [Description("Canonical module.operation name from list_operations.")] string operation, IServiceProvider services)
-        => Guard(() =>
+    internal static Task<CallToolResult> DescribeOperation(
+        [Description("Canonical module.operation name from list_operations.")] string operation,
+        IServiceProvider services,
+        CancellationToken cancellationToken)
+        => GuardAsync(async () =>
         {
-        if (string.IsNullOrWhiteSpace(operation))
-        {
-            return Convert(null, new OperationError("invalid_arguments", Argument: "operation", Message: "operation is required"));
-        }
+            if (string.IsNullOrWhiteSpace(operation))
+            {
+                return Convert(null, new OperationError("invalid_arguments", Argument: "operation", Message: "operation is required"));
+            }
 
-        CatalogLookupResult<OperationDescriptionDocument> result = services.GetRequiredService<ICatalog>().Describe(operation);
-        return Convert(result.Document, result.Error);
-        });
+            CatalogLookupResult<OperationDescriptionDocument> result = await services.GetRequiredService<ICatalog>()
+                .DescribeAsync(operation, cancellationToken).ConfigureAwait(false);
+            return Convert(result.Document, result.Error);
+        }, cancellationToken);
 
     internal static async Task<CallToolResult> SendCommand(
         [Description("Canonical write operation name from list_operations.")] string operation,
@@ -62,11 +68,11 @@ internal static class McpToolHandlers
         [Description("String-valued command extensions permitted by the selected profile.")] IReadOnlyDictionary<string, string>? extensions = null)
         => await GuardAsync(async () =>
         {
-        OperationOutcome result = await services.GetRequiredService<IOperationExecutor>()
-            .ExecuteAsync(new SendCommandArguments(operation, payload, tenant, aggregateId, correlationId,
-                idempotencyKey, extensions), services.GetRequiredService<EnvelopeContext>(), cancellationToken)
-            .ConfigureAwait(false);
-        return Convert(result.Document, result.Error);
+            OperationOutcome result = await services.GetRequiredService<IOperationExecutor>()
+                .ExecuteAsync(new SendCommandArguments(operation, payload, tenant, aggregateId, correlationId,
+                    idempotencyKey, extensions), services.GetRequiredService<EnvelopeContext>(), cancellationToken)
+                .ConfigureAwait(false);
+            return Convert(result.Document, result.Error);
         }, cancellationToken).ConfigureAwait(false);
 
     internal static async Task<CallToolResult> RunQuery(
@@ -81,24 +87,12 @@ internal static class McpToolHandlers
         [Description("Opaque paging cursor returned in paging.nextCursor.")] string? cursor = null)
         => await GuardAsync(async () =>
         {
-        OperationOutcome result = await services.GetRequiredService<IOperationExecutor>()
-            .ExecuteAsync(new RunQueryArguments(operation, payload, tenant, aggregateId, entityId,
-                pageSize, offset, cursor), services.GetRequiredService<EnvelopeContext>(), cancellationToken)
-            .ConfigureAwait(false);
-        return Convert(result.Document, result.Error);
+            OperationOutcome result = await services.GetRequiredService<IOperationExecutor>()
+                .ExecuteAsync(new RunQueryArguments(operation, payload, tenant, aggregateId, entityId,
+                    pageSize, offset, cursor), services.GetRequiredService<EnvelopeContext>(), cancellationToken)
+                .ConfigureAwait(false);
+            return Convert(result.Document, result.Error);
         }, cancellationToken).ConfigureAwait(false);
-
-    private static CallToolResult Guard(Func<CallToolResult> action)
-    {
-        try
-        {
-            return action();
-        }
-        catch (Exception)
-        {
-            return Convert(null, new OperationError("internal_error", Message: "MCP tool invocation failed."));
-        }
-    }
 
     private static async Task<CallToolResult> GuardAsync(Func<Task<CallToolResult>> action, CancellationToken cancellationToken)
     {

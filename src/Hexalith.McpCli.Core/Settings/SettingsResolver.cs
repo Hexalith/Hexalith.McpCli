@@ -6,9 +6,13 @@ using Hexalith.McpCli.Core.Execution;
 
 namespace Hexalith.McpCli.Core.Settings;
 
-/// <summary>Resolves one settings snapshot from explicit options, environment, and one profile read.</summary>
+/// <summary>Resolves one atomic settings snapshot from explicit options, environment, or one profile read.</summary>
 public sealed class SettingsResolver
 {
+    /// <summary>The safe refusal message when a plaintext token targets a non-loopback gateway.</summary>
+    internal const string HostedPlaintextTokenMessage =
+        "Plaintext bearer tokens are forbidden for non-loopback gateways; use a non-plaintext tokenSource (bearer-env, bearer-stdin, or oidc).";
+
     private readonly IReadOnlyDictionary<string, string?> _environment;
     private readonly Func<ProfileSnapshot> _readProfile;
 
@@ -31,7 +35,7 @@ public sealed class SettingsResolver
         _environment = environment;
     }
 
-    /// <summary>Resolves settings without requiring a gateway URL for discovery.</summary>
+    /// <summary>Resolves settings atomically without requiring a gateway connection for offline discovery.</summary>
     /// <param name="input">Explicit global options.</param>
     /// <returns>The immutable settings or a source-specific configuration error.</returns>
     public SettingsResolution Resolve(SettingsInput input)
@@ -59,45 +63,128 @@ public sealed class SettingsResolver
         try
         {
             var sources = new Dictionary<string, string>(StringComparer.Ordinal);
-            string? profileName = Select(input.Profile, "EVENTSTORE_PROFILE", null, null, "profile", sources);
+            string? envGateway = GetEnvironment("EVENTSTORE_GATEWAY");
+            string? envUrl = GetEnvironment("EVENTSTORE_URL");
+            if (envGateway is not null && envUrl is not null)
+            {
+                return Failure("Set either EVENTSTORE_GATEWAY or EVENTSTORE_URL, not both.");
+            }
+
+            string? resolvedEnvGateway = envGateway ?? envUrl;
+            string envGatewaySource = envGateway is not null ? "EVENTSTORE_GATEWAY" : "EVENTSTORE_URL";
+            string? envIssuer = GetEnvironment("EVENTSTORE_ISSUER");
+            string? envAudience = GetEnvironment("EVENTSTORE_AUDIENCE");
+            string? envTokenSource = GetEnvironment("EVENTSTORE_TOKEN_SOURCE");
+            string? envToken = GetEnvironment("EVENTSTORE_TOKEN");
+            string? envProfile = GetEnvironment("EVENTSTORE_PROFILE");
+
+            bool hasFlagConnection = input.Gateway is not null || input.Issuer is not null
+                || input.Audience is not null || input.TokenSource is not null || input.Token is not null;
+            bool hasEnvConnection = resolvedEnvGateway is not null || envIssuer is not null
+                || envAudience is not null || envTokenSource is not null;
+            bool hasExplicitProfile = input.Profile is not null || envProfile is not null;
+
+            if (hasFlagConnection && hasEnvConnection)
+            {
+                return Failure("Connection settings (gateway, issuer, audience, tokenSource) cannot mix flags and environment variables.");
+            }
+
+            if ((hasFlagConnection || hasEnvConnection) && hasExplicitProfile)
+            {
+                return Failure("Connection settings (gateway, issuer, audience, tokenSource) cannot combine a profile selection with flag or environment overrides.");
+            }
+
+            string? profileName = null;
             ConnectionProfile? profile = null;
-            if (profileName is null)
-            {
-                profileName = snapshot.ActiveProfile;
-                sources["profile"] = profileName is null ? "default" : "activeProfile";
-            }
+            Uri? gateway = null;
+            Uri? issuer = null;
+            string? audience = null;
+            string? tokenSource = null;
+            string? token = null;
 
-            if (profileName is not null && !snapshot.Profiles.TryGetValue(profileName, out profile))
+            if (hasFlagConnection)
             {
-                return Failure($"The selected profile '{profileName}' from {sources["profile"]} does not exist.");
+                sources["profile"] = "default";
+                SettingsResolution? flagFailure = ResolveAtomicConnection(
+                    "flag",
+                    input.Gateway, "flag",
+                    input.Issuer, "flag",
+                    input.Audience, "flag",
+                    input.TokenSource, "flag",
+                    flagToken: input.Token,
+                    envToken: envToken,
+                    profileToken: null,
+                    sources,
+                    out gateway, out issuer, out audience, out tokenSource, out token);
+                if (flagFailure is not null)
+                {
+                    return flagFailure;
+                }
             }
-
-            string? urlText = Select(input.Url, "EVENTSTORE_URL", profile?.Url, null, "url", sources);
-            Uri? url = null;
-            if (urlText is not null && (!Uri.TryCreate(urlText, UriKind.Absolute, out url)
-                || url.Scheme is not ("http" or "https") || url.UserInfo.Length > 0
-                || url.Query.Length > 0 || url.Fragment.Length > 0))
+            else if (hasEnvConnection)
             {
-                return Failure($"Invalid gateway URL from {sources["url"]}.");
+                sources["profile"] = "default";
+                SettingsResolution? envFailure = ResolveAtomicConnection(
+                    "environment",
+                    resolvedEnvGateway, envGatewaySource,
+                    envIssuer, "EVENTSTORE_ISSUER",
+                    envAudience, "EVENTSTORE_AUDIENCE",
+                    envTokenSource, "EVENTSTORE_TOKEN_SOURCE",
+                    flagToken: null,
+                    envToken: envToken,
+                    profileToken: null,
+                    sources,
+                    out gateway, out issuer, out audience, out tokenSource, out token);
+                if (envFailure is not null)
+                {
+                    return envFailure;
+                }
             }
-
-            string? token = Select(input.Token, "EVENTSTORE_TOKEN", profile?.Token, null, "token", sources);
-            SettingsResolution? blankToken = ValidateText(token, "token", sources);
-            if (blankToken is not null)
+            else
             {
-                return blankToken;
-            }
+                profileName = Select(input.Profile, "EVENTSTORE_PROFILE", null, null, "profile", sources);
+                if (profileName is null)
+                {
+                    profileName = snapshot.ActiveProfile;
+                    sources["profile"] = profileName is null ? "default" : "activeProfile";
+                }
 
-            // A credential travels only with the Gateway URL from its own source, so it cannot reach another environment.
-            if (url is not null && token is not null && SourceClass(sources["url"]) != SourceClass(sources["token"]))
-            {
-                return Failure($"The gateway URL from {sources["url"]} and the token from {sources["token"]} must come "
-                    + "from the same source: flags, environment, or the selected profile.");
-            }
+                if (profileName is not null)
+                {
+                    if (!snapshot.Profiles.TryGetValue(profileName, out profile))
+                    {
+                        return Failure($"The selected profile '{profileName}' from {sources["profile"]} does not exist.");
+                    }
 
-            if (token is not null && RequiresHttps(url))
-            {
-                return Failure("A gateway URL with a token must use HTTPS or a loopback IP address.");
+                    SettingsResolution? profileFailure = ResolveAtomicConnection(
+                        "profile",
+                        profile.Gateway, "profile",
+                        profile.Issuer, "profile",
+                        profile.Audience, "profile",
+                        profile.TokenSource, "profile",
+                        flagToken: null,
+                        envToken: envToken,
+                        profileToken: profile.Token,
+                        sources,
+                        out gateway, out issuer, out audience, out tokenSource, out token);
+                    if (profileFailure is not null)
+                    {
+                        return profileFailure;
+                    }
+                }
+                else
+                {
+                    if (envToken is not null)
+                    {
+                        return Failure("EVENTSTORE_TOKEN cannot be set without atomic connection settings (gateway, issuer, audience, tokenSource) from the same source.");
+                    }
+
+                    sources["gateway"] = "default";
+                    sources["issuer"] = "default";
+                    sources["audience"] = "default";
+                    sources["tokenSource"] = "default";
+                    sources["token"] = "default";
+                }
             }
 
             string? tenant = Select(input.Tenant, "EVENTSTORE_TENANT", profile?.Tenant, null, "tenant", sources);
@@ -141,9 +228,9 @@ public sealed class SettingsResolver
             }
 
             sources["allowedExtensions"] = profile?.AllowedExtensions is null ? "default" : "profile";
-            var settings = new ResolvedSettings(url, token, tenant, actor, allowOverride ?? false,
-                allowed.ToFrozenSet(StringComparer.OrdinalIgnoreCase), format, output, readOnly ?? false,
-                strict ?? false, profileName, new ReadOnlyDictionary<string, string>(sources));
+            var settings = new ResolvedSettings(gateway, issuer, audience, tokenSource, token, tenant, actor,
+                allowOverride ?? false, allowed.ToFrozenSet(StringComparer.OrdinalIgnoreCase), format, output,
+                readOnly ?? false, strict ?? false, profileName, new ReadOnlyDictionary<string, string>(sources));
             return new SettingsResolution(settings, null);
         }
         catch (FormatException exception)
@@ -151,6 +238,219 @@ public sealed class SettingsResolver
             return Failure(exception.Message);
         }
     }
+
+    private static SettingsResolution? ResolveAtomicConnection(
+        string sourceLabel,
+        string? rawGateway, string gatewaySource,
+        string? rawIssuer, string issuerSource,
+        string? rawAudience, string audienceSource,
+        string? rawTokenSource, string tokenSourceOrigin,
+        string? flagToken,
+        string? envToken,
+        string? profileToken,
+        Dictionary<string, string> sources,
+        out Uri? gateway,
+        out Uri? issuer,
+        out string? audience,
+        out string? tokenSource,
+        out string? token)
+    {
+        gateway = null;
+        issuer = null;
+        audience = null;
+        tokenSource = null;
+        token = null;
+
+        var missing = new List<string>(4);
+        if (rawGateway is null)
+        {
+            missing.Add("gateway");
+        }
+
+        if (rawIssuer is null)
+        {
+            missing.Add("issuer");
+        }
+
+        if (rawAudience is null)
+        {
+            missing.Add("audience");
+        }
+
+        if (rawTokenSource is null)
+        {
+            missing.Add("tokenSource");
+        }
+
+        if (missing.Count > 0)
+        {
+            return Failure($"Connection settings from {sourceLabel} must supply gateway, issuer, audience, and tokenSource atomically; missing: {string.Join(", ", missing)}.");
+        }
+
+        if (!IsAbsoluteHttpUri(rawGateway, out gateway))
+        {
+            return Failure($"Invalid gateway URL from {gatewaySource}.");
+        }
+
+        if (!IsAbsoluteHttpUri(rawIssuer, out issuer))
+        {
+            return Failure($"Invalid issuer URL from {issuerSource}.");
+        }
+
+        if (!IsValidAudience(rawAudience))
+        {
+            return Failure($"Invalid audience from {audienceSource}; the value must be non-empty printable ASCII.");
+        }
+
+        if (!TokenSourceKinds.IsValid(rawTokenSource))
+        {
+            return Failure($"Invalid tokenSource from {tokenSourceOrigin}; expected bearer-env, bearer-stdin, loopback-token, or oidc.");
+        }
+
+        if (RequiresHttps(gateway))
+        {
+            return Failure("A gateway URL with a token must use HTTPS or a loopback IP address.");
+        }
+
+        if (RequiresHttps(issuer))
+        {
+            return Failure("An issuer URL must use HTTPS or a loopback IP address.");
+        }
+
+        audience = rawAudience;
+        tokenSource = rawTokenSource;
+        sources["gateway"] = gatewaySource;
+        sources["issuer"] = issuerSource;
+        sources["audience"] = audienceSource;
+        sources["tokenSource"] = tokenSourceOrigin;
+
+        switch (tokenSource)
+        {
+            case TokenSourceKinds.LoopbackToken:
+                if (!IsLoopbackTokenAllowed(gateway))
+                {
+                    return Failure(HostedPlaintextTokenMessage);
+                }
+
+                if (sourceLabel == "flag")
+                {
+                    if (envToken is not null)
+                    {
+                        return Failure("Connection settings from flag cannot mix EVENTSTORE_TOKEN from environment.");
+                    }
+
+                    if (string.IsNullOrWhiteSpace(flagToken))
+                    {
+                        return Failure("Token source loopback-token from flag requires a non-blank --token value.");
+                    }
+
+                    if (!TokenSourceKinds.IsValidBearerToken(flagToken))
+                    {
+                        return Failure($"Invalid token from flag; {TokenSourceKinds.InvalidBearerTokenMessage}");
+                    }
+
+                    token = flagToken;
+                    sources["token"] = "flag";
+                }
+                else if (sourceLabel == "environment")
+                {
+                    if (string.IsNullOrWhiteSpace(envToken))
+                    {
+                        return Failure("Token source loopback-token from environment requires a non-blank EVENTSTORE_TOKEN value.");
+                    }
+
+                    if (!TokenSourceKinds.IsValidBearerToken(envToken))
+                    {
+                        return Failure($"Invalid token from EVENTSTORE_TOKEN; {TokenSourceKinds.InvalidBearerTokenMessage}");
+                    }
+
+                    token = envToken;
+                    sources["token"] = "EVENTSTORE_TOKEN";
+                }
+                else
+                {
+                    if (envToken is not null)
+                    {
+                        return Failure("A loopback-token profile cannot mix EVENTSTORE_TOKEN from environment.");
+                    }
+
+                    if (string.IsNullOrWhiteSpace(profileToken))
+                    {
+                        return Failure("A loopback-token profile requires a non-blank stored token.");
+                    }
+
+                    if (!TokenSourceKinds.IsValidBearerToken(profileToken))
+                    {
+                        return Failure($"Invalid token from profile; {TokenSourceKinds.InvalidBearerTokenMessage}");
+                    }
+
+                    token = profileToken;
+                    sources["token"] = "profile";
+                }
+
+                break;
+
+            case TokenSourceKinds.BearerEnv:
+                if (flagToken is not null || profileToken is not null)
+                {
+                    return Failure("Token source bearer-env forbids plaintext --token or stored profile token values.");
+                }
+
+                if (envToken is not null)
+                {
+                    if (string.IsNullOrWhiteSpace(envToken))
+                    {
+                        return Failure("Invalid token from EVENTSTORE_TOKEN; the value cannot be blank.");
+                    }
+
+                    if (!TokenSourceKinds.IsValidBearerToken(envToken))
+                    {
+                        return Failure($"Invalid token from EVENTSTORE_TOKEN; {TokenSourceKinds.InvalidBearerTokenMessage}");
+                    }
+                }
+
+                token = envToken;
+                sources["token"] = envToken is null ? "default" : "EVENTSTORE_TOKEN";
+                break;
+
+            case TokenSourceKinds.BearerStdin:
+            case TokenSourceKinds.Oidc:
+                if (flagToken is not null || profileToken is not null || envToken is not null)
+                {
+                    return Failure($"Token source {tokenSource} forbids --token, EVENTSTORE_TOKEN, and stored profile tokens.");
+                }
+
+                token = null;
+                sources["token"] = "default";
+                break;
+        }
+
+        return null;
+    }
+
+    /// <summary>Validates that a string is an absolute HTTP(S) URI without userinfo, query, or fragment.</summary>
+    internal static bool IsAbsoluteHttpUri(string? value, out Uri? uri)
+    {
+        uri = null;
+        if (string.IsNullOrWhiteSpace(value)
+            || !Uri.TryCreate(value, UriKind.Absolute, out Uri? parsed)
+            || parsed.Scheme is not ("http" or "https")
+            || parsed.UserInfo.Length > 0
+            || parsed.Query.Length > 0
+            || parsed.Fragment.Length > 0)
+        {
+            return false;
+        }
+
+        uri = parsed;
+        return true;
+    }
+
+    /// <summary>Validates that an audience string is non-empty printable ASCII.</summary>
+    internal static bool IsValidAudience(string? value)
+        => !string.IsNullOrWhiteSpace(value)
+            && value.Length <= 256
+            && value.All(character => character is >= ' ' and <= '~');
 
     /// <summary>Determines whether a bearer token would use unencrypted remote HTTP.</summary>
     internal static bool RequiresHttps(Uri? url)
@@ -160,9 +460,31 @@ public sealed class SettingsResolver
             return false;
         }
 
+        return !IsLoopbackIp(url);
+    }
+
+    /// <summary>Determines whether a gateway URL is a loopback address permitted to use a plaintext loopback token.</summary>
+    internal static bool IsLoopbackTokenAllowed(Uri? url)
+    {
+        if (url is null)
+        {
+            return false;
+        }
+
+        if (url.Scheme == "http")
+        {
+            return IsLoopbackIp(url);
+        }
+
+        return url.Scheme == "https"
+            && (IsLoopbackIp(url) || string.Equals(url.IdnHost, "localhost", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsLoopbackIp(Uri url)
+    {
         if (!IPAddress.TryParse(url.IdnHost, out IPAddress? address))
         {
-            return true;
+            return false;
         }
 
         if (address.IsIPv4MappedToIPv6)
@@ -170,8 +492,11 @@ public sealed class SettingsResolver
             address = address.MapToIPv4();
         }
 
-        return !IPAddress.IsLoopback(address);
+        return IPAddress.IsLoopback(address);
     }
+
+    private string? GetEnvironment(string name)
+        => _environment.TryGetValue(name, out string? value) ? value : null;
 
     private string? Select(string? flag, string environmentName, string? profile, string? fallback,
         string field, Dictionary<string, string> sources)
@@ -217,9 +542,6 @@ public sealed class SettingsResolver
         sources[field] = profile is null ? "default" : "profile";
         return profile;
     }
-
-    private static string SourceClass(string source)
-        => source.StartsWith("EVENTSTORE_", StringComparison.Ordinal) ? "environment" : source;
 
     private static SettingsResolution? ValidateText(
         string? value,

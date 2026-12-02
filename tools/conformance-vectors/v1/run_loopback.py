@@ -318,20 +318,90 @@ class _BoundedStderr:
         return _stderr_diagnostic(bytes(self.retained))
 
 
+LOOPBACK_ISSUER = "http://127.0.0.1:18080/realms/hexalith"
+DEFAULT_AUDIENCE = "hexalith-eventstore"
+LOOPBACK_TOKEN = "conformance-loopback-token"
+
+
 class HeadProcess:
     def __init__(self, host: Path, home: str, timeout: float) -> None:
         self.host = host
+        self.home = Path(home)
         self.timeout = timeout
         self.env = {key: value for key, value in os.environ.items()
                     if not key.startswith(("MCPCLI_", "EVENTSTORE_"))}
-        self.profile = Path(home) / "mcpcli.json"
+        self.profile = self.home / "mcpcli.json"
         self.env["MCPCLI_CONFORMANCE_PROFILE_PATH"] = str(self.profile)
+        self._allowed_extensions: list[str] = []
+        self._profile_counter = 0
+        self._profile_lock = threading.Lock()
 
-    def allow_extensions(self, keys: set[str]) -> None:
+    def allow_extensions(
+        self,
+        keys: set[str],
+        *,
+        gateway: str | None = None,
+        issuer: str = LOOPBACK_ISSUER,
+        audience: str = DEFAULT_AUDIENCE,
+        token_source: str | None = None,
+        token: str | None = None,
+    ) -> None:
         # Profile allowlists compare valid ASCII keys without regard to case.
-        allowed_extensions = sorted({key.lower() for key in keys})
-        self.profile.write_text(json.dumps({"version": 1, "activeProfile": "conformance", "profiles": {
-            "conformance": {"allowedExtensions": allowed_extensions}}}))
+        self._allowed_extensions = sorted({key.lower() for key in keys})
+        if gateway is not None:
+            resolved_source = token_source or ("bearer-env" if token is None else "loopback-token")
+            entry: dict[str, Any] = {
+                "gateway": gateway,
+                "issuer": issuer,
+                "audience": audience,
+                "tokenSource": resolved_source,
+                "allowedExtensions": self._allowed_extensions,
+            }
+            if token is not None:
+                entry["token"] = token
+            document: dict[str, Any] = {
+                "version": 2,
+                "activeProfile": "conformance",
+                "profiles": {"conformance": entry},
+            }
+        else:
+            # Keep activeProfile unset so offline discovery verbs (url=None) do not attempt a live fetch.
+            document = {
+                "version": 2,
+                "profiles": {
+                    "conformance": {
+                        "gateway": "http://127.0.0.1:18170/",
+                        "issuer": issuer,
+                        "audience": audience,
+                        "tokenSource": "loopback-token",
+                        "token": LOOPBACK_TOKEN,
+                        "allowedExtensions": self._allowed_extensions,
+                    }
+                },
+            }
+        self.profile.write_text(json.dumps(document))
+
+    def _invocation_env(self, url: str | None) -> tuple[dict[str, str], Path | None]:
+        if url is None:
+            return self.env, None
+        with self._profile_lock:
+            self._profile_counter += 1
+            call_profile = self.home / f"mcpcli-call-{self._profile_counter}.json"
+        entry: dict[str, Any] = {
+            "gateway": url,
+            "issuer": LOOPBACK_ISSUER,
+            "audience": DEFAULT_AUDIENCE,
+            "tokenSource": "loopback-token",
+            "token": LOOPBACK_TOKEN,
+        }
+        if self._allowed_extensions:
+            entry["allowedExtensions"] = self._allowed_extensions
+        call_profile.write_text(json.dumps({
+            "version": 2,
+            "activeProfile": "conformance",
+            "profiles": {"conformance": entry},
+        }))
+        return self.env | {"MCPCLI_CONFORMANCE_PROFILE_PATH": str(call_profile)}, call_profile
 
     def _base(self) -> list[str]:
         return ["dotnet", str(self.host)]
@@ -339,15 +409,18 @@ class HeadProcess:
     def cli(self, args: list[str], url: str | None = None, tenant: str | None = None,
             actor: str | None = None, *, diagnostics: list[str] | None = None) -> tuple[int, dict[str, Any]]:
         command = self._base() + args + ["--format", "json"]
-        if url is not None:
-            command += ["--url", url]
         if tenant is not None:
             command += ["--tenant", tenant]
         if actor is not None:
             command += ["--actor", actor]
-        with _BoundedStderr(diagnostics) as stderr:
-            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=stderr.writer,
-                                    timeout=self.timeout, env=self.env, check=False)
+        env, call_profile = self._invocation_env(url)
+        try:
+            with _BoundedStderr(diagnostics) as stderr:
+                result = subprocess.run(command, stdout=subprocess.PIPE, stderr=stderr.writer,
+                                        timeout=self.timeout, env=env, check=False)
+        finally:
+            if call_profile is not None:
+                call_profile.unlink(missing_ok=True)
         try:
             document = _decode_json(result.stdout.decode("utf-8"))
         except ValueError as exc:
@@ -359,24 +432,26 @@ class HeadProcess:
             tenant: str | None = None, actor: str | None = None, *,
             diagnostics: list[str] | None = None) -> tuple[bool, dict[str, Any]]:
         command = self._base() + ["mcp", "--transport", "stdio", "--strict"]
-        if url is not None:
-            command += ["--url", url]
         if tenant is not None:
             command += ["--tenant", tenant]
         if actor is not None:
             command += ["--actor", actor]
         deadline = time.monotonic() + self.timeout
         stderr = _BoundedStderr(diagnostics)
+        env, call_profile = self._invocation_env(url)
         try:
             with stderr:
                 process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                           stderr=stderr.writer, env=self.env, bufsize=0)
+                                           stderr=stderr.writer, env=env, bufsize=0)
                 try:
                     return self._mcp_call(process, deadline, tool, arguments)
                 finally:
                     _stop_mcp_process(process)
         except (KeyError, ValueError, OSError) as exc:
             _fail(f"MCP {tool}: {exc}; stderr {stderr.diagnostic()!r}")
+        finally:
+            if call_profile is not None:
+                call_profile.unlink(missing_ok=True)
 
     def _mcp_call(self, process: subprocess.Popen[bytes], deadline: float, tool: str,
                   arguments: dict[str, Any]) -> tuple[bool, dict[str, Any]]:

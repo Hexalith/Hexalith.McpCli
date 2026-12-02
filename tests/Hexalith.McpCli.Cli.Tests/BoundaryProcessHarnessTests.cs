@@ -45,7 +45,14 @@ public sealed class BoundaryProcessHarnessTests
                 ? ScriptedGateway.Response(401, "Unauthorized", null, string.Empty)
                 : command ? ScriptedGateway.AcceptCommand(request)
                 : ScriptedGateway.Response(200, "OK", "application/json", """{"correlationId":"01J9MZHXT3RKM0VWXRXGSJDATK","payload":{"id":"process-party"}}"""));
-            var environment = new Dictionary<string, string?> { ["EVENTSTORE_URL"] = gateway.Url };
+            var environment = new Dictionary<string, string?>
+            {
+                ["EVENTSTORE_GATEWAY"] = gateway.Url,
+                ["EVENTSTORE_ISSUER"] = "http://127.0.0.1:18080/realms/hexalith",
+                ["EVENTSTORE_AUDIENCE"] = "hexalith-eventstore",
+                ["EVENTSTORE_TOKEN_SOURCE"] = "loopback-token",
+                ["EVENTSTORE_TOKEN"] = "process-test-token",
+            };
             string profile = Path.Combine(directory, "mcpcli.json");
             string operation = command ? "parties.deactivate-party" : "parties.get-party";
             const string payload = """{"PartyId":"process-party"}""";
@@ -92,7 +99,14 @@ public sealed class BoundaryProcessHarnessTests
                 });
                 return ScriptedGateway.Response(202, "Accepted", "application/json", responseBody);
             });
-            var environment = new Dictionary<string, string?> { ["EVENTSTORE_URL"] = gateway.Url };
+            var environment = new Dictionary<string, string?>
+            {
+                ["EVENTSTORE_GATEWAY"] = gateway.Url,
+                ["EVENTSTORE_ISSUER"] = "http://127.0.0.1:18080/realms/hexalith",
+                ["EVENTSTORE_AUDIENCE"] = "hexalith-eventstore",
+                ["EVENTSTORE_TOKEN_SOURCE"] = "loopback-token",
+                ["EVENTSTORE_TOKEN"] = "process-test-token",
+            };
             string profile = Path.Combine(directory, "mcpcli.json");
             const string operation = "parties.deactivate-party";
             const string payload = """{"PartyId":"process-party"}""";
@@ -156,7 +170,14 @@ public sealed class BoundaryProcessHarnessTests
             await using var gateway = new ScriptedGateway(_ => ScriptedGateway.Response(status,
                 authentication ? "Unauthorized" : "Forbidden", emptyBody ? null : "application/problem+json",
                 emptyBody ? string.Empty : JsonSerializer.Serialize(problem)));
-            var environment = new Dictionary<string, string?> { ["EVENTSTORE_URL"] = gateway.Url, ["EVENTSTORE_TOKEN"] = token };
+            var environment = new Dictionary<string, string?>
+            {
+                ["EVENTSTORE_GATEWAY"] = gateway.Url,
+                ["EVENTSTORE_ISSUER"] = "http://127.0.0.1:18080/realms/hexalith",
+                ["EVENTSTORE_AUDIENCE"] = "hexalith-eventstore",
+                ["EVENTSTORE_TOKEN_SOURCE"] = "bearer-env",
+                ["EVENTSTORE_TOKEN"] = token,
+            };
             string profile = Path.Combine(directory, "mcpcli.json");
             string operation = command ? "parties.deactivate-party" : "parties.get-party";
             const string payload = """{"PartyId":"process-party"}""";
@@ -168,11 +189,19 @@ public sealed class BoundaryProcessHarnessTests
                         command ? "send_command" : "run_query", new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = payload })
                     : await BoundaryHeads.InvokeCliAsync(profile, environment,
                         [command ? "send" : "query", operation, "--payload", payload, "--tenant", "tenant-b"]);
+                if (token is null)
+                {
+                    // bearer-env with missing EVENTSTORE_TOKEN fails closed before calling the gateway.
+                    gateway.Requests.Count.ShouldBe(before);
+                    JsonDocument.Parse(result.Document).RootElement.GetProperty("error").GetProperty("code").GetString().ShouldBe("unauthorized");
+                    continue;
+                }
+
                 gateway.Requests.Count.ShouldBe(before + 1);
-                gateway.Requests[^1].Headers.ContainsKey("Authorization").ShouldBe(token is not null);
-                if (authentication) BoundaryHeads.AssertAuthenticationRefusal(result, token is not null, emptyBody);
+                gateway.Requests[^1].Headers.ContainsKey("Authorization").ShouldBeTrue();
+                if (authentication) BoundaryHeads.AssertAuthenticationRefusal(result, true, emptyBody);
                 else BoundaryHeads.AssertTenantAuthorizationRefusal(result, "tenant-b", reason, correlation, emptyBody);
-                if (token is not null) result.AllChannels.ShouldNotContain(token);
+                result.AllChannels.ShouldNotContain(token);
                 HeadDiagnostics.AssertGatewayOnly(result, gateway.Url, command ? "/api/v1/commands" : "/api/v1/queries", status, process: true);
             }
         }
