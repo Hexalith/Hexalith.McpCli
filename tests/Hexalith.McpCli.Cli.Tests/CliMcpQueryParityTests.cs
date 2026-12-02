@@ -51,7 +51,7 @@ public sealed class CliMcpQueryParityTests
             string expected = JsonSerializer.Serialize(new { error = new { code = "validation_failed", operation, violations } });
             string[] globals = ["--gateway", gateway.Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
                 "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "parity-token",
-                "--tenant", "session-tenant", "--actor", "operator-1"];
+                "--tenant", "session-tenant"];
             IReadOnlyDictionary<string, string?> environment = new Dictionary<string, string?>();
 
             HeadResult cli = await BothHeads.InvokeCliAsync(store, manifest, environment,
@@ -93,9 +93,9 @@ public sealed class CliMcpQueryParityTests
         string directory = Directory.CreateTempSubdirectory("mcpcli-query-response-").FullName;
         try
         {
-            await using var gateway = new ScriptedGateway(_ => ScriptedGateway.Response(status,
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(_ => ScriptedGateway.Response(status,
                 status == 202 ? "Accepted" : "OK", contentType,
-                $$"""{"correlationId":"01J9MZHXT3RKM0VWXRXGSJDATK","payload":{},"success":true{{metadata}}}"""));
+                $$"""{"correlationId":"01J9MZHXT3RKM0VWXRXGSJDATK","payload":{},"success":true{{metadata}}}""")));
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             Func<IReadOnlyList<Assembly>> manifest = () => [typeof(GetItemQuery).Assembly];
             IReadOnlyDictionary<string, string?> environment = new Dictionary<string, string?>();
@@ -104,7 +104,7 @@ public sealed class CliMcpQueryParityTests
             string payload = $$"""{"ItemId":"{{ItemId}}"}""";
             HeadResult cli = await BothHeads.InvokeCliAsync(store, manifest, environment,
                 ["query", "sample.get-item", "--payload", payload, .. globals]);
-            gateway.Requests.Count.ShouldBe(1);
+            gateway.PostRequests.Count.ShouldBe(1);
             string pagingMember = paging is null ? "" : $$""","paging":{{paging}}""";
             string expected = detail is null
                 ? $$"""{"operation":"sample.get-item","tenant":"sample-tenant","document":{}{{pagingMember}}}"""
@@ -115,7 +115,7 @@ public sealed class CliMcpQueryParityTests
                 HeadResult mcp = await BothHeads.InvokeMcpAsync(store, manifest, environment, globals, "run_query",
                     new Dictionary<string, object?> { ["operation"] = "sample.get-item", ["payload"] = payload },
                     captureOutputSchema: true, protocolVersion: version);
-                gateway.Requests.Count.ShouldBe(++requests);
+                gateway.PostRequests.Count.ShouldBe(++requests);
                 JsonSchema schema = JsonSchema.FromText(mcp.OutputSchema.ShouldNotBeNull().GetRawText());
                 foreach (HeadResult head in new[] { cli, mcp })
                 {
@@ -144,8 +144,8 @@ public sealed class CliMcpQueryParityTests
         {
             const string paging = """{"pageSize":10,"nextCursor":"next+/=42","hasMore":true}""";
             string metadata = returnsPaging ? $$""","metadata":{"paging":{{paging}}}""" : "";
-            await using var gateway = new ScriptedGateway(_ => ScriptedGateway.Response(200, "OK", "application/json",
-                $$"""{"correlationId":"01J9MZHXT3RKM0VWXRXGSJDATK","payload":{"title":"Hello"},"success":true{{metadata}}}"""));
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(_ => ScriptedGateway.Response(200, "OK", "application/json",
+                $$"""{"correlationId":"01J9MZHXT3RKM0VWXRXGSJDATK","payload":{"title":"Hello"},"success":true{{metadata}}}""")));
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             Func<IReadOnlyList<Assembly>> manifest = () => [typeof(GetItemQuery).Assembly];
             IReadOnlyDictionary<string, string?> environment = new Dictionary<string, string?>();
@@ -161,7 +161,7 @@ public sealed class CliMcpQueryParityTests
             string expected = $$"""{"operation":"sample.get-item","tenant":"sample-tenant","document":{"title":"Hello"}{{resultPaging}}}""";
             BothHeads.AssertDocument(cli, expected, isError: false);
             BothHeads.AssertDocument(mcp, expected, isError: false);
-            IReadOnlyList<GatewayRequest> requests = gateway.Requests;
+            IReadOnlyList<GatewayRequest> requests = gateway.PostRequests;
             requests.Count.ShouldBe(2);
             requests.ShouldAllBe(request => request.Method == "POST" && request.Path == "/api/v1/queries");
             BothHeads.AssertJson(requests[0].Body, requests[1].Body);

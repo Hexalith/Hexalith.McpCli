@@ -1,9 +1,14 @@
+using System.Reflection;
+using System.Reflection.Emit;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Hexalith.EventStore.Contracts.Commands;
 using Hexalith.EventStore.Contracts.Queries;
+using Hexalith.EventStore.Contracts.Routing;
+using Hexalith.McpCli.Abstractions;
 using Hexalith.McpCli.Core.Execution;
 using Json.Schema;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using NSubstitute;
@@ -55,11 +60,16 @@ public sealed class PlatformScopeProtocolTests
     [InlineData("2026-07-28")]
     public async Task DescribeSendAndQueryPreserveDeclaredScopeAsync(string version)
     {
-        await using McpTestSession session = await CreateAsync(version);
+        Assembly commandFixture = CreatePlatformScopeCommandAssembly();
+        await using McpTestSession session = await CreateAsync(version,
+            configure: (services, _) => services.AddSingleton(MetadataClient(
+                global::Catalog.Routing.Contracts.RoutingCatalogDeclarations.Operations,
+                PlatformScopeCommandDeclarations.Operations)),
+            extraAssemblies: [commandFixture]);
         IList<McpClientTool> tools = await session.Client.ListToolsAsync(cancellationToken: session.Token);
         foreach (bool command in new[] { false, true })
         {
-            string operation = command ? "routing-fixture.colon-wire" : "routing-fixture.items-list";
+            string operation = command ? "scope-probe.apply" : "routing-fixture.items-list";
             CallToolResult described = await session.CallAsync("describe_operation", new { operation });
             JsonElement description = AssertSchema(described, tools.Single(tool => tool.Name == "describe_operation"));
             JsonElement envelope = description.GetProperty("envelope");
@@ -88,7 +98,7 @@ public sealed class PlatformScopeProtocolTests
                     sent.Tenant.ShouldBe("platform:routing");
                     sent.Domain.ShouldBe("routing");
                     sent.AggregateId.ShouldBe(ItemId);
-                    sent.CommandType.ShouldBe("items:colon");
+                    sent.CommandType.ShouldBe("apply-scope");
                 }
                 else
                 {
@@ -190,5 +200,59 @@ public sealed class PlatformScopeProtocolTests
         using JsonDocument text = JsonDocument.Parse(result.Content.ShouldHaveSingleItem().ShouldBeOfType<TextContentBlock>().Text);
         JsonElement.DeepEquals(text.RootElement, actual).ShouldBeTrue();
         return actual;
+    }
+
+    private static Assembly CreatePlatformScopeCommandAssembly()
+    {
+        AssemblyBuilder assembly = AssemblyBuilder.DefineDynamicAssembly(
+            new AssemblyName("McpPlatformScopeCommandProbe" + Guid.NewGuid().ToString("N")), AssemblyBuilderAccess.Run);
+        assembly.SetCustomAttribute(new CustomAttributeBuilder(typeof(HexalithModuleAttribute).GetConstructor(
+            [typeof(string), typeof(string), typeof(IdentifierKind)])!,
+            ["scope-probe", "Isolated platform-scope command fixture.", IdentifierKind.Ulid]));
+        assembly.SetCustomAttribute(new CustomAttributeBuilder(
+            typeof(RouteCatalogDeclarationSourceAttribute).GetConstructor([typeof(Type)])!,
+            [typeof(PlatformScopeCommandDeclarations)]));
+        TypeBuilder type = assembly.DefineDynamicModule("probe").DefineType("ApplyScopeCommand", TypeAttributes.Public);
+        _ = type.DefineDefaultConstructor(MethodAttributes.Public);
+        FieldBuilder field = type.DefineField("_itemId", typeof(string), FieldAttributes.Private);
+        PropertyBuilder property = type.DefineProperty("ItemId", PropertyAttributes.None, typeof(string), null);
+        MethodBuilder getter = type.DefineMethod("get_ItemId", MethodAttributes.Public | MethodAttributes.SpecialName,
+            typeof(string), Type.EmptyTypes);
+        ILGenerator get = getter.GetILGenerator();
+        get.Emit(OpCodes.Ldarg_0);
+        get.Emit(OpCodes.Ldfld, field);
+        get.Emit(OpCodes.Ret);
+        MethodBuilder setter = type.DefineMethod("set_ItemId", MethodAttributes.Public | MethodAttributes.SpecialName,
+            typeof(void), [typeof(string)]);
+        ILGenerator set = setter.GetILGenerator();
+        set.Emit(OpCodes.Ldarg_0);
+        set.Emit(OpCodes.Ldarg_1);
+        set.Emit(OpCodes.Stfld, field);
+        set.Emit(OpCodes.Ret);
+        property.SetGetMethod(getter);
+        property.SetSetMethod(setter);
+        string[] names = ["Name", "Domain", "WireType", "AggregateIdProperty", "PlatformScope"];
+        type.SetCustomAttribute(new CustomAttributeBuilder(typeof(HexalithCommandAttribute).GetConstructor([typeof(string)])!,
+            ["Apply the isolated platform-scoped command."], names.Select(name => typeof(HexalithCommandAttribute).GetProperty(name)!).ToArray(),
+            ["apply", "routing", "apply-scope", "ItemId", "platform:routing"]));
+        _ = type.CreateType();
+        return assembly;
+    }
+
+    private static class PlatformScopeCommandDeclarations
+    {
+        private static readonly JsonElement EmptyObject = JsonDocument.Parse("""{"type":"object"}""").RootElement.Clone();
+
+        public static IReadOnlyList<RouteOperationContract> Operations { get; } =
+        [
+            Create(),
+        ];
+
+        private static RouteOperationContract Create()
+        {
+            var raw = new RouteOperationContract("scope-probe-apply", "v1", "public", "agent-eligible",
+                EmptyObject, EmptyObject, new string('0', 64), "command", "routing", "apply-scope");
+            return raw with { Digest = RouteCatalogCodec.ComputeOperationContractDigest(raw) };
+        }
     }
 }

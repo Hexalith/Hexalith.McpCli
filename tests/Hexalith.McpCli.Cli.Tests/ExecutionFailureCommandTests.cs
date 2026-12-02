@@ -61,12 +61,12 @@ public sealed class ExecutionFailureCommandTests
         string directory = NewDirectory();
         try
         {
-            await using var gateway = new ScriptedGateway(async request =>
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalogAsync(async request =>
             {
                 received.TrySetResult();
                 await release.Task.WaitAsync(deadline.Token);
                 return ScriptedGateway.AcceptCommand(request);
-            });
+            }));
             Task<(int Exit, string Output, string Error)> invocation = InvokeCliAsync(
                 ["send", "sample.create-item", "--payload", $$"""{"ItemId":"{{Id}}","Title":"Hello"}""",
                     "--gateway", gateway.Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
@@ -80,7 +80,7 @@ public sealed class ExecutionFailureCommandTests
                 exit.ShouldBe(130);
                 output.ShouldBeEmpty();
                 error.ShouldNotContain("internal_error");
-                gateway.Requests.ShouldHaveSingleItem();
+                gateway.PostRequests.ShouldHaveSingleItem();
             }
             finally
             {
@@ -1180,6 +1180,17 @@ public sealed class ExecutionFailureCommandTests
                 while (!timeout.IsCancellationRequested)
                 {
                     HttpListenerContext context = await gateway.GetContextAsync().WaitAsync(timeout.Token);
+                    if (context.Request.HttpMethod == "GET" && context.Request.Url!.AbsolutePath == "/api/v1/routing/catalog")
+                    {
+                        byte[] catalog = Encoding.UTF8.GetBytes(ScriptedGateway.DefaultCatalogJson);
+                        context.Response.StatusCode = 200;
+                        context.Response.ContentType = "application/json";
+                        context.Response.ContentLength64 = catalog.Length;
+                        await context.Response.OutputStream.WriteAsync(catalog, timeout.Token);
+                        context.Response.Close();
+                        continue;
+                    }
+
                     Interlocked.Increment(ref calls);
                     context.Request.HttpMethod.ShouldBe("POST");
                     context.Request.Url!.AbsolutePath.ShouldBe(command ? "/api/v1/commands" : "/api/v1/queries");
@@ -1246,8 +1257,11 @@ public sealed class ExecutionFailureCommandTests
     private static void AssertGatewayDiagnostics(string error, bool command)
     {
         string[] lines = error.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        lines.Length.ShouldBe(8);
+        lines.Length.ShouldBe(16);
+        lines.Count(line => line.StartsWith("info: System.Net.Http.HttpClient.Hexalith.McpCli.GatewayCatalogMetadata", StringComparison.Ordinal)).ShouldBe(4);
         lines.Count(line => line.StartsWith("info: System.Net.Http.HttpClient.IEventStoreGatewayClient", StringComparison.Ordinal)).ShouldBe(4);
+        error.ShouldContain("Start processing HTTP request GET http://127.0.0.1:");
+        error.ShouldContain("/api/v1/routing/catalog");
         error.ShouldContain("Start processing HTTP request POST http://127.0.0.1:");
         error.ShouldContain(command ? "/api/v1/commands" : "/api/v1/queries");
         error.ShouldContain("Sending HTTP request POST");
@@ -1282,7 +1296,7 @@ public sealed class ExecutionFailureCommandTests
     }
 
     private static ResolvedSettings Settings(string output, string format = "json")
-        => new(null, null, null, null, null, null, null, false, new HashSet<string>(), format, output, false, false, null,
+        => new(null, null, null, null, null, null, false, new HashSet<string>(), format, output, false, false, null,
             new Dictionary<string, string>());
 
     private static string NewDirectory()

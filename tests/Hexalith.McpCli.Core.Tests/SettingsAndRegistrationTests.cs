@@ -71,9 +71,8 @@ public sealed class SettingsAndRegistrationTests
                     Issuer: "http://127.0.0.1:18080/realms/flag",
                     Audience: "flag-aud",
                     TokenSource: TokenSourceKinds.LoopbackToken,
-                    Token: "flag-token",
-                    Actor: "operator")
-                : new SettingsInput(Actor: "operator");
+                    Token: "flag-token")
+                : new SettingsInput();
             SettingsResolution resolution = new SettingsResolver(new ProfileStore(path), environment).Resolve(input);
 
             resolution.Error.ShouldBeNull();
@@ -90,7 +89,6 @@ public sealed class SettingsAndRegistrationTests
             settings.TokenSource.ShouldBe(TokenSourceKinds.LoopbackToken);
             settings.Token.ShouldBe(source + "-token");
             settings.Tenant.ShouldBe("environment-tenant");
-            settings.Actor.ShouldBe("operator");
             settings.Sources["gateway"].ShouldBe(source == "environment" ? "EVENTSTORE_GATEWAY" : source);
             settings.Sources["issuer"].ShouldBe(source == "environment" ? "EVENTSTORE_ISSUER" : source);
             settings.Sources["audience"].ShouldBe(source == "environment" ? "EVENTSTORE_AUDIENCE" : source);
@@ -251,7 +249,6 @@ public sealed class SettingsAndRegistrationTests
         settings.TokenSource.ShouldBeNull();
         settings.Token.ShouldBeNull();
         settings.Tenant.ShouldBeNull();
-        settings.Actor.ShouldBeNull();
         settings.AllowTenantOverride.ShouldBeFalse();
         settings.AllowedExtensions.ShouldBeEmpty();
         settings.Format.ShouldBe("json");
@@ -260,7 +257,7 @@ public sealed class SettingsAndRegistrationTests
         settings.Strict.ShouldBeFalse();
         settings.Profile.ShouldBeNull();
         settings.Sources.Keys.ShouldBe([
-            "profile", "gateway", "issuer", "audience", "tokenSource", "token", "tenant", "actor", "format",
+            "profile", "gateway", "issuer", "audience", "tokenSource", "token", "tenant", "format",
             "allowTenantOverride", "readOnly", "strict", "output", "allowedExtensions",
         ], ignoreOrder: true);
         settings.Sources.Values.ShouldAllBe(source => source == "default");

@@ -389,8 +389,8 @@ public sealed class ProjectsReadQualificationTests(AspireTopologyFixture fixture
         LiveGatewayForwarder forwarder, string profile, bool mcp, string operation, string payload, string token,
         string? aggregateId, int? pageSize, string? cursor, int expectedStatus)
     {
-        int beforeRequests = forwarder.Requests.Count;
-        int beforeResponses = forwarder.Responses.Count;
+        int beforeRequests = forwarder.PostRequests.Count;
+        int beforeResponses = forwarder.PostResponses.Count;
         var environment = new Dictionary<string, string?>
         {
             ["EVENTSTORE_URL"] = forwarder.Url,
@@ -422,10 +422,10 @@ public sealed class ProjectsReadQualificationTests(AspireTopologyFixture fixture
         }
 
         result.AllChannels.ShouldNotContain(token);
-        forwarder.Requests.Count.ShouldBe(beforeRequests + 1);
-        forwarder.Responses.Count.ShouldBe(beforeResponses + 1);
-        GatewayRequest request = forwarder.Requests[^1];
-        (_, int status, string responseBody) = forwarder.Responses[^1];
+        forwarder.PostRequests.Count.ShouldBe(beforeRequests + 1);
+        forwarder.PostResponses.Count.ShouldBe(beforeResponses + 1);
+        GatewayRequest request = forwarder.PostRequests[^1];
+        (_, int status, string responseBody) = forwarder.PostResponses[^1];
         status.ShouldBe(expectedStatus);
         HeadDiagnostics.AssertGatewayOnly(result, forwarder.Url, "/api/v1/queries", expectedStatus, process: true);
         AssertOutgoingRequestShape(request.Body, operation, payload, aggregateId, pageSize, cursor);

@@ -119,7 +119,7 @@ public sealed class ExecutionFailureTests
         string? cursor = cursorKind == "long" ? new string('x', 4097) : cursorKind;
         OperationOutcome outcome = await Executor(gateway).ExecuteAsync(
             new RunQueryArguments("routing-fixture.get-http2-status", "{}", AggregateId: ItemId,
-                Cursor: cursor, Offset: offset), new EnvelopeContext(tenant, null, false, new HashSet<string>()),
+                Cursor: cursor, Offset: offset), new EnvelopeContext(tenant, false, new HashSet<string>()),
             TestContext.Current.CancellationToken);
 
         outcome.Document.ShouldBeNull();
@@ -132,10 +132,11 @@ public sealed class ExecutionFailureTests
         new RecordingLogger<CatalogProvider>());
 
     private static IOperationExecutor Executor(IEventStoreGatewayClient gateway)
-        => new OperationExecutor(Provider(), new ExecutionAvailability(false, true), gateway, strict: false);
+        => new OperationExecutor(Provider(), new ExecutionAvailability(false, true), gateway, strict: false,
+            TestCatalogMetadata.FromAssemblies([typeof(CreateItemCommand).Assembly, typeof(StringContracts.Module).Assembly, typeof(Routing.Module).Assembly]));
 
     private static EnvelopeContext Context()
-        => new("sample-tenant", null, false, new HashSet<string>());
+        => new("sample-tenant", false, new HashSet<string>());
 
     private static void AssertJson(object actual, string expected)
     {

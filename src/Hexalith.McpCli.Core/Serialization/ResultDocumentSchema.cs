@@ -33,7 +33,7 @@ public static class ResultDocumentSchema
         AddError(["unknown_module"], ["code", "module", "suggestions"]);
         AddError(["invalid_arguments"], ["code", "argument", "message"]);
         AddError(["read_only", "catalog_empty", "catalog_invalid", "unsupported_transport", "configuration_invalid", "internal_error",
-            "gateway_unavailable", "unauthorized", "invalid_metadata"],
+            "gateway_unavailable", "unauthorized", "invalid_metadata", "not_served", "eligibility_denied", "digest_mismatch"],
             ["code", "message"]);
         var schema = new JsonObject
         {
@@ -76,7 +76,7 @@ public static class ResultDocumentSchema
                 properties["argument"] = new JsonObject { ["type"] = "string", ["enum"] = Strings(
                     ["module", "kind", "operation", "payload", "tenant", "aggregateId", "correlationId", "idempotencyKey",
                         "extensions", "entityId", "pageSize", "offset", "cursor", "lint", "gateway", "url", "issuer",
-                        "audience", "tokenSource", "tokenInput", "token", "actor", "allowTenantOverride", "profile",
+                        "audience", "tokenSource", "tokenInput", "token", "actor", "surface", "allowTenantOverride", "profile",
                         "format", "output", "readOnly", "strict", "name", "set", "arguments", "clear", "transport", "extension"]) };
             }
 

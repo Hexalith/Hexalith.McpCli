@@ -79,17 +79,21 @@ class PairedSmokeTests(unittest.TestCase):
 
     def config_fixture(self, no_op=None, wrong_document=False):
         path = self.root / 'mcpcli.json'
-        stored = {'version': 1, 'profiles': {}}
+        stored = {'version': 2, 'profiles': {}}
         path.write_text(json.dumps(stored))
         calls = []
         def execute(name, argv, *, stdin):
             calls.append(name)
             state = json.loads(json.dumps(stored))
             if name == 'config-add':
-                self.assertEqual(argv, ['tool', 'config', 'profile', 'add', 'staged', '--url',
-                                        'http://127.0.0.1:1', '--token-input', 'stdin'])
+                self.assertEqual(argv, ['tool', 'config', 'profile', 'add', 'staged', '--gateway', 'http://127.0.0.1:1',
+                                        '--issuer', 'http://127.0.0.1:18080/realms/hexalith', '--audience', 'hexalith-eventstore',
+                                        '--token-source', 'loopback-token', '--token-input', 'stdin'])
                 self.assertEqual(stdin, b'staged-private-token\n')
-                state['profiles']['staged'] = {'url': argv[6], 'token': stdin.rstrip(b'\n').decode('ascii')}
+                state['profiles']['staged'] = {
+                    'gateway': argv[6], 'issuer': argv[8], 'audience': argv[10], 'tokenSource': argv[12],
+                    'token': stdin.rstrip(b'\n').decode('ascii'),
+                }
                 document = {'name': 'staged', 'activeProfile': None}
             elif name == 'config-use':
                 state['activeProfile'] = 'staged'
@@ -104,12 +108,16 @@ class PairedSmokeTests(unittest.TestCase):
                 state['profiles']['staged']['token'] = stdin.decode('ascii')
                 document = {'name': 'staged', 'activeProfile': 'staged'}
             elif name == 'config-current':
-                document = {'profile': 'staged', 'url': 'http://127.0.0.1:1/', 'token': 'rota***',
-                    'tenant': state['profiles']['staged']['tenant'], 'actor': None, 'allowTenantOverride': False, 'allowedExtensions': [],
+                document = {
+                    'profile': 'staged', 'gateway': 'http://127.0.0.1:1/',
+                    'issuer': 'http://127.0.0.1:18080/realms/hexalith', 'audience': 'hexalith-eventstore',
+                    'tokenSource': 'loopback-token', 'token': 'rota***',
+                    'tenant': state['profiles']['staged']['tenant'], 'allowTenantOverride': False, 'allowedExtensions': [],
                     'format': 'json', 'output': None, 'readOnly': False, 'strict': False,
-                    'sources': {key: 'default' for key in ('actor', 'format', 'allowTenantOverride',
+                    'sources': {key: 'default' for key in ('format', 'allowTenantOverride',
                                 'readOnly', 'strict', 'output', 'allowedExtensions')}}
-                document['sources'].update(profile='activeProfile', url='profile', token='profile', tenant='profile')
+                document['sources'].update(profile='activeProfile', gateway='profile', issuer='profile',
+                                           audience='profile', tokenSource='profile', token='profile', tenant='profile')
                 if no_op == name: document['profile'] = None
             elif name == 'config-clear':
                 state.pop('activeProfile')
@@ -129,7 +137,7 @@ class PairedSmokeTests(unittest.TestCase):
         self.smoke.config_smoke('tool', execute, path)
         self.assertEqual(calls, ['config-add', 'config-use', 'config-set-tenant', 'config-rotate-token',
                                  'config-current', 'config-clear', 'config-remove'])
-        self.assertEqual(json.loads(path.read_text()), {'version': 1, 'profiles': {}})
+        self.assertEqual(json.loads(path.read_text()), {'version': 2, 'profiles': {}})
         for name in calls:
             path, execute, _ = self.config_fixture(no_op=name)
             with self.subTest(no_op=name), self.assertRaises(ValueError):
@@ -342,14 +350,14 @@ if args and args[0] == 'config':
     home = pathlib.Path(os.environ['MCPCLI_HOME']) / '.eventstore'
     home.mkdir(parents=True, exist_ok=True)
     store = home / 'mcpcli.json'
-    state = json.loads(store.read_text()) if store.exists() else {{'version': 1, 'profiles': {{}}}}
+    state = json.loads(store.read_text()) if store.exists() else {{'version': 2, 'profiles': {{}}}}
     if mode == 'config-stderr':
         sys.stderr.write('config diag\\n')
     if args[1:3] == ['profile', 'add']:
-        if args[6:] != ['--token-input', 'stdin'] or sys.stdin.isatty():
+        if args[12:] != ['--token-input', 'stdin'] or sys.stdin.isatty():
             raise SystemExit(2)
         token = sys.stdin.buffer.read().removesuffix(b'\\n').decode('ascii')
-        state['profiles'][args[3]] = {{'url': args[5], 'token': token}}
+        state['profiles'][args[3]] = {{'gateway': args[5], 'issuer': args[7], 'audience': args[9], 'tokenSource': args[11], 'token': token}}
         store.write_text(json.dumps(state))
         doc = {{'name': args[3], 'activeProfile': state.get('activeProfile')}}
         if mode == 'config-token-leak':
@@ -382,12 +390,14 @@ if args and args[0] == 'config':
         store.write_text(json.dumps(state))
         emit({{'profile': 'staged', 'field': 'tenant'}})
     elif args[1] == 'current':
-        sources = {{k: 'default' for k in ('actor', 'format', 'allowTenantOverride', 'readOnly', 'strict', 'output', 'allowedExtensions')}}
-        sources.update(profile='activeProfile', url='profile', token='profile', tenant='profile')
+        sources = {{k: 'default' for k in ('format', 'allowTenantOverride', 'readOnly', 'strict', 'output', 'allowedExtensions')}}
+        sources.update(profile='activeProfile', gateway='profile', issuer='profile', audience='profile', tokenSource='profile', token='profile', tenant='profile')
         if mode == 'config-current-wrong-tenant-source':
             sources['tenant'] = 'default'
-        emit({{'profile': 'staged', 'url': 'http://127.0.0.1:1/', 'token': 'rota***', 'tenant': state['profiles']['staged']['tenant'],
-              'actor': None, 'allowTenantOverride': False, 'allowedExtensions': [], 'format': 'json',
+        emit({{'profile': 'staged', 'gateway': 'http://127.0.0.1:1/',
+              'issuer': 'http://127.0.0.1:18080/realms/hexalith', 'audience': 'hexalith-eventstore',
+              'tokenSource': 'loopback-token', 'token': 'rota***', 'tenant': state['profiles']['staged']['tenant'],
+              'allowTenantOverride': False, 'allowedExtensions': [], 'format': 'json',
               'output': None, 'readOnly': False, 'strict': False, 'sources': sources}})
     elif args[1:3] == ['profile', 'remove']:
         state['profiles'].pop(args[3], None)

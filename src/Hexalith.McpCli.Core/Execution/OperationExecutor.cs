@@ -17,9 +17,12 @@ public sealed class OperationExecutor(
     CatalogProvider provider,
     ExecutionAvailability availability,
     IEventStoreGatewayClient gateway,
-    bool strict) : IOperationExecutor
+    bool strict,
+    IGatewayCatalogMetadataClient? metadataClient = null,
+    ITokenSource? tokenSource = null) : IOperationExecutor
 {
     private const string TenantPatternMessage = "The tenant does not match the Gateway tenant pattern.";
+    private const string MissingJwtSubjectMessage = "The operation requires an authenticated JWT bearer token with a non-empty 'sub' claim.";
     private static readonly JsonDocumentOptions ParseOptions = new() { AllowDuplicateProperties = false };
 
     /// <inheritdoc />
@@ -140,22 +143,10 @@ public sealed class OperationExecutor(
                 : TenantPatternMessage);
         }
 
-        string? actor = context.Actor;
-        if (operation.PropertyBindings.ContainsKey(PropertyRole.Actor) && string.IsNullOrWhiteSpace(actor))
-        {
-            return Fail(call, "/actor", "The operation requires a trusted actor.");
-        }
-
         if (operation.PropertyBindings.TryGetValue(PropertyRole.Tenant, out PropertyBinding? tenantBinding)
             && !RawMatches(raw, tenantBinding, tenant!))
         {
             return Fail(call, tenantBinding.Pointer, "The payload tenant disagrees with the resolved tenant.");
-        }
-
-        if (operation.PropertyBindings.TryGetValue(PropertyRole.Actor, out PropertyBinding? actorBinding)
-            && !RawMatches(raw, actorBinding, actor!))
-        {
-            return Fail(call, actorBinding.Pointer, "The payload actor disagrees with the trusted actor.");
         }
 
         string? messageId = null;
@@ -213,35 +204,48 @@ public sealed class OperationExecutor(
             }
         }
 
-        if (payload is JsonObject payloadObject)
+        bool requiresActor = operation.PropertyBindings.TryGetValue(PropertyRole.Actor, out PropertyBinding? actorBinding);
+        JsonElement rebuilt = default;
+        string? aggregateId = null;
+        if (payload is JsonObject prefillPayload)
         {
-            Fill(payloadObject, operation, PropertyRole.Tenant, tenant);
-            Fill(payloadObject, operation, PropertyRole.Actor, actor);
-            Fill(payloadObject, operation, PropertyRole.Correlation, correlationId);
-            Fill(payloadObject, operation, PropertyRole.IdempotencyKey, idempotencyKey);
+            Fill(prefillPayload, operation, PropertyRole.Tenant, tenant);
+            Fill(prefillPayload, operation, PropertyRole.Correlation, correlationId);
+            Fill(prefillPayload, operation, PropertyRole.IdempotencyKey, idempotencyKey);
         }
 
-        JsonElement rebuilt = ToElement(payload);
-        PayloadValidationResult finalValidation = PayloadValidator.Validate(operation.Schema, rebuilt, isCommand);
-        if (!finalValidation.IsValid)
+        if (!requiresActor)
         {
-            return Fail(call, finalValidation.Violations);
+            OperationOutcome? nonActorValidationFailure = FinalizePayloadAndAggregateId(
+                call, module, operation, payload, isCommand, out rebuilt, out aggregateId);
+            if (nonActorValidationFailure is not null)
+            {
+                return nonActorValidationFailure;
+            }
         }
-
-        string? accessorId = operation.AggregateIdAccessor?.Invoke(rebuilt);
-        if (call.AggregateId is not null && accessorId is not null
-            && !string.Equals(call.AggregateId, accessorId, StringComparison.Ordinal))
+        else
         {
-            return Fail(call, "/aggregateId", "The explicit aggregate identifier disagrees with the payload.");
-        }
+            if (raw.ValueKind == JsonValueKind.Object
+                && raw.TryGetProperty(actorBinding!.SerializedName, out JsonElement rawActor)
+                && rawActor.ValueKind != JsonValueKind.String)
+            {
+                return Fail(call, actorBinding.Pointer, "The payload actor must be a string.");
+            }
 
-        string? aggregateId = call.AggregateId ?? accessorId ?? operation.AggregateIdConstant;
-        if (!IsAggregateIdForModule(aggregateId, module.IdentifierKind))
-        {
-            string path = call.AggregateId is null && accessorId is not null
-                && operation.PropertyBindings.TryGetValue(PropertyRole.AggregateId, out PropertyBinding? binding)
-                    ? binding.Pointer : "/aggregateId";
-            return Fail(call, path, "The aggregate identifier does not match the module and Gateway rules.");
+            // Probe aggregateId before output preflight or metadata GET using a non-empty placeholder actor on a clone
+            // so computed-envelope commands with [JsonRequired] Actor can resolve their aggregate identifier locally.
+            JsonNode? preflightProbe = payload?.DeepClone();
+            if (preflightProbe is JsonObject probeObject)
+            {
+                Fill(probeObject, operation, PropertyRole.Actor, "a");
+            }
+
+            OperationOutcome? preflightAggregateFailure = ValidateAggregateId(
+                call, module, operation, ToElement(preflightProbe), out aggregateId);
+            if (preflightAggregateFailure is not null)
+            {
+                return preflightAggregateFailure;
+            }
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -255,11 +259,50 @@ public sealed class OperationExecutor(
             }
         }
 
+        OperationError? metadataPreflightError = await EvaluateConnectedPreflightAsync(
+            access.Catalog, operation, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (metadataPreflightError is not null)
+        {
+            return new OperationOutcome(null, metadataPreflightError);
+        }
+
+        string? boundAccessToken = null;
+        if (requiresActor)
+        {
+            (string? actor, string? accessToken, OperationError? actorError) = await ResolveActorFromTokenAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (actorError is not null)
+            {
+                return new OperationOutcome(null, actorError);
+            }
+
+            if (!RawMatches(raw, actorBinding!, actor!))
+            {
+                return Fail(call, actorBinding!.Pointer, "The payload actor disagrees with the authenticated token subject.");
+            }
+
+            if (payload is JsonObject actorPayload)
+            {
+                Fill(actorPayload, operation, PropertyRole.Actor, actor);
+            }
+
+            OperationOutcome? actorValidationFailure = FinalizePayloadAndAggregateId(
+                call, module, operation, payload, isCommand, out rebuilt, out aggregateId);
+            if (actorValidationFailure is not null)
+            {
+                return actorValidationFailure;
+            }
+
+            boundAccessToken = accessToken;
+        }
+
         if (call is SendCommandArguments)
         {
             var request = new SubmitCommandRequest(messageId!, tenant!, operation.Routing.Domain, aggregateId!,
                 operation.Routing.WireType, rebuilt, correlationId,
                 extensions, idempotencyKey);
+            using IDisposable? boundTokenScope = boundAccessToken is not null ? BoundBearerTokenScope.Bind(boundAccessToken) : null;
             (SubmitCommandResponse response, int? status) = await GatewayResponseStatusHandler
                 .CaptureAsync(() => gateway.SubmitCommandAsync(request, cancellationToken)).ConfigureAwait(false);
             if (response.MessageId is { } acknowledgedId && !IsCanonicalUlid(acknowledgedId))
@@ -294,6 +337,129 @@ public sealed class OperationExecutor(
         return new OperationOutcome(new QueryResult(operation.Name, tenant!, result.Payload,
             paging is null ? null : new QueryPagingDocument(paging.PageSize, paging.Offset, paging.NextCursor,
                 paging.TotalCount, paging.HasMore)), null);
+    }
+
+    private async Task<OperationError?> EvaluateConnectedPreflightAsync(
+        CatalogSnapshot catalog,
+        OperationDescriptor operation,
+        CancellationToken cancellationToken)
+    {
+        if (metadataClient is null)
+        {
+            return new OperationError("gateway_unavailable",
+                Message: "No gateway catalog metadata client is configured for connected execution.");
+        }
+
+        GatewayCatalogMetadataResult metadata = await metadataClient.FetchAsync(cancellationToken).ConfigureAwait(false);
+        if (metadata.Error is not null || metadata.Document is null)
+        {
+            return metadata.Error ?? new OperationError("invalid_metadata",
+                Message: "Gateway routing catalog metadata was empty.");
+        }
+
+        (GatewayServedOperation? served, bool ambiguous) = RouteKeyMatcher.MatchServed(
+            catalog, operation, metadata.Document.Operations);
+        if (ambiguous)
+        {
+            return new OperationError(NonExecutableReasons.DigestMismatch,
+                Message: $"Operation '{operation.Name}' shares an ambiguous local route key and cannot be verified against the connected gateway.");
+        }
+
+        if (served is null)
+        {
+            return new OperationError(NonExecutableReasons.NotServed,
+                Message: $"Operation '{operation.Name}' is not served by the connected gateway.");
+        }
+
+        OperationExecutability executability = availability.EvaluateConnected(
+            operation.Kind,
+            hasLocalContract: true,
+            operation.ContractDigest,
+            served);
+        if (executability.Executable)
+        {
+            return null;
+        }
+
+        return executability.NonExecutableReason switch
+        {
+            NonExecutableReasons.EligibilityDenied => new OperationError(NonExecutableReasons.EligibilityDenied,
+                Message: $"Operation '{operation.Name}' is not agent-eligible (gateway eligibility: '{executability.ServedEligibility}')."),
+            NonExecutableReasons.DigestMismatch => new OperationError(NonExecutableReasons.DigestMismatch,
+                Message: $"Operation '{operation.Name}' contract digest does not match the connected gateway."),
+            NonExecutableReasons.ReadOnly => new OperationError(NonExecutableReasons.ReadOnly,
+                Message: "Command submission is disabled in read-only mode."),
+            _ => new OperationError("internal_error",
+                Message: $"Operation '{operation.Name}' is not executable on the connected gateway."),
+        };
+    }
+
+    private async Task<(string? Actor, string? AccessToken, OperationError? Error)> ResolveActorFromTokenAsync(CancellationToken cancellationToken)
+    {
+        if (tokenSource is null)
+        {
+            return (null, null, new OperationError("unauthorized", Message: MissingJwtSubjectMessage));
+        }
+
+        TokenAcquisitionResult tokenResult = await tokenSource.AcquireTokenAsync(cancellationToken).ConfigureAwait(false);
+        if (tokenResult.Error is not null)
+        {
+            return (null, null, tokenResult.Error);
+        }
+
+        if (!JwtSubjectExtractor.TryExtractSubject(tokenResult.AccessToken, out string? subject))
+        {
+            return (null, null, new OperationError("unauthorized", Message: MissingJwtSubjectMessage));
+        }
+
+        return (subject, tokenResult.AccessToken, null);
+    }
+
+    private static OperationOutcome? FinalizePayloadAndAggregateId(
+        OperationCall call,
+        ModuleDescriptor module,
+        OperationDescriptor operation,
+        JsonNode? payload,
+        bool isCommand,
+        out JsonElement rebuilt,
+        out string? aggregateId)
+    {
+        rebuilt = ToElement(payload);
+        aggregateId = null;
+        PayloadValidationResult finalValidation = PayloadValidator.Validate(operation.Schema, rebuilt, isCommand);
+        if (!finalValidation.IsValid)
+        {
+            return Fail(call, finalValidation.Violations);
+        }
+
+        return ValidateAggregateId(call, module, operation, rebuilt, out aggregateId);
+    }
+
+    private static OperationOutcome? ValidateAggregateId(
+        OperationCall call,
+        ModuleDescriptor module,
+        OperationDescriptor operation,
+        JsonElement element,
+        out string? aggregateId)
+    {
+        aggregateId = null;
+        string? accessorId = operation.AggregateIdAccessor?.Invoke(element);
+        if (call.AggregateId is not null && accessorId is not null
+            && !string.Equals(call.AggregateId, accessorId, StringComparison.Ordinal))
+        {
+            return Fail(call, "/aggregateId", "The explicit aggregate identifier disagrees with the payload.");
+        }
+
+        aggregateId = call.AggregateId ?? accessorId ?? operation.AggregateIdConstant;
+        if (!IsAggregateIdForModule(aggregateId, module.IdentifierKind))
+        {
+            string path = call.AggregateId is null && accessorId is not null
+                && operation.PropertyBindings.TryGetValue(PropertyRole.AggregateId, out PropertyBinding? binding)
+                    ? binding.Pointer : "/aggregateId";
+            return Fail(call, path, "The aggregate identifier does not match the module and Gateway rules.");
+        }
+
+        return null;
     }
 
     private static void Fill(JsonObject payload, OperationDescriptor operation, PropertyRole role, string? value)

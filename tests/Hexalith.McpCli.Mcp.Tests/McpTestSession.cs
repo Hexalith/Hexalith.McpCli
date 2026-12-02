@@ -1,8 +1,10 @@
+using System.Buffers.Text;
 using System.IO.Pipelines;
 using System.Text.Json;
 using Hexalith.EventStore.Client.Gateway;
 using Hexalith.EventStore.Contracts.Commands;
 using Hexalith.EventStore.Contracts.Queries;
+using Hexalith.EventStore.Contracts.Routing;
 using Hexalith.McpCli.Core;
 using Hexalith.McpCli.Core.Catalog;
 using Hexalith.McpCli.Core.Execution;
@@ -48,20 +50,30 @@ internal sealed class McpTestSession : IAsyncDisposable
     internal McpServer Server => _server;
     internal CancellationToken Token => _timeout.Token;
 
+    internal static string CreateTestJwt(string subject)
+    {
+        string header = Base64Url.EncodeToString(JsonSerializer.SerializeToUtf8Bytes(new { alg = "RS256", typ = "JWT" }));
+        string payload = Base64Url.EncodeToString(JsonSerializer.SerializeToUtf8Bytes(new { sub = subject }));
+        return $"{header}.{payload}.mcp-test-sig";
+    }
+
     internal static ResolvedSettings Settings(string? tenant = "session-tenant", bool allowOverride = false,
         bool hasUrl = true, bool readOnly = false)
         => new(hasUrl ? new Uri("https://gateway.example/") : null,
             hasUrl ? new Uri("https://auth.example/realms/hexalith") : null,
             hasUrl ? "hexalith-eventstore" : null,
             hasUrl ? TokenSourceKinds.BearerEnv : null,
-            null, tenant, "operator-1", allowOverride,
+            hasUrl ? CreateTestJwt("operator-1") : null, tenant, allowOverride,
             new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "task-id" }, "json", null, readOnly,
             false, null, new Dictionary<string, string>());
 
     internal static IGatewayCatalogMetadataClient SampleMetadataClient()
+        => MetadataClient(SampleCatalogDeclarations.Operations);
+
+    internal static IGatewayCatalogMetadataClient MetadataClient(params IEnumerable<RouteOperationContract>[] groups)
     {
         IGatewayCatalogMetadataClient metadata = Substitute.For<IGatewayCatalogMetadataClient>();
-        GatewayServedOperation[] served = SampleCatalogDeclarations.Operations.Select(op =>
+        GatewayServedOperation[] served = groups.SelectMany(group => group).Select(op =>
             new GatewayServedOperation(op.RouteId, op.ContractVersion, op.Eligibility, op.Digest,
                 op.RequestSchema, op.ResultSchema, op.Kind!, op.Domain!, op.MessageType!)).ToArray();
         var document = new GatewayCatalogMetadataDocument(3, 1,
@@ -72,7 +84,8 @@ internal sealed class McpTestSession : IAsyncDisposable
     }
 
     internal static async Task<McpTestSession> CreateAsync(string version, ResolvedSettings? settings = null,
-        Action<IServiceCollection, IEventStoreGatewayClient>? configure = null)
+        Action<IServiceCollection, IEventStoreGatewayClient>? configure = null,
+        IReadOnlyList<System.Reflection.Assembly>? extraAssemblies = null)
     {
         settings ??= Settings();
         var gateway = Substitute.For<IEventStoreGatewayClient>();
@@ -81,12 +94,21 @@ internal sealed class McpTestSession : IAsyncDisposable
         gateway.SubmitQueryAsync(Arg.Any<SubmitQueryRequest>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new EventStoreQueryResult(CorrelationId,
                 JsonSerializer.SerializeToElement(new { arbitrary = new { values = new[] { 1, 2 } } }), false, null)));
+        System.Reflection.Assembly[] assemblies =
+        [
+            typeof(CreateItemCommand).Assembly,
+            typeof(global::Catalog.Routing.Contracts.Module).Assembly,
+            typeof(global::Catalog.Lint.Contracts.Module).Assembly,
+            .. extraAssemblies ?? [],
+        ];
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddMcpCliCore(settings, () => [typeof(CreateItemCommand).Assembly,
-            typeof(global::Catalog.Routing.Contracts.Module).Assembly, typeof(global::Catalog.Lint.Contracts.Module).Assembly], _ => { });
+        services.AddMcpCliCore(settings, () => assemblies, _ => { });
         services.AddSingleton(gateway);
-        services.AddSingleton(SampleMetadataClient());
+        services.AddSingleton(MetadataClient(
+            SampleCatalogDeclarations.Operations,
+            global::Catalog.Routing.Contracts.RoutingCatalogDeclarations.Operations,
+            global::Catalog.Lint.Contracts.LintCatalogDeclarations.Operations));
         configure?.Invoke(services, gateway);
         services.AddMcpCliMcpServer(settings);
         ServiceProvider provider = services.BuildServiceProvider();

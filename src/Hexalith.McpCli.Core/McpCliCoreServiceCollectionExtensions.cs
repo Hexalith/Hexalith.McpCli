@@ -35,7 +35,7 @@ public static class McpCliCoreServiceCollectionExtensions
         }
 
         services.AddSingleton(new ExecutionAvailability(settings.ReadOnly, settings.Gateway is not null));
-        services.AddSingleton(new EnvelopeContext(settings.Tenant, settings.Actor,
+        services.AddSingleton(new EnvelopeContext(settings.Tenant,
             settings.AllowTenantOverride, settings.AllowedExtensions));
         services.AddSingleton(serviceProvider => new CatalogProvider(manifest,
             serviceProvider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<CatalogProvider>>()));
@@ -48,7 +48,9 @@ public static class McpCliCoreServiceCollectionExtensions
             serviceProvider.GetRequiredService<CatalogProvider>(),
             serviceProvider.GetRequiredService<ExecutionAvailability>(),
             serviceProvider.GetRequiredService<Hexalith.EventStore.Client.Gateway.IEventStoreGatewayClient>(),
-            settings.Strict));
+            settings.Strict,
+            serviceProvider.GetService<IGatewayCatalogMetadataClient>(),
+            serviceProvider.GetService<ITokenSource>()));
 
         Uri? normalizedGateway = NormalizeBaseAddress(settings.Gateway);
         IHttpClientBuilder gatewayBuilder = services.AddEventStoreGatewayClient(options => options.BaseAddress = normalizedGateway);

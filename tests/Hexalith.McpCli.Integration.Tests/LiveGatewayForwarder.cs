@@ -25,8 +25,15 @@ internal sealed class LiveGatewayForwarder : IAsyncDisposable
     /// <summary>Gets all requests, including any request a removed local guard would allow.</summary>
     internal IReadOnlyList<GatewayRequest> Requests => _gateway.Requests;
 
+    /// <summary>Gets captured POST command/query submission requests.</summary>
+    internal IReadOnlyList<GatewayRequest> PostRequests => _gateway.PostRequests;
+
     /// <summary>Gets completed real Gateway responses.</summary>
     internal IReadOnlyList<(GatewayRequest Request, int Status, string Body)> Responses => [.. _responses];
+
+    /// <summary>Gets completed real Gateway responses for POST command/query submissions.</summary>
+    internal IReadOnlyList<(GatewayRequest Request, int Status, string Body)> PostResponses
+        => [.. _responses.Where(entry => string.Equals(entry.Request.Method, "POST", StringComparison.OrdinalIgnoreCase))];
 
     /// <summary>Holds both next requests at a bounded barrier before either reaches the Gateway.</summary>
     internal Task CaptureConcurrentPairAsync(TimeSpan timeout)
@@ -46,19 +53,26 @@ internal sealed class LiveGatewayForwarder : IAsyncDisposable
 
     private async Task<byte[]> ForwardAsync(GatewayRequest captured)
     {
-        RequestPairBarrier? barrier = Volatile.Read(ref _pairBarrier);
-        if (barrier is not null)
+        bool isPost = string.Equals(captured.Method, "POST", StringComparison.OrdinalIgnoreCase);
+        if (isPost)
         {
-            if (Interlocked.Increment(ref barrier.Arrivals) == 2)
+            RequestPairBarrier? barrier = Volatile.Read(ref _pairBarrier);
+            if (barrier is not null)
             {
-                barrier.Captured.TrySetResult();
-                Interlocked.CompareExchange(ref _pairBarrier, null, barrier);
+                if (Interlocked.Increment(ref barrier.Arrivals) == 2)
+                {
+                    barrier.Captured.TrySetResult();
+                    Interlocked.CompareExchange(ref _pairBarrier, null, barrier);
+                }
+                try { await barrier.Ready; }
+                catch (TimeoutException error) { throw new IOException("The concurrent request pair did not arrive before its deadline.", error); }
             }
-            try { await barrier.Ready; }
-            catch (TimeoutException error) { throw new IOException("The concurrent request pair did not arrive before its deadline.", error); }
         }
-        using var request = new HttpRequestMessage(HttpMethod.Post, captured.Path)
-        { Content = new StringContent(captured.Body, Encoding.UTF8, "application/json") };
+        using var request = new HttpRequestMessage(new HttpMethod(captured.Method), captured.Path);
+        if (isPost)
+        {
+            request.Content = new StringContent(captured.Body, Encoding.UTF8, "application/json");
+        }
         if (captured.Headers.TryGetValue("Authorization", out string? authorization))
             request.Headers.TryAddWithoutValidation("Authorization", authorization);
         using HttpResponseMessage response = await _http.SendAsync(request, TestContext.Current.CancellationToken);

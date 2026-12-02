@@ -36,8 +36,8 @@ public sealed class PartiesRetirementSafetyTests
         {
             string detail = status == 401 ? "Authentication is required." : "The principal cannot access this tenant.";
             string body = JsonSerializer.Serialize(new { status, detail, reasonCode = "access-denied", correlationId = Correlation });
-            await using var gateway = new ScriptedGateway(_ => ScriptedGateway.Response(status,
-                status == 401 ? "Unauthorized" : "Forbidden", "application/problem+json", body));
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(_ => ScriptedGateway.Response(status,
+                status == 401 ? "Unauthorized" : "Forbidden", "application/problem+json", body)));
             string expected = JsonSerializer.Serialize(new { error = new { code = "gateway_error", status, detail,
                 reason = "access-denied", correlationId = Correlation } });
             var environment = new Dictionary<string, string?>
@@ -72,8 +72,8 @@ public sealed class PartiesRetirementSafetyTests
                 HeadDiagnostics.AssertGatewayOnly(result, gateway.Url, command ? "/api/v1/commands" : "/api/v1/queries", status);
                 (result.Output + result.Error + result.Tool?.StructuredContent + JsonSerializer.Serialize(result.Tool?.Content)).ShouldNotContain(credential);
             }
-            gateway.Requests.Count.ShouldBe(2);
-            foreach (GatewayRequest request in gateway.Requests)
+            gateway.PostRequests.Count.ShouldBe(2);
+            foreach (GatewayRequest request in gateway.PostRequests)
             {
                 request.Headers.TryGetValue("Authorization", out string? authorization).ShouldBeTrue();
                 authorization.ShouldBe("Bearer " + credential);
@@ -540,7 +540,7 @@ public sealed class PartiesRetirementSafetyTests
 
     private static void AssertRequestTenants(ScriptedGateway gateway, params string[] expected)
     {
-        gateway.Requests.Select(request =>
+        gateway.PostRequests.Select(request =>
         {
             using JsonDocument body = JsonDocument.Parse(request.Body);
             return body.RootElement.GetProperty("tenant").GetString();
@@ -552,10 +552,10 @@ public sealed class PartiesRetirementSafetyTests
         string directory = TemporaryDirectory();
         try
         {
-            await using var gateway = new ScriptedGateway(request => request.Path == "/api/v1/commands"
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(request => request.Path == "/api/v1/commands"
                 ? ScriptedGateway.AcceptCommand(request)
                 : ScriptedGateway.Response(200, "OK", "application/json",
-                    """{"correlationId":"01J9MZHXT3RKM0VWXRXGSJDATK","payload":{"items":[]},"success":true}"""));
+                    """{"correlationId":"01J9MZHXT3RKM0VWXRXGSJDATK","payload":{"items":[]},"success":true}""")));
             await action(new ProfileStore(Path.Combine(directory, "mcpcli.json")), gateway);
         }
         finally { Directory.Delete(directory, recursive: true); }

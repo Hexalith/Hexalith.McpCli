@@ -331,7 +331,7 @@ public sealed class ConnectedDiscoveryTests
             "hexalith-eventstore",
             TokenSourceKinds.BearerEnv,
             "env-token",
-            null, null, false, new HashSet<string>(), "json", null, false, false, null,
+            null, false, new HashSet<string>(), "json", null, false, false, null,
             new Dictionary<string, string>());
         services.AddMcpCliCore(settings, () => [typeof(CreateItemCommand).Assembly], builder =>
         {

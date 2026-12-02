@@ -102,7 +102,7 @@ public sealed class TokenSourceTests
             "hexalith-eventstore",
             TokenSourceKinds.Oidc,
             null,
-            null, null, false, new HashSet<string>(), "json", null, false, false, "hosted",
+            null, false, new HashSet<string>(), "json", null, false, false, "hosted",
             new Dictionary<string, string>());
 
         ITokenSource source = TokenSourceFactory.Create(settings).ShouldNotBeNull();

@@ -45,8 +45,8 @@ public sealed class QueryCommandTests
         {
             Directory.CreateDirectory(directory);
             string document = nullPayload ? "null" : """{"items":[{"key":"item-42"}]}""";
-            await using var gateway = new ScriptedGateway(_ => ScriptedGateway.Response(200, "OK", "application/json",
-                $$"""{"correlationId":"01J9MZHXT3RKM0VWXRXGSJDATK","payload":{{document}},"success":true}"""));
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(_ => ScriptedGateway.Response(200, "OK", "application/json",
+                $$"""{"correlationId":"01J9MZHXT3RKM0VWXRXGSJDATK","payload":{{document}},"success":true}""")));
 
             TextReader originalIn = Console.In;
             TextWriter originalOut = Console.Out;
@@ -101,7 +101,7 @@ public sealed class QueryCommandTests
                 int exit = await new CliRunner(store, manifest, _ => null).InvokeAsync(arguments, timeout.Token);
 
                 exit.ShouldBe(0, output.ToString() + error.ToString());
-                GatewayRequest request = gateway.Requests.ShouldHaveSingleItem();
+                GatewayRequest request = gateway.PostRequests.ShouldHaveSingleItem();
                 request.Method.ShouldBe("POST");
                 request.Path.ShouldBe("/api/v1/queries");
                 request.Headers["Authorization"].ShouldBe("Bearer " + ProfileToken);

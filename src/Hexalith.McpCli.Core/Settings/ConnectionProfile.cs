@@ -8,7 +8,6 @@ namespace Hexalith.McpCli.Core.Settings;
 /// <param name="Token">The loopback-only plaintext bearer token, permitted only when <paramref name="TokenSource" /> is <c>loopback-token</c>.</param>
 /// <param name="Format">The optional CLI output format.</param>
 /// <param name="Tenant">The optional session tenant.</param>
-/// <param name="Actor">The optional trusted operator actor.</param>
 /// <param name="AllowTenantOverride">Whether per-call MCP tenant selection is allowed.</param>
 /// <param name="AllowedExtensions">The allowed command extension keys.</param>
 public sealed record ConnectionProfile(
@@ -19,7 +18,6 @@ public sealed record ConnectionProfile(
     string? Token = null,
     string? Format = null,
     string? Tenant = null,
-    string? Actor = null,
     bool? AllowTenantOverride = null,
     IReadOnlyList<string>? AllowedExtensions = null)
 {
@@ -28,5 +26,5 @@ public sealed record ConnectionProfile(
     public override string ToString()
         => $"{nameof(ConnectionProfile)} {{ Gateway = {Gateway}, Issuer = {Issuer}, Audience = {Audience}, "
             + $"TokenSource = {TokenSource}, Token = {ProfileStore.MaskToken(Token)}, Format = {Format}, "
-            + $"Tenant = {Tenant}, Actor = {Actor}, AllowTenantOverride = {AllowTenantOverride} }}";
+            + $"Tenant = {Tenant}, AllowTenantOverride = {AllowTenantOverride} }}";
 }

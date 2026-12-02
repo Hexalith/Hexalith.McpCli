@@ -13,7 +13,8 @@ internal sealed class GlobalOptionsBinding
     internal Option<string?> TokenSource { get; } = new("--token-source") { Description = "Token source: bearer-env, bearer-stdin, loopback-token, or oidc (EVENTSTORE_TOKEN_SOURCE).", Recursive = true };
     internal Option<string?> Token { get; } = new("--token") { Description = "Loopback-only bearer token (EVENTSTORE_TOKEN). Permitted only with --token-source loopback-token on loopback gateways. Use --token-input when saving a loopback profile.", Recursive = true };
     internal Option<string?> Tenant { get; } = new("--tenant") { Description = "Session tenant (EVENTSTORE_TENANT)", Recursive = true };
-    internal Option<string?> Actor { get; } = new("--actor") { Description = "Trusted operator actor (EVENTSTORE_ACTOR)", Recursive = true };
+    internal Option<string?> Actor { get; } = new("--actor") { Description = "Forbidden actor override (always refused)", Recursive = true, Hidden = true };
+    internal Option<string?> Surface { get; } = new("--surface") { Description = "Forbidden surface override (always refused)", Recursive = true, Hidden = true };
     internal Option<bool> AllowTenantOverride { get; } = new("--allow-tenant-override") { Description = "Allow MCP per-call tenant overrides (EVENTSTORE_ALLOW_TENANT_OVERRIDE). Defaults to true when supplied. Use --allow-tenant-override false to disable.", Recursive = true };
     internal Option<string?> Profile { get; } = new("--profile") { Description = "Connection profile (EVENTSTORE_PROFILE). Profile management uses its own arguments.", Recursive = true };
     internal Option<string?> Format { get; } = new("--format") { Description = "Result format, json or table (EVENTSTORE_FORMAT)", Recursive = true };
@@ -30,6 +31,7 @@ internal sealed class GlobalOptionsBinding
         root.Options.Add(Token);
         root.Options.Add(Tenant);
         root.Options.Add(Actor);
+        root.Options.Add(Surface);
         root.Options.Add(AllowTenantOverride);
         root.Options.Add(Profile);
         root.Options.Add(Format);
@@ -52,7 +54,8 @@ internal sealed class GlobalOptionsBinding
             ExplicitValue(parsed, Format),
             ExplicitValue(parsed, Output),
             ExplicitFlag(parsed, ReadOnly),
-            ExplicitFlag(parsed, Strict));
+            ExplicitFlag(parsed, Strict),
+            ExplicitValue(parsed, Surface));
 
     private static string? ExplicitValue(ParseResult parsed, Option<string?> option)
         => parsed.GetResult(option)?.Tokens.Count > 0 ? parsed.GetValue(option) : null;

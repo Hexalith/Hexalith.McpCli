@@ -3,6 +3,7 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Hexalith.EventStore.Contracts.Routing;
 using Hexalith.McpCli.Core.Catalog;
 using Hexalith.McpCli.Core.Settings;
 
@@ -34,6 +35,12 @@ internal static class Program
         if (args is ["--validate-vectors", .. var vectors])
         {
             return await VectorCompatibilityValidator.ValidateAsync(ManifestAssemblies(), vectors).ConfigureAwait(false);
+        }
+
+        if (args is ["--routing-catalog"])
+        {
+            Console.Out.WriteLine(BuildRoutingCatalogJson(ManifestAssemblies()));
+            return 0;
         }
 
         if (args is ["--full-catalog"])
@@ -115,5 +122,57 @@ internal static class Program
         string[] selectedAssemblies = selected.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
         Console.Out.WriteLine(JsonSerializer.Serialize(new { references = result, selectedAssemblies }));
         return 0;
+    }
+
+    private static string BuildRoutingCatalogJson(IReadOnlyList<Assembly> assemblies)
+    {
+        var seenRouteIds = new HashSet<string>(StringComparer.Ordinal);
+        var operations = new List<object>();
+        foreach (Assembly assembly in assemblies)
+        {
+            foreach (RouteCatalogDeclarationSourceAttribute attribute in assembly
+                .GetCustomAttributes(typeof(RouteCatalogDeclarationSourceAttribute), inherit: false)
+                .OfType<RouteCatalogDeclarationSourceAttribute>())
+            {
+                if (attribute.SourceType?.GetProperty("Operations", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
+                    is not IEnumerable<RouteOperationContract> contracts)
+                {
+                    continue;
+                }
+
+                foreach (RouteOperationContract contract in contracts)
+                {
+                    if (!string.Equals(contract.Ingress, "public", StringComparison.Ordinal)
+                        || contract.Kind is not ("command" or "query")
+                        || string.IsNullOrEmpty(contract.Domain)
+                        || string.IsNullOrEmpty(contract.MessageType)
+                        || !seenRouteIds.Add(contract.RouteId))
+                    {
+                        continue;
+                    }
+
+                    operations.Add(new
+                    {
+                        routeId = contract.RouteId,
+                        contractVersion = contract.ContractVersion,
+                        eligibility = contract.Eligibility,
+                        digest = contract.Digest,
+                        requestSchema = contract.RequestSchema,
+                        resultSchema = contract.ResultSchema,
+                        kind = contract.Kind,
+                        domain = contract.Domain,
+                        messageType = contract.MessageType,
+                    });
+                }
+            }
+        }
+
+        return JsonSerializer.Serialize(new
+        {
+            schemaVersion = 3,
+            generation = 1,
+            rootDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            operations,
+        });
     }
 }

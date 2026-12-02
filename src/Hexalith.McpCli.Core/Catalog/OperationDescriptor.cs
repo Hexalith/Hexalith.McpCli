@@ -88,4 +88,11 @@ public sealed class OperationDescriptor
     /// <summary>Gets the verified local <c>RouteOperationContract.Digest</c> from <c>[RouteCatalogDeclarationSource]</c>, when declared and valid.</summary>
     [JsonIgnore]
     public string? ContractDigest { get; }
+
+    internal OperationDescriptor WithoutContractDigest()
+        => ContractDigest is null
+            ? this
+            : new OperationDescriptor(Name, Kind, Description, Example, PlatformScope, Schema, Routing,
+                AggregateIdAccessor, AggregateIdConstant, AggregateIdRequired, IdempotencyKeyRequired,
+                ContractType, LintFindings, contractDigest: null);
 }

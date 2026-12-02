@@ -203,13 +203,27 @@ def _assert_request_parity(cli_request: Any, mcp_request: Any, location: str) ->
 
 
 class ReplayGateway:
-    def __init__(self, steps: list[dict[str, Any]]) -> None:
+    default_catalog_bytes: bytes | None = None
+
+    def __init__(self, steps: list[dict[str, Any]], *, catalog_bytes: bytes | None = None) -> None:
         self.steps = steps
+        self.catalog_bytes = catalog_bytes
         self.captured: list[dict[str, Any]] = []
         self.lock = threading.Lock()
         gateway = self
 
         class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                payload = gateway.catalog_bytes if gateway.catalog_bytes is not None else ReplayGateway.default_catalog_bytes
+                if self.path == "/api/v1/routing/catalog" and payload is not None:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                    return
+                self.send_error(404, "Not Found")
+
             def do_POST(self) -> None:
                 try:
                     if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
@@ -273,6 +287,9 @@ class ReplayGateway:
             _fail(f"{location}: Gateway replay consumed {len(self.captured)}/{len(self.steps)} requests; {self.failure or ''}")
 
 
+_REPLAY_GATEWAY_CLASS = ReplayGateway
+
+
 class _BoundedStderr:
     """Drain the child pipe even after reaching the diagnostic retention limit."""
 
@@ -322,6 +339,16 @@ class _BoundedStderr:
 LOOPBACK_ISSUER = "http://127.0.0.1:18080/realms/hexalith"
 DEFAULT_AUDIENCE = "hexalith-eventstore"
 LOOPBACK_TOKEN = "conformance-loopback-token"
+
+
+def _create_loopback_jwt(subject: str) -> str:
+    header = base64.urlsafe_b64encode(
+        json.dumps({"alg": "RS256", "typ": "JWT"}, separators=(",", ":")).encode("utf-8")
+    ).rstrip(b"=").decode("ascii")
+    payload = base64.urlsafe_b64encode(
+        json.dumps({"sub": subject}, separators=(",", ":")).encode("utf-8")
+    ).rstrip(b"=").decode("ascii")
+    return f"{header}.{payload}.conformance-loopback-sig"
 
 
 class HeadProcess:
@@ -382,7 +409,7 @@ class HeadProcess:
             }
         self.profile.write_text(json.dumps(document))
 
-    def _invocation_env(self, url: str | None) -> tuple[dict[str, str], Path | None]:
+    def _invocation_env(self, url: str | None, actor: str | None = None) -> tuple[dict[str, str], Path | None]:
         if url is None:
             return self.env, None
         with self._profile_lock:
@@ -393,7 +420,7 @@ class HeadProcess:
             "issuer": LOOPBACK_ISSUER,
             "audience": DEFAULT_AUDIENCE,
             "tokenSource": "loopback-token",
-            "token": LOOPBACK_TOKEN,
+            "token": _create_loopback_jwt(actor) if actor is not None else LOOPBACK_TOKEN,
         }
         if self._allowed_extensions:
             entry["allowedExtensions"] = self._allowed_extensions
@@ -412,9 +439,7 @@ class HeadProcess:
         command = self._base() + args + ["--format", "json"]
         if tenant is not None:
             command += ["--tenant", tenant]
-        if actor is not None:
-            command += ["--actor", actor]
-        env, call_profile = self._invocation_env(url)
+        env, call_profile = self._invocation_env(url, actor=actor)
         try:
             with _BoundedStderr(diagnostics) as stderr:
                 result = subprocess.run(command, stdout=subprocess.PIPE, stderr=stderr.writer,
@@ -435,11 +460,9 @@ class HeadProcess:
         command = self._base() + ["mcp", "--transport", "stdio", "--strict"]
         if tenant is not None:
             command += ["--tenant", tenant]
-        if actor is not None:
-            command += ["--actor", actor]
         deadline = time.monotonic() + self.timeout
         stderr = _BoundedStderr(diagnostics)
-        env, call_profile = self._invocation_env(url)
+        env, call_profile = self._invocation_env(url, actor=actor)
         try:
             with stderr:
                 process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -983,6 +1006,20 @@ def _manifest_shapes(head: HeadProcess, package_id: str) -> dict[str, str]:
     return {item["name"]: item["shape"] for item in operations}
 
 
+def _routing_catalog_bytes(head: HeadProcess) -> bytes | None:
+    """Export the schema v3 routing catalog for the host's manifest assemblies when supported."""
+    process, _ = _run_adapter(head, ["--routing-catalog"])
+    if process.returncode != 0 or not process.stdout.strip():
+        return None
+    try:
+        document = json.loads(process.stdout)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(document, dict) or document.get("schemaVersion") != 3:
+        return None
+    return process.stdout.encode("utf-8")
+
+
 def run(host: Path, artifact: Path, package: tuple[str, str], vectors: list[Path], timeout: float = 15,
         assets_path: Path | None = None, *, evidence_dir: Path | None = None) -> None:
     if evidence_dir is not None:
@@ -1187,12 +1224,19 @@ def run_catalog(host: Path, selections: list[tuple[Path, tuple[str, str], list[P
                 normalized_error_requests[0], normalized_error_requests[1], f"{source}: Gateway error")
             return f"PASS {operation}: discovery, {len(steps)} reset Gateway step(s), documents, requests, validation/Gateway error parity"
 
-        # Preflight has fixed the profile. Each vector owns its Gateway and evidence files.
+        # Preflight has fixed the profile. Export the host's schema v3 routing catalog for ReplayGateway GETs.
         # Finish the active batch before releasing the profile or reporting a failure.
-        with ThreadPoolExecutor(max_workers=REPLAY_WORKERS) as workers:
-            for offset in range(0, len(vectors), REPLAY_WORKERS):
-                for message in workers.map(replay_vector, vectors[offset:offset + REPLAY_WORKERS]):
-                    print(message)
+        previous_catalog = _REPLAY_GATEWAY_CLASS.default_catalog_bytes
+        catalog_bytes = _routing_catalog_bytes(head)
+        if catalog_bytes is not None:
+            _REPLAY_GATEWAY_CLASS.default_catalog_bytes = catalog_bytes
+        try:
+            with ThreadPoolExecutor(max_workers=REPLAY_WORKERS) as workers:
+                for offset in range(0, len(vectors), REPLAY_WORKERS):
+                    for message in workers.map(replay_vector, vectors[offset:offset + REPLAY_WORKERS]):
+                        print(message)
+        finally:
+            _REPLAY_GATEWAY_CLASS.default_catalog_bytes = previous_catalog
         return {"modules": sorted(discovered_modules), "packageModules": package_modules, "reported": reports}
 
 

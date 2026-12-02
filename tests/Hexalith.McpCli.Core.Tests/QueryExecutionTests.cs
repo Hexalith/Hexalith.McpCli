@@ -152,10 +152,11 @@ public sealed class QueryExecutionTests
     private static IOperationExecutor Create(IEventStoreGatewayClient gateway)
         => new OperationExecutor(new CatalogProvider(
             () => [typeof(Routing.Module).Assembly, typeof(StringContracts.Module).Assembly],
-            new RecordingLogger<CatalogProvider>()), new ExecutionAvailability(false, true), gateway, strict: false);
+            new RecordingLogger<CatalogProvider>()), new ExecutionAvailability(false, true), gateway, strict: false,
+            TestCatalogMetadata.FromAssemblies([typeof(Routing.Module).Assembly, typeof(StringContracts.Module).Assembly]));
 
     private static EnvelopeContext Context(string? tenant, bool allowOverride = false)
-        => new(tenant, null, allowOverride, new HashSet<string>());
+        => new(tenant, allowOverride, new HashSet<string>());
 
     private static void AssertRequest(IEventStoreGatewayClient gateway, SubmitQueryRequest expected)
     {

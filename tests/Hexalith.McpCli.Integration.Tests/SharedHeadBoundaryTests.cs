@@ -58,6 +58,7 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
                     JsonElement before = await ReadAsync(Party, active: true);
                     long durableBefore = await PersistedPartyEvents.ReadSequenceAsync(persistedState, "tenant-b", Party, cancellation);
                     int requests = forwarder.Requests.Count;
+                    int postRequests = forwarder.PostRequests.Count;
                     string operation = command ? "parties.deactivate-party" : "parties.get-party";
                     HeadResult refused = await InvokeAsync(mcp, command, operation, Payload(Party), "tenant-b", scenario.Token);
                     JsonElement publicError = JsonSerializer.Deserialize<JsonElement>(refused.Document);
@@ -75,9 +76,9 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
                     }
                     else
                     {
-                        AssertGatewayRefusal(refused, forwarder, requests, scenario.Status, scenario.Reason, operation);
+                        AssertGatewayRefusal(refused, forwarder, postRequests, scenario.Status, scenario.Reason, operation);
                         expectedRequests = 1;
-                        responseFormat = forwarder.Responses[^1].Body.Length == 0 ? "empty" : "problem+json";
+                        responseFormat = forwarder.PostResponses[^1].Body.Length == 0 ? "empty" : "problem+json";
                     }
                     JsonElement after = await ReadAsync(Party, active: true);
                     JsonElement.DeepEquals(before, after).ShouldBeTrue("A rejected call changed the authorized persisted read.");
@@ -98,11 +99,11 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
                     forwarder.Requests.Count.ShouldBe(requests);
                     JsonElement.DeepEquals(active, await ReadAsync(Party, active: true)).ShouldBeTrue();
                     long localSequenceAfter = await PersistedPartyEvents.RequireUnchangedSequenceAsync(persistedState, "tenant-b", Party, localSequenceBefore, cancellation);
-                    requests = forwarder.Requests.Count;
+                    int postRequests = forwarder.PostRequests.Count;
                     long gatewaySequenceBefore = await PersistedPartyEvents.ReadSequenceAsync(persistedState, "tenant-b", Party, cancellation);
                     HeadResult crossTenant = await InvokeAsync(true, command, operation, Payload(Party), "tenant-a",
                         fixture.CreateBoundaryIdentity(), perCallTenant: "tenant-b", allowOverride: true);
-                    AssertGatewayRefusal(crossTenant, forwarder, requests, 403, "tenant_mismatch", operation);
+                    AssertGatewayRefusal(crossTenant, forwarder, postRequests, 403, "tenant_mismatch", operation);
                     JsonElement.DeepEquals(active, await ReadAsync(Party, active: true)).ShouldBeTrue();
                     long gatewaySequenceAfter = await PersistedPartyEvents.RequireUnchangedSequenceAsync(persistedState, "tenant-b", Party, gatewaySequenceBefore, cancellation);
                     receipts.Add(new { scenario = "mcp-override-disabled-and-authorized-selection-denied", kind = command ? "command" : "query",
@@ -129,7 +130,7 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
             {
                 string target = Missing + (mcp ? "-mcp" : "-cli");
                 await RequireAbsentAsync(target);
-                int beforeMissing = forwarder.Requests.Count;
+                int beforeMissing = forwarder.PostRequests.Count;
                 HeadResult missing = await InvokeAsync(mcp, true, "parties.deactivate-party", Payload(target), "tenant-b", authorizedToken);
                 AssertGatewayRefusal(missing, forwarder, beforeMissing, 404, "party-not-found", "parties.deactivate-party");
                 await RequireAbsentAsync(target);
@@ -138,12 +139,12 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
             }
 
             // Separate processes are required for truly concurrent CLI calls: Console capture is process-global.
-            int beforeConcurrent = forwarder.Requests.Count;
+            int beforeConcurrent = forwarder.PostRequests.Count;
             Task capturedPair = forwarder.CaptureConcurrentPairAsync(TimeSpan.FromSeconds(15));
             HeadResult[] concurrent = await Task.WhenAll(ConcurrentDeactivateAsync(), ConcurrentDeactivateAsync());
             await capturedPair;
-            forwarder.Requests.Count.ShouldBe(beforeConcurrent + 2);
-            foreach (var response in forwarder.Responses.Skip(beforeConcurrent))
+            forwarder.PostRequests.Count.ShouldBe(beforeConcurrent + 2);
+            foreach (var response in forwarder.PostResponses.Skip(beforeConcurrent))
             {
                 response.Status.ShouldBe(202);
                 using JsonDocument request = JsonDocument.Parse(response.Request.Body);
@@ -152,7 +153,7 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
                     .GetProperty("messageId").GetString() == messageId);
                 BoundaryHeads.AssertCommandAccepted(result, "parties.deactivate-party", "tenant-b", Party, response.Request, response.Body);
             }
-            string[] messageIds = forwarder.Requests.Skip(beforeConcurrent).Select(request =>
+            string[] messageIds = forwarder.PostRequests.Skip(beforeConcurrent).Select(request =>
                 JsonDocument.Parse(request.Body).RootElement.GetProperty("messageId").GetString()!).ToArray();
             messageIds.Distinct(StringComparer.Ordinal).Count().ShouldBe(2);
             JsonElement inactive = await ReadAsync(Party, active: false);
@@ -167,15 +168,13 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
 
             async Task<JsonElement> CreateAndProveActorAsync(bool mcp, string target)
             {
-                const string sessionActor = "different-session-actor";
-                sessionActor.ShouldNotBe(AspireTopologyFixture.AdministratorId);
                 string payload = JsonSerializer.Serialize(new { PartyId = target, Type = "Person",
                     PersonDetails = new { FirstName = "BoundaryPrivateMarker", LastName = "MustNotBeDisclosed" } });
-                int before = forwarder.Responses.Count;
+                int before = forwarder.PostResponses.Count;
                 HeadResult created = await InvokeAsync(mcp, true, "parties.create-party", payload, "tenant-b",
-                    authorizedToken, sessionActor: sessionActor);
-                forwarder.Responses.Count.ShouldBe(before + 1);
-                var creation = forwarder.Responses[^1];
+                    authorizedToken);
+                forwarder.PostResponses.Count.ShouldBe(before + 1);
+                var creation = forwarder.PostResponses[^1];
                 creation.Status.ShouldBe(202);
                 BoundaryHeads.AssertCommandAccepted(created, "parties.create-party", "tenant-b", target, creation.Request, creation.Body);
                 HeadDiagnostics.AssertGatewayOnly(created, forwarder.Url, "/api/v1/commands", 202, process: true);
@@ -190,7 +189,7 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
             }
 
             async Task<HeadResult> InvokeAsync(bool mcp, bool command, string operation, string payload, string tenant, string? token,
-                string? perCallTenant = null, bool allowOverride = false, string? sessionActor = null)
+                string? perCallTenant = null, bool allowOverride = false)
             {
                 var environment = new Dictionary<string, string?>
                 {
@@ -202,7 +201,6 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
                 };
                 var globals = new List<string> { "--tenant", tenant };
                 if (allowOverride) globals.Add("--allow-tenant-override");
-                if (sessionActor is not null) globals.AddRange(["--actor", sessionActor]);
                 HeadResult result;
                 if (mcp)
                 {
@@ -289,12 +287,12 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
     private static void AssertGatewayRefusal(HeadResult result, LiveGatewayForwarder forwarder, int before,
         int status, string? reason, string operation)
     {
-        forwarder.Requests.Count.ShouldBe(before + 1);
-        (_, int receivedStatus, string body) = forwarder.Responses[^1];
+        forwarder.PostRequests.Count.ShouldBe(before + 1);
+        (_, int receivedStatus, string body) = forwarder.PostResponses[^1];
         receivedStatus.ShouldBe(status);
         if (status == 401 && body.Length == 0)
         {
-            BoundaryHeads.AssertAuthenticationRefusal(result, forwarder.Requests[^1].Headers.ContainsKey("Authorization"), emptyBody: true);
+            BoundaryHeads.AssertAuthenticationRefusal(result, forwarder.PostRequests[^1].Headers.ContainsKey("Authorization"), emptyBody: true);
         }
         else if (status == 403 && body.Length == 0)
         {
@@ -310,7 +308,7 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
             if (status == 401)
             {
                 value.TryGetProperty("correlationId", out _).ShouldBeFalse();
-                BoundaryHeads.AssertAuthenticationRefusal(result, forwarder.Requests[^1].Headers.ContainsKey("Authorization"));
+                BoundaryHeads.AssertAuthenticationRefusal(result, forwarder.PostRequests[^1].Headers.ContainsKey("Authorization"));
             }
             else if (status == 403)
             {

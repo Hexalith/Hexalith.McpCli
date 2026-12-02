@@ -218,9 +218,10 @@ public sealed class OperationExecutorTests
         SubmitCommandRequest? captured = null;
         gateway.SubmitCommandAsync(Arg.Do<SubmitCommandRequest>(request => captured = request), Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult(new SubmitCommandResponse(((SubmitCommandRequest)call[0]).CorrelationId!)));
-        IOperationExecutor executor = Create(gateway, typeof(Routing.Module), hasGatewayUrl: true);
+        IOperationExecutor executor = Create(gateway, typeof(Routing.Module), hasGatewayUrl: true,
+            tokenSource: TestCatalogMetadata.JwtTokenSource("operator-1"));
         var extensions = new Dictionary<string, string> { ["task-id"] = "abc" };
-        var context = new EnvelopeContext("acme", "operator-1", false, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "task-id" });
+        var context = new EnvelopeContext("acme", false, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "task-id" });
 
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "routing-fixture.envelope-item", $$"""{"ItemId":"{{ItemId}}","tenant/~":"acme"}""",
@@ -347,11 +348,12 @@ public sealed class OperationExecutorTests
     public async Task EnvelopeViolationsFailBeforeGatewayAsync(string payload, bool supplyKey, string path)
     {
         IEventStoreGatewayClient gateway = Substitute.For<IEventStoreGatewayClient>();
-        IOperationExecutor executor = Create(gateway, typeof(Routing.Module), hasGatewayUrl: true);
+        IOperationExecutor executor = Create(gateway, typeof(Routing.Module), hasGatewayUrl: true,
+            tokenSource: TestCatalogMetadata.JwtTokenSource("operator-1"));
 
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "routing-fixture.envelope-item", payload, IdempotencyKey: supplyKey ? CorrelationId : null),
-            new EnvelopeContext("acme", "operator-1", false, new HashSet<string>()), TestContext.Current.CancellationToken);
+            new EnvelopeContext("acme", false, new HashSet<string>()), TestContext.Current.CancellationToken);
 
         outcome.Error.ShouldNotBeNull().Code.ShouldBe("validation_failed");
         outcome.Error.Violations!.Single().Path.ShouldBe(path);
@@ -400,7 +402,7 @@ public sealed class OperationExecutorTests
             .Returns(Task.FromResult(new EventStoreQueryResult(CorrelationId, JsonSerializer.SerializeToElement(new { current = true }), false, null)));
         IOperationExecutor executor = Create(gateway, typeof(Routing.Module), hasGatewayUrl: true);
         OperationOutcome outcome = await executor.ExecuteAsync(new RunQueryArguments(operation, payload, AggregateId: ItemId),
-            new EnvelopeContext("acme", null, false, new HashSet<string>()), TestContext.Current.CancellationToken);
+            new EnvelopeContext("acme", false, new HashSet<string>()), TestContext.Current.CancellationToken);
         outcome.Error.ShouldBeNull();
         outcome.Document.ShouldBeOfType<CoreQueryResult>().Document!.Value.GetProperty("current").GetBoolean().ShouldBeTrue();
         captured.ShouldNotBeNull();
@@ -548,7 +550,7 @@ public sealed class OperationExecutorTests
     {
         IEventStoreGatewayClient gateway = Substitute.For<IEventStoreGatewayClient>();
         IOperationExecutor executor = Create(gateway, typeof(CreateItemCommand), hasGatewayUrl: true);
-        var context = new EnvelopeContext(null, null, false, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { key });
+        var context = new EnvelopeContext(null, false, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { key });
 
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "sample.create-item", $$"""{"ItemId":"{{ItemId}}","Title":"Hello"}""",
@@ -564,7 +566,7 @@ public sealed class OperationExecutorTests
     {
         IEventStoreGatewayClient gateway = Substitute.For<IEventStoreGatewayClient>();
         IOperationExecutor executor = Create(gateway, typeof(Routing.Module), hasGatewayUrl: true);
-        var context = new EnvelopeContext("acme", "operator-1", false, new HashSet<string>());
+        var context = new EnvelopeContext("acme", false, new HashSet<string>());
 
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "routing-fixture.envelope-item", $$"""{"ItemId":"{{ItemId}}"}""",
@@ -583,7 +585,7 @@ public sealed class OperationExecutorTests
 
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "routing-fixture.nullable-idempotency", $$"""{"ItemId":"{{ItemId}}","Idempotency":"{{CorrelationId}}"}"""),
-            new EnvelopeContext("acme", null, false, new HashSet<string>()), TestContext.Current.CancellationToken);
+            new EnvelopeContext("acme", false, new HashSet<string>()), TestContext.Current.CancellationToken);
 
         outcome.Error.ShouldNotBeNull().Code.ShouldBe("validation_failed");
         outcome.Error.Violations!.Single().Path.ShouldBe("/idempotencyKey");
@@ -630,7 +632,7 @@ public sealed class OperationExecutorTests
             ["Trace:Identity:Task-ID"] = "nested",
             ["actor:operator"] = "ordinary",
         };
-        var context = new EnvelopeContext(null, null, false, new HashSet<string> { "task-id", "trace:task-id", "identity", "trace:identity:task-id", "actor:operator" });
+        var context = new EnvelopeContext(null, false, new HashSet<string> { "task-id", "trace:task-id", "identity", "trace:identity:task-id", "actor:operator" });
 
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "sample.create-item", $$"""{"ItemId":"{{ItemId}}","Title":"Hello"}""", Extensions: extensions),
@@ -668,7 +670,7 @@ public sealed class OperationExecutorTests
     {
         IEventStoreGatewayClient gateway = Substitute.For<IEventStoreGatewayClient>();
         IOperationExecutor executor = Create(gateway, typeof(CreateItemCommand), hasGatewayUrl: true);
-        var context = new EnvelopeContext(null, null, false, new HashSet<string> { "task-id" });
+        var context = new EnvelopeContext(null, false, new HashSet<string> { "task-id" });
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "sample.create-item", $$"""{"ItemId":"{{ItemId}}","Title":"Hello"}""",
             Extensions: new Dictionary<string, string> { ["task-id"] = value }), context, TestContext.Current.CancellationToken);
@@ -689,7 +691,7 @@ public sealed class OperationExecutorTests
     {
         IEventStoreGatewayClient gateway = Substitute.For<IEventStoreGatewayClient>();
         IOperationExecutor executor = Create(gateway, typeof(CreateItemCommand), hasGatewayUrl: true);
-        var context = new EnvelopeContext(null, null, false, new HashSet<string> { "task/~" });
+        var context = new EnvelopeContext(null, false, new HashSet<string> { "task/~" });
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "sample.create-item", $$"""{"ItemId":"{{ItemId}}","Title":"Hello"}""",
             Extensions: new Dictionary<string, string> { ["task/~"] = "safe" }), context, TestContext.Current.CancellationToken);
@@ -706,7 +708,7 @@ public sealed class OperationExecutorTests
         IEventStoreGatewayClient gateway = Substitute.For<IEventStoreGatewayClient>();
         IOperationExecutor executor = Create(gateway, typeof(CreateItemCommand), hasGatewayUrl: true);
         const string key = "task-id\n";
-        var context = new EnvelopeContext(null, null, false, new HashSet<string> { key });
+        var context = new EnvelopeContext(null, false, new HashSet<string> { key });
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "sample.create-item", $$"""{"ItemId":"{{ItemId}}","Title":"Hello"}""",
             Extensions: new Dictionary<string, string> { [key] = "safe" }), context, TestContext.Current.CancellationToken);
@@ -722,7 +724,7 @@ public sealed class OperationExecutorTests
     {
         IEventStoreGatewayClient gateway = Substitute.For<IEventStoreGatewayClient>();
         IOperationExecutor executor = Create(gateway, typeof(CreateItemCommand), hasGatewayUrl: true);
-        var context = new EnvelopeContext(null, null, false, new HashSet<string> { "task-id" });
+        var context = new EnvelopeContext(null, false, new HashSet<string> { "task-id" });
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "sample.create-item", $$"""{"ItemId":"{{ItemId}}","Title":"Hello"}""",
             Extensions: new Dictionary<string, string> { ["Task-ID"] = "first", ["task-id"] = "second" }),
@@ -749,7 +751,7 @@ public sealed class OperationExecutorTests
     {
         IEventStoreGatewayClient gateway = Substitute.For<IEventStoreGatewayClient>();
         IOperationExecutor executor = Create(gateway, typeof(CreateItemCommand), hasGatewayUrl: true);
-        var context = new EnvelopeContext(null, null, false, new HashSet<string> { key });
+        var context = new EnvelopeContext(null, false, new HashSet<string> { key });
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "sample.create-item", $$"""{"ItemId":"{{ItemId}}","Title":"Hello"}""",
             Extensions: new Dictionary<string, string> { [key] = "true" }), context, TestContext.Current.CancellationToken);
@@ -793,7 +795,7 @@ public sealed class OperationExecutorTests
                 ["e"] = new string('x', overLimit ? 92 : 91),
             },
         };
-        var context = new EnvelopeContext(null, null, false, extensions.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase));
+        var context = new EnvelopeContext(null, false, extensions.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase));
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "sample.create-item", $$"""{"ItemId":"{{ItemId}}","Title":"Hello"}""", Extensions: extensions),
             context, TestContext.Current.CancellationToken);
@@ -832,7 +834,7 @@ public sealed class OperationExecutorTests
         var extensions = Substitute.For<IReadOnlyDictionary<string, string>>();
         extensions.Count.Returns(values.Count);
         extensions.GetEnumerator().Returns(_ => CountedEntries().GetEnumerator());
-        var context = new EnvelopeContext(null, null, false, values.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase));
+        var context = new EnvelopeContext(null, false, values.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase));
 
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "sample.create-item", $$"""{"ItemId":"{{ItemId}}","Title":"Hello"}""", Extensions: extensions),
@@ -868,7 +870,7 @@ public sealed class OperationExecutorTests
             .Returns(Task.FromResult(new SubmitCommandResponse(CorrelationId)));
         IOperationExecutor executor = Create(gateway, typeof(CreateItemCommand), hasGatewayUrl: true);
         var extensions = new ChangingExtensions();
-        var context = new EnvelopeContext(null, null, false, new HashSet<string> { "task-id" });
+        var context = new EnvelopeContext(null, false, new HashSet<string> { "task-id" });
 
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "sample.create-item", $$"""{"ItemId":"{{ItemId}}","Title":"Hello"}""", Extensions: extensions),
@@ -891,7 +893,8 @@ public sealed class OperationExecutorTests
         SubmitCommandRequest? captured = null;
         gateway.SubmitCommandAsync(Arg.Do<SubmitCommandRequest>(request => captured = request), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new SubmitCommandResponse(CorrelationId)));
-        IOperationExecutor executor = Create(gateway, typeof(Routing.Module), hasGatewayUrl: true);
+        IOperationExecutor executor = Create(gateway, typeof(Routing.Module), hasGatewayUrl: true,
+            tokenSource: TestCatalogMetadata.JwtTokenSource("operator-1"));
         const string key = "01J9MZHXT3RKM0VWXRXGSJDATM";
 
         var payload = new Dictionary<string, object?>
@@ -910,7 +913,7 @@ public sealed class OperationExecutorTests
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "routing-fixture.computed-envelope", JsonSerializer.Serialize(payload),
             IdempotencyKey: key),
-            new EnvelopeContext("acme", "operator-1", false, new HashSet<string>()), TestContext.Current.CancellationToken);
+            new EnvelopeContext("acme", false, new HashSet<string>()), TestContext.Current.CancellationToken);
 
         outcome.Error.ShouldBeNull();
         captured.ShouldNotBeNull();
@@ -942,17 +945,18 @@ public sealed class OperationExecutorTests
     public async Task RawIdentityConflictMakesZeroCallsAsync(string member, string rawValue, string path)
     {
         IEventStoreGatewayClient gateway = Substitute.For<IEventStoreGatewayClient>();
-        IOperationExecutor executor = Create(gateway, typeof(Routing.Module), hasGatewayUrl: true);
+        IOperationExecutor executor = Create(gateway, typeof(Routing.Module), hasGatewayUrl: true,
+            tokenSource: TestCatalogMetadata.JwtTokenSource("operator-1"));
         string payload = $$"""{"ItemId":"{{ItemId}}","{{member}}":{{rawValue}}}""";
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments("routing-fixture.computed-envelope", payload),
-            new EnvelopeContext("acme", "operator-1", false, new HashSet<string>()), TestContext.Current.CancellationToken);
+            new EnvelopeContext("acme", false, new HashSet<string>()), TestContext.Current.CancellationToken);
 
         outcome.Error.ShouldNotBeNull().Code.ShouldBe("validation_failed");
         outcome.Error.Violations!.Single().Path.ShouldBe(path);
         await gateway.DidNotReceive().SubmitCommandAsync(Arg.Any<SubmitCommandRequest>(), Arg.Any<CancellationToken>());
     }
 
-    /// <summary>A payload actor cannot supply the missing trusted session actor.</summary>
+    /// <summary>A payload actor cannot supply the missing authenticated JWT subject.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -965,10 +969,9 @@ public sealed class OperationExecutorTests
             : $$"""{"ItemId":"{{ItemId}}"}""";
 
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments("routing-fixture.computed-envelope", payload),
-            new EnvelopeContext("acme", null, false, new HashSet<string>()), TestContext.Current.CancellationToken);
+            new EnvelopeContext("acme", false, new HashSet<string>()), TestContext.Current.CancellationToken);
 
-        outcome.Error.ShouldNotBeNull().Code.ShouldBe("validation_failed");
-        outcome.Error.Violations!.Single().Path.ShouldBe("/actor");
+        outcome.Error.ShouldNotBeNull().Code.ShouldBe("unauthorized");
         await gateway.DidNotReceive().SubmitCommandAsync(Arg.Any<SubmitCommandRequest>(), Arg.Any<CancellationToken>());
     }
 
@@ -988,7 +991,7 @@ public sealed class OperationExecutorTests
             : $$"""{"ItemId":"{{ItemId}}"}""";
 
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments("routing-fixture.nullable-idempotency", payload),
-            new EnvelopeContext("acme", null, false, new HashSet<string>()), TestContext.Current.CancellationToken);
+            new EnvelopeContext("acme", false, new HashSet<string>()), TestContext.Current.CancellationToken);
 
         outcome.Error.ShouldBeNull();
         captured.ShouldNotBeNull().IdempotencyKey.ShouldBeNull();
@@ -1010,7 +1013,7 @@ public sealed class OperationExecutorTests
 
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "routing-fixture.required-nullable-idempotency", payload),
-            new EnvelopeContext("acme", null, false, new HashSet<string>()), TestContext.Current.CancellationToken);
+            new EnvelopeContext("acme", false, new HashSet<string>()), TestContext.Current.CancellationToken);
 
         outcome.Error.ShouldNotBeNull().Code.ShouldBe("validation_failed");
         outcome.Error.Violations!.Single().Path.ShouldBe("/idempotencyKey");
@@ -1031,7 +1034,7 @@ public sealed class OperationExecutorTests
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "routing-fixture.required-nullable-idempotency", $$"""{"ItemId":"{{ItemId}}","Idempotency":"bad"}""",
             IdempotencyKey: CorrelationId),
-            new EnvelopeContext("acme", null, false, new HashSet<string>()), TestContext.Current.CancellationToken);
+            new EnvelopeContext("acme", false, new HashSet<string>()), TestContext.Current.CancellationToken);
 
         outcome.Error.ShouldBeNull();
         captured.ShouldNotBeNull().Payload.GetProperty("Idempotency").GetString().ShouldBe(CorrelationId);
@@ -1045,10 +1048,11 @@ public sealed class OperationExecutorTests
     public async Task LowercaseAggregateUlidMakesZeroCallsAsync(string operation, string path)
     {
         IEventStoreGatewayClient gateway = Substitute.For<IEventStoreGatewayClient>();
-        IOperationExecutor executor = Create(gateway, typeof(Routing.Module), hasGatewayUrl: true);
+        IOperationExecutor executor = Create(gateway, typeof(Routing.Module), hasGatewayUrl: true,
+            tokenSource: TestCatalogMetadata.JwtTokenSource("operator-1"));
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(operation,
             $$"""{"ItemId":"{{ItemId.ToLowerInvariant()}}"}"""),
-            new EnvelopeContext("acme", "operator-1", false, new HashSet<string>()), TestContext.Current.CancellationToken);
+            new EnvelopeContext("acme", false, new HashSet<string>()), TestContext.Current.CancellationToken);
 
         outcome.Error.ShouldNotBeNull().Code.ShouldBe("validation_failed");
         outcome.Error.Violations!.ShouldContain(violation => violation.Path == path);
@@ -1128,12 +1132,15 @@ public sealed class OperationExecutorTests
     }
 
     private static IOperationExecutor Create(IEventStoreGatewayClient gateway, Type contractType,
-        bool readOnly = false, bool hasGatewayUrl = false)
+        bool readOnly = false, bool hasGatewayUrl = false,
+        IGatewayCatalogMetadataClient? metadataClient = null,
+        Hexalith.McpCli.Core.Settings.ITokenSource? tokenSource = null)
     {
         var provider = new CatalogProvider(() => [contractType.Assembly], new RecordingLogger<CatalogProvider>());
-        return new OperationExecutor(provider, new ExecutionAvailability(readOnly, hasGatewayUrl), gateway, strict: false);
+        return new OperationExecutor(provider, new ExecutionAvailability(readOnly, hasGatewayUrl), gateway, strict: false,
+            metadataClient ?? TestCatalogMetadata.FromAssemblies([contractType.Assembly]), tokenSource);
     }
 
     private static EnvelopeContext Context()
-        => new("unused-session-tenant", null, false, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        => new("unused-session-tenant", false, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 }

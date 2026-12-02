@@ -1,9 +1,13 @@
+using System.Buffers.Text;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using Hexalith.EventStore.Client.Gateway;
+using Hexalith.EventStore.Contracts.Routing;
 using Hexalith.McpCli.Core.Catalog;
 using Hexalith.McpCli.Core.Execution;
 using Hexalith.McpCli.Core.Serialization;
+using Hexalith.McpCli.Core.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Hexalith.McpCli.Hosting;
@@ -15,6 +19,7 @@ internal static class VectorCompatibilityValidator
     internal static async Task<int> ValidateAsync(IReadOnlyList<Assembly> assemblies, string[] paths)
     {
         var provider = new CatalogProvider(() => assemblies, NullLogger<CatalogProvider>.Instance);
+        IGatewayCatalogMetadataClient metadataClient = new LocalAssemblyMetadataClient(assemblies);
         var findings = new List<string>();
         var requests = new List<object>();
         foreach (string path in paths)
@@ -41,8 +46,11 @@ internal static class VectorCompatibilityValidator
                             EntityId: Text(envelope, "entityId"), PageSize: Number(envelope, "pageSize"),
                             Offset: Number(envelope, "offset"), Cursor: Text(envelope, "cursor"));
                     IEventStoreGatewayClient gateway = DispatchProxy.Create<IEventStoreGatewayClient, VectorGatewayCapture>();
-                    var executor = new OperationExecutor(provider, new ExecutionAvailability(false, true), gateway, strict: true);
-                    var context = new EnvelopeContext(Text(envelope, "tenant"), Text(envelope, "actor"), false,
+                    string? actor = Text(envelope, "actor");
+                    ITokenSource? tokenSource = actor is null ? null : new LoopbackTokenSource(CreateTestJwt(actor));
+                    var executor = new OperationExecutor(provider, new ExecutionAvailability(false, true), gateway, strict: true,
+                        metadataClient, tokenSource);
+                    var context = new EnvelopeContext(Text(envelope, "tenant"), false,
                         new HashSet<string>(extensions?.Keys ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase));
                     OperationOutcome outcome = await executor.ExecuteAsync(call, context).ConfigureAwait(false);
                     if (((VectorGatewayCapture)gateway).Request is { } request)
@@ -64,6 +72,56 @@ internal static class VectorCompatibilityValidator
 
         Console.Out.WriteLine(JsonSerializer.Serialize(new { findings, requests }, McpCliJson.Result));
         return findings.Count == 0 ? 0 : 1;
+    }
+
+    private static string CreateTestJwt(string subject)
+    {
+        string header = Base64Url.EncodeToString(Encoding.UTF8.GetBytes("""{"alg":"RS256","typ":"JWT"}"""));
+        string payload = Base64Url.EncodeToString(JsonSerializer.SerializeToUtf8Bytes(new { sub = subject }));
+        return $"{header}.{payload}.vector-sig";
+    }
+
+    private sealed class LocalAssemblyMetadataClient(IReadOnlyList<Assembly> assemblies) : IGatewayCatalogMetadataClient
+    {
+        private readonly GatewayCatalogMetadataDocument _document = BuildDocument(assemblies);
+
+        public Task<GatewayCatalogMetadataResult> FetchAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(new GatewayCatalogMetadataResult(_document, null));
+
+        private static GatewayCatalogMetadataDocument BuildDocument(IReadOnlyList<Assembly> assemblies)
+        {
+            var served = new List<GatewayServedOperation>();
+            foreach (Assembly assembly in assemblies)
+            {
+                foreach (RouteCatalogDeclarationSourceAttribute attr in assembly
+                    .GetCustomAttributes(typeof(RouteCatalogDeclarationSourceAttribute), inherit: false)
+                    .OfType<RouteCatalogDeclarationSourceAttribute>())
+                {
+                    if (attr.SourceType?.GetProperty("Operations", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
+                        is not IEnumerable<RouteOperationContract> ops)
+                    {
+                        continue;
+                    }
+
+                    foreach (RouteOperationContract op in ops)
+                    {
+                        if (!string.Equals(op.Ingress, "public", StringComparison.Ordinal)
+                            || op.Kind is not ("command" or "query")
+                            || string.IsNullOrEmpty(op.Domain)
+                            || string.IsNullOrEmpty(op.MessageType))
+                        {
+                            continue;
+                        }
+
+                        served.Add(new GatewayServedOperation(
+                            op.RouteId, op.ContractVersion, op.Eligibility, op.Digest,
+                            op.RequestSchema, op.ResultSchema, op.Kind, op.Domain, op.MessageType));
+                    }
+                }
+            }
+
+            return new GatewayCatalogMetadataDocument(3, 1, new string('0', 64), served);
+        }
     }
 
     private static string? Text(JsonElement envelope, string name)

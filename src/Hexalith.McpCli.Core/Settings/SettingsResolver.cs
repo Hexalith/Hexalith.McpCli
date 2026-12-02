@@ -41,10 +41,55 @@ public sealed class SettingsResolver
     public SettingsResolution Resolve(SettingsInput input)
         => Resolve(input, deferNonAsciiTenantValidation: false);
 
+    /// <summary>Validates that no forbidden actor or surface override was supplied via flags or environment.</summary>
+    /// <param name="input">Explicit global CLI options.</param>
+    /// <param name="environment">Optional captured environment variables.</param>
+    /// <returns>A <c>configuration_invalid</c> error when an actor or surface override is present; otherwise <see langword="null" />.</returns>
+    public static OperationError? ValidateDisallowedOverrides(
+        SettingsInput input,
+        IReadOnlyDictionary<string, string?>? environment = null)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        if (input.Actor is not null)
+        {
+            return new OperationError("configuration_invalid",
+                Message: "Actor override via --actor is forbidden; actor identity is derived from the authenticated token subject.");
+        }
+
+        if (input.Surface is not null)
+        {
+            return new OperationError("configuration_invalid",
+                Message: "Surface override via --surface is forbidden; execution surface is attested by the gateway and realm.");
+        }
+
+        if (environment is not null)
+        {
+            if (environment.TryGetValue("EVENTSTORE_ACTOR", out string? envActor) && envActor is not null)
+            {
+                return new OperationError("configuration_invalid",
+                    Message: "Actor override via EVENTSTORE_ACTOR is forbidden; actor identity is derived from the authenticated token subject.");
+            }
+
+            if (environment.TryGetValue("EVENTSTORE_SURFACE", out string? envSurface) && envSurface is not null)
+            {
+                return new OperationError("configuration_invalid",
+                    Message: "Surface override via EVENTSTORE_SURFACE is forbidden; execution surface is attested by the gateway and realm.");
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Resolves settings, optionally leaving non-ASCII tenant text for scope-aware execution.</summary>
     internal SettingsResolution Resolve(SettingsInput input, bool deferNonAsciiTenantValidation)
     {
         ArgumentNullException.ThrowIfNull(input);
+        OperationError? overrideError = ValidateDisallowedOverrides(input, _environment);
+        if (overrideError is not null)
+        {
+            return new SettingsResolution(null, overrideError);
+        }
+
         ProfileSnapshot snapshot;
         try
         {
@@ -188,15 +233,13 @@ public sealed class SettingsResolver
             }
 
             string? tenant = Select(input.Tenant, "EVENTSTORE_TENANT", profile?.Tenant, null, "tenant", sources);
-            string? actor = Select(input.Actor, "EVENTSTORE_ACTOR", profile?.Actor, null, "actor", sources);
             string format = Select(input.Format, "EVENTSTORE_FORMAT", profile?.Format, "json", "format", sources)!;
             if (format is not ("json" or "table"))
             {
                 return Failure($"Invalid format from {sources["format"]}; expected json or table.");
             }
 
-            SettingsResolution? textFailure = ValidateText(tenant, "tenant", sources, allowNonAsciiBlank: deferNonAsciiTenantValidation)
-                ?? ValidateText(actor, "actor", sources);
+            SettingsResolution? textFailure = ValidateText(tenant, "tenant", sources, allowNonAsciiBlank: deferNonAsciiTenantValidation);
             if (textFailure is not null)
             {
                 return textFailure;
@@ -228,7 +271,7 @@ public sealed class SettingsResolver
             }
 
             sources["allowedExtensions"] = profile?.AllowedExtensions is null ? "default" : "profile";
-            var settings = new ResolvedSettings(gateway, issuer, audience, tokenSource, token, tenant, actor,
+            var settings = new ResolvedSettings(gateway, issuer, audience, tokenSource, token, tenant,
                 allowOverride ?? false, allowed.ToFrozenSet(StringComparer.OrdinalIgnoreCase), format, output,
                 readOnly ?? false, strict ?? false, profileName, new ReadOnlyDictionary<string, string>(sources));
             return new SettingsResolution(settings, null);

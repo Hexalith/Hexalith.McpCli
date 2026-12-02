@@ -41,7 +41,7 @@ public sealed class CliMcpDiscoveryParityTests
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             Func<IReadOnlyList<System.Reflection.Assembly>> manifest = () =>
                 [typeof(CreateItemCommand).Assembly, typeof(global::Catalog.Explicit.Contracts.Module).Assembly];
-            ResolvedSettings settings = new(null, null, null, null, null, "sample-tenant", null,
+            ResolvedSettings settings = new(null, null, null, null, null, "sample-tenant",
                 false, new HashSet<string>(), "json", null, false, false, null, new Dictionary<string, string>());
             var services = new ServiceCollection();
             services.AddLogging();

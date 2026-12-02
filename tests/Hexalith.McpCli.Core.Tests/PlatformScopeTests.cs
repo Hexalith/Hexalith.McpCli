@@ -4,6 +4,7 @@ using System.Text.Json;
 using Hexalith.EventStore.Client.Gateway;
 using Hexalith.EventStore.Contracts.Commands;
 using Hexalith.EventStore.Contracts.Queries;
+using Hexalith.EventStore.Contracts.Routing;
 using Hexalith.McpCli.Abstractions;
 using Hexalith.McpCli.Core.Catalog;
 using Hexalith.McpCli.Core.Execution;
@@ -68,9 +69,13 @@ public sealed class PlatformScopeTests
     [InlineData("platform:routing")]
     public async Task CommandForwardsDeclaredPlatformScopeAsync(string? callScope)
     {
+        Assembly fixture = CommandScopeFixture();
+        var provider = new CatalogProvider(() => [fixture], new RecordingLogger<CatalogProvider>());
         IEventStoreGatewayClient gateway = Gateway();
-        OperationOutcome outcome = await Executor(gateway).ExecuteAsync(
-            new SendCommandArguments("routing-fixture.colon-wire", $$"""{"ItemId":"{{ItemId}}"}""", Tenant: callScope),
+        var executor = new OperationExecutor(provider, new ExecutionAvailability(false, true), gateway, strict: false,
+            TestCatalogMetadata.FromAssemblies([fixture]));
+        OperationOutcome outcome = await executor.ExecuteAsync(
+            new SendCommandArguments("scope-probe.apply", $$"""{"ItemId":"{{ItemId}}"}""", Tenant: callScope),
             Context("\u212Aelvin"), TestContext.Current.CancellationToken);
 
         outcome.Error.ShouldBeNull();
@@ -241,7 +246,8 @@ public sealed class PlatformScopeTests
         Assembly fixture = TenantPropertyFixture();
         var provider = new CatalogProvider(() => [fixture], new RecordingLogger<CatalogProvider>());
         IEventStoreGatewayClient gateway = Gateway();
-        var executor = new OperationExecutor(provider, new ExecutionAvailability(false, true), gateway, strict: false);
+        var executor = new OperationExecutor(provider, new ExecutionAvailability(false, true), gateway, strict: false,
+            TestCatalogMetadata.FromAssemblies([fixture]));
         string payload = suppliedTenant is null ? "{}" : JsonSerializer.Serialize(new { Tenant = suppliedTenant });
 
         OperationOutcome outcome = await executor.ExecuteAsync(new RunQueryArguments("scope-probe.inspect", payload),
@@ -268,7 +274,8 @@ public sealed class PlatformScopeTests
         Assembly fixture = TenantPropertyFixture(platformScope: null, fixedTenant: "system");
         var provider = new CatalogProvider(() => [fixture], new RecordingLogger<CatalogProvider>());
         IEventStoreGatewayClient gateway = Gateway();
-        var executor = new OperationExecutor(provider, new ExecutionAvailability(false, true), gateway, strict: false);
+        var executor = new OperationExecutor(provider, new ExecutionAvailability(false, true), gateway, strict: false,
+            TestCatalogMetadata.FromAssemblies([fixture]));
 
         OperationOutcome outcome = await executor.ExecuteAsync(new RunQueryArguments("scope-probe.inspect", "{}"),
             Context("unrelated-session"), TestContext.Current.CancellationToken);
@@ -293,7 +300,8 @@ public sealed class PlatformScopeTests
         Assembly fixture = TenantPropertyFixture(platformScope: null, fixedTenant: fixedTenant);
         var provider = new CatalogProvider(() => [fixture], new RecordingLogger<CatalogProvider>());
         IEventStoreGatewayClient gateway = Gateway();
-        var executor = new OperationExecutor(provider, new ExecutionAvailability(false, true), gateway, strict: false);
+        var executor = new OperationExecutor(provider, new ExecutionAvailability(false, true), gateway, strict: false,
+            TestCatalogMetadata.FromAssemblies([fixture]));
 
         const string operation = "scope-probe.inspect";
         OperationOutcome outcome = await executor.ExecuteAsync(
@@ -339,6 +347,9 @@ public sealed class PlatformScopeTests
             [typeof(string), typeof(string), typeof(IdentifierKind)])!,
             ["scope-probe", "Isolated tenant property fixture.", IdentifierKind.String],
             [typeof(HexalithModuleAttribute).GetProperty(nameof(HexalithModuleAttribute.FixedTenant))!], [fixedTenant]));
+        assembly.SetCustomAttribute(new CustomAttributeBuilder(
+            typeof(RouteCatalogDeclarationSourceAttribute).GetConstructor([typeof(Type)])!,
+            [typeof(ScopeProbeDeclarations)]));
         TypeBuilder type = assembly.DefineDynamicModule("probe").DefineType("ProbeQuery", TypeAttributes.Public);
         _ = type.DefineDefaultConstructor(MethodAttributes.Public);
         FieldBuilder field = type.DefineField("_tenant", typeof(string), FieldAttributes.Private);
@@ -370,9 +381,65 @@ public sealed class PlatformScopeTests
         new RecordingLogger<CatalogProvider>());
 
     private static IOperationExecutor Executor(IEventStoreGatewayClient gateway)
-        => new OperationExecutor(Provider(), new ExecutionAvailability(false, true), gateway, strict: false);
+        => new OperationExecutor(Provider(), new ExecutionAvailability(false, true), gateway, strict: false,
+            TestCatalogMetadata.FromAssemblies([typeof(Routing.Module).Assembly]));
 
-    private static EnvelopeContext Context(string? tenant) => new(tenant, null, false, new HashSet<string>());
+    private static EnvelopeContext Context(string? tenant) => new(tenant, false, new HashSet<string>());
+
+    private static Assembly CommandScopeFixture()
+    {
+        AssemblyBuilder assembly = AssemblyBuilder.DefineDynamicAssembly(
+            new AssemblyName("CommandScopeProbe" + Guid.NewGuid().ToString("N")), AssemblyBuilderAccess.Run);
+        assembly.SetCustomAttribute(new CustomAttributeBuilder(typeof(HexalithModuleAttribute).GetConstructor(
+            [typeof(string), typeof(string), typeof(IdentifierKind)])!,
+            ["scope-probe", "Isolated platform-scope command fixture.", IdentifierKind.Ulid]));
+        assembly.SetCustomAttribute(new CustomAttributeBuilder(
+            typeof(RouteCatalogDeclarationSourceAttribute).GetConstructor([typeof(Type)])!,
+            [typeof(ScopeProbeDeclarations)]));
+        TypeBuilder type = assembly.DefineDynamicModule("probe").DefineType("ApplyScopeCommand", TypeAttributes.Public);
+        _ = type.DefineDefaultConstructor(MethodAttributes.Public);
+        FieldBuilder field = type.DefineField("_itemId", typeof(string), FieldAttributes.Private);
+        PropertyBuilder property = type.DefineProperty("ItemId", PropertyAttributes.None, typeof(string), null);
+        MethodBuilder getter = type.DefineMethod("get_ItemId", MethodAttributes.Public | MethodAttributes.SpecialName,
+            typeof(string), Type.EmptyTypes);
+        ILGenerator get = getter.GetILGenerator();
+        get.Emit(OpCodes.Ldarg_0);
+        get.Emit(OpCodes.Ldfld, field);
+        get.Emit(OpCodes.Ret);
+        MethodBuilder setter = type.DefineMethod("set_ItemId", MethodAttributes.Public | MethodAttributes.SpecialName,
+            typeof(void), [typeof(string)]);
+        ILGenerator set = setter.GetILGenerator();
+        set.Emit(OpCodes.Ldarg_0);
+        set.Emit(OpCodes.Ldarg_1);
+        set.Emit(OpCodes.Stfld, field);
+        set.Emit(OpCodes.Ret);
+        property.SetGetMethod(getter);
+        property.SetSetMethod(setter);
+        string[] names = ["Name", "Domain", "WireType", "AggregateIdProperty", "PlatformScope"];
+        type.SetCustomAttribute(new CustomAttributeBuilder(typeof(HexalithCommandAttribute).GetConstructor([typeof(string)])!,
+            ["Apply the isolated platform-scoped command."], names.Select(name => typeof(HexalithCommandAttribute).GetProperty(name)!).ToArray(),
+            ["apply", "scope", "apply-scope", "ItemId", "platform:routing"]));
+        _ = type.CreateType();
+        return assembly;
+    }
+
+    private static class ScopeProbeDeclarations
+    {
+        private static readonly JsonElement EmptyObject = JsonDocument.Parse("""{"type":"object"}""").RootElement.Clone();
+
+        public static IReadOnlyList<RouteOperationContract> Operations { get; } =
+        [
+            Create("scope-probe-inspect", "query", "scope", "inspect"),
+            Create("scope-probe-apply", "command", "scope", "apply-scope"),
+        ];
+
+        private static RouteOperationContract Create(string routeId, string kind, string domain, string messageType)
+        {
+            var raw = new RouteOperationContract(routeId, "v1", "public", "agent-eligible",
+                EmptyObject, EmptyObject, new string('0', 64), kind, domain, messageType);
+            return raw with { Digest = RouteCatalogCodec.ComputeOperationContractDigest(raw) };
+        }
+    }
 
     private static IEventStoreGatewayClient Gateway()
     {

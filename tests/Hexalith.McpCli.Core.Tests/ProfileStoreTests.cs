@@ -51,7 +51,7 @@ public sealed class ProfileStoreTests
             Should.Throw<InvalidDataException>(() => store.Add("new", LoopbackProfile("http://localhost:18170/", "new-token")))
                 .Message.ShouldBe(failure);
             File.ReadAllBytes(store.ProfilePath).ShouldBe(before);
-            Should.Throw<InvalidDataException>(() => store.Set("dev", "actor", "new-actor")).Message.ShouldBe(failure);
+            Should.Throw<InvalidDataException>(() => store.Set("dev", "tenant", "new-tenant")).Message.ShouldBe(failure);
             File.ReadAllBytes(store.ProfilePath).ShouldBe(before);
             TemporaryFiles(store).ShouldBeEmpty();
         }
@@ -213,14 +213,12 @@ public sealed class ProfileStoreTests
             store.Add("dev", LoopbackProfile(token: "secret-token", format: "json"));
             store.Use("dev");
             store.Set("dev", "tenant", "acme");
-            store.Set("dev", "actor", "operator");
             store.Set("dev", "allowTenantOverride", "1");
             store.Set("dev", "allowedExtensions", "task-id,trace-id");
 
             ProfileSnapshot snapshot = store.Read();
             snapshot.ActiveProfile.ShouldBe("dev");
             snapshot.Profiles["dev"].Tenant.ShouldBe("acme");
-            snapshot.Profiles["dev"].Actor.ShouldBe("operator");
             snapshot.Profiles["dev"].AllowTenantOverride.ShouldBe(true);
             snapshot.Profiles["dev"].AllowedExtensions.ShouldBe(new[] { "task-id", "trace-id" });
             ProfileStore.MaskToken(snapshot.Profiles["dev"].Token).ShouldBe("secr***");
@@ -248,19 +246,19 @@ public sealed class ProfileStoreTests
     public void ProfileCreationEnforcesSerializedByteLimit()
     {
         const int Limit = 1_048_576;
-        const string Actor = "caf\u00E9\"";
         const string OverflowMessage = "The mcpcli profile file would exceed 1,048,576 bytes. Shorten profile values or remove an unused profile and retry.";
         string sizingDirectory = TemporaryDirectory();
         string directory = TemporaryDirectory();
         try
         {
             var sizingStore = new ProfileStore(Path.Combine(sizingDirectory, "sizing.json"));
-            sizingStore.Add("dev", BearerEnvProfile(actor: Actor));
+            sizingStore.Add("dev", BearerEnvProfile(allowedExtensions: ["seed"]));
             int padding = Limit - (int)new FileInfo(sizingStore.ProfilePath).Length;
-            string exactActor = Actor + new string('x', padding);
+            IReadOnlyList<string> exactExtensions = BuildPaddingExtensions(padding);
+            IReadOnlyList<string> oversizedExtensions = BuildPaddingExtensions(padding + 1);
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
 
-            Should.Throw<InvalidDataException>(() => store.Add("dev", BearerEnvProfile(actor: exactActor + "x")))
+            Should.Throw<InvalidDataException>(() => store.Add("dev", BearerEnvProfile(allowedExtensions: oversizedExtensions)))
                 .Message.ShouldBe(OverflowMessage);
             File.Exists(store.ProfilePath).ShouldBeFalse();
             ProfileSnapshot afterRefusal = new ProfileStore(store.ProfilePath).Read();
@@ -268,11 +266,11 @@ public sealed class ProfileStoreTests
             afterRefusal.Profiles.ShouldBeEmpty();
             TemporaryFiles(store).ShouldBeEmpty();
 
-            store.Add("dev", BearerEnvProfile(actor: exactActor));
+            store.Add("dev", BearerEnvProfile(allowedExtensions: exactExtensions));
             new FileInfo(store.ProfilePath).Length.ShouldBe(Limit);
             ProfileSnapshot reopened = new ProfileStore(store.ProfilePath).Read();
             reopened.ActiveProfile.ShouldBeNull();
-            reopened.Profiles["dev"].Actor.ShouldBe(exactActor);
+            reopened.Profiles["dev"].AllowedExtensions.ShouldBe(exactExtensions);
             AssertPrivateProfilePermissions(store.ProfilePath);
             TemporaryFiles(store).ShouldBeEmpty();
         }
@@ -295,24 +293,24 @@ public sealed class ProfileStoreTests
     public void ProfileUpdateEnforcesSerializedByteLimit()
     {
         const int Limit = 1_048_576;
-        const string Actor = "caf\u00E9\"";
         const string OverflowMessage = "The mcpcli profile file would exceed 1,048,576 bytes. Shorten profile values or remove an unused profile and retry.";
         string directory = TemporaryDirectory();
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", BearerEnvProfile(actor: Actor));
+            store.Add("dev", BearerEnvProfile(allowedExtensions: ["seed"]));
             store.Use("dev");
             int padding = Limit - (int)new FileInfo(store.ProfilePath).Length;
-            string exactActor = Actor + new string('x', padding);
+            IReadOnlyList<string> exactExtensions = BuildPaddingExtensions(padding);
+            IReadOnlyList<string> oversizedExtensions = BuildPaddingExtensions(padding + 1);
 
-            store.Set("dev", "actor", exactActor);
+            store.Set("dev", "allowedExtensions", string.Join(',', exactExtensions));
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
             previous.Length.ShouldBe(Limit);
             AssertPrivateProfilePermissions(store.ProfilePath);
             ProfileSnapshot reopened = new ProfileStore(store.ProfilePath).Read();
             reopened.ActiveProfile.ShouldBe("dev");
-            reopened.Profiles["dev"].Actor.ShouldBe(exactActor);
+            reopened.Profiles["dev"].AllowedExtensions.ShouldBe(exactExtensions);
 
             // Distinguish untouched target permissions from a premature reset to private permissions.
             if (OperatingSystem.IsWindows())
@@ -330,19 +328,19 @@ public sealed class ProfileStoreTests
 
             string permissions = ReadProfilePermissions(store.ProfilePath);
 
-            Should.Throw<InvalidDataException>(() => store.Set("dev", "actor", exactActor + "x"))
+            Should.Throw<InvalidDataException>(() => store.Set("dev", "allowedExtensions", string.Join(',', oversizedExtensions)))
                 .Message.ShouldBe(OverflowMessage);
             File.ReadAllBytes(store.ProfilePath).ShouldBe(previous);
             ReadProfilePermissions(store.ProfilePath).ShouldBe(permissions);
             ProfileSnapshot afterRefusal = new ProfileStore(store.ProfilePath).Read();
             afterRefusal.ActiveProfile.ShouldBe("dev");
-            afterRefusal.Profiles["dev"].Actor.ShouldBe(exactActor);
+            afterRefusal.Profiles["dev"].AllowedExtensions.ShouldBe(exactExtensions);
             TemporaryFiles(store).ShouldBeEmpty();
 
-            store.Set("dev", "actor", "after-refusal");
+            store.Set("dev", "allowedExtensions", "after-refusal");
             ProfileSnapshot recovered = new ProfileStore(store.ProfilePath).Read();
             recovered.ActiveProfile.ShouldBe("dev");
-            recovered.Profiles["dev"].Actor.ShouldBe("after-refusal");
+            recovered.Profiles["dev"].AllowedExtensions.ShouldBe(["after-refusal"]);
             AssertPrivateProfilePermissions(store.ProfilePath);
             TemporaryFiles(store).ShouldBeEmpty();
         }
@@ -377,8 +375,8 @@ public sealed class ProfileStoreTests
                 {
                     Profiles = new Dictionary<string, ConnectionProfile>(snapshot.Profiles, StringComparer.Ordinal)
                     {
-                        ["oversized"] = BearerEnvProfile(actor: new string('a', ProfileStore.MaximumFileBytes + 65_536)),
-                        ["tail"] = BearerEnvProfile(actor: "tail"),
+                        ["oversized"] = BearerEnvProfile(allowedExtensions: BuildPaddingExtensions(ProfileStore.MaximumFileBytes + 65_536)),
+                        ["tail"] = BearerEnvProfile(tenant: "tail"),
                     },
                 },
                 options))
@@ -619,20 +617,20 @@ public sealed class ProfileStoreTests
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             var original = LoopbackProfile(token: "secret-token", tenant: "acme");
-            var other = BearerEnvProfile("https://test.example/", actor: "tester");
+            var other = BearerEnvProfile("https://test.example/", tenant: "tester");
             store.Add("dev", original);
             store.Add("test", other);
             store.Use("test");
 
-            store.Set("dev", "actor", "ops");
+            store.Set("dev", "allowTenantOverride", "true");
 
             ProfileSnapshot snapshot = store.Read();
-            snapshot.Profiles["dev"].ShouldBe(original with { Actor = "ops" });
+            snapshot.Profiles["dev"].ShouldBe(original with { AllowTenantOverride = true });
             snapshot.Profiles["test"].ShouldBe(other);
             snapshot.ActiveProfile.ShouldBe("test");
             using JsonDocument written = JsonDocument.Parse(File.ReadAllText(store.ProfilePath));
             written.RootElement.GetProperty("profiles").GetProperty("dev").EnumerateObject()
-                .Select(property => property.Name).ShouldBe(["gateway", "issuer", "audience", "tokenSource", "token", "tenant", "actor"], ignoreOrder: true);
+                .Select(property => property.Name).ShouldBe(["gateway", "issuer", "audience", "tokenSource", "token", "tenant", "allowTenantOverride"], ignoreOrder: true);
         }
         finally
         {
@@ -717,7 +715,7 @@ public sealed class ProfileStoreTests
             File.WriteAllText(store.ProfilePath, profile.Replace("old-tenant", legacyTenant, StringComparison.Ordinal));
 
             store.Read().Profiles["dev"].Tenant.ShouldBe(legacyTenant);
-            store.Set("dev", "actor", "operator");
+            store.Set("dev", "allowTenantOverride", "true");
             store.Read().Profiles["dev"].Tenant.ShouldBe(legacyTenant);
 
             string tenant = new string('A', 63) + "1";
@@ -726,7 +724,7 @@ public sealed class ProfileStoreTests
             ProfileSnapshot updated = store.Read();
             updated.ActiveProfile.ShouldBe("dev");
             updated.Profiles["dev"].Tenant.ShouldBe(tenant);
-            updated.Profiles["dev"].Actor.ShouldBe("operator");
+            updated.Profiles["dev"].AllowTenantOverride.ShouldBe(true);
         }
         finally
         {
@@ -749,6 +747,8 @@ public sealed class ProfileStoreTests
     [InlineData("dev", "allowTenantOverride", "yes")]
     [InlineData("dev", "tenant", " ")]
     [InlineData("dev", "actor", "")]
+    [InlineData("dev", "actor", "operator-1")]
+    [InlineData("dev", "surface", "ui")]
     [InlineData("dev", "allowedExtensions", "a,A")]
     [InlineData("dev", "allowedExtensions", "a,")]
     [InlineData("dev", "allowedExtensions", "a, b")]
@@ -794,7 +794,7 @@ public sealed class ProfileStoreTests
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             var other = LoopbackProfile("http://127.0.0.1:18171/", "test-token", tenant: "other");
-            store.Add("dev", LoopbackProfile(token: "secret-token", format: "table", tenant: "acme", actor: "ops", allowTenantOverride: true));
+            store.Add("dev", LoopbackProfile(token: "secret-token", format: "table", tenant: "acme", allowTenantOverride: true));
             store.Set("dev", "allowedExtensions", "task-id");
             store.Add("test", other);
             store.Use("dev");
@@ -1300,19 +1300,37 @@ public sealed class ProfileStoreTests
         string token = "secret-token",
         string? format = null,
         string? tenant = null,
-        string? actor = null,
         bool? allowTenantOverride = null,
         IReadOnlyList<string>? allowedExtensions = null)
-        => new(gateway, LocalIssuer, DefaultAudience, TokenSourceKinds.LoopbackToken, token, format, tenant, actor, allowTenantOverride, allowedExtensions);
+        => new(gateway, LocalIssuer, DefaultAudience, TokenSourceKinds.LoopbackToken, token, format, tenant, allowTenantOverride, allowedExtensions);
 
     private static ConnectionProfile BearerEnvProfile(
         string gateway = "https://gateway.example/",
         string? format = null,
         string? tenant = null,
-        string? actor = null,
         bool? allowTenantOverride = null,
         IReadOnlyList<string>? allowedExtensions = null)
-        => new(gateway, LocalIssuer, DefaultAudience, TokenSourceKinds.BearerEnv, null, format, tenant, actor, allowTenantOverride, allowedExtensions);
+        => new(gateway, LocalIssuer, DefaultAudience, TokenSourceKinds.BearerEnv, null, format, tenant, allowTenantOverride, allowedExtensions);
+
+    private static IReadOnlyList<string> BuildPaddingExtensions(int extraBytes)
+    {
+        var keys = new List<string> { "seed" };
+        int remaining = extraBytes;
+        int index = 0;
+        while (remaining > 103)
+        {
+            keys.Add($"k{index++:D6}-" + new string('x', 89));
+            remaining -= 100;
+        }
+
+        if (remaining >= 4)
+        {
+            int length = remaining - 3;
+            keys.Add(length == 1 ? "z" : "z" + new string('a', length - 1));
+        }
+
+        return keys;
+    }
 
     private static string TemporaryDirectory()
         => Path.Combine(Path.GetTempPath(), "mcpcli-profile-" + Guid.NewGuid().ToString("N"));

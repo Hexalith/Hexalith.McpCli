@@ -1,4 +1,9 @@
+using System.Reflection;
+using System.Reflection.Emit;
 using System.Text.Json;
+using Hexalith.EventStore.Contracts.Routing;
+using Hexalith.McpCli.Abstractions;
+using Hexalith.McpCli.Core.Settings;
 using Shouldly;
 using static Hexalith.McpCli.Cli.Tests.QueryCliHarness;
 
@@ -21,7 +26,7 @@ public sealed class PlatformScopeCommandTests
         string operation = command ? "routing-fixture.envelope-item" : "routing-fixture.get-http2-status";
         string[] arguments = command
             ? ["send", operation, "--payload", JsonSerializer.Serialize(new { ItemId }), "--tenant", tenant,
-                "--actor", "operator-1", "--correlation-id", "01J9MZHXT3RKM0VWXRXGSJDATK",
+                "--correlation-id", "01J9MZHXT3RKM0VWXRXGSJDATK",
                 "--idempotency-key", "01J9MZHXT3RKM0VWXRXGSJDATN"]
             : ["query", operation, "--payload", "{}", "--aggregate-id", ItemId, "--tenant", tenant];
         (int exit, string output, string error) = await harness.InvokeAsync(arguments);
@@ -114,21 +119,92 @@ public sealed class PlatformScopeCommandTests
     [Fact]
     public async Task SendUsesDeclaredPlatformScopeAsync()
     {
-        await using var harness = new QueryCliHarness(commandResponse: true);
-        (int exit, string output, string error) = await harness.InvokeAsync(
-            ["send", "routing-fixture.colon-wire", "--payload", JsonSerializer.Serialize(new { ItemId }),
-                "--tenant", "session-tenant"]);
+        Assembly assembly = BuildPlatformScopeCommandAssembly();
+        string catalogJson = ScriptedGateway.BuildCatalogJson([assembly]);
+        string directory = Directory.CreateTempSubdirectory("mcpcli-scope-send-").FullName;
+        try
+        {
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(ScriptedGateway.AcceptCommand, catalogJson));
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            HeadResult cli = await BothHeads.InvokeCliAsync(
+                store,
+                () => [assembly],
+                new Dictionary<string, string?>(),
+                ["send", "scope-probe.apply", "--payload", JsonSerializer.Serialize(new { ItemId }),
+                    "--tenant", "session-tenant", "--gateway", gateway.Url,
+                    "--issuer", "http://127.0.0.1:18080/realms/hexalith", "--audience", "hexalith-eventstore",
+                    "--token-source", TokenSourceKinds.LoopbackToken, "--token", "scope-token"]);
 
-        exit.ShouldBe(0, output + error);
-        using JsonDocument document = JsonDocument.Parse(output);
-        document.RootElement.GetProperty("tenant").GetString().ShouldBe("platform:routing");
-        document.RootElement.GetProperty("status").GetString().ShouldBe("accepted");
-        harness.Calls.ShouldBe(1);
-        JsonElement request = harness.AssertCommandRequest();
-        request.GetProperty("tenant").GetString().ShouldBe("platform:routing");
-        request.GetProperty("domain").GetString().ShouldBe("routing");
-        request.GetProperty("aggregateId").GetString().ShouldBe(ItemId);
-        request.GetProperty("commandType").GetString().ShouldBe("items:colon");
-        AssertJson(request.GetProperty("payload").GetRawText(), JsonSerializer.Serialize(new { ItemId }));
+            cli.Exit.ShouldBe(0, cli.AllChannels);
+            using JsonDocument document = JsonDocument.Parse(cli.Document);
+            document.RootElement.GetProperty("tenant").GetString().ShouldBe("platform:routing");
+            document.RootElement.GetProperty("status").GetString().ShouldBe("accepted");
+            GatewayRequest post = gateway.PostRequests.ShouldHaveSingleItem();
+            using JsonDocument requestDocument = JsonDocument.Parse(post.Body);
+            JsonElement request = requestDocument.RootElement;
+            request.GetProperty("tenant").GetString().ShouldBe("platform:routing");
+            request.GetProperty("domain").GetString().ShouldBe("routing");
+            request.GetProperty("aggregateId").GetString().ShouldBe(ItemId);
+            request.GetProperty("commandType").GetString().ShouldBe("apply-scope");
+            AssertJson(request.GetProperty("payload").GetRawText(), JsonSerializer.Serialize(new { ItemId }));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static Assembly BuildPlatformScopeCommandAssembly()
+    {
+        AssemblyBuilder assembly = AssemblyBuilder.DefineDynamicAssembly(
+            new AssemblyName("ScopeProbe.Cli.Contracts." + Guid.NewGuid().ToString("N")), AssemblyBuilderAccess.Run);
+        assembly.SetCustomAttribute(new CustomAttributeBuilder(typeof(HexalithModuleAttribute).GetConstructor(
+            [typeof(string), typeof(string), typeof(IdentifierKind)])!,
+            ["scope-probe", "Isolated platform-scope command fixture.", IdentifierKind.Ulid]));
+        assembly.SetCustomAttribute(new CustomAttributeBuilder(
+            typeof(RouteCatalogDeclarationSourceAttribute).GetConstructor([typeof(Type)])!,
+            [typeof(ScopeProbeCommandDeclarations)]));
+        TypeBuilder type = assembly.DefineDynamicModule("probe").DefineType("ApplyScopeCommand", TypeAttributes.Public);
+        _ = type.DefineDefaultConstructor(MethodAttributes.Public);
+        FieldBuilder field = type.DefineField("_itemId", typeof(string), FieldAttributes.Private);
+        PropertyBuilder property = type.DefineProperty("ItemId", PropertyAttributes.None, typeof(string), null);
+        MethodBuilder getter = type.DefineMethod("get_ItemId", MethodAttributes.Public | MethodAttributes.SpecialName,
+            typeof(string), Type.EmptyTypes);
+        ILGenerator get = getter.GetILGenerator();
+        get.Emit(OpCodes.Ldarg_0);
+        get.Emit(OpCodes.Ldfld, field);
+        get.Emit(OpCodes.Ret);
+        MethodBuilder setter = type.DefineMethod("set_ItemId", MethodAttributes.Public | MethodAttributes.SpecialName,
+            typeof(void), [typeof(string)]);
+        ILGenerator set = setter.GetILGenerator();
+        set.Emit(OpCodes.Ldarg_0);
+        set.Emit(OpCodes.Ldarg_1);
+        set.Emit(OpCodes.Stfld, field);
+        set.Emit(OpCodes.Ret);
+        property.SetGetMethod(getter);
+        property.SetSetMethod(setter);
+        string[] names = ["Name", "Domain", "WireType", "AggregateIdProperty", "PlatformScope"];
+        type.SetCustomAttribute(new CustomAttributeBuilder(typeof(HexalithCommandAttribute).GetConstructor([typeof(string)])!,
+            ["Apply the isolated platform-scoped command."], names.Select(name => typeof(HexalithCommandAttribute).GetProperty(name)!).ToArray(),
+            ["apply", "routing", "apply-scope", "ItemId", "platform:routing"]));
+        _ = type.CreateType();
+        return assembly;
+    }
+
+    public static class ScopeProbeCommandDeclarations
+    {
+        private static readonly JsonElement EmptyObject = JsonDocument.Parse("""{"type":"object"}""").RootElement.Clone();
+
+        public static IReadOnlyList<RouteOperationContract> Operations { get; } =
+        [
+            Create(),
+        ];
+
+        private static RouteOperationContract Create()
+        {
+            var raw = new RouteOperationContract("scope-probe-apply", "v1", "public", "agent-eligible",
+                EmptyObject, EmptyObject, new string('0', 64), "command", "routing", "apply-scope");
+            return raw with { Digest = RouteCatalogCodec.ComputeOperationContractDigest(raw) };
+        }
     }
 }
