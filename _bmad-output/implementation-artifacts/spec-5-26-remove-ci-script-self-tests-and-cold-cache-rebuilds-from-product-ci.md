@@ -2,7 +2,7 @@
 title: '5.26 Remove CI-Script Self-Tests and Cold-Cache Rebuilds from Product CI'
 type: 'feature'
 created: '2026-11-29'
-status: 'done'
+status: 'in-progress'
 baseline_commit: '3a39e29fbea174936690fe05d9de1e37daeec49c'
 story_key: '5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci'
 route: 'dispatch'
@@ -68,6 +68,27 @@ context:
 - Given a clean Release build and warm NuGet cache, when `scripts/product_ci.py linux` (or `linux-conformance`) runs, then packaging, sample-validation, sample-loopback, enrolled-coverage (the full approved vector set), and live-preflight pass without mutating repo `bin/`/`obj/` or warm NuGet cache, within the ~4–6 min target.
 - Given `python3 -m unittest discover -v -s tools/live-topology -p 'test_*.py'`, then all tests pass quickly with 0 skipped, and `python3 -m unittest -v tools/live-topology/msbuild_evaluation_tests.py` passes all 8 real-MSBuild tests.
 - Given standalone `verify_artifact.py` with a candidate `.nupkg` (including a byte-mismatching warm-cache collision), then it restores from `frozen_feed` into a private cache and verifies or rejects with exact diagnostics.
+
+### Review Findings (2026-12-02)
+
+Reviewed the story changes through `904d9fa7`, checked the findings on `8520565e`, and applied all five selected patches.
+
+- [x] [Review][Patch] **High** — Protect the build trees before writing or invalidating evidence [`tools/conformance-vectors/v1/verify_artifact.py:194`]. Both verifiers reject destinations in repository build trees. Enrollment checks linked evidence directories before invalidation, and receipt writes replace files atomically without writing through leaf links.
+- [x] [Review][Patch] **High** — Bind the bytes verified and the bytes sealed to the same enrollment run [`tools/conformance-vectors/v1/check_enrolled.py:425`]. Run locks prevent shared-destination interference. Enrollment uses per-run inputs, checks the same vector bytes in validation, Core preflight and replay, and rechecks every retained input before sealing.
+- [x] [Review][Patch] **Medium** — Exclude a warm package when its archive cannot be read [`tools/conformance-vectors/v1/verify_artifact.py:170`]. An unreadable or evicted archive excludes its package ID without blocking private restore.
+- [x] [Review][Patch] **Medium** — Test atomic message-ID registration under replay contention [`tools/conformance-vectors/v1/test_loopback.py:1104`]. The regression forces two workers to contend and fails when the lock is removed.
+- [x] [Review][Patch] **Low** — Correct the sample-validation restore claim [`tools/conformance-vectors/v1/README.md:55`]. The pack reuses existing outputs, but the default POSIX test suite performs two isolated NuGet restores from local feeds.
+- [x] [Review][Defer] **Medium, unverified** — Confirm the integrated runtime target on the final revision [`_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md:68`] — deferred: the recorded integrated run took 13m 18s. Later in-range timings include separately timed phases and do not establish that the exact named entry point on the final revision meets the target. Default topology discovery recorded 18m 21s with no skips and was not timed again here.
+- [x] [Review][Defer] **Medium** — Bind standalone replay reads to the retained vector digests [`tools/conformance-vectors/v1/verify_artifact.py:411`] — deferred: standalone replay already reopened vectors without expected hashes before this story. The enrollment fix does not require extending the standalone interface.
+- [x] [Review][Defer] **Medium** — Recheck the standalone supporting-package closure after the build [`tools/conformance-vectors/v1/verify_artifact.py:399`] — deferred: recording the support inventory before build was pre-existing. Replay independently rechecks the flagged artifact, not every recorded supporting archive.
+
+Before patching, 231 conformance tests, 26 product CI tests, and all 8 opt-in MSBuild tests passed. After patching, sample validation passed all 241 conformance tests and all three sample vector checks. All 173 product script tests passed. Sample loopback passed its sample, combined-package, and negative fixtures. Real production enrollment passed all 25 vectors with complete per-head observations and three sealed child receipts. Live topology preflight and the message-ID lock-removal regression passed. The integrated Linux runtime on the final revision remains unmeasured.
+
+#### Rejected
+
+- **Undeclared sibling dependency in the combined graph** — present in the story diff, resolved on current `main` by `b10fb9ee` and `08dc255d` (already tracked in `deferred-work.md:1899`).
+- **Loss of real MSBuild coverage from default discovery** — the approved story explicitly makes those eight checks opt-in. All eight passed, and the product runner already omitted the default topology discovery.
+- **Combined fixture verifies observation presence rather than full file content** — low. The fixture checks that each required observation exists while the actual replay asserts parity and requests before it passes. Expanding the fixture into a second replay validator is not needed for this change.
 
 ## Implementation Notes
 

@@ -1907,6 +1907,18 @@ failure found during verification adds one open entry, for a total of 53.
   status: done 2026-11-30
   resolution: The synchronized agent instructions describe the loopback’s private source, output and restore tree. The complete sample run passed and the SHA-256 manifests for 100 production host build and restore files matched before and after. Implementation `7492faf3a2cf7a5427bb2984084cfe27fdf71e5c`.
 
+## Deferred from: code review of spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md (2026-12-02)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md`
+  summary: Confirm the integrated Linux runtime target on the final revision.
+  evidence: Medium, unverified. The spec at `_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md:68` targets about 4–6 minutes. The exact integrated command took 13m 18s at an earlier revision. The later 5m 25s result sums individually invoked phases. Time `scripts/product_ci.py` via the named entry point on the final revision with a clean Release build, a warm package cache and before/after fingerprints.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md`
+  summary: Bind standalone replay reads to the retained vector digests.
+  evidence: Medium, pre-existing. The standalone child launched by `tools/conformance-vectors/v1/verify_artifact.py:510` does not receive the digests captured at snapshot time, and `tools/conformance-vectors/v1/run_loopback.py:1080` parses the paths directly when no expected digests are supplied. Standalone replay already reopened vectors in the baseline.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md`
+  summary: Recheck the standalone supporting-package closure after the build.
+  evidence: Medium, pre-existing. `tools/conformance-vectors/v1/verify_artifact.py:498` records the restored closure before building. Replay rechecks the exact flagged artifact at `tools/conformance-vectors/v1/run_loopback.py:936`, not every supporting archive listed in the receipt. The baseline also recorded the closure before build.
+
 ## Epic 5 deferred-work batch (2026-11-30)
 
 Seven verified items carry their implementation commits at their original entries. 72 entries remain open, including the partial Linux ARM qualification.

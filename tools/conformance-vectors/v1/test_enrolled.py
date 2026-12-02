@@ -17,7 +17,7 @@ import unittest
 import xml.etree.ElementTree as ET
 import check_enrolled
 from check_enrolled import artifact_for, approved_vectors
-from verify_artifact import (archive_hash, check_lint, manifest_shapes, resolved_packages, resolve_builds_props,
+from verify_artifact import (archive_hash, check_lint, evidence_run, manifest_shapes, resolved_packages, resolve_builds_props,
                              stderr_reports, verify)
 
 MANIFEST = json.dumps([{'packageId': 'Module.Contracts', 'assemblyName': 'Module.Contracts',
@@ -940,7 +940,9 @@ class EnrolledPreflightTests(unittest.TestCase):
         alias = self.root / 'build-alias'
         self.make_fixture_symlink(alias, self.project, directory=True)
         before = check_enrolled.production_build(self.repo)[2]
-        for output in (self.host.parent / 'evidence', alias / 'obj/evidence'):
+        cli_outputs = self.repo / 'src/Hexalith.McpCli/obj'
+        cli_outputs.mkdir(parents=True, exist_ok=True)
+        for output in (self.host.parent / 'evidence', alias / 'obj/evidence', cli_outputs / 'evidence'):
             with self.subTest(output=output):
                 stdout, stderr = io.StringIO(), io.StringIO()
                 with patch.object(check_enrolled, '__file__', str(self.repo / 'tools/conformance-vectors/v1/check_enrolled.py')), \
@@ -949,10 +951,74 @@ class EnrolledPreflightTests(unittest.TestCase):
                     self.assertEqual(1, check_enrolled.main())
                 execute.assert_not_called()
                 self.assertEqual('', stdout.getvalue())
-                self.assertEqual('Enrollment evidence must be outside the shared ConformanceHost bin and obj trees.\n',
+                self.assertEqual('Verification evidence must be outside the repository build output (bin and obj) trees.\n',
                                  stderr.getvalue())
                 self.assertFalse(output.exists())
                 self.assertEqual(before, check_enrolled.production_build(self.repo)[2])
+
+    def test_standalone_evidence_cannot_be_written_inside_another_project_build_tree(self):
+        for folder in ('tests/AnotherProject', 'tests/fixtures/FixtureProject'):
+            with self.subTest(folder=folder):
+                project = self.repo / folder
+                project.mkdir(parents=True)
+                output = project / 'obj/verification'
+                with patch('verify_artifact.subprocess.run') as execute, \
+                        self.assertRaisesRegex(RuntimeError, 'outside the repository build output'):
+                    verify(self.repo, self.artifact, [], output)
+                execute.assert_not_called()
+                self.assertFalse(output.exists())
+
+    def test_enrollment_rejects_linked_observations_and_previous_package_directories_before_writes(self):
+        target = self.project / 'obj'
+        (target / 'verification.json').write_text('build fixture')
+        (target / 'artifact.sha512').write_text('build fixture')
+        before = check_enrolled.production_build(self.repo)[2]
+        for name in ['production-observations', 'Previous.Contracts']:
+            with self.subTest(name=name):
+                linked = self.output / name
+                self.make_fixture_symlink(linked, target, directory=True)
+                try:
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    with patch.object(check_enrolled, '__file__', str(self.repo / 'tools/conformance-vectors/v1/check_enrolled.py')), \
+                            patch.object(sys, 'argv', ['check_enrolled.py', '--output', str(self.output)]), \
+                            patch('check_enrolled.subprocess.run') as execute, redirect_stdout(stdout), redirect_stderr(stderr):
+                        self.assertEqual(1, check_enrolled.main())
+                    execute.assert_not_called()
+                    self.assertEqual('', stdout.getvalue())
+                    self.assertEqual(f'{linked}: expected an unlinked evidence directory.\n', stderr.getvalue())
+                    self.assertFalse((self.output / 'enrolled.json').exists())
+                    self.assertEqual(before, check_enrolled.production_build(self.repo)[2])
+                finally:
+                    linked.unlink()
+
+    def test_concurrent_enrollment_cannot_invalidate_evidence_owned_by_another_run(self):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with evidence_run(self.output), \
+                patch.object(check_enrolled, '__file__', str(self.repo / 'tools/conformance-vectors/v1/check_enrolled.py')), \
+                patch.object(sys, 'argv', ['check_enrolled.py', '--output', str(self.output)]), \
+                patch('check_enrolled.subprocess.run') as execute, redirect_stdout(stdout), redirect_stderr(stderr):
+            self.assertEqual(1, check_enrolled.main())
+        execute.assert_not_called()
+        self.assertEqual('', stdout.getvalue())
+        self.assertTrue(stderr.getvalue().startswith(f'{self.output}: could not lock verification evidence:'))
+        self.assertFalse((self.output / 'enrolled.json').exists())
+        self.assertEqual('previous successful artifact', (self.child / 'artifact.sha512').read_text())
+        # A previous holder closing the descriptor does not prevent a later run.
+        with evidence_run(self.output):
+            pass
+
+    def test_receipt_replacement_does_not_change_the_contents_of_a_linked_file(self):
+        target = self.project / 'obj/unchanged.txt'
+        target.write_text('build fixture')
+        receipt = self.child / 'verification.json'
+        receipt.unlink()
+        self.make_fixture_symlink(receipt, target)
+        code, report, diagnostic, _ = self.invoke()
+        self.assertEqual(0, code, diagnostic)
+        self.assertEqual('', diagnostic)
+        self.assertFalse(receipt.is_symlink())
+        self.assertEqual(report['results'][0], json.loads(receipt.read_text()))
+        self.assertEqual('build fixture', target.read_text())
 
     def test_build_accepts_a_link_above_the_checkout_but_rejects_links_inside_outputs(self):
         alias = self.root / 'parent-link'
@@ -990,6 +1056,70 @@ class EnrolledPreflightTests(unittest.TestCase):
         self.assertFalse(report['fullV1Accepted'])
         self.assertIn('changed the shared build outputs or restored assets', diagnostic)
         self.assert_invalidated_child()
+
+    def test_mutated_retained_inputs_after_replay_cannot_seal_artifacts(self):
+        accepted = self.inventory.with_name('module-accepted-lint.json')
+        accepted.write_bytes(b'[]')
+        for kind in ['artifact', 'vector', 'inventory', 'acceptedLint']:
+            with self.subTest(kind=kind):
+                touched = {}
+
+                def mutate():
+                    receipt = json.loads((self.child / 'verification.json').read_text())
+                    paths = receipt['retainedInputs']
+                    relative = {'artifact': paths['artifact'], 'vector': next(iter(paths['vectors'].values())),
+                                'inventory': receipt['approvalInputs']['inventory']['retainedInput'],
+                                'acceptedLint': receipt['approvalInputs']['acceptedLint']['retainedInput']}[kind]
+                    path = self.child / relative
+                    touched['path'] = path
+                    path.write_bytes(path.read_bytes() + b'\n')
+
+                code, report, diagnostic, _ = self.invoke(during_replay=mutate)
+                self.assertEqual(1, code)
+                self.replay.assert_called_once()
+                self.assertEqual(('failed', False), (report['result'], report['fullV1Accepted']))
+                message = f"{touched['path']}: retained {kind} bytes differ from recorded verification hash."
+                self.assertEqual(message, report['error'])
+                self.assertEqual(message + '\n', diagnostic)
+                self.assert_invalidated_child()
+
+    def test_preflight_refuses_changed_retained_inventory_before_calling_the_host_with_it(self):
+        paths = []
+
+        def mutate(arguments):
+            if arguments == ['--full-catalog']:
+                retained = next(self.child.glob('inputs-*/inventory.input.json'))
+                retained.write_bytes(b'{"purpose":"unverified inventory"}')
+                paths.append(retained)
+
+        code, report, diagnostic, _ = self.invoke(host_reply=mutate)
+        self.assertEqual(1, code)
+        self.assertEqual(('failed', False), (report['result'], report['fullV1Accepted']))
+        message = f'{paths[0]}: retained inventory bytes differ from recorded verification hash.'
+        self.assertEqual(message, report['error'])
+        self.assertEqual(message + '\n', diagnostic)
+        self.assertFalse(any('--inventory' in command for command in self.commands))
+        self.replay.assert_not_called()
+        self.assert_invalidated_child()
+
+    def test_inventory_adapter_checks_a_private_copy_and_names_the_retained_input(self):
+        used = {}
+
+        def verify_inventory(arguments):
+            if arguments[0] == '--inventory':
+                checked = Path(arguments[1])
+                retained = next(self.child.glob('inputs-*/inventory.input.json'))
+                used.update(checked=checked, retained=retained)
+                self.assertNotEqual(retained, checked)
+                self.assertEqual(self.inventory.read_bytes(), checked.read_bytes())
+                return 0, '[]', f'reported: {checked}: inventory observation\n'
+
+        code, report, diagnostic, _ = self.invoke(host_reply=verify_inventory)
+        self.assertEqual(0, code, diagnostic)
+        self.assertFalse(used['checked'].exists())
+        message = f"{used['retained']}: inventory observation"
+        self.assertEqual([message], report['reported'])
+        self.assertEqual(f'reported: {message}\n', diagnostic)
 
     def enroll_later_package(self):
         package_id = 'Later.Contracts'

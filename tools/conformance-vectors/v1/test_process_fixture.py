@@ -128,6 +128,28 @@ class PackageFallbackTests(unittest.TestCase):
             self.assertTrue((fallback / 'transitive').is_symlink())
         self.assertEqual(before, self.warm_files())
 
+    def test_unavailable_warm_archive_is_excluded_without_blocking_private_restore(self):
+        self.cached.parent.mkdir(parents=True)
+        original = self.candidate.read_bytes()
+        self.cached.write_bytes(original)
+        read_bytes = Path.read_bytes
+        for problem in (FileNotFoundError('evicted'), PermissionError('unreadable')):
+            with self.subTest(problem=problem):
+                def read(path):
+                    if path == self.cached:
+                        raise problem
+                    return read_bytes(path)
+
+                primary = self.primary.with_name(type(problem).__name__)
+                with patch.object(Path, 'read_bytes', read):
+                    environment = isolated_nuget_environment(self.root, primary, self.feed, self.env())
+                fallback = Path(environment['NUGET_FALLBACK_PACKAGES'])
+                self.assertFalse((fallback / 'sample.contracts').exists())
+                self.assertEqual(str(primary), environment['NUGET_PACKAGES'])
+                self.assertEqual(original, self.cached.read_bytes())
+                if os.name == 'posix':
+                    self.assertEqual(self.support, (fallback / self.support.relative_to(self.warm)).resolve())
+
     def test_absent_warm_cache_uses_empty_fallback_and_private_write_path(self):
         environment = isolated_nuget_environment(
             self.root, self.primary, self.feed, {'NUGET_PACKAGES': str(self.root / 'missing')})

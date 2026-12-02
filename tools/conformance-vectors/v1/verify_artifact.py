@@ -5,12 +5,14 @@ from __future__ import annotations
 import argparse
 import base64
 import configparser
+from contextlib import contextmanager, suppress
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -165,7 +167,12 @@ def warm_nuget_overlay(repo: Path, overlay: Path, feed: Path, env: dict) -> Path
         package = warm / package_id
         cached = package / version / f'{package_id}.{version}.nupkg'
         canonical = re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-[a-z0-9-]+(?:\.[a-z0-9-]+)*)?', version)
-        if not canonical or not cached.is_file() or archive_hash(cached.read_bytes()) != archive_hash(candidate.read_bytes()):
+        cached_hash = None
+        if canonical:
+            with suppress(OSError):
+                if cached.is_file():
+                    cached_hash = archive_hash(cached.read_bytes())
+        if cached_hash is None or cached_hash != archive_hash(candidate.read_bytes()):
             excluded.add(package_id)
     if not excluded:
         return warm.resolve()
@@ -184,11 +191,66 @@ def isolated_nuget_environment(repo: Path, packages: Path, feed: Path, env: dict
             'RestoreAdditionalProjectFallbackFolders': ''}
 
 
+def evidence_directory(repo: Path, output: Path) -> Path:
+    """Keep receipts out of the repository's shared build outputs."""
+    root = repo.resolve()
+    project_dirs = [root, *root.glob('src/*'), *root.glob('tests/*'), *root.glob('tests/fixtures/*')]
+    output = output.resolve()
+    if any(output.is_relative_to((project / name).resolve())
+           for project in project_dirs if project.is_dir() for name in ('bin', 'obj')):
+        raise RuntimeError('Verification evidence must be outside the repository build output (bin and obj) trees.')
+    return output
+
+
+def require_evidence_directory(path: Path) -> None:
+    """Reject an evidence child that would send writes through an alias or non-directory."""
+    if path.resolve() != path or path.is_symlink() or (path.exists() and not path.is_dir()):
+        raise RuntimeError(f'{path}: expected an unlinked evidence directory.')
+
+
+@contextmanager
+def evidence_run(output: Path):
+    """Prevent two invocations from invalidating or publishing the same evidence at once."""
+    output.mkdir(parents=True, exist_ok=True)
+    lock_path = output / '.verification-lock'
+    if lock_path.is_symlink():
+        raise RuntimeError(f'{lock_path}: expected an unlinked verification lock file.')
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+    with os.fdopen(os.open(lock_path, flags, 0o600), 'r+b') as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise RuntimeError(f'{lock_path}: expected an unlinked verification lock file.')
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise RuntimeError(f'{output}: could not lock verification evidence: {error.strerror}.') from error
+        # Closing the descriptor releases the lock even if verification fails.
+        yield
+
+
+def write_evidence(path: Path, data: bytes) -> None:
+    """Replace a receipt or diagnostic without following an existing leaf link."""
+    handle = tempfile.NamedTemporaryFile(dir=path.parent, prefix='.evidence-', delete=False)
+    staged = Path(handle.name)
+    try:
+        with handle:
+            handle.write(data)
+        staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 class Verification:
     """Keep diagnostics and retained inputs for one artifact verification."""
 
     def __init__(self, output: Path):
-        self.output = output.resolve()
+        require_evidence_directory(output)
+        self.output = output
         self.output.mkdir(parents=True, exist_ok=True)
         (self.output / 'artifact.sha512').unlink(missing_ok=True)
         self.receipt = {'result': 'pending', 'checks': [], 'reported': [],
@@ -197,7 +259,7 @@ class Verification:
         self.save()
 
     def save(self):
-        (self.output / 'verification.json').write_text(json.dumps(self.receipt, indent=2) + '\n')
+        write_evidence(self.output / 'verification.json', (json.dumps(self.receipt, indent=2) + '\n').encode())
 
     def report(self, items):
         for item in items:
@@ -206,26 +268,30 @@ class Verification:
                 print(f'reported: {item}', file=sys.stderr)
         self.save()
 
-    def run(self, command, cwd, env, label, expected_exit_codes=(0,)):
+    def run(self, command, cwd, env, label, expected_exit_codes=(0,), *, input_alias: tuple[Path, Path] | None = None):
         command = list(map(str, command))
         result = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True)
-        (self.output / (label + '.stdout.txt')).write_text(result.stdout)
-        (self.output / (label + '.stderr.txt')).write_text(result.stderr)
+        stdout, stderr = result.stdout, result.stderr
+        if input_alias is not None:
+            staged, retained = map(str, input_alias)
+            stdout, stderr = stdout.replace(staged, retained), stderr.replace(staged, retained)
+        write_evidence(self.output / (label + '.stdout.txt'), stdout.encode())
+        write_evidence(self.output / (label + '.stderr.txt'), stderr.encode())
         self.receipt['checks'].append({'label': label, 'command': command, 'exitCode': result.returncode})
         self.save()
         if result.returncode not in expected_exit_codes:
-            for channel, captured in [('stdout', result.stdout), ('stderr', result.stderr)]:
+            for channel, captured in [('stdout', stdout), ('stderr', stderr)]:
                 if captured:
                     print(f'{label} {channel} (full output retained in {self.output / (label + "." + channel + ".txt")}):', file=sys.stderr)
                     print(captured[-16000:], end='' if captured.endswith('\n') else '\n', file=sys.stderr)
             raise RuntimeError(f'{label} failed with exit {result.returncode}; see {self.output}.')
-        return result.stdout
+        return stdout
 
     def seal(self):
         self.receipt['result'] = 'passed'
         self.save()
         artifact = Path(self.receipt['retainedInputs']['artifact']).name
-        (self.output / 'artifact.sha512').write_text(self.receipt['artifactHash'] + '  ' + artifact + '\n')
+        write_evidence(self.output / 'artifact.sha512', (self.receipt['artifactHash'] + '  ' + artifact + '\n').encode())
 
     def fail(self, error):
         (self.output / 'artifact.sha512').unlink(missing_ok=True)
@@ -236,7 +302,7 @@ class Verification:
 def snapshot_inputs(record: Verification, artifact: Path, artifact_bytes: bytes, vectors: list[Path],
                     inventory: Path | None, accepted_lint: Path | None,
                     expected_hash: str | None = None, expected_inventory_hash: str | None = None,
-                    expected_vector_hashes: dict[str, str] | None = None):
+                    expected_vector_hashes: dict[str, str] | None = None, *, private_approvals: bool = False):
     """Bind the exact input bytes retained for both host checks and replay."""
     output, receipt = record.output, record.receipt
     digest = archive_hash(artifact_bytes)
@@ -274,19 +340,27 @@ def snapshot_inputs(record: Verification, artifact: Path, artifact_bytes: bytes,
     for key, source in [('inventory', inventory), ('acceptedLint', accepted_lint)]:
         if source is not None:
             data = source.read_bytes()
-            frozen = output / (key + '.input.json')
-            frozen.write_bytes(data)
+            frozen = (input_root if private_approvals else output) / (key + '.input.json')
+            write_evidence(frozen, data)
             frozen_inputs[key] = frozen
-            receipt['approvalInputs'][key] = {'path': str(source.resolve()), 'sha256': hashlib.sha256(data).hexdigest(), 'retainedInput': frozen.name}
+            receipt['approvalInputs'][key] = {'path': str(source.resolve()), 'sha256': hashlib.sha256(data).hexdigest(),
+                                              'retainedInput': frozen.relative_to(output).as_posix()}
     record.save()
     if expected_inventory_hash is not None and receipt['approvalInputs']['inventory']['sha256'] != expected_inventory_hash:
         raise RuntimeError('Inventory bytes differ from the approved inventorySha256 during snapshot capture.')
     return frozen_artifact, frozen_vectors, frozen_inputs
 
 
+def read_hashed(path: Path, expected: str, kind: str) -> bytes:
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise RuntimeError(f'{path}: retained {kind} bytes differ from recorded verification hash.')
+    return data
+
+
 def check_host(record: Verification, host: Path, cwd: Path, env: dict, artifact: Path,
                package: tuple[str, str], vectors: list[Path], inputs: dict[str, Path],
-               accepted_lint: Path | None) -> None:
+               accepted_lint: Path | None, *, bind_inputs: bool = False) -> None:
     receipt = record.receipt
     command = ['dotnet', host]
     snapshot = json.loads(record.run([*command, '--full-catalog'], cwd, env, 'catalog'))
@@ -309,17 +383,34 @@ def check_host(record: Verification, host: Path, cwd: Path, env: dict, artifact:
     for operation in operations:
         description = json.loads(record.run([*command, 'describe', operation, '--lint', '--strict'], cwd, env, operation, (0, 1)))
         findings.extend(dict(finding, operation=operation) for finding in description['lintFindings'])
-    check_lint(findings, _load_json(inputs['acceptedLint']) if accepted_lint is not None else [])
+    accepted = []
+    if accepted_lint is not None:
+        frozen = inputs['acceptedLint']
+        accepted = _load_json(frozen, data=read_hashed(frozen, receipt['approvalInputs']['acceptedLint']['sha256'], 'acceptedLint')) \
+            if bind_inputs else _load_json(frozen)
+    check_lint(findings, accepted)
     receipt['acceptedLint'] = str(accepted_lint) if accepted_lint is not None else None
     reports = []
-    findings = validate_vectors(vectors, artifact, package, shapes, reports)
+    snapshots = {}
+    if bind_inputs:
+        snapshots = {record.output / path: read_hashed(record.output / path, receipt['vectors'][source], 'vector')
+                     for source, path in receipt['retainedInputs']['vectors'].items()}
+    findings = validate_vectors(vectors, artifact, package, shapes, reports, **({'snapshots': snapshots} if bind_inputs else {}))
     record.report(reports)
     if findings:
         raise RuntimeError('\n'.join(findings))
-    receipt['shapes'] = shape_coverage({_load_json(path)['operation'] for path in vectors}, shapes)
+    receipt['shapes'] = shape_coverage({_load_json(path, data=snapshots.get(path))['operation'] for path in vectors}, shapes)
     record.save()
     if 'inventory' in inputs:
-        record.run([*command, '--inventory', inputs['inventory']], cwd, env, 'inventory')
+        inventory = inputs['inventory']
+        if bind_inputs:
+            data = read_hashed(inventory, receipt['approvalInputs']['inventory']['sha256'], 'inventory')
+            with tempfile.TemporaryDirectory(prefix='mcpcli-inventory-') as directory:
+                checked = Path(directory) / inventory.name
+                checked.write_bytes(data)
+                record.run([*command, '--inventory', checked], cwd, env, 'inventory', input_alias=(checked, inventory))
+        else:
+            record.run([*command, '--inventory', inventory], cwd, env, 'inventory')
         record.report(stderr_reports((record.output / 'inventory.stderr.txt').read_text()))
 
 
@@ -327,6 +418,14 @@ def verify(repo: Path, artifact: Path, vectors: list[Path], output: Path,
            inventory: Path | None = None, expected_hash: str | None = None, accepted_lint: Path | None = None,
            align_candidate_dependencies: bool = True, expected_inventory_hash: str | None = None,
            expected_vector_hashes: dict[str, str] | None = None) -> dict:
+    output = evidence_directory(repo, output)
+    with evidence_run(output):
+        return _verify(repo, artifact, vectors, output, inventory, accepted_lint, expected_hash,
+                       align_candidate_dependencies, expected_inventory_hash, expected_vector_hashes)
+
+
+def _verify(repo, artifact, vectors, output, inventory, accepted_lint, expected_hash,
+            align_candidate_dependencies, expected_inventory_hash, expected_vector_hashes):
     record = Verification(output)
     output, receipt = record.output, record.receipt
     try:

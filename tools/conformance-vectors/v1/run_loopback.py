@@ -7,7 +7,7 @@ import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import copy
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from threading import Lock
 import time
 import zipfile
 from http import HTTPStatus
@@ -859,18 +860,37 @@ def _run_adapter(head: HeadProcess, args: list[str]) -> tuple[subprocess.Complet
     return result, stderr.diagnostic()
 
 
-def _preflight_vectors(head: HeadProcess, vectors: list[Path], catalog: dict[str, str], evidence_file: Path | None = None) -> None:
-    documents = {str(source): _load_json(source) for source in vectors}
+def _preflight_vectors(head: HeadProcess, vectors: list[Path], catalog: dict[str, str], evidence_file: Path | None = None,
+                       *, snapshots: dict[Path, bytes] | None = None) -> None:
+    documents = {str(source): _load_json(source) if snapshots is None else _load_json(source, data=snapshots[source])
+                 for source in vectors}
     for source, vector in documents.items():
         for pointer, step in _steps(vector):
             expected_kind = "write" if step["kind"] == "command" else "read"
             if catalog.get(step["operation"]) != expected_kind:
                 _fail(f"{source}:{pointer}/operation: step kind/operation differs from the complete Catalog")
-    result, diagnostic = _run_adapter(head, ["--validate-vectors", *map(str, vectors)])
-    try:
-        compatibility = _decode_json(result.stdout)
-    except ValueError as exc:
-        _fail(f"Core vector compatibility adapter failed: {exc}; {result.stdout!r}; {diagnostic!r}")
+    with (tempfile.TemporaryDirectory(prefix="core-vectors-", dir=head.home)
+          if snapshots is not None else nullcontext()) as directory:
+        sources = {}
+        if directory is not None:
+            for index, source in enumerate(vectors):
+                copy_path = Path(directory) / str(index) / source.name
+                copy_path.parent.mkdir()
+                copy_path.write_bytes(snapshots[source])
+                sources[str(copy_path)] = str(source)
+        result, diagnostic = _run_adapter(head, ["--validate-vectors", *(sources if sources else map(str, vectors))])
+        try:
+            compatibility = _decode_json(result.stdout)
+        except ValueError as exc:
+            _fail(f"Core vector compatibility adapter failed: {exc}; {result.stdout!r}; {diagnostic!r}")
+        if sources:
+            for request in compatibility["requests"]:
+                request["source"] = sources.get(request["source"], request["source"])
+            compatibility["findings"] = [
+                next((source + finding[len(staged):] for staged, source in sources.items()
+                      if finding.startswith(staged + ":")), finding)
+                for finding in compatibility["findings"]
+            ]
     if evidence_file is not None:
         evidence_file.parent.mkdir(parents=True, exist_ok=True)
         evidence_file.write_text(_encode_json(compatibility, indent=2) + "\n")
@@ -976,16 +996,26 @@ def run_catalog(host: Path, selections: list[tuple[Path, tuple[str, str], list[P
                 assets_path: Path | None = None, complete: bool = True, evidence_dir: Path | None = None,
                 expected_modules: dict[str, str] | None = None,
                 expected_vector_hashes: dict[Path, str] | None = None) -> dict:
+    vectors = [source for _, _, sources in selections for source in sources]
+    snapshots = None
+    snapshot_option = {}
+    if expected_vector_hashes is not None:
+        snapshots = {}
+        for source in vectors:
+            data = source.read_bytes()
+            if hashlib.sha256(data).hexdigest() != expected_vector_hashes.get(source):
+                _fail(f"{source}: retained vector bytes differ from the recorded verification hash before validation")
+            snapshots[source] = data
+        snapshot_option["snapshots"] = snapshots
     reports: list[str] = []
-    for artifact, package, vectors in selections:
+    for artifact, package, sources in selections:
         _verify_artifact_in_host(host, artifact, package, assets_path)
-        findings = validate_vectors(vectors, artifact, package, reports=reports)
+        findings = validate_vectors(sources, artifact, package, reports=reports, **snapshot_option)
         if findings:
             _fail("\n".join(findings))
     # A version difference is reported, never failed; the vector still runs.
     for report in reports:
         print(f"reported: {report}", file=sys.stderr)
-    vectors = [source for _, _, sources in selections for source in sources]
     with tempfile.TemporaryDirectory(prefix="mcpcli-conformance-home-") as home:
         head = HeadProcess(host, home, timeout)
         malformed, diagnostic = _run_adapter(head, ["modules", "--bogus-secret"])
@@ -1028,27 +1058,26 @@ def run_catalog(host: Path, selections: list[tuple[Path, tuple[str, str], list[P
                 if operation in owned or catalog.get(operation) != ("write" if kind == "command" else "read"):
                     _fail(f"flagged package {package[0]} operation {operation} differs from built combined Catalog")
                 owned[operation] = kind
-            findings = validate_vectors(sources, artifact, package, _manifest_shapes(head, package[0]))
+            findings = validate_vectors(sources, artifact, package, _manifest_shapes(head, package[0]), **snapshot_option)
             if findings:
                 _fail("\n".join(findings))
         if complete and set(owned) != set(catalog):
             _fail(f"complete production Catalog contains uncovered operations: {sorted(set(catalog) - set(owned))}")
-        _preflight_vectors(head, vectors, catalog, evidence_dir / "preflight.json" if evidence_dir is not None else None)
+        _preflight_vectors(head, vectors, catalog, evidence_dir / "preflight.json" if evidence_dir is not None else None,
+                           **snapshot_option)
+        if snapshots is not None:
+            for source, data in snapshots.items():
+                if source.read_bytes() != data:
+                    _fail(f"{source}: retained vector bytes differ from the recorded verification hash at replay")
         seen_messages: set[str] = set()
-        message_lock = threading.Lock()
+        message_lock = Lock()
 
         def check_message(request: dict, step: dict, location: str) -> None:
             with message_lock:
                 _assert_fresh_message(request, step, seen_messages, location)
 
         def replay_vector(source: Path) -> str:
-            if expected_vector_hashes is None:
-                vector = _load_json(source)
-            else:
-                data = source.read_bytes()
-                if hashlib.sha256(data).hexdigest() != expected_vector_hashes.get(source):
-                    _fail(f"{source}: retained vector bytes differ from the recorded verification hash at replay")
-                vector = _decode_json(data)
+            vector = _load_json(source) if snapshots is None else _load_json(source, data=snapshots[source])
             operation = vector["operation"]
             if owned[operation] != vector["kind"]:
                 _fail(f"{source}:/kind: differs from owning flagged package kind {owned[operation]}")

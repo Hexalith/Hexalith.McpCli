@@ -449,6 +449,67 @@ class Story411CompatibilityTests(unittest.TestCase):
                     call_profile.unlink(missing_ok=True)
 
 class ProductionReplayOrderingTests(unittest.TestCase):
+    def test_digest_bound_replay_preflights_vectors_from_every_selected_package(self):
+        import hashlib
+        import subprocess
+        from unittest.mock import Mock
+        from run_loopback import run_catalog
+
+        sources = [HERE / 'sample-query.json', HERE / 'sample-command.json']
+        kinds = {'sample.get-item': 'query', 'sample.create-item': 'command'}
+        selections = [(Path(f'{index}.nupkg'), (f'Package{index}', '1.0.0'), [source])
+                      for index, source in enumerate(sources)]
+        head = Mock(_base=Mock(return_value=[]), env={}, timeout=15)
+        listings = [{'modules': [{'name': 'sample'}]}, {'operations': [
+            {'name': name, 'kind': 'read' if kind == 'query' else 'write'} for name, kind in kinds.items()]}]
+        head.cli.side_effect = [(0, listing) for listing in listings]
+        head.mcp.side_effect = [(False, listing) for listing in listings]
+        malformed = subprocess.CompletedProcess([], 2, '{"error":{"code":"invalid_arguments"}}', '')
+
+        def preflight(_head, vectors, _catalog, _evidence, *, snapshots):
+            self.assertEqual(sources, vectors)
+            self.assertEqual({source: source.read_bytes() for source in sources}, snapshots)
+            raise RuntimeError('Stop after testing complete preflight selection.')
+
+        with patch('run_loopback._verify_artifact_in_host'), patch('run_loopback.validate_vectors', return_value=[]), \
+                patch('run_loopback._manifest_operations', side_effect=({name: kind} for name, kind in kinds.items())), \
+                patch('run_loopback._manifest_shapes'), patch('run_loopback.HeadProcess', return_value=head), \
+                patch('run_loopback._preflight_vectors', side_effect=preflight) as checked, \
+                patch('run_loopback.subprocess.run', return_value=malformed), \
+                self.assertRaisesRegex(RuntimeError, 'Stop after testing complete preflight selection'):
+            run_catalog(Path('Host.dll'), selections,
+                        expected_vector_hashes={source: hashlib.sha256(source.read_bytes()).hexdigest() for source in sources})
+        checked.assert_called_once()
+
+    def test_core_preflight_uses_the_bound_bytes_and_reports_the_retained_source(self):
+        import subprocess
+        from unittest.mock import Mock
+        from run_loopback import _preflight_vectors
+
+        approved = (HERE / 'sample-query.json').read_bytes()
+        document = json.loads(approved)
+        operation = document['operation']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            vector = root / 'retained.vector.json'
+            vector.write_bytes(b'changed retained file')
+            evidence = root / 'preflight.json'
+            head = Mock(home=root)
+
+            def execute(_, args):
+                self.assertEqual('--validate-vectors', args[0])
+                staged = Path(args[1])
+                self.assertNotEqual(vector, staged)
+                self.assertEqual(approved, staged.read_bytes())
+                reply = {'findings': [], 'requests': [{'source': str(staged), 'pointer': '/invocation',
+                    'body': document['invocation']['expectedGateway']['body']}]}
+                return subprocess.CompletedProcess(args, 0, json.dumps(reply), ''), ''
+
+            with patch('run_loopback._run_adapter', side_effect=execute) as adapter:
+                _preflight_vectors(head, [vector], {operation: 'read'}, evidence, snapshots={vector: approved})
+            adapter.assert_called_once()
+            self.assertEqual(str(vector), json.loads(evidence.read_text())['requests'][0]['source'])
+
     def test_retained_vector_changed_after_core_preflight_cannot_start_a_gateway(self):
         import subprocess
         from unittest.mock import Mock
@@ -467,7 +528,7 @@ class ProductionReplayOrderingTests(unittest.TestCase):
             approved = (HERE / 'sample-query.json').read_bytes()
             vector.write_bytes(approved)
 
-            def change_retained_vector(*_):
+            def change_retained_vector(*_, **_options):
                 vector.write_bytes(approved + b'\n')
 
             with patch('run_loopback._verify_artifact_in_host'), patch('run_loopback.validate_vectors', return_value=[]), \
@@ -1064,8 +1125,19 @@ class GeneratedMessageReuseExecutionTests(unittest.TestCase):
 
         head.cli.side_effect = cli
         head.mcp.side_effect = mcp
-        registered = threading.Event()
+        first_inside = threading.Event()
+        second_waiting = threading.Event()
+        lock = threading.Lock()
         message = '01J9MZHXT3RKM0VWXRXGSJDATP'
+
+        class ObservedLock:
+            def __enter__(self):
+                if not lock.acquire(blocking=False):
+                    second_waiting.set()
+                    lock.acquire()
+
+            def __exit__(self, *_):
+                lock.release()
 
         class Gateway:
             def __init__(self, _):
@@ -1085,13 +1157,17 @@ class GeneratedMessageReuseExecutionTests(unittest.TestCase):
             if step['kind'] != 'command':
                 raise AssertionError('Fixture stops after the first command in each vector.')
             if step['operation'] == first:
-                self.assertTrue(registered.wait(10), 'The second vector must register its message first.')
+                self.assertTrue(first_inside.wait(10), 'The other vector must enter message registration first.')
             gateway.captured.append({'body': {'messageId': message}})
 
         def check_message(request, step, seen, location):
-            _assert_fresh_message(request, step, seen, location)
             if step['operation'] == second:
-                registered.set()
+                first_inside.set()
+                self.assertTrue(second_waiting.wait(10), 'Both workers must contend for the registration lock.')
+            elif not second_waiting.is_set():
+                second_waiting.set()
+                self.fail('Two workers entered message registration at the same time.')
+            _assert_fresh_message(request, step, seen, location)
 
         malformed = subprocess.CompletedProcess([], 2, '{"error":{"code":"invalid_arguments"}}', '')
         with patch('run_loopback._verify_artifact_in_host'), patch('run_loopback.validate_vectors', return_value=[]), \
@@ -1099,7 +1175,7 @@ class GeneratedMessageReuseExecutionTests(unittest.TestCase):
                 patch('run_loopback._manifest_shapes', return_value=dict.fromkeys(operations, 'opaque-shape')), \
                 patch('run_loopback._preflight_vectors'), patch('run_loopback.HeadProcess', return_value=head), \
                 patch('run_loopback.ReplayGateway', Gateway), patch('run_loopback._run_step', side_effect=run_step), \
-                patch('run_loopback._assert_fresh_message', side_effect=check_message), \
+                patch('run_loopback._assert_fresh_message', side_effect=check_message), patch('run_loopback.Lock', ObservedLock), \
                 patch('run_loopback.subprocess.run', return_value=malformed), \
                 self.assertRaisesRegex(VectorError, r'sample-rename\.json:CLI/steps/0/messageId: .*reused'):
             run_catalog(Path('Host.dll'), [(Path('module.nupkg'), ('Sample.Contracts', '1.0.0'),

@@ -52,7 +52,7 @@ bash tools/conformance-vectors/v1/run-sample-validation.sh
 bash tools/conformance-vectors/v1/run-sample-validation.sh Release
 ```
 
-Build the solution in the selected configuration before running this gate. The script packs the existing sample Contracts build into a temporary workspace, runs the validator and runner unit tests, then validates all three examples against the packed `Hexalith.McpCli.Sample.Contracts` version `1.0.0` artifact and expected identity. It prints the result and artifact SHA-512 as `sha512-` plus base64, matching the runner's NuGet restored-package hash format. The gate needs no NuGet restore, running Gateway, or AppHost.
+Build the solution in the selected configuration before running this gate. The script packs the existing sample Contracts build into a temporary workspace without restoring it, runs the validator and runner tests, then validates all three examples against the packed `Hexalith.McpCli.Sample.Contracts` version `1.0.0` artifact and expected identity. It prints the result and artifact SHA-512 as `sha512-` plus base64, matching the runner's NuGet restored-package hash format. On POSIX, the fallback test runs two isolated NuGet restores from temporary local feeds. The gate needs no running Gateway or AppHost.
 
 For the focused Python checks alone:
 
@@ -207,6 +207,8 @@ code and property, with a required approval reference. New findings and stale
 exceptions fail. This preserves the eight accepted Tenants paging-member findings
 from Story 4.8 while Parties continues to require an empty lint set.
 
+Choose an evidence directory outside the repository's `bin` and `obj` trees.
+Only one verification run can write to a given output directory at a time.
 Each artifact verification starts with `result: pending` and removes the old
 success hash receipt. Failures retain `result: failed` and captured subprocess
 logs; useful captured diagnostics also appear in CI output. Verification retains
@@ -221,7 +223,9 @@ Artifact, vector, inventory and lint input bytes are captured into retained
 snapshots before host checks. Standalone candidate restore and build also use
 the frozen feed. Receipts retain original paths, filenames and hashes.
 Enrollment checks the captured vector and inventory bytes against their approved
-digests before using them. The verification output retains local archive copies
+digests before using them. Core preflight and replay use the same verified vector
+bytes. Enrollment rechecks the retained inputs before sealing the child receipts.
+The verification output retains local archive copies
 named by `retainedInputs.artifact`;
 `.gitignore` excludes these `.nupkg` files from committed evidence. Git evidence
 retains artifact hashes and published package IDs/versions instead. Every

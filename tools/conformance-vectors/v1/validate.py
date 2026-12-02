@@ -141,9 +141,9 @@ def _encode_json(value: Any, *, sort_keys: bool = False, ensure_ascii: bool = Tr
     return encode(value, 0)
 
 
-def _load_json(path: Path) -> Any:
+def _load_json(path: Path, *, data: bytes | None = None) -> Any:
     try:
-        return _decode_json(path.read_text(encoding="utf-8"))
+        return _decode_json(path.read_text(encoding="utf-8") if data is None else data.decode("utf-8"))
     except VectorError as exc:
         raise VectorError(f"{path}:{exc}") from exc
     except (OSError, ValueError, RecursionError) as exc:
@@ -371,6 +371,7 @@ def _shape_map_error(expected_shapes: Any) -> str | None:
 def validate_vectors(
     paths: list[Path], artifact: Path, expected_package: tuple[str, str] | None = None,
     expected_shapes: dict[str, str] | None = None, reports: list[str] | None = None,
+    *, snapshots: dict[Path, bytes] | None = None,
 ) -> list[str]:
     """Apply identical schema, semantic, artifact and optional Operation Shape coverage checks.
 
@@ -396,7 +397,7 @@ def validate_vectors(
     seen: dict[str, Path] = {}
     for source in paths:
         try:
-            document = _load_json(source)
+            document = _load_json(source) if snapshots is None else _load_json(source, data=snapshots[source])
         except VectorError as exc:
             findings.append(str(exc))
             continue
