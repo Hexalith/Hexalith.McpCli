@@ -31,9 +31,22 @@ public sealed class CliOutputContractTests
         "--audience", "hexalith-eventstore",
         "--token-source", TokenSourceKinds.BearerEnv,
     ];
+    private static readonly string[] LoopbackAddFlags =
+    [
+        "--gateway", "http://127.0.0.1:18170/",
+        "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+        "--audience", "hexalith-eventstore",
+        "--token-source", TokenSourceKinds.LoopbackToken,
+    ];
     private static ConnectionProfile TestProfile(string? actor = null)
         => new("https://gateway.example/", "https://auth.example/realms/hexalith", "hexalith-eventstore",
             TokenSourceKinds.BearerEnv, Actor: actor);
+    private static ConnectionProfile LoopbackProfile(string token)
+        => new("http://127.0.0.1:18170/", "http://127.0.0.1:18080/realms/hexalith", "hexalith-eventstore",
+            TokenSourceKinds.LoopbackToken, token, "json");
+    private static ConnectionProfile OtherProfile()
+        => new("https://other.example/", "https://auth.example/realms/hexalith", "hexalith-eventstore",
+            TokenSourceKinds.BearerEnv);
     private const string HelpMessage = "Help must be requested without arguments or options.";
 
     /// <summary>A Windows null destination discards a successful result without opening a cwd-relative file.</summary>
@@ -1725,38 +1738,69 @@ public sealed class CliOutputContractTests
         try
         {
             const string secretToken = "s3cret-profile-token";
+            string offlineRoot = Path.Combine(directory, "offline-case");
+            Directory.CreateDirectory(offlineRoot);
+            var offlineStore = new ProfileStore(Path.Combine(offlineRoot, "store", "mcpcli.json"));
+            offlineStore.Add("dev", LoopbackProfile(secretToken));
+            offlineStore.Set("dev", "actor", "original-actor");
+            offlineStore.Set("dev", "tenant", "acme");
+            offlineStore.Add("other", OtherProfile());
+
+            byte[] offlineProfileBytes = File.ReadAllBytes(offlineStore.ProfilePath);
+            string offlinePermissions = CaptureProfilePermissions(offlineStore.ProfilePath);
+            string offlineTemporary = offlineStore.ProfilePath + ".tmp-0123456789abcdef0123456789abcdef";
+            string offlineDestination = await PrepareProfileAliasAsync(offlineRoot, offlineStore, offlineTemporary, target);
+            bool missingTarget = target.Contains("missing-temporary", StringComparison.Ordinal);
+            string offlineCheckPath = missingTarget ? offlineTemporary : offlineDestination;
+            byte[]? offlineTargetBytes = missingTarget ? null : File.ReadAllBytes(offlineCheckPath);
+
+            (string[] Arguments, Assembly[] Manifest)[] discoveryVerbs =
+            [
+                (["modules"], SampleManifest),
+                (["modules", "--format", "table"], SampleManifest),
+                (["operations", "sample"], SampleManifest),
+                (["operations", "sample", "--format", "table"], SampleManifest),
+                (["describe", "sample.get-item"], SampleManifest),
+                (["describe", "sample.get-item", "--format", "table"], SampleManifest),
+                (["describe", "lint-fixture.inspect-hollow", "--lint"], [typeof(global::Catalog.Lint.Contracts.Module).Assembly]),
+            ];
+
+            foreach ((string[] arguments, Assembly[] manifest) in discoveryVerbs)
+            {
+                (int exit, string output, string error) = await InvokeAsync(offlineStore, [.. arguments, "--output", offlineDestination], () => manifest);
+                exit.ShouldBe(2, $"{target} / {string.Join(' ', arguments)}: {output}{error}");
+                error.ShouldBeEmpty();
+                output.ShouldNotContain(secretToken);
+                output.ShouldNotContain(offlineStore.ProfilePath);
+                AssertProfileStoreConflictError(output);
+                AssertProfileAndTargetIntact(offlineStore.ProfilePath, offlineProfileBytes, offlinePermissions,
+                    offlineCheckPath, offlineTargetBytes, secretToken, expectedActiveProfile: null);
+            }
+
             string storeDirectory = Path.Combine(directory, "store");
             var store = new ProfileStore(Path.Combine(storeDirectory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", secretToken, "json"));
+            store.Add("dev", LoopbackProfile(secretToken));
             store.Use("dev");
             store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
-            store.Add("other", new ConnectionProfile("https://other.example/"));
+            store.Add("other", OtherProfile());
 
             byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
             string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
             string temporary = store.ProfilePath + ".tmp-0123456789abcdef0123456789abcdef";
             string destination = await PrepareProfileAliasAsync(directory, store, temporary, target);
-            bool missingTarget = target.Contains("missing-temporary", StringComparison.Ordinal);
             string checkPath = missingTarget ? temporary : destination;
             byte[]? originalTargetBytes = missingTarget ? null : File.ReadAllBytes(checkPath);
 
             const string inlineSecret = "inline-s3cret-add-token";
             (string[] Arguments, Assembly[] Manifest, bool Preflighted)[] localVerbs =
             [
-                (["modules"], SampleManifest, false),
-                (["modules", "--format", "table"], SampleManifest, false),
-                (["operations", "sample"], SampleManifest, false),
-                (["operations", "sample", "--format", "table"], SampleManifest, false),
-                (["describe", "sample.get-item"], SampleManifest, false),
-                (["describe", "sample.get-item", "--format", "table"], SampleManifest, false),
-                (["describe", "lint-fixture.inspect-hollow", "--lint"], [typeof(global::Catalog.Lint.Contracts.Module).Assembly], false),
                 (["config", "current"], SampleManifest, false),
                 (["config", "current", "--format", "table"], SampleManifest, false),
                 (["config", "profile", "list"], SampleManifest, false),
                 (["config", "profile", "list", "--format", "table"], SampleManifest, false),
-                (["config", "profile", "add", "added", "--url", "https://added.example/", "--token", inlineSecret], SampleManifest, true),
-                (["config", "profile", "add", "added", "--url", "https://added.example/", "--token-input", "stdin"], SampleManifest, true),
+                (["config", "profile", "add", "added", .. LoopbackAddFlags, "--token", inlineSecret], SampleManifest, true),
+                (["config", "profile", "add", "added", .. LoopbackAddFlags, "--token-input", "stdin"], SampleManifest, true),
                 (["config", "profile", "rotate-token", "dev", "--token-input", "stdin"], SampleManifest, true),
                 (["config", "profile", "remove", "dev"], SampleManifest, true),
                 (["config", "use", "other"], SampleManifest, true),
@@ -1788,7 +1832,7 @@ public sealed class CliOutputContractTests
 
             await using var queryHarness = new QueryCliHarness();
             (int queryExit, string queryOutput, string queryError) = await queryHarness.InvokeAsync(
-                ["query", "string-fixture.list-items", "--payload", "{}", "--token", "flag-token",
+                ["query", "string-fixture.list-items", "--payload", "{}",
                     "--format", "table", "--output", destination],
                 store: store);
             queryExit.ShouldBe(2, queryOutput + queryError);
@@ -1805,7 +1849,7 @@ public sealed class CliOutputContractTests
             (int sendExit, string sendOutput, string sendError) = await commandHarness.InvokeAsync(
                 ["send", "routing-fixture.renamed-aggregate", "--payload",
                     $$"""{"aggregate/~id":"{{QueryCliHarness.ItemId}}"}""", "--tenant", "session-tenant",
-                    "--token", "flag-token", "--format", "table", "--output", destination],
+                    "--format", "table", "--output", destination],
                 store: store);
             sendExit.ShouldBe(2, sendOutput + sendError);
             QueryCliHarness.AssertDiagnostics(sendError);
@@ -1846,11 +1890,11 @@ public sealed class CliOutputContractTests
             string profileHome = Path.Combine(directory, "home");
             string profilePath = Path.Combine(profileHome, ".eventstore", "mcpcli.json");
             var store = new ProfileStore(profilePath);
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", secretToken, "json"));
+            store.Add("dev", LoopbackProfile(secretToken));
             store.Use("dev");
             store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
-            store.Add("other", new ConnectionProfile("https://other.example/"));
+            store.Add("other", OtherProfile());
 
             byte[] originalProfileBytes = File.ReadAllBytes(profilePath);
             string originalPermissions = CaptureProfilePermissions(profilePath);
@@ -1889,7 +1933,7 @@ public sealed class CliOutputContractTests
                 (["config", "set", "dev", "actor", "hacked", "--output", destination], true, false),
                 (["config", "current", "--output", destination], false, false),
                 (["config", "profile", "list", "--output", destination], false, false),
-                (["config", "profile", "add", "added", "--url", "https://added.example/", "--token-input", "stdin", "--output", destination], true, true),
+                (["config", "profile", "add", "added", .. LoopbackAddFlags, "--token-input", "stdin", "--output", destination], true, true),
                 (["config", "profile", "rotate-token", "dev", "--token-input", "stdin", "--output", destination], true, true),
             ];
 
@@ -1929,11 +1973,11 @@ public sealed class CliOutputContractTests
         {
             const string secretToken = "s3cret-procfd-token";
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", secretToken, "json"));
+            store.Add("dev", LoopbackProfile(secretToken));
             store.Use("dev");
             store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
-            store.Add("other", new ConnectionProfile("https://other.example/"));
+            store.Add("other", OtherProfile());
 
             byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
             string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
@@ -1980,11 +2024,11 @@ public sealed class CliOutputContractTests
         {
             const string secretToken = "s3cret-macos-token";
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", secretToken, "json"));
+            store.Add("dev", LoopbackProfile(secretToken));
             store.Use("dev");
             store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
-            store.Add("other", new ConnectionProfile("https://other.example/"));
+            store.Add("other", OtherProfile());
 
             byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
             string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
@@ -2077,7 +2121,7 @@ public sealed class CliOutputContractTests
             foreach (string candidate in candidates)
             {
                 (int addExit, string addOutput, string addError) = await InvokeAsync(store,
-                    ["config", "profile", "add", "dev", "--url", "https://gateway.example/", "--output", candidate]);
+                    ["config", "profile", "add", "dev", .. AtomicAddFlags, "--output", candidate]);
                 addExit.ShouldBe(2, candidate + addOutput + addError);
                 addError.ShouldBeEmpty();
                 AssertPreflightError(addOutput);
@@ -2127,11 +2171,11 @@ public sealed class CliOutputContractTests
         {
             const string token = "s3cret-explicit-path-token";
             var store = new ProfileStore(Path.Combine(directory, leaf));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", token, "json"));
+            store.Add("dev", LoopbackProfile(token));
             store.Use("dev");
             store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
-            store.Add("other", new ConnectionProfile("https://other.example/"));
+            store.Add("other", OtherProfile());
             string target = store.ProfilePath + suffix;
             byte[] profileBytes = File.ReadAllBytes(store.ProfilePath);
             string permissions = CaptureProfilePermissions(store.ProfilePath);
@@ -2172,11 +2216,11 @@ public sealed class CliOutputContractTests
             string home = Path.Combine(directory, "home");
             string parent = Path.Combine(home, ".eventstore");
             var store = new ProfileStore(Path.Combine(parent, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", token, "json"));
+            store.Add("dev", LoopbackProfile(token));
             store.Use("dev");
             store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
-            store.Add("other", new ConnectionProfile("https://other.example/"));
+            store.Add("other", OtherProfile());
             byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
             string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
 
@@ -2307,7 +2351,7 @@ public sealed class CliOutputContractTests
                     var conflict = Should.Throw<OutputPreflightException>(() => CliOutput.Preflight(target, leafProfilePath));
                     conflict.InnerException.ShouldBeOfType<ProfileOutputConflictException>();
 
-                    var writeSettings = new ResolvedSettings(null, null, null, null, false,
+                    var writeSettings = new ResolvedSettings(null, null, null, null, null, null, null, false,
                         new HashSet<string>(StringComparer.OrdinalIgnoreCase), "json", target, false, false, null,
                         new Dictionary<string, string>());
                     await Should.ThrowAsync<ProfileOutputConflictException>(() => CliOutput.WriteAsync(
@@ -2317,7 +2361,7 @@ public sealed class CliOutputContractTests
 
                 string ordinaryBesideLeaf = Path.Combine(leafStoreDir, "ordinary.json");
                 CliOutput.Preflight(ordinaryBesideLeaf, leafProfilePath);
-                var ordinarySettings = new ResolvedSettings(null, null, null, null, false,
+                var ordinarySettings = new ResolvedSettings(null, null, null, null, null, null, null, false,
                     new HashSet<string>(StringComparer.OrdinalIgnoreCase), "json", ordinaryBesideLeaf, false, false, null,
                     new Dictionary<string, string>());
                 (await CliOutput.WriteAsync(new { ok = true }, null, ordinarySettings,
@@ -2341,11 +2385,11 @@ public sealed class CliOutputContractTests
         {
             const string secretToken = "s3cret-fifo-token";
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", secretToken, "json"));
+            store.Add("dev", LoopbackProfile(secretToken));
             store.Use("dev");
             store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
-            store.Add("other", new ConnectionProfile("https://other.example/"));
+            store.Add("other", OtherProfile());
 
             byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
             string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
@@ -2399,11 +2443,11 @@ public sealed class CliOutputContractTests
             const string secretToken = "s3cret-swap-token";
             const string distinctCorrelationId = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", secretToken, "json"));
+            store.Add("dev", LoopbackProfile(secretToken));
             store.Use("dev");
             store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
-            store.Add("other", new ConnectionProfile("https://other.example/"));
+            store.Add("other", OtherProfile());
 
             byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
             string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
@@ -2438,7 +2482,7 @@ public sealed class CliOutputContractTests
                 SwapDestinationToProfile(queryDestination, targetPath, aliasKind, queryHardLink)))
             {
                 (int exit, string output, string error) = await queryHarness.InvokeAsync(
-                    ["query", "string-fixture.list-items", "--payload", "{}", "--token", "flag-token",
+                    ["query", "string-fixture.list-items", "--payload", "{}",
                         "--format", "table", "--output", queryDestination],
                     store: store);
                 exit.ShouldBe(2, output + error);
@@ -2473,7 +2517,7 @@ public sealed class CliOutputContractTests
                     ["send", "routing-fixture.renamed-aggregate", "--payload",
                         $$"""{"aggregate/~id":"{{QueryCliHarness.ItemId}}"}""", "--tenant", "session-tenant",
                         "--correlation-id", distinctCorrelationId,
-                        "--token", "flag-token", "--format", "table", "--output", sendDestination],
+                        "--format", "table", "--output", sendDestination],
                     store: store);
                 exit.ShouldBe(2, output + error);
                 QueryCliHarness.AssertDiagnostics(error);
@@ -2519,7 +2563,7 @@ public sealed class CliOutputContractTests
             {
                 var preflight = Should.Throw<OutputPreflightException>(() => CliOutput.Preflight(output, profilePath));
                 preflight.InnerException.ShouldBeOfType<ProfileOutputConflictException>();
-                var settings = new ResolvedSettings(null, null, null, null, false,
+                var settings = new ResolvedSettings(null, null, null, null, null, null, null, false,
                     new HashSet<string>(StringComparer.OrdinalIgnoreCase), "json", output, false, false, null,
                     new Dictionary<string, string>());
                 await Should.ThrowAsync<ProfileOutputConflictException>(() => CliOutput.WriteAsync(
@@ -2532,11 +2576,10 @@ public sealed class CliOutputContractTests
             // Case 2: valid profile store with dangling symlinks at .lock and .tmp-* pointing into existing outside directory
             const string secretToken = "s3cret-dangling-token";
             var store = new ProfileStore(profilePath);
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", secretToken, "json"));
-            store.Use("dev");
+            store.Add("dev", LoopbackProfile(secretToken));
             store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
-            store.Add("other", new ConnectionProfile("https://other.example/"));
+            store.Add("other", OtherProfile());
             byte[] originalProfileBytes = File.ReadAllBytes(profilePath);
             string originalPermissions = CaptureProfilePermissions(profilePath);
 
@@ -2588,7 +2631,7 @@ public sealed class CliOutputContractTests
             }
 
             AssertProfileAndTargetIntact(profilePath, originalProfileBytes, originalPermissions,
-                profilePath, originalProfileBytes, secretToken);
+                profilePath, originalProfileBytes, secretToken, expectedActiveProfile: null);
         }
         finally
         {
@@ -2811,11 +2854,11 @@ public sealed class CliOutputContractTests
         {
             const string token = "s3cret-stale-entry-token";
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", token, "json"));
+            store.Add("dev", LoopbackProfile(token));
             store.Use("dev");
             store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
-            store.Add("other", new ConnectionProfile("https://other.example/"));
+            store.Add("other", OtherProfile());
             byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
             string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
             string output = Path.Combine(directory, "ordinary.json");
@@ -2904,11 +2947,11 @@ public sealed class CliOutputContractTests
             OutputFileType.FileIdentity(destination).ShouldNotBeNull().Volume
                 .ShouldNotBe(OutputFileType.DirectoryIdentity(directory).ShouldNotBeNull().Volume);
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", token, "json"));
+            store.Add("dev", LoopbackProfile(token));
             store.Use("dev");
             store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
-            store.Add("other", new ConnectionProfile("https://other.example/"));
+            store.Add("other", OtherProfile());
             byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
             string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
             string temporary = store.ProfilePath + ".tmp-device";
@@ -2946,11 +2989,11 @@ public sealed class CliOutputContractTests
         {
             const string token = "s3cret-hidden-token";
             var store = new ProfileStore(Path.Combine(directory, ".mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", token, "json"));
+            store.Add("dev", LoopbackProfile(token));
             store.Use("dev");
             store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
-            store.Add("other", new ConnectionProfile("https://other.example/"));
+            store.Add("other", OtherProfile());
             byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
             string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
             string temporary = Path.Combine(directory, caseVariant ? ".MCPCLI.JSON.TMP-ACTIVE" : ".mcpcli.json.tmp-active");
@@ -3123,7 +3166,7 @@ public sealed class CliOutputContractTests
         try
         {
             const string token = "s3cret-windows-device-token";
-            var store = CreateOutputProtectionProfile(Path.Combine(directory, "store", "mcpcli.json"), token);
+            var store = CreateOutputProtectionProfile(Path.Combine(directory, "store", "mcpcli.json"), token, useDev: false);
             byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
             string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
 
@@ -3136,7 +3179,7 @@ public sealed class CliOutputContractTests
             modOut.ShouldBeEmpty();
             modErr.ShouldBeEmpty();
             AssertProfileAndTargetIntact(store.ProfilePath, originalProfileBytes, originalPermissions,
-                store.ProfilePath, originalProfileBytes, token);
+                store.ProfilePath, originalProfileBytes, token, expectedActiveProfile: null);
 
             (int setExit, string setOut, string setErr) = await InvokeAsync(store,
                 ["config", "set", "dev", "actor", "updated-actor", "--output", target]);
@@ -3162,11 +3205,10 @@ public sealed class CliOutputContractTests
             const string secretToken = "s3cret-fifo-reserved-token";
             string storeDir = Path.Combine(directory, "store");
             var store = new ProfileStore(Path.Combine(storeDir, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", secretToken, "json"));
-            store.Use("dev");
+            store.Add("dev", LoopbackProfile(secretToken));
             store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
-            store.Add("other", new ConnectionProfile("https://other.example/"));
+            store.Add("other", OtherProfile());
             byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
             string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
 
@@ -3206,7 +3248,7 @@ public sealed class CliOutputContractTests
             }
 
             AssertProfileAndTargetIntact(store.ProfilePath, originalProfileBytes, originalPermissions,
-                store.ProfilePath, originalProfileBytes, secretToken);
+                store.ProfilePath, originalProfileBytes, secretToken, expectedActiveProfile: null);
         }
         finally
         {
@@ -3223,11 +3265,11 @@ public sealed class CliOutputContractTests
         {
             const string secretToken = "s3cret-precedence-token";
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", secretToken, "json"));
+            store.Add("dev", LoopbackProfile(secretToken));
             store.Use("dev");
             store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
-            store.Add("other", new ConnectionProfile("https://other.example/"));
+            store.Add("other", OtherProfile());
 
             byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
             string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
@@ -3260,7 +3302,7 @@ public sealed class CliOutputContractTests
 
             await using var harness = new QueryCliHarness();
             (int coreExit, string coreOutput, string coreError) = await harness.InvokeAsync(
-                ["query", "string-fixture.list-items", "--payload", "{", "--token", "flag-token", "--output", store.ProfilePath],
+                ["query", "string-fixture.list-items", "--payload", "{", "--output", store.ProfilePath],
                 store: store);
             coreExit.ShouldBe(2);
             QueryCliHarness.AssertDiagnostics(coreError);
@@ -3287,14 +3329,13 @@ public sealed class CliOutputContractTests
             const string secretToken = "s3cret-ordinary-token";
             string storeDirectory = Path.Combine(directory, ".eventstore");
             var store = new ProfileStore(Path.Combine(storeDirectory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", secretToken, "json"));
-            store.Use("dev");
+            store.Add("dev", LoopbackProfile(secretToken));
             store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
-            store.Add("other", new ConnectionProfile("https://other.example/"));
+            store.Add("other", OtherProfile());
 
-            byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
-            string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
+            byte[] offlineProfileBytes = File.ReadAllBytes(store.ProfilePath);
+            string offlinePermissions = CaptureProfilePermissions(store.ProfilePath);
 
             string siblingOutput = Path.Combine(storeDirectory, "mcpcli.json.out");
             string externalOutput = Path.Combine(directory, "ordinary-result.json");
@@ -3304,6 +3345,12 @@ public sealed class CliOutputContractTests
             modOut.ShouldBeEmpty();
             modErr.ShouldBeEmpty();
             JsonDocument.Parse(File.ReadAllText(siblingOutput)).RootElement.GetProperty("modules").GetArrayLength().ShouldBeGreaterThan(0);
+            AssertProfileAndTargetIntact(store.ProfilePath, offlineProfileBytes, offlinePermissions,
+                store.ProfilePath, offlineProfileBytes, secretToken, expectedActiveProfile: null);
+
+            store.Use("dev");
+            byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
+            string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
 
             (int curExit, string curOut, string curErr) = await InvokeAsync(store, ["config", "current", "--output", externalOutput]);
             curExit.ShouldBe(0, curOut + curErr);
@@ -3317,7 +3364,7 @@ public sealed class CliOutputContractTests
             await using var queryHarness = new QueryCliHarness();
             string querySibling = Path.Combine(storeDirectory, "query-sibling.json");
             (int qExit, string qOut, string qErr) = await queryHarness.InvokeAsync(
-                ["query", "string-fixture.list-items", "--payload", "{}", "--token", "flag-token", "--output", querySibling], store: store);
+                ["query", "string-fixture.list-items", "--payload", "{}", "--output", querySibling], store: store);
             qExit.ShouldBe(0, qOut + qErr);
             qOut.ShouldBeEmpty();
             QueryCliHarness.AssertDiagnostics(qErr);
@@ -3330,7 +3377,7 @@ public sealed class CliOutputContractTests
             (int sExit, string sOut, string sErr) = await commandHarness.InvokeAsync(
                 ["send", "routing-fixture.renamed-aggregate", "--payload",
                     $$"""{"aggregate/~id":"{{QueryCliHarness.ItemId}}"}""", "--tenant", "session-tenant",
-                    "--token", "flag-token", "--output", sendSibling], store: store);
+                    "--output", sendSibling], store: store);
             sExit.ShouldBe(0, sOut + sErr);
             sOut.ShouldBeEmpty();
             QueryCliHarness.AssertDiagnostics(sErr);
@@ -3431,14 +3478,18 @@ public sealed class CliOutputContractTests
         File.Move(preparedHardLink, destination, overwrite: true);
     }
 
-    private static ProfileStore CreateOutputProtectionProfile(string path, string token)
+    private static ProfileStore CreateOutputProtectionProfile(string path, string token, bool useDev = true)
     {
         var store = new ProfileStore(path);
-        store.Add("dev", new ConnectionProfile("https://gateway.example/", token, "json"));
-        store.Use("dev");
+        store.Add("dev", LoopbackProfile(token));
+        if (useDev)
+        {
+            store.Use("dev");
+        }
+
         store.Set("dev", "actor", "original-actor");
         store.Set("dev", "tenant", "acme");
-        store.Add("other", new ConnectionProfile("https://other.example/"));
+        store.Add("other", OtherProfile());
         return store;
     }
 
@@ -3457,15 +3508,16 @@ public sealed class CliOutputContractTests
     }
 
     private static void AssertProfileAndTargetIntact(string profilePath, byte[] expectedProfileBytes,
-        string expectedPermissions, string targetPath, byte[]? expectedTargetBytes, string expectedToken)
+        string expectedPermissions, string targetPath, byte[]? expectedTargetBytes, string expectedToken,
+        string? expectedActiveProfile = "dev")
     {
         File.ReadAllBytes(profilePath).ShouldBe(expectedProfileBytes);
         CaptureProfilePermissions(profilePath).ShouldBe(expectedPermissions);
         ProfileSnapshot reopened = new ProfileStore(profilePath).Read();
-        reopened.ActiveProfile.ShouldBe("dev");
+        reopened.ActiveProfile.ShouldBe(expectedActiveProfile);
         reopened.Profiles.Count.ShouldBe(2);
         ConnectionProfile dev = reopened.Profiles["dev"];
-        dev.Url.ShouldBe("https://gateway.example/");
+        dev.Gateway.ShouldBe("http://127.0.0.1:18170/");
         dev.Token.ShouldBe(expectedToken);
         dev.Actor.ShouldBe("original-actor");
         dev.Tenant.ShouldBe("acme");
