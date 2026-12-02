@@ -222,6 +222,7 @@ public static class ResultDocumentSchema
                         ["required"] = Strings(["servedEligibility", "contractDigestMatch"]),
                         ["properties"] = new JsonObject
                         {
+                            ["servedEligibility"] = new JsonObject { ["const"] = ServedEligibilityKinds.AgentEligible },
                             ["contractDigestMatch"] = new JsonObject { ["const"] = false },
                         },
                     }),

@@ -312,6 +312,11 @@ public sealed class SettingsResolver
             return Failure("A gateway URL with a token must use HTTPS or a loopback IP address.");
         }
 
+        if (RequiresHttps(issuer))
+        {
+            return Failure("An issuer URL must use HTTPS or a loopback IP address.");
+        }
+
         audience = rawAudience;
         tokenSource = rawTokenSource;
         sources["gateway"] = gatewaySource;
@@ -339,6 +344,11 @@ public sealed class SettingsResolver
                         return Failure("Token source loopback-token from flag requires a non-blank --token value.");
                     }
 
+                    if (!TokenSourceKinds.IsValidBearerToken(flagToken))
+                    {
+                        return Failure($"Invalid token from flag; {TokenSourceKinds.InvalidBearerTokenMessage}");
+                    }
+
                     token = flagToken;
                     sources["token"] = "flag";
                 }
@@ -347,6 +357,11 @@ public sealed class SettingsResolver
                     if (string.IsNullOrWhiteSpace(envToken))
                     {
                         return Failure("Token source loopback-token from environment requires a non-blank EVENTSTORE_TOKEN value.");
+                    }
+
+                    if (!TokenSourceKinds.IsValidBearerToken(envToken))
+                    {
+                        return Failure($"Invalid token from EVENTSTORE_TOKEN; {TokenSourceKinds.InvalidBearerTokenMessage}");
                     }
 
                     token = envToken;
@@ -364,6 +379,11 @@ public sealed class SettingsResolver
                         return Failure("A loopback-token profile requires a non-blank stored token.");
                     }
 
+                    if (!TokenSourceKinds.IsValidBearerToken(profileToken))
+                    {
+                        return Failure($"Invalid token from profile; {TokenSourceKinds.InvalidBearerTokenMessage}");
+                    }
+
                     token = profileToken;
                     sources["token"] = "profile";
                 }
@@ -376,9 +396,17 @@ public sealed class SettingsResolver
                     return Failure("Token source bearer-env forbids plaintext --token or stored profile token values.");
                 }
 
-                if (envToken is not null && string.IsNullOrWhiteSpace(envToken))
+                if (envToken is not null)
                 {
-                    return Failure("Invalid token from EVENTSTORE_TOKEN; the value cannot be blank.");
+                    if (string.IsNullOrWhiteSpace(envToken))
+                    {
+                        return Failure("Invalid token from EVENTSTORE_TOKEN; the value cannot be blank.");
+                    }
+
+                    if (!TokenSourceKinds.IsValidBearerToken(envToken))
+                    {
+                        return Failure($"Invalid token from EVENTSTORE_TOKEN; {TokenSourceKinds.InvalidBearerTokenMessage}");
+                    }
                 }
 
                 token = envToken;

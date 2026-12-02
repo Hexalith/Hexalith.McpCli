@@ -2170,11 +2170,11 @@ public sealed class ConfigCommandTests
                 ["config", "profile", "add", "dev", "--gateway", HostedGateway, "--issuer", "not-a-url", "--audience", DefaultAudience, "--token-source", TokenSourceKinds.BearerEnv],
                 ["config", "profile", "add", "dev", "--gateway", HostedGateway, "--issuer", HostedIssuer, "--audience", " ", "--token-source", TokenSourceKinds.BearerEnv],
                 ["config", "profile", "add", "dev", "--gateway", HostedGateway, "--issuer", HostedIssuer, "--audience", DefaultAudience, "--token-source", "bad-source"],
-                ["config", "use", "missing", "--token", SuppliedToken],
+                ["config", "use", "missing"],
                 ["config", "use", "bad name"],
                 ["config", "use", ""],
                 ["config", "use", " "],
-                ["config", "set", "dev", "colour", "red", "--token", SuppliedToken],
+                ["config", "set", "dev", "colour", "red"],
                 ["config", "set", "dev", "Tenant", "acme"],
                 ["config", "set", "dev", "format", "json"],
                 ["config", "set", "dev", "token", SuppliedToken],
@@ -2187,12 +2187,12 @@ public sealed class ConfigCommandTests
                 ["config", "set", "dev", "allowedExtensions", "a,"],
                 ["config", "set", "dev", "allowedExtensions", "a, b"],
                 ["config", "set", "dev", "allowedExtensions", "a ,b"],
-                ["config", "set", "missing", "tenant", "x", "--token", SuppliedToken],
+                ["config", "set", "missing", "tenant", "x"],
                 ["config", "set", "", "tenant", "x"],
                 ["config", "set", " ", "tenant", "x"],
                 ["config", "set", "dev", "", "x"],
                 ["config", "set", "dev", " ", "x"],
-                ["config", "profile", "remove", "missing", "--token", SuppliedToken],
+                ["config", "profile", "remove", "missing"],
                 ["config", "profile", "remove", ""],
                 ["config", "profile", "remove", " "],
                 ["config", "profile", "rotate-token", "bad name", "--token-input", "prompt"],
@@ -2455,22 +2455,27 @@ public sealed class ConfigCommandTests
         }
     }
 
-    /// <summary>The CLI refuses an oversized initial creation without writing a file and accepts the exact limit.</summary>
+    /// <summary>The CLI refuses an oversized profile addition without modifying the file and accepts the exact limit.</summary>
     [Fact]
     public async Task ProfileCreationSizeBoundaryEnforcesLimitThroughCliAsync()
     {
         const int Limit = 1_048_576;
         const string Gateway = LoopbackGateway;
-        const string TokenPrefix = "caf\u00E9\"";
+        const string TokenPrefix = "tok-";
         string sizingDirectory = TemporaryDirectory();
         string directory = TemporaryDirectory();
         try
         {
             var sizingStore = new ProfileStore(Path.Combine(sizingDirectory, "sizing.json"));
+            sizingStore.Add("filler", HostedProfile(actor: new string('a', 1_040_000)));
             sizingStore.Add("dev", LoopbackProfile(TokenPrefix, Gateway));
             int padding = Limit - (int)new FileInfo(sizingStore.ProfilePath).Length;
+            padding.ShouldBeInRange(1, TokenSourceKinds.MaximumTokenLength - TokenPrefix.Length - 1);
             string exactToken = TokenPrefix + new string('x', padding);
+
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            store.Add("filler", HostedProfile(actor: new string('a', 1_040_000)));
+            byte[] before = File.ReadAllBytes(store.ProfilePath);
 
             (int exit, string output, string error) = await InvokeAsync(
                 store, ["config", "profile", "add", "dev", .. LoopbackAddFlags(Gateway), "--token", exactToken + "x"]);
@@ -2482,10 +2487,7 @@ public sealed class ConfigCommandTests
                     Message: "The mcpcli profile file would exceed 1,048,576 bytes. Shorten profile values or remove an unused profile and retry."),
             }) + "\n");
             error.ShouldBeEmpty();
-            File.Exists(store.ProfilePath).ShouldBeFalse();
-            ProfileSnapshot afterRefusal = new ProfileStore(store.ProfilePath).Read();
-            afterRefusal.ActiveProfile.ShouldBeNull();
-            afterRefusal.Profiles.ShouldBeEmpty();
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(before);
             Directory.GetFiles(directory, "mcpcli.json.tmp-*").ShouldBeEmpty();
 
             (int acceptExit, string acceptOutput, string acceptError) = await InvokeAsync(
@@ -2636,7 +2638,7 @@ public sealed class ConfigCommandTests
             await using var gateway = new ScriptedGateway(ScriptedGateway.AcceptCommand);
             string[] arguments = add
                 ? ["config", "profile", "add", "dev", .. LoopbackAddFlags(gateway.Url), "--token", StoredToken, "--tenant", tenant]
-                : ["config", "set", "dev", "tenant", tenant, .. LoopbackAddFlags(gateway.Url), "--token", StoredToken];
+                : ["config", "set", "dev", "tenant", tenant];
             (int exit, string output, string error) = await InvokeAsync(store, arguments);
             string expected = McpCliJson.SerializeText(new
             {
@@ -3707,6 +3709,91 @@ public sealed class ConfigCommandTests
         current.GetProperty("tenant").GetString().ShouldBe(tenant);
         current.GetProperty("sources").GetProperty("profile").GetString().ShouldBe(source);
     }
+    /// <summary>Management verbs reject explicit connection flags while still ignoring connection environment variables.</summary>
+    [Theory]
+    [InlineData("gateway", "--gateway", "https://other.example/")]
+    [InlineData("gateway", "--url", "https://other.example/")]
+    [InlineData("issuer", "--issuer", "https://auth.other.example/realms/x")]
+    [InlineData("audience", "--audience", "other-aud")]
+    [InlineData("tokenSource", "--token-source", "bearer-env")]
+    [InlineData("token", "--token", "secret-token")]
+    public async Task ManagementVerbsRejectExplicitConnectionFlagsAndIgnoreEnvironmentAsync(string expectedArg, string flag, string value)
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            store.Add("dev", HostedProfile());
+            byte[] original = File.ReadAllBytes(store.ProfilePath);
+
+            string[][] verbs =
+            [
+                ["config", "profile", "list"],
+                ["config", "profile", "remove", "dev"],
+                ["config", "use", "dev"],
+                ["config", "set", "dev", "tenant", "acme"],
+            ];
+
+            foreach (string[] verb in verbs)
+            {
+                (int exit, string output, string error) = await InvokeAsync(store, [.. verb, flag, value]);
+                exit.ShouldBe(2, string.Join(' ', verb));
+                error.ShouldBeEmpty();
+                AssertError(output, "invalid_arguments").GetProperty("argument").GetString().ShouldBe(expectedArg);
+                File.ReadAllBytes(store.ProfilePath).ShouldBe(original);
+            }
+
+            // Environment connection variables remain ignored on management verbs so broken env cannot block repair.
+            var brokenEnv = new Dictionary<string, string?> { ["EVENTSTORE_URL"] = "not-a-url" };
+            (int envExit, string envOutput, string envError) = await InvokeAsync(store, brokenEnv, null, "config", "profile", "list");
+            envExit.ShouldBe(0, envOutput + envError);
+            envError.ShouldBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>tokenSource bearer-stdin is rejected upfront on mcp stdio and when paired with --payload -.</summary>
+    [Fact]
+    public async Task BearerStdinIsRejectedOnMcpStdioAndStdinPayloadAsync()
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            store.Add("stdin-profile", new ConnectionProfile(HostedGateway, HostedIssuer, DefaultAudience, TokenSourceKinds.BearerStdin));
+            store.Use("stdin-profile");
+            Func<IReadOnlyList<Assembly>> manifest = () => [typeof(CreateItemCommand).Assembly];
+
+            // MCP stdio fails upfront on stderr with configuration_invalid and 0 stdout bytes.
+            (int mcpExit, string mcpOut, string mcpErr) = await InvokeAsync(
+                store, new Dictionary<string, string?>(), manifest, "mcp");
+            mcpExit.ShouldBe(2);
+            mcpOut.ShouldBeEmpty();
+            AssertError(mcpErr, "configuration_invalid");
+
+            // send --payload - and query --payload - fail with invalid_arguments (payload).
+            foreach (string[] args in new[]
+            {
+                new[] { "send", "sample.create-item", "--payload", "-" },
+                new[] { "query", "sample.get-item", "--payload", "-" },
+            })
+            {
+                (int exit, string output, string error) = await InvokeAsync(
+                    store, new Dictionary<string, string?>(), manifest, args);
+                exit.ShouldBe(2, string.Join(' ', args));
+                error.ShouldBeEmpty();
+                AssertError(output, "invalid_arguments").GetProperty("argument").GetString().ShouldBe("payload");
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     /// <summary>Invalid home overrides produce one safe error document on the correct channel without writing a profile.</summary>
     [Theory]
     [InlineData("config", "current")]

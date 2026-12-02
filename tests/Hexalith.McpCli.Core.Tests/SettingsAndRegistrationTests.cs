@@ -514,6 +514,126 @@ public sealed class SettingsAndRegistrationTests
         settings.ToString().ShouldNotContain(token);
     }
 
+    /// <summary>Remote cleartext HTTP issuers are refused while HTTPS and loopback IP issuers are accepted.</summary>
+    [Theory]
+    [InlineData("http://auth.example/realms/hexalith", false)]
+    [InlineData("http://localhost:18080/realms/hexalith", false)]
+    [InlineData("http://127.0.0.1:18080/realms/hexalith", true)]
+    [InlineData("http://[::1]:18080/realms/hexalith", true)]
+    [InlineData("https://auth.example/realms/hexalith", true)]
+    public void IssuerRequiresHttpsOrLoopbackIp(string issuer, bool allowed)
+    {
+        var input = new SettingsInput(Gateway: "https://gateway.example/", Issuer: issuer,
+            Audience: DefaultAudience, TokenSource: TokenSourceKinds.BearerEnv);
+        SettingsResolution result = new SettingsResolver(new ProfileStore(TemporaryPath()),
+            new Dictionary<string, string?>()).Resolve(input);
+
+        if (allowed)
+        {
+            result.Error.ShouldBeNull();
+            result.Settings.ShouldNotBeNull().Issuer.ShouldBe(new Uri(issuer));
+        }
+        else
+        {
+            result.Settings.ShouldBeNull();
+            result.Error.ShouldNotBeNull().Code.ShouldBe("configuration_invalid");
+            result.Error.Message.ShouldBe("An issuer URL must use HTTPS or a loopback IP address.");
+        }
+    }
+
+    /// <summary>Invalid bearer token characters and over-length tokens are rejected during settings resolution.</summary>
+    [Theory]
+    [InlineData("tok\ren")]
+    [InlineData("tok\nen")]
+    [InlineData("tok en")]
+    [InlineData("tok\u00e9n")]
+    [InlineData("over-length")]
+    public void RejectsInvalidBearerTokenCharactersAndLength(string raw)
+    {
+        string token = raw == "over-length" ? new string('t', TokenSourceKinds.MaximumTokenLength + 1) : raw;
+        var flagInput = new SettingsInput(Gateway: LocalGateway, Issuer: LocalIssuer,
+            Audience: DefaultAudience, TokenSource: TokenSourceKinds.LoopbackToken, Token: token);
+        new SettingsResolver(new ProfileStore(TemporaryPath()), new Dictionary<string, string?>())
+            .Resolve(flagInput).Error.ShouldNotBeNull().Code.ShouldBe("configuration_invalid");
+
+        var env = new Dictionary<string, string?>
+        {
+            ["EVENTSTORE_GATEWAY"] = "https://gateway.example/",
+            ["EVENTSTORE_ISSUER"] = "https://auth.example/realms/hexalith",
+            ["EVENTSTORE_AUDIENCE"] = DefaultAudience,
+            ["EVENTSTORE_TOKEN_SOURCE"] = TokenSourceKinds.BearerEnv,
+            ["EVENTSTORE_TOKEN"] = token,
+        };
+        new SettingsResolver(new ProfileStore(TemporaryPath()), env)
+            .Resolve(new SettingsInput()).Error.ShouldNotBeNull().Code.ShouldBe("configuration_invalid");
+    }
+
+    /// <summary>Token-source conflicts, duplicate gateway env vars, and orphan EVENTSTORE_TOKEN fail closed.</summary>
+    [Fact]
+    public void RejectsTokenSourceConflictsDuplicateGatewayVarsAndOrphanToken()
+    {
+        var emptySnapshot = new ProfileSnapshot(ProfileSnapshot.CurrentVersion, null, new Dictionary<string, ConnectionProfile>());
+
+        // bearer-stdin and oidc forbid --token, EVENTSTORE_TOKEN, and stored profile tokens
+        foreach (string tokenSource in new[] { TokenSourceKinds.BearerStdin, TokenSourceKinds.Oidc })
+        {
+            var flagWithToken = new SettingsInput(Gateway: "https://gateway.example/", Issuer: "https://auth.example/realms/x",
+                Audience: DefaultAudience, TokenSource: tokenSource, Token: "forbidden-token");
+            new SettingsResolver(() => emptySnapshot, new Dictionary<string, string?>())
+                .Resolve(flagWithToken).Error.ShouldNotBeNull().Code.ShouldBe("configuration_invalid");
+
+            var envWithToken = new Dictionary<string, string?>
+            {
+                ["EVENTSTORE_GATEWAY"] = "https://gateway.example/",
+                ["EVENTSTORE_ISSUER"] = "https://auth.example/realms/x",
+                ["EVENTSTORE_AUDIENCE"] = DefaultAudience,
+                ["EVENTSTORE_TOKEN_SOURCE"] = tokenSource,
+                ["EVENTSTORE_TOKEN"] = "forbidden-token",
+            };
+            new SettingsResolver(() => emptySnapshot, envWithToken)
+                .Resolve(new SettingsInput()).Error.ShouldNotBeNull().Code.ShouldBe("configuration_invalid");
+
+            var profileSnapshot = new ProfileSnapshot(ProfileSnapshot.CurrentVersion, "dev",
+                new Dictionary<string, ConnectionProfile>
+                {
+                    ["dev"] = new("https://gateway.example/", "https://auth.example/realms/x", DefaultAudience, tokenSource, "forbidden-token"),
+                });
+            new SettingsResolver(() => profileSnapshot, new Dictionary<string, string?>())
+                .Resolve(new SettingsInput()).Error.ShouldNotBeNull().Code.ShouldBe("configuration_invalid");
+        }
+
+        // bearer-env forbids --token and stored profile token
+        var bearerEnvWithFlagToken = new SettingsInput(Gateway: "https://gateway.example/", Issuer: "https://auth.example/realms/x",
+            Audience: DefaultAudience, TokenSource: TokenSourceKinds.BearerEnv, Token: "forbidden-token");
+        new SettingsResolver(() => emptySnapshot, new Dictionary<string, string?>())
+            .Resolve(bearerEnvWithFlagToken).Error.ShouldNotBeNull().Code.ShouldBe("configuration_invalid");
+
+        var bearerEnvProfileWithToken = new ProfileSnapshot(ProfileSnapshot.CurrentVersion, "dev",
+            new Dictionary<string, ConnectionProfile>
+            {
+                ["dev"] = new("https://gateway.example/", "https://auth.example/realms/x", DefaultAudience, TokenSourceKinds.BearerEnv, "forbidden-token"),
+            });
+        new SettingsResolver(() => bearerEnvProfileWithToken, new Dictionary<string, string?>())
+            .Resolve(new SettingsInput()).Error.ShouldNotBeNull().Code.ShouldBe("configuration_invalid");
+
+        // EVENTSTORE_GATEWAY + EVENTSTORE_URL both set
+        var bothGatewayVars = new Dictionary<string, string?>
+        {
+            ["EVENTSTORE_GATEWAY"] = "https://a.example/",
+            ["EVENTSTORE_URL"] = "https://b.example/",
+            ["EVENTSTORE_ISSUER"] = "https://auth.example/realms/x",
+            ["EVENTSTORE_AUDIENCE"] = DefaultAudience,
+            ["EVENTSTORE_TOKEN_SOURCE"] = TokenSourceKinds.BearerEnv,
+        };
+        new SettingsResolver(() => emptySnapshot, bothGatewayVars)
+            .Resolve(new SettingsInput()).Error.ShouldNotBeNull().Code.ShouldBe("configuration_invalid");
+
+        // Orphan EVENTSTORE_TOKEN with no atomic connection settings
+        var orphanToken = new Dictionary<string, string?> { ["EVENTSTORE_TOKEN"] = "orphan-secret" };
+        new SettingsResolver(() => emptySnapshot, orphanToken)
+            .Resolve(new SettingsInput()).Error.ShouldNotBeNull().Code.ShouldBe("configuration_invalid");
+    }
+
     private static string TemporaryPath()
         => Path.Combine(Path.GetTempPath(), "mcpcli-settings-" + Guid.NewGuid().ToString("N"), "mcpcli.json");
 }

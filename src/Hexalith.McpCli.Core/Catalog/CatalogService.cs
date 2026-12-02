@@ -192,19 +192,27 @@ public sealed class CatalogService(
         }
 
         var localByRouteKey = new Dictionary<(string Kind, string Domain, string MessageType), (ModuleDescriptor Module, OperationDescriptor Operation)>();
+        var ambiguousRouteKeys = new HashSet<(string Kind, string Domain, string MessageType)>();
         var usedNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (ModuleDescriptor module in catalog.Modules)
         {
             foreach (OperationDescriptor op in module.Operations)
             {
                 string routeKind = op.Kind == OperationKind.Command ? "command" : "query";
-                localByRouteKey.TryAdd((routeKind, op.Routing.Domain, op.Routing.WireType), (module, op));
+                (string Kind, string Domain, string MessageType) routeKey = (routeKind, op.Routing.Domain, op.Routing.WireType);
+                if (!ambiguousRouteKeys.Contains(routeKey) && !localByRouteKey.TryAdd(routeKey, (module, op)))
+                {
+                    localByRouteKey.Remove(routeKey);
+                    ambiguousRouteKeys.Add(routeKey);
+                }
+
                 usedNames.Add(op.Name);
             }
         }
 
         var reconciled = new List<ReconciledOperation>(metadata.Document.Operations.Count);
-        foreach (GatewayServedOperation served in metadata.Document.Operations)
+        foreach (GatewayServedOperation served in metadata.Document.Operations
+            .OrderBy(item => item.RouteId, StringComparer.Ordinal))
         {
             OperationKind opKind = string.Equals(served.Kind, "command", StringComparison.Ordinal)
                 ? OperationKind.Command

@@ -274,16 +274,26 @@ public static class CatalogBuilder
 
         foreach (RouteCatalogDeclarationSourceAttribute source in sources)
         {
+            if (source.SourceType is null)
+            {
+                diagnostics.Add(Diagnostic(assemblyName, "invalid_route_catalog_declaration",
+                    "RouteCatalogDeclarationSource attribute does not specify a SourceType."));
+                return new Dictionary<(string Kind, string Domain, string MessageType), string>();
+            }
+
             PropertyInfo? property = source.SourceType.GetProperty("Operations", BindingFlags.Public | BindingFlags.Static);
             if (property is null)
             {
-                continue;
+                diagnostics.Add(Diagnostic(source.SourceType.FullName ?? assemblyName, "invalid_route_catalog_declaration",
+                    $"RouteCatalogDeclarationSource {source.SourceType.Name} must expose a public static Operations property."));
+                return new Dictionary<(string Kind, string Domain, string MessageType), string>();
             }
 
-            IEnumerable<RouteOperationContract>? declared;
+            RouteOperationContract[]? declared;
             try
             {
-                declared = property.GetValue(null) as IEnumerable<RouteOperationContract>;
+                IEnumerable<RouteOperationContract>? raw = property.GetValue(null) as IEnumerable<RouteOperationContract>;
+                declared = raw?.ToArray();
             }
             catch (Exception exception)
             {

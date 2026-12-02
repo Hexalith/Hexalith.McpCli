@@ -19,11 +19,25 @@ public static class TokenSourceKinds
     /// <summary>Uses interactive OIDC PKCE with OS credential storage (reserved for Slice 2).</summary>
     public const string Oidc = "oidc";
 
+    /// <summary>Maximum allowed bearer token length in characters.</summary>
+    public const int MaximumTokenLength = 16_384;
+
+    /// <summary>Safe error message describing the visible-ASCII bearer token contract.</summary>
+    public const string InvalidBearerTokenMessage =
+        "Bearer tokens must contain 1 to 16384 visible ASCII characters without whitespace or control characters.";
+
     /// <summary>Determines whether the specified token source identifier is supported.</summary>
     /// <param name="value">The token source string to validate.</param>
     /// <returns><see langword="true" /> when supported; otherwise <see langword="false" />.</returns>
     public static bool IsValid(string? value)
         => value is BearerEnv or BearerStdin or LoopbackToken or Oidc;
+
+    /// <summary>Determines whether a bearer token contains only bounded visible ASCII characters.</summary>
+    /// <param name="value">The bearer token candidate to validate.</param>
+    /// <returns><see langword="true" /> when valid; otherwise <see langword="false" />.</returns>
+    public static bool IsValidBearerToken(string? value)
+        => value is { Length: > 0 and <= MaximumTokenLength }
+            && value.All(character => character is >= '!' and <= '~');
 }
 
 /// <summary>Represents the outcome of acquiring a bearer access token.</summary>
@@ -71,10 +85,16 @@ public sealed class LoopbackTokenSource(string? token) : ITokenSource
     public ValueTask<TokenAcquisitionResult> AcquireTokenAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return string.IsNullOrWhiteSpace(token)
-            ? ValueTask.FromResult(new TokenAcquisitionResult(null,
-                new OperationError("unauthorized", Message: "No loopback bearer token is available for the bound connection.")))
-            : ValueTask.FromResult(new TokenAcquisitionResult(token));
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return ValueTask.FromResult(new TokenAcquisitionResult(null,
+                new OperationError("unauthorized", Message: "No loopback bearer token is available for the bound connection.")));
+        }
+
+        return TokenSourceKinds.IsValidBearerToken(token)
+            ? ValueTask.FromResult(new TokenAcquisitionResult(token))
+            : ValueTask.FromResult(new TokenAcquisitionResult(null,
+                new OperationError("unauthorized", Message: TokenSourceKinds.InvalidBearerTokenMessage)));
     }
 }
 
@@ -89,10 +109,16 @@ public sealed class BearerEnvTokenSource(string? token) : ITokenSource
     public ValueTask<TokenAcquisitionResult> AcquireTokenAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return string.IsNullOrWhiteSpace(token)
-            ? ValueTask.FromResult(new TokenAcquisitionResult(null,
-                new OperationError("unauthorized", Message: "Token source bearer-env requires a non-empty EVENTSTORE_TOKEN environment variable.")))
-            : ValueTask.FromResult(new TokenAcquisitionResult(token));
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return ValueTask.FromResult(new TokenAcquisitionResult(null,
+                new OperationError("unauthorized", Message: "Token source bearer-env requires a non-empty EVENTSTORE_TOKEN environment variable.")));
+        }
+
+        return TokenSourceKinds.IsValidBearerToken(token)
+            ? ValueTask.FromResult(new TokenAcquisitionResult(token))
+            : ValueTask.FromResult(new TokenAcquisitionResult(null,
+                new OperationError("unauthorized", Message: TokenSourceKinds.InvalidBearerTokenMessage)));
     }
 }
 
@@ -100,7 +126,9 @@ public sealed class BearerEnvTokenSource(string? token) : ITokenSource
 /// <param name="readLineAsync">Reads a single token line from stdin without echoing or persisting it.</param>
 public sealed class BearerStdinTokenSource(Func<CancellationToken, Task<string>>? readLineAsync = null) : ITokenSource
 {
-    private const int MaximumTokenLength = 16_384;
+    private const string InvalidStdinTokenMessage =
+        "Token source bearer-stdin requires one nonempty line of visible ASCII characters on stdin.";
+
     private readonly Func<CancellationToken, Task<string>> _readLineAsync = readLineAsync ?? ReadDefaultStdinAsync;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _acquired;
@@ -126,10 +154,10 @@ public sealed class BearerStdinTokenSource(Func<CancellationToken, Task<string>>
             }
 
             string token = await _readLineAsync(cancellationToken).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(token) || token.Length > MaximumTokenLength || token.Any(character => character is < '!' or > '~'))
+            if (!TokenSourceKinds.IsValidBearerToken(token))
             {
                 return new TokenAcquisitionResult(null,
-                    new OperationError("unauthorized", Message: "Token source bearer-stdin requires one nonempty line of visible ASCII characters on stdin."));
+                    new OperationError("unauthorized", Message: InvalidStdinTokenMessage));
             }
 
             _acquired = token;
@@ -138,6 +166,11 @@ public sealed class BearerStdinTokenSource(Func<CancellationToken, Task<string>>
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
+        }
+        catch (DecoderFallbackException)
+        {
+            return new TokenAcquisitionResult(null,
+                new OperationError("unauthorized", Message: "Stdin token input must use UTF-8."));
         }
         catch (InvalidDataException exception)
         {
@@ -163,8 +196,56 @@ public sealed class BearerStdinTokenSource(Func<CancellationToken, Task<string>>
 
         using var reader = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false, true),
             detectEncodingFromByteOrderMarks: false, leaveOpen: true);
-        string? line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
-        return line ?? string.Empty;
+        return await ReadBoundedStdinAsync(reader, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Reads one bounded visible-ASCII line from redirected standard input, rejecting bare CR, trailing lines, and over-length input.</summary>
+    internal static async Task<string> ReadBoundedStdinAsync(TextReader reader, CancellationToken cancellationToken)
+    {
+        var value = new StringBuilder();
+        var character = new char[1];
+        try
+        {
+            while (await reader.ReadAsync(character.AsMemory(), cancellationToken).ConfigureAwait(false) != 0)
+            {
+                if (character[0] == '\r')
+                {
+                    if (await reader.ReadAsync(character.AsMemory(), cancellationToken).ConfigureAwait(false) == 0
+                        || character[0] != '\n')
+                    {
+                        throw new InvalidDataException(InvalidStdinTokenMessage);
+                    }
+                }
+
+                if (character[0] == '\n')
+                {
+                    if (await reader.ReadAsync(character.AsMemory(), cancellationToken).ConfigureAwait(false) != 0)
+                    {
+                        throw new InvalidDataException(InvalidStdinTokenMessage);
+                    }
+
+                    break;
+                }
+
+                if (character[0] is < '!' or > '~')
+                {
+                    throw new InvalidDataException(InvalidStdinTokenMessage);
+                }
+
+                if (value.Length >= TokenSourceKinds.MaximumTokenLength)
+                {
+                    throw new InvalidDataException($"Token input exceeds {TokenSourceKinds.MaximumTokenLength} characters.");
+                }
+
+                value.Append(character[0]);
+            }
+        }
+        catch (DecoderFallbackException)
+        {
+            throw new InvalidDataException("Stdin token input must use UTF-8.");
+        }
+
+        return value.Length > 0 ? value.ToString() : throw new InvalidDataException(InvalidStdinTokenMessage);
     }
 }
 

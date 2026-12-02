@@ -100,11 +100,13 @@ public interface IGatewayCatalogMetadataClient
 }
 
 /// <summary>Bounded <c>GET /api/v1/routing/catalog</c> HTTP client enforcing the closed 4-root/9-operation schema v3 contract.</summary>
-/// <param name="httpClient">The configured gateway HTTP client.</param>
-public sealed class GatewayCatalogMetadataClient(HttpClient httpClient) : IGatewayCatalogMetadataClient
+public sealed class GatewayCatalogMetadataClient : IGatewayCatalogMetadataClient
 {
+    /// <summary>The named <see cref="HttpClient" /> registration used by DI.</summary>
+    public const string HttpClientName = "Hexalith.McpCli.GatewayCatalogMetadata";
+
     /// <summary>The exact relative path of the gateway routing catalog metadata endpoint.</summary>
-    public const string EndpointPath = "/api/v1/routing/catalog";
+    public const string EndpointPath = "api/v1/routing/catalog";
 
     /// <summary>The inclusive byte cap for metadata responses (4 MiB).</summary>
     public const int MaximumByteLength = RouteCatalogCodec.MaximumByteLength;
@@ -130,18 +132,32 @@ public sealed class GatewayCatalogMetadataClient(HttpClient httpClient) : IGatew
         MaxDepth = 32,
     };
 
-    private readonly HttpClient _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+    private readonly HttpClient? _httpClient;
+    private readonly IHttpClientFactory? _httpClientFactory;
+
+    /// <summary>Initializes a metadata client using a direct <see cref="HttpClient" /> instance.</summary>
+    /// <param name="httpClient">The configured gateway HTTP client.</param>
+    public GatewayCatalogMetadataClient(HttpClient httpClient)
+        => _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+
+    /// <summary>Initializes a metadata client backed by <see cref="IHttpClientFactory" />.</summary>
+    /// <param name="httpClientFactory">The HTTP client factory providing the named gateway metadata client.</param>
+    public GatewayCatalogMetadataClient(IHttpClientFactory httpClientFactory)
+        => _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
 
     /// <inheritdoc />
     public async Task<GatewayCatalogMetadataResult> FetchAsync(CancellationToken cancellationToken = default)
     {
         try
         {
+            using HttpClient? ephemeralClient = _httpClientFactory?.CreateClient(HttpClientName);
+            HttpClient client = ephemeralClient ?? _httpClient!;
+
             using var request = new HttpRequestMessage(HttpMethod.Get, EndpointPath);
             request.Headers.CacheControl = new CacheControlHeaderValue { NoStore = true };
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
-            using HttpResponseMessage response = await _httpClient
+            using HttpResponseMessage response = await client
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
 
@@ -183,7 +199,7 @@ public sealed class GatewayCatalogMetadataClient(HttpClient httpClient) : IGatew
         {
             return new GatewayCatalogMetadataResult(null, exception.Error);
         }
-        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or IOException)
         {
             return Error("gateway_unavailable", "The gateway routing catalog metadata endpoint could not be reached.");
         }
@@ -267,13 +283,41 @@ public sealed class GatewayCatalogMetadataClient(HttpClient httpClient) : IGatew
                     return Error("invalid_metadata", "Gateway routing catalog metadata contains duplicate operation identities.");
                 }
 
+                JsonElement clonedRequestSchema = requestSchema.Clone();
+                JsonElement clonedResultSchema = resultSchema.Clone();
+                string computedDigest;
+                try
+                {
+                    computedDigest = RouteCatalogCodec.ComputeOperationContractDigest(
+                        new RouteOperationContract(
+                            routeId,
+                            contractVersion,
+                            "public",
+                            eligibility,
+                            clonedRequestSchema,
+                            clonedResultSchema,
+                            digest,
+                            kind,
+                            domain,
+                            messageType));
+                }
+                catch (RouteCatalogValidationException)
+                {
+                    return Error("invalid_metadata", "Gateway routing catalog metadata operation failed contract validation.");
+                }
+
+                if (!string.Equals(computedDigest, digest, StringComparison.Ordinal))
+                {
+                    return Error("invalid_metadata", "Gateway routing catalog metadata operation digest does not match its served fields.");
+                }
+
                 operations.Add(new GatewayServedOperation(
                     routeId,
                     contractVersion,
                     eligibility,
                     digest,
-                    requestSchema.Clone(),
-                    resultSchema.Clone(),
+                    clonedRequestSchema,
+                    clonedResultSchema,
                     kind,
                     domain,
                     messageType));

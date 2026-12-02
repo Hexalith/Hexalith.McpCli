@@ -223,8 +223,8 @@ public sealed partial class ProfileStore
         _ = Read();
     }
 
-    /// <summary>Checks that the named profile can receive a rotated loopback token and returns its current Gateway URL.</summary>
-    internal string ValidateRotation(string name)
+    /// <summary>Checks that the named profile can receive a rotated loopback token and returns its bound connection identity.</summary>
+    internal (string Gateway, string Issuer, string Audience) ValidateRotation(string name)
     {
         ValidateName(name);
         ConnectionProfile profile = GetProfile(Read(), name);
@@ -239,19 +239,27 @@ public sealed partial class ProfileStore
             throw new InvalidDataException(SettingsResolver.HostedPlaintextTokenMessage);
         }
 
-        return profile.Gateway!;
+        return (profile.Gateway!, profile.Issuer!, profile.Audience!);
     }
 
     /// <summary>Updates only the loopback token using the latest locked profile snapshot.</summary>
-    internal ProfileSnapshot RotateToken(string name, string gateway, string token, CancellationToken cancellationToken)
+    internal ProfileSnapshot RotateToken(
+        string name,
+        string gateway,
+        string issuer,
+        string audience,
+        string token,
+        CancellationToken cancellationToken)
     {
         ValidateName(name);
         return Mutate(snapshot =>
         {
             ConnectionProfile profile = GetProfile(snapshot, name);
-            if (!string.Equals(profile.Gateway, gateway, StringComparison.Ordinal))
+            if (!string.Equals(profile.Gateway, gateway, StringComparison.Ordinal)
+                || !string.Equals(profile.Issuer, issuer, StringComparison.Ordinal)
+                || !string.Equals(profile.Audience, audience, StringComparison.Ordinal))
             {
-                throw new InvalidDataException("The profile Gateway URL changed during token entry. Rerun token rotation.");
+                throw new InvalidDataException("The profile connection settings changed during token entry. Rerun token rotation.");
             }
 
             if (!string.Equals(profile.TokenSource, TokenSourceKinds.LoopbackToken, StringComparison.Ordinal))
@@ -457,7 +465,7 @@ public sealed partial class ProfileStore
             throw new InvalidDataException("A profile gateway must be an absolute HTTP(S) URL without userinfo, query, or fragment.");
         }
 
-        if (!SettingsResolver.IsAbsoluteHttpUri(profile.Issuer, out _))
+        if (!SettingsResolver.IsAbsoluteHttpUri(profile.Issuer, out Uri? issuer))
         {
             throw new InvalidDataException("A profile issuer must be an absolute HTTP(S) URL without userinfo, query, or fragment.");
         }
@@ -477,6 +485,11 @@ public sealed partial class ProfileStore
             throw new InvalidDataException("A gateway URL with a token must use HTTPS or a loopback IP address.");
         }
 
+        if (SettingsResolver.RequiresHttps(issuer))
+        {
+            throw new InvalidDataException("An issuer URL must use HTTPS or a loopback IP address.");
+        }
+
         if (string.Equals(profile.TokenSource, TokenSourceKinds.LoopbackToken, StringComparison.Ordinal))
         {
             if (!SettingsResolver.IsLoopbackTokenAllowed(gateway))
@@ -484,9 +497,17 @@ public sealed partial class ProfileStore
                 throw new InvalidDataException(SettingsResolver.HostedPlaintextTokenMessage);
             }
 
-            if (!tokenInputPending && string.IsNullOrWhiteSpace(profile.Token))
+            if (!tokenInputPending)
             {
-                throw new InvalidDataException("A loopback-token profile requires a non-blank bearer token.");
+                if (string.IsNullOrWhiteSpace(profile.Token))
+                {
+                    throw new InvalidDataException("A loopback-token profile requires a non-blank bearer token.");
+                }
+
+                if (!TokenSourceKinds.IsValidBearerToken(profile.Token))
+                {
+                    throw new InvalidDataException(TokenSourceKinds.InvalidBearerTokenMessage);
+                }
             }
         }
         else

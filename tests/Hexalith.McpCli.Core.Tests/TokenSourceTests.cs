@@ -1,3 +1,4 @@
+using System.Text;
 using Hexalith.McpCli.Core.Settings;
 using Shouldly;
 
@@ -30,6 +31,65 @@ public sealed class TokenSourceTests
 
         ITokenSource blankStdin = new BearerStdinTokenSource(_ => Task.FromResult("   "));
         (await blankStdin.AcquireTokenAsync(TestContext.Current.CancellationToken)).Error!.Code.ShouldBe("unauthorized");
+    }
+
+    /// <summary>LoopbackTokenSource and BearerEnvTokenSource reject non-visible-ASCII or over-length tokens.</summary>
+    [Theory]
+    [InlineData("tok\ren")]
+    [InlineData("tok\nen")]
+    [InlineData("tok en")]
+    [InlineData("tok\u00e9n")]
+    [InlineData("over-length")]
+    public async Task LocalTokenSourcesRejectInvalidTokenCharactersAndLengthAsync(string raw)
+    {
+        string token = raw == "over-length" ? new string('t', TokenSourceKinds.MaximumTokenLength + 1) : raw;
+        (await new LoopbackTokenSource(token).AcquireTokenAsync(TestContext.Current.CancellationToken)).Error!.Code.ShouldBe("unauthorized");
+        (await new BearerEnvTokenSource(token).AcquireTokenAsync(TestContext.Current.CancellationToken)).Error!.Code.ShouldBe("unauthorized");
+        (await new BearerStdinTokenSource(_ => Task.FromResult(token)).AcquireTokenAsync(TestContext.Current.CancellationToken)).Error!.Code.ShouldBe("unauthorized");
+    }
+
+    /// <summary>BearerStdinTokenSource enforces bounded character reading, single line, no bare CR, and strict UTF-8.</summary>
+    [Theory]
+    [InlineData("tok\r")]
+    [InlineData("first\nsecond")]
+    [InlineData("first\r\nsecond")]
+    [InlineData("first\n\n")]
+    [InlineData("tok en\n")]
+    [InlineData("over-length")]
+    [InlineData("invalid-utf8")]
+    public async Task BearerStdinBoundedReaderRejectsMalformedInputAsync(string scenario)
+    {
+        ITokenSource source = new BearerStdinTokenSource(ct =>
+        {
+            byte[] bytes = scenario switch
+            {
+                "over-length" => Encoding.UTF8.GetBytes(new string('a', TokenSourceKinds.MaximumTokenLength + 1)),
+                "invalid-utf8" => [0xff, 0x0a],
+                _ => Encoding.UTF8.GetBytes(scenario),
+            };
+            using var reader = new StreamReader(new MemoryStream(bytes), new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
+            return BearerStdinTokenSource.ReadBoundedStdinAsync(reader, ct);
+        });
+
+        TokenAcquisitionResult result = await source.AcquireTokenAsync(TestContext.Current.CancellationToken);
+        result.AccessToken.ShouldBeNull();
+        result.Error.ShouldNotBeNull().Code.ShouldBe("unauthorized");
+
+        // DecoderFallbackException thrown directly by a custom reader is also mapped cleanly.
+        ITokenSource directFallback = new BearerStdinTokenSource(_ => throw new DecoderFallbackException());
+        (await directFallback.AcquireTokenAsync(TestContext.Current.CancellationToken)).Error!.Code.ShouldBe("unauthorized");
+    }
+
+    /// <summary>BearerStdinTokenSource accepts one bounded visible-ASCII line terminated by LF or CRLF.</summary>
+    [Theory]
+    [InlineData("valid-token")]
+    [InlineData("valid-token\n")]
+    [InlineData("valid-token\r\n")]
+    public async Task BearerStdinBoundedReaderAcceptsValidSingleLineAsync(string input)
+    {
+        using var reader = new StreamReader(new MemoryStream(Encoding.UTF8.GetBytes(input)), new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
+        string token = await BearerStdinTokenSource.ReadBoundedStdinAsync(reader, TestContext.Current.CancellationToken);
+        token.ShouldBe("valid-token");
     }
 
     /// <summary>Requesting OIDC token acquisition before Slice 2 fails cleanly with configuration_invalid.</summary>
@@ -86,9 +146,35 @@ public sealed class TokenSourceTests
             store.Add("hosted-env", new ConnectionProfile("https://gateway.example/", "https://auth.example/realms/prod",
                 "eventstore", TokenSourceKinds.BearerEnv));
 
+            // Remote cleartext HTTP issuer is refused
+            Should.Throw<InvalidDataException>(() => store.Add("bad-issuer",
+                new ConnectionProfile("https://gateway.example/", "http://auth.example/realms/prod",
+                    "eventstore", TokenSourceKinds.BearerEnv)));
+
+            // Invalid token characters / over-length tokens are refused
+            foreach (string badToken in new[] { "tok\ren", "tok\nen", "tok en", "tok\u00e9n", new string('t', TokenSourceKinds.MaximumTokenLength + 1) })
+            {
+                Should.Throw<InvalidDataException>(() => store.Add("bad-tok",
+                    new ConnectionProfile("http://127.0.0.1:18170/", "http://127.0.0.1:18080/realms/dev",
+                        "eventstore", TokenSourceKinds.LoopbackToken, badToken)));
+            }
+
             // Rotation refused for non-loopback-token profiles
             Should.Throw<InvalidDataException>(() => store.ValidateRotation("hosted-oidc"));
             Should.Throw<InvalidDataException>(() => store.ValidateRotation("hosted-env"));
+
+            // Rotation TOCTOU: rejects changed issuer or audience across the lock boundary
+            store.Add("local", new ConnectionProfile("http://127.0.0.1:18170/", "http://127.0.0.1:18080/realms/dev",
+                "aud-a", TokenSourceKinds.LoopbackToken, "initial-token"));
+            (string gateway, string issuer, string audience) = store.ValidateRotation("local");
+            store.Add("local", new ConnectionProfile("http://127.0.0.1:18170/", "http://127.0.0.1:18080/realms/other",
+                "aud-a", TokenSourceKinds.LoopbackToken, "initial-token"));
+            Should.Throw<InvalidDataException>(() => store.RotateToken("local", gateway, issuer, audience, "new-token", TestContext.Current.CancellationToken));
+
+            (gateway, issuer, audience) = store.ValidateRotation("local");
+            store.Add("local", new ConnectionProfile("http://127.0.0.1:18170/", "http://127.0.0.1:18080/realms/other",
+                "aud-b", TokenSourceKinds.LoopbackToken, "initial-token"));
+            Should.Throw<InvalidDataException>(() => store.RotateToken("local", gateway, issuer, audience, "new-token", TestContext.Current.CancellationToken));
         }
         finally
         {

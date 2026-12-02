@@ -17,6 +17,12 @@ internal sealed class StaticBearerTokenHandler(ITokenSource tokenSource) : Deleg
                 ?? new OperationError("unauthorized", Message: "Token source did not provide a bearer token."));
         }
 
+        if (!TokenSourceKinds.IsValidBearerToken(acquired.AccessToken))
+        {
+            throw new TokenAcquisitionException(
+                new OperationError("unauthorized", Message: TokenSourceKinds.InvalidBearerTokenMessage));
+        }
+
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", acquired.AccessToken);
         return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
     }

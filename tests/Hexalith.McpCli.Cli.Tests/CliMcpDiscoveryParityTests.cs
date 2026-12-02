@@ -14,6 +14,7 @@ using Microsoft.Extensions.Options;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using NSubstitute;
 using Shouldly;
 
 namespace Hexalith.McpCli.Cli.Tests;
@@ -104,7 +105,20 @@ public sealed class CliMcpDiscoveryParityTests
 
         RouteOperationContract renameUiOnly = rename with { Eligibility = ServedEligibilityKinds.UiOnly };
         renameUiOnly = renameUiOnly with { Digest = RouteCatalogCodec.ComputeOperationContractDigest(renameUiOnly) };
-        RouteOperationContract getDigestMismatch = get with { Digest = DifferentDigest };
+        RouteOperationContract getDigestMismatch = get with { ContractVersion = "v2" };
+        getDigestMismatch = getDigestMismatch with { Digest = RouteCatalogCodec.ComputeOperationContractDigest(getDigestMismatch) };
+        RouteOperationContract mystery = new(
+            "mystery-create-widget",
+            "v1",
+            "public",
+            ServedEligibilityKinds.AgentEligible,
+            JsonDocument.Parse("""{"type":"object","properties":{"WidgetId":{"type":"string"}}}""").RootElement.Clone(),
+            JsonDocument.Parse("""{"type":"object"}""").RootElement.Clone(),
+            RootDigest,
+            "command",
+            "mystery",
+            "create-widget");
+        mystery = mystery with { Digest = RouteCatalogCodec.ComputeOperationContractDigest(mystery) };
 
         string metadataJson = JsonSerializer.Serialize(new
         {
@@ -116,18 +130,7 @@ public sealed class CliMcpDiscoveryParityTests
                 ToWire(create),
                 ToWire(renameUiOnly),
                 ToWire(getDigestMismatch),
-                new
-                {
-                    routeId = "mystery-create-widget",
-                    contractVersion = "v1",
-                    eligibility = ServedEligibilityKinds.AgentEligible,
-                    digest = RootDigest,
-                    requestSchema = new { type = "object", properties = new { WidgetId = new { type = "string" } } },
-                    resultSchema = new { type = "object" },
-                    kind = "command",
-                    domain = "mystery",
-                    messageType = "create-widget",
-                },
+                ToWire(mystery),
             },
         });
 
@@ -202,6 +205,153 @@ public sealed class CliMcpDiscoveryParityTests
                 Directory.Delete(directory, recursive: true);
             }
         }
+    }
+
+    /// <summary>Host-wired CLI and MCP discovery handle bearer-env missing token, oidc refusal, metadata errors, and 3xx redirects identically without token leakage.</summary>
+    [Theory]
+    [InlineData("bearer-env-missing", "unauthorized", 0)]
+    [InlineData("oidc-refusal", "configuration_invalid", 0)]
+    [InlineData("http-401", "unauthorized", 2)]
+    [InlineData("http-403", "unauthorized", 2)]
+    [InlineData("http-503", "gateway_unavailable", 2)]
+    [InlineData("http-302", "gateway_unavailable", 2)]
+    [InlineData("malformed", "invalid_metadata", 2)]
+    public async Task HostWiredCliAndMcpDiscoveryFailClosedOnTokenSourceAndMetadataErrorsAsync(
+        string scenario, string expectedCode, int expectedGatewayRequests)
+    {
+        await using var redirectTarget = new ScriptedGateway(_ => ScriptedGateway.Response(200, "OK", "application/json", "{}"));
+        await using var gateway = new ScriptedGateway(_ => scenario switch
+        {
+            "http-401" => ScriptedGateway.Response(401, "Unauthorized", "text/plain", SecretToken),
+            "http-403" => ScriptedGateway.Response(403, "Forbidden", "text/plain", SecretToken),
+            "http-503" => ScriptedGateway.Response(503, "Service Unavailable", "text/plain", SecretToken),
+            "http-302" => System.Text.Encoding.ASCII.GetBytes(
+                $"HTTP/1.1 302 Found\r\nLocation: {redirectTarget.Url}api/v1/routing/catalog\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+            _ => ScriptedGateway.Response(200, "OK", "application/json", "{not-json-" + SecretToken),
+        });
+
+        string directory = Path.Combine(Path.GetTempPath(), "mcpcli-host-wired-errors-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            string tokenSource = scenario == "oidc-refusal" ? TokenSourceKinds.Oidc : TokenSourceKinds.BearerEnv;
+            store.Add("local", new ConnectionProfile(gateway.Url, LocalIssuer, Audience, tokenSource));
+            store.Use("local");
+
+            Func<IReadOnlyList<System.Reflection.Assembly>> manifest = () => [typeof(CreateItemCommand).Assembly];
+            var environment = new Dictionary<string, string?>();
+            if (scenario is not ("bearer-env-missing" or "oidc-refusal"))
+            {
+                environment["EVENTSTORE_TOKEN"] = SecretToken;
+            }
+
+            await AssertBothHeadsEqualAsync(store, manifest, environment, ["modules"], "list_modules",
+                new Dictionary<string, object?>(), typeof(ModulesDocument), doc =>
+                {
+                    doc.GetProperty("error").GetProperty("code").GetString().ShouldBe(expectedCode);
+                }, expectedError: true);
+
+            gateway.Requests.Count.ShouldBe(expectedGatewayRequests);
+            redirectTarget.Requests.ShouldBeEmpty();
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>Host-wired CLI discovery works with bearer-stdin via redirected stdin without leaking the token.</summary>
+    [Fact]
+    public async Task HostWiredCliDiscoverySucceedsWithBearerStdinAsync()
+    {
+        string metadataJson = JsonSerializer.Serialize(new
+        {
+            schemaVersion = 3,
+            generation = 1,
+            rootDigest = RootDigest,
+            operations = SampleCatalogDeclarations.Operations.Select(ToWire).ToArray(),
+        });
+        await using var gateway = new ScriptedGateway(request =>
+        {
+            request.Method.ShouldBe("GET");
+            request.Path.ShouldBe("/api/v1/routing/catalog");
+            request.Headers["Authorization"].ShouldBe("Bearer " + SecretToken);
+            return ScriptedGateway.Response(200, "OK", "application/json", metadataJson);
+        });
+
+        string directory = Path.Combine(Path.GetTempPath(), "mcpcli-bearer-stdin-cli-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            store.Add("local", new ConnectionProfile(gateway.Url, LocalIssuer, Audience, TokenSourceKinds.BearerStdin));
+            store.Use("local");
+
+            var start = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet",
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            foreach (string key in start.Environment.Keys.Where(k => k.StartsWith("EVENTSTORE_", StringComparison.Ordinal)).ToArray())
+            {
+                start.Environment.Remove(key);
+            }
+
+            string configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
+            string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../"));
+            string fixture = Path.Combine(root, "tests", "fixtures", "StdioHost", "bin", configuration, "net11.0",
+                "Hexalith.McpCli.StdioHost.dll");
+            start.Environment["MCPCLI_HOME"] = directory;
+            start.Environment["MCPCLI_STDIO_PROFILE_PATH"] = store.ProfilePath;
+            start.ArgumentList.Add(fixture);
+            start.ArgumentList.Add("modules");
+
+            using System.Diagnostics.Process process = System.Diagnostics.Process.Start(start).ShouldNotBeNull();
+            await process.StandardInput.WriteAsync(SecretToken + "\n");
+            process.StandardInput.Close();
+            string stdout = await process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+            string stderr = await process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+            await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+
+            process.ExitCode.ShouldBe(0, stdout + stderr);
+            stdout.ShouldNotContain(SecretToken);
+            stderr.ShouldNotContain(SecretToken);
+            using JsonDocument doc = JsonDocument.Parse(stdout);
+            doc.RootElement.GetProperty("modules").EnumerateArray().Single().GetProperty("name").GetString().ShouldBe("sample");
+            gateway.Requests.Count.ShouldBe(1);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>StaticBearerTokenHandler rejects invalid bearer tokens cleanly instead of throwing FormatException.</summary>
+    [Fact]
+    public async Task StaticBearerTokenHandlerRejectsMalformedTokenFromCustomSourceAsync()
+    {
+        ITokenSource invalidSource = Substitute.For<ITokenSource>();
+        invalidSource.Kind.Returns(TokenSourceKinds.LoopbackToken);
+        invalidSource.AcquireTokenAsync(Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(new TokenAcquisitionResult("bad\r\ntoken")));
+
+        var handler = new Hexalith.McpCli.Hosting.StaticBearerTokenHandler(invalidSource)
+        {
+            InnerHandler = new HttpClientHandler(),
+        };
+        using var client = new HttpClient(handler);
+        TokenAcquisitionException ex = await Should.ThrowAsync<TokenAcquisitionException>(
+            () => client.GetAsync("http://127.0.0.1:1/api/v1/routing/catalog", TestContext.Current.CancellationToken));
+        ex.Error.Code.ShouldBe("unauthorized");
     }
 
     private static object ToWire(RouteOperationContract op) => new

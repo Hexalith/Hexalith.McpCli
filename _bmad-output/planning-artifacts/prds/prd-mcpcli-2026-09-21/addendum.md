@@ -325,22 +325,30 @@ startup with one §G `invalid_arguments` object on stderr (`argument: format` or
 opened. Malformed inherited settings still fail ordinary validation. These
 options never reformat or redirect the protocol stream.
 
-When a URL and token both resolve, both must come from flags, from the environment
-or from the selected Profile. A mixed pair is `configuration_invalid`.
-A URL may be used without a token.
+Under the 2026-12-02 atomic binding amendment (§E above), `gateway`, `issuer`,
+`audience`, and `tokenSource` must resolve together from one source: flags,
+environment variables, or the selected v2 Profile. Partial overrides, mixed
+sources, or cross-environment fallback fail as `configuration_invalid`. A
+gateway URL cannot be used without its bound `issuer`, `audience`, and
+`tokenSource`.
 
-**Private credential entry (Story 5.16).** Use `config profile add NAME
---url URL --token-input prompt|stdin` to create a profile, or `config profile
-rotate-token NAME --token-input prompt|stdin` to rotate only the token. Prompt
-uses an interactive terminal without echo. Stdin requires redirection and
-reads one line. Add refuses simultaneous `--token` and `--token-input`. Keep the token out of process
-arguments, stdout, stderr and diagnostics on these paths. Ordinary commands
-and MCP stdio retain their input streams. Use the locked private-file
-transaction so cancellation or invalid input preserves the original settings
-and permissions. Both Heads must require HTTPS for bearer tokens unless the
-Gateway URL uses a loopback IP address. Profile mutations must also reject unsafe
-stored combinations.
-Operators may use HTTPS or the documented private loopback port-forward.
+**Private credential entry (Story 5.16, amended 2026-12-02).** Use `config
+profile add NAME --gateway URL --issuer URL --audience AUDIENCE --token-source
+loopback-token --token-input prompt|stdin` to create a loopback-token profile,
+or `config profile rotate-token NAME --token-input prompt|stdin` to rotate only
+its loopback token. Non-loopback profiles use `--token-source bearer-env`,
+`bearer-stdin`, or `oidc` and forbid `--token` and `--token-input`. Prompt uses
+an interactive terminal without echo. Stdin requires redirection and reads one
+bounded visible-ASCII line. Add refuses simultaneous `--token` and
+`--token-input`. Keep credentials out of process arguments, stdout, stderr, and
+diagnostics on these paths. Ordinary commands (`--payload -`) and MCP stdio
+forbid `tokenSource: bearer-stdin` so their input streams never collide. Use
+the locked private-file transaction so cancellation, connection-setting drift
+(gateway, issuer, or audience), or invalid input preserves the original
+settings and permissions. Both Heads require HTTPS for gateway and issuer URLs
+unless using a loopback IP address, and forbid plaintext stored tokens for
+non-loopback gateways. Operators may use HTTPS or the documented private
+loopback port-forward.
 
 Boolean environment variables accept `true`, `false`, `1`, `0`.
 

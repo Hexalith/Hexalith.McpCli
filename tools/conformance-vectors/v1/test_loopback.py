@@ -417,15 +417,36 @@ class Story411CompatibilityTests(unittest.TestCase):
             head.allow_extensions.assert_not_called()
 
     def test_extension_allowlist_is_isolated_and_exact(self):
-        from run_loopback import HeadProcess
+        from run_loopback import DEFAULT_AUDIENCE, HeadProcess, LOOPBACK_ISSUER, LOOPBACK_TOKEN
         import os
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'EVENTSTORE_TENANT': 'outside'}):
             head = HeadProcess(Path('Host.dll'), directory, 15)
             head.allow_extensions({'Trace-Id', 'trace-id', 'task-id'})
             self.assertNotIn('EVENTSTORE_TENANT', head.env)
             profile = json.loads((Path(directory) / 'mcpcli.json').read_text())
-            self.assertEqual(['task-id', 'trace-id'], profile['profiles']['conformance']['allowedExtensions'])
+            self.assertEqual(2, profile['version'])
+            self.assertNotIn('activeProfile', profile)
+            conformance = profile['profiles']['conformance']
+            self.assertEqual(['task-id', 'trace-id'], conformance['allowedExtensions'])
+            self.assertEqual(LOOPBACK_ISSUER, conformance['issuer'])
+            self.assertEqual(DEFAULT_AUDIENCE, conformance['audience'])
+            self.assertEqual('loopback-token', conformance['tokenSource'])
+            self.assertEqual(LOOPBACK_TOKEN, conformance['token'])
             self.assertEqual(str(Path(directory) / 'mcpcli.json'), head.env['MCPCLI_CONFORMANCE_PROFILE_PATH'])
+
+            # Connected call binds an isolated atomic v2 profile preserving allowedExtensions.
+            env, call_profile = head._invocation_env('http://127.0.0.1:18999/')
+            try:
+                self.assertIsNotNone(call_profile)
+                call_doc = json.loads(call_profile.read_text())
+                self.assertEqual(2, call_doc['version'])
+                self.assertEqual('conformance', call_doc['activeProfile'])
+                self.assertEqual('http://127.0.0.1:18999/', call_doc['profiles']['conformance']['gateway'])
+                self.assertEqual(['task-id', 'trace-id'], call_doc['profiles']['conformance']['allowedExtensions'])
+                self.assertEqual(str(call_profile), env['MCPCLI_CONFORMANCE_PROFILE_PATH'])
+            finally:
+                if call_profile is not None:
+                    call_profile.unlink(missing_ok=True)
 
 class ProductionReplayOrderingTests(unittest.TestCase):
     def test_retained_vector_changed_after_core_preflight_cannot_start_a_gateway(self):

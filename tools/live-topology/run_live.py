@@ -122,11 +122,14 @@ def execute(selection: dict, host: Path, url: str, token: str, report: dict, *, 
     message_ids = set()
     with tempfile.TemporaryDirectory(prefix='mcpcli-live-home-') as home:
         head = HeadProcess(host, home, 30)
-        # Private inherited environment, never command-line arguments or receipts. The Gateway URL travels in the
-        # same environment because McpCli refuses a URL and token that come from different sources.
-        head.env['EVENTSTORE_URL'] = url
+        # Bind gateway, issuer, audience, tokenSource=bearer-env, and allowedExtensions atomically in the v2 profile,
+        # while keeping the live bearer credential in the private inherited environment (never on disk or CLI args).
         head.env['EVENTSTORE_TOKEN'] = token
-        head.allow_extensions({key for step in steps.values() for key in step['envelope'].get('extensions', {})})
+        head.allow_extensions(
+            {key for step in steps.values() for key in step['envelope'].get('extensions', {})},
+            gateway=url,
+            token_source='bearer-env',
+        )
         for index, action in enumerate(selection['plan']['actions']):
             phase = action.get('step', action.get('label'))
             call = steps[action['step']] if 'step' in action else action['query']

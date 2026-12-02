@@ -50,13 +50,28 @@ public static class McpCliCoreServiceCollectionExtensions
             serviceProvider.GetRequiredService<Hexalith.EventStore.Client.Gateway.IEventStoreGatewayClient>(),
             settings.Strict));
 
-        IHttpClientBuilder gatewayBuilder = services.AddEventStoreGatewayClient(options => options.BaseAddress = settings.Gateway);
+        Uri? normalizedGateway = NormalizeBaseAddress(settings.Gateway);
+        IHttpClientBuilder gatewayBuilder = services.AddEventStoreGatewayClient(options => options.BaseAddress = normalizedGateway);
         gatewayBuilder.AddHttpMessageHandler(() => new GatewayResponseStatusHandler());
         configureGateway(gatewayBuilder);
 
-        IHttpClientBuilder metadataBuilder = services.AddHttpClient<IGatewayCatalogMetadataClient, GatewayCatalogMetadataClient>(
-            client => client.BaseAddress = settings.Gateway);
+        IHttpClientBuilder metadataBuilder = services.AddHttpClient(
+            GatewayCatalogMetadataClient.HttpClientName,
+            client => client.BaseAddress = normalizedGateway);
         configureGateway(metadataBuilder);
+        services.AddSingleton<IGatewayCatalogMetadataClient>(serviceProvider =>
+            new GatewayCatalogMetadataClient(serviceProvider.GetRequiredService<IHttpClientFactory>()));
         return services;
+    }
+
+    private static Uri? NormalizeBaseAddress(Uri? gateway)
+    {
+        if (gateway is null)
+        {
+            return null;
+        }
+
+        string absolute = gateway.AbsoluteUri;
+        return absolute.EndsWith('/') ? gateway : new Uri(absolute + "/", UriKind.Absolute);
     }
 }

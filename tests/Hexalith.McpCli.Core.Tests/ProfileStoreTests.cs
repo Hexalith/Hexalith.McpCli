@@ -19,12 +19,12 @@ public sealed class ProfileStoreTests
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             store.Add("dev", LoopbackProfile("http://127.0.0.1:18170/", "original-token"));
-            string url = store.ValidateRotation("dev");
+            (string url, string issuer, string audience) = store.ValidateRotation("dev");
             store.Add("dev", LoopbackProfile("http://127.0.0.1:18171/", "replacement-token"));
             byte[] before = File.ReadAllBytes(store.ProfilePath);
-            Should.Throw<InvalidDataException>(() => store.RotateToken("dev", url, "pending-token",
+            Should.Throw<InvalidDataException>(() => store.RotateToken("dev", url, issuer, audience, "pending-token",
                     TestContext.Current.CancellationToken))
-                .Message.ShouldBe("The profile Gateway URL changed during token entry. Rerun token rotation.");
+                .Message.ShouldBe("The profile connection settings changed during token entry. Rerun token rotation.");
             File.ReadAllBytes(store.ProfilePath).ShouldBe(before);
         }
         finally
@@ -73,7 +73,7 @@ public sealed class ProfileStoreTests
             store.Add("dev", LoopbackProfile("http://127.0.0.1:18170/", "original-token"));
             byte[] before = File.ReadAllBytes(store.ProfilePath);
             using FileStream mutex = File.Open(store.ProfilePath + ".lock", FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-            Should.Throw<OperationCanceledException>(() => store.RotateToken("dev", "http://127.0.0.1:18170/", "pending-token", cancellation.Token));
+            Should.Throw<OperationCanceledException>(() => store.RotateToken("dev", "http://127.0.0.1:18170/", LocalIssuer, DefaultAudience, "pending-token", cancellation.Token));
             File.ReadAllBytes(store.ProfilePath).ShouldBe(before);
             TemporaryFiles(store).ShouldBeEmpty();
         }
@@ -1082,7 +1082,7 @@ public sealed class ProfileStoreTests
             permissive.AddAccessRule(new FileSystemAccessRule(everyone, FileSystemRights.Read, AccessControlType.Allow));
             profile.SetAccessControl(permissive);
 
-            store.RotateToken("dev", LoopbackGateway, "rotated-token", TestContext.Current.CancellationToken);
+            store.RotateToken("dev", LoopbackGateway, LocalIssuer, DefaultAudience, "rotated-token", TestContext.Current.CancellationToken);
 
             ProfileSnapshot snapshot = store.Read();
             snapshot.ActiveProfile.ShouldBe("dev");
@@ -1125,7 +1125,7 @@ public sealed class ProfileStoreTests
             {
                 const int SharingViolation = unchecked((int)0x80070020);
                 const int AccessDenied = unchecked((int)0x80070005);
-                Exception failure = Record.Exception(() => store.RotateToken("dev", Gateway, "pending-token",
+                Exception failure = Record.Exception(() => store.RotateToken("dev", Gateway, LocalIssuer, DefaultAudience, "pending-token",
                     TestContext.Current.CancellationToken)).ShouldNotBeNull();
                 failure.HResult.ShouldBeOneOf(SharingViolation, AccessDenied);
             }
@@ -1136,7 +1136,7 @@ public sealed class ProfileStoreTests
             store.Read().Profiles["dev"].ShouldBe(original);
             TemporaryFiles(store).ShouldBeEmpty();
 
-            store.RotateToken("dev", Gateway, "pending-token", TestContext.Current.CancellationToken);
+            store.RotateToken("dev", Gateway, LocalIssuer, DefaultAudience, "pending-token", TestContext.Current.CancellationToken);
 
             ProfileSnapshot snapshot = store.Read();
             snapshot.ActiveProfile.ShouldBe("dev");
