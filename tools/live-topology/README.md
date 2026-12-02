@@ -429,20 +429,22 @@ ASPIRE_EVIDENCE_PATH=TestResults/live-ci bash tools/live-topology/prepare-ci.sh
 ASPIRE_EVIDENCE_PATH=TestResults/live-ci bash tools/live-topology/run-ci.sh
 ```
 
-The preparation hook has a 2280-second outer deadline inside its 40-minute step.
+The preparation hook has a 2280-second outer deadline.
 Its prepared runtime must
 have no previous runs and still contain the qualified binaries. The standalone
 `run-ci.sh` (`ci.py run`) hook has a 13800-second outer deadline, giving
 `run-vectors.py` the outer budget minus 960 seconds for each independent case and
-600 seconds of provenance/cleanup headroom (10320 seconds). In Linux product CI,
-the split hooks run `ci.py run-boundary` (1080-second outer deadline, writing
+600 seconds of provenance/cleanup headroom (10320 seconds). In the currently
+delivered monolithic `after-unit-tests` hook, `ci.py run-boundary` runs first
+(1080-second outer deadline, writing
 hash-bound `boundary-receipt.json` with `fullLiveAccepted: false`) ahead of
 `product_ci.py linux-conformance --live-preparation TestResults/live-ci/preparation.json`
 and then `ci.py run-remaining` (12840-second outer deadline, giving
 `run-vectors.py` 12840 minus 960 each for `projects-qualification` and `smoke` minus 600 headroom = 10320 seconds).
-Preparation records the clean McpCli root checkout SHA. Standalone `run-ci.sh`
-(`ci.py run`), both split live phases, and split conformance require that SHA
-and a clean root on entry and exit.
+Preparation records the clean McpCli root checkout SHA. Both live phases and
+the monolithic hook's conformance step require that SHA and a clean root on
+entry and exit. The standalone `run-ci.sh` is the local invocation, not the
+split CI entry point.
 If boundary output redaction fails, the boundary remains failed. Cleanup retries
 redaction for diagnostics only. If that retry also fails, it removes that run's
 diagnostic directory from the upload tree and retains the failed phase report.
@@ -461,23 +463,32 @@ remain enforced. The active monolithic `ci` job (`after-unit-tests`) has a
 360-minute hosted budget covering preparation, census, conformance, live
 testing, setup, and upload. Under the staged parallel split proposed in
 [Hexalith/Hexalith.CiCd#12](https://github.com/Hexalith/Hexalith.CiCd/issues/12),
-`.github/actions/linux-live/action.yml` checks `HEXALITH_CI_PYTHON` upfront and
-runs `prepare-ci.sh` (2280 seconds), `ci.py run-boundary` (1080 seconds), and
-`ci.py run-remaining` (12840 seconds) under a 300-minute `custom-linux-live`
-job budget (~277.5 minutes including Builds prepare and 30-second kill graces),
-preserving clean root-checkout SHA binding and guarded
-`finally` sealing with all five live-topology direct submodules
-(`Hexalith.EventStore`, `Hexalith.Tenants`, `Hexalith.Parties`,
-`Hexalith.Projects`, and `Hexalith.Platform`) initialized so
-`native_cohort.select_sources()` does not fall into `GITLINK_ONLY`;
-`.github/actions/linux-conformance/action.yml` runs `linux-census` (900 seconds)
-and `linux-conformance` (3300 seconds, clean `HEAD`) independently under a
-90-minute `custom-linux-conformance` budget (~77 minutes including Builds
-prepare and kill graces), and `.github/actions/linux-packages/action.yml` runs
-`linux-packages` (300 seconds) under a 20-minute `custom-linux-packages` budget.
-`.github/actions/after-unit-tests/action.yml` remains intact until
-`Hexalith/Hexalith.CiCd#12` delivers the switched workflow and a green six-job
-parallel run completes, after which `after-unit-tests/action.yml` is retired.
+`custom-linux-live` verifies that `HEXALITH_CI_PYTHON` is executable and has
+`jsonschema==4.26.0`. After Builds prepares the four shared direct roots
+(EventStore, Tenants, Parties, and Platform), the Linux live action initializes
+`references/Hexalith.Projects` at its committed gitlink without recursion
+(300 seconds). This lets the hosted job select the qualified revision instead
+of falling back to `GITLINK_ONLY` and keeps the case-colliding Projects checkout
+off Windows and macOS. It runs `prepare-ci.sh` (2280 seconds),
+`ci.py run-boundary` (1080 seconds), and `ci.py run-remaining` (12840 seconds)
+under `TestResults/live-ci`, preserving clean root-checkout SHA binding and
+guarded `finally` sealing. Its 300-minute job budget covers about 283 minutes
+of setup, inner deadlines, and 30-second kill graces.
+
+`custom-linux-conformance` runs `linux-census` (900 seconds) and
+`linux-conformance` (3300 seconds against clean `HEAD`, without a
+`--live-preparation` receipt) in its own 90-minute job. `custom-linux-packages`
+runs `linux-packages` (300 seconds) in its own 20-minute job. Their diagnostic
+artifacts are `mcpcli-linux-conformance-diagnostics` and
+`mcpcli-linux-packages-diagnostics`. The live job uploads
+`mcpcli-linux-live-diagnostics`. The platform jobs
+`windows-windows-product` and `windows-macos-product` depend on
+`[ci, custom-linux-packages]`.
+
+Merge the staged actions with `.github/actions/after-unit-tests/action.yml`
+intact, then have Hexalith.CiCd switch the configuration and workflow together.
+Retire the monolithic action and reconcile its `--live-preparation` path only
+after a green run across all six jobs.
 The vector aggregate may time out before the sum of every
 child's maximum budget; that is a failed lane, with partial evidence retained.
 Each hook's 30-second kill grace fits inside its Actions step deadline.

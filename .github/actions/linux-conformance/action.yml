@@ -1,0 +1,21 @@
+name: McpCli Linux conformance checks
+description: Check the proprietary surface census, conformance vectors, enrolled modules and topology preflight.
+runs:
+  using: composite
+  steps:
+    - name: Run proprietary surface census across committed direct roots
+      shell: bash
+      run: timeout --signal=TERM --kill-after=30s 900 "${HEXALITH_CI_PYTHON:?Shared prepared Python is required}" scripts/product_ci.py linux-census
+    - name: Validate conformance, enrolled modules and topology preflight
+      shell: bash
+      run: timeout --signal=TERM --kill-after=30s 3300 "${HEXALITH_CI_PYTHON:?Shared prepared Python is required}" scripts/product_ci.py linux-conformance
+    - name: Retain Linux conformance diagnostics
+      if: ${{ always() }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: mcpcli-linux-conformance-diagnostics
+        path: |
+          ${{ runner.temp }}/mcpcli-product/diagnostics/
+          ${{ runner.temp }}/mcpcli-product/enrolled/
+          ${{ runner.temp }}/mcpcli-product/preflight/
+        if-no-files-found: warn
