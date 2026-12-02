@@ -3,6 +3,7 @@ using Catalog.Routing.Contracts;
 using Hexalith.EventStore.Client.Gateway;
 using Hexalith.EventStore.Contracts.Commands;
 using Hexalith.EventStore.Contracts.Queries;
+using Hexalith.EventStore.Contracts.Routing;
 using Hexalith.McpCli.Core.Catalog;
 using Hexalith.McpCli.Core.Execution;
 using Hexalith.McpCli.Core.Serialization;
@@ -26,7 +27,9 @@ public sealed class EnvelopeValueObjectTests
         gateway.SubmitCommandAsync(Arg.Do<SubmitCommandRequest>(request => captured = request), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new SubmitCommandResponse(Correlation)));
         var provider = new CatalogProvider(() => [typeof(ComputedEnvelopeCommand).Assembly], new RecordingLogger<CatalogProvider>());
-        var executor = new OperationExecutor(provider, new ExecutionAvailability(false, true), gateway, strict: false);
+        var executor = new OperationExecutor(provider, new ExecutionAvailability(false, true), gateway, strict: false,
+            TestCatalogMetadata.FromAssemblies([typeof(ComputedEnvelopeCommand).Assembly]),
+            TestCatalogMetadata.JwtTokenSource("operator-1"));
 
         OperationOutcome outcome = await executor.ExecuteAsync(new SendCommandArguments(
             "routing-fixture.computed-envelope", $$$"""{"ItemId":"{{{ItemId}}}","Correlation":42,"Idempotency":{}}""",
@@ -93,10 +96,29 @@ public sealed class EnvelopeValueObjectTests
 
     private static IOperationExecutor CreateQueryExecutor(IEventStoreGatewayClient gateway)
     {
-        var provider = new CatalogProvider(() => [new InventoryCoverageContractsAssembly("envelope-values", typeof(ValueObjectEnvelopeQuery))],
-            new RecordingLogger<CatalogProvider>());
-        return new OperationExecutor(provider, new ExecutionAvailability(false, true), gateway, strict: false);
+        InventoryCoverageContractsAssembly assembly = new InventoryCoverageContractsAssembly("envelope-values", typeof(ValueObjectEnvelopeQuery))
+            .WithDeclarationSource(typeof(ValueObjectEnvelopeDeclarations));
+        var provider = new CatalogProvider(() => [assembly], new RecordingLogger<CatalogProvider>());
+        return new OperationExecutor(provider, new ExecutionAvailability(false, true), gateway, strict: false,
+            TestCatalogMetadata.FromAssemblies([assembly]));
     }
 
-    private static EnvelopeContext Context() => new("acme", "operator-1", false, new HashSet<string>());
+    private static EnvelopeContext Context() => new("acme", false, new HashSet<string>());
+
+    private static class ValueObjectEnvelopeDeclarations
+    {
+        private static readonly JsonElement EmptyObject = JsonDocument.Parse("""{"type":"object"}""").RootElement.Clone();
+
+        public static IReadOnlyList<RouteOperationContract> Operations { get; } =
+        [
+            Create(),
+        ];
+
+        private static RouteOperationContract Create()
+        {
+            var raw = new RouteOperationContract("envelope-values-items", "v1", "public", "agent-eligible",
+                EmptyObject, EmptyObject, new string('0', 64), "query", "routing", "items");
+            return raw with { Digest = RouteCatalogCodec.ComputeOperationContractDigest(raw) };
+        }
+    }
 }

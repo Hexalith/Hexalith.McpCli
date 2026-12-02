@@ -31,19 +31,38 @@ public sealed class CliOutputContractTests
         "--audience", "hexalith-eventstore",
         "--token-source", TokenSourceKinds.BearerEnv,
     ];
-    private static readonly string[] LoopbackAddFlags =
-    [
-        "--gateway", "http://127.0.0.1:18170/",
-        "--issuer", "http://127.0.0.1:18080/realms/hexalith",
-        "--audience", "hexalith-eventstore",
-        "--token-source", TokenSourceKinds.LoopbackToken,
-    ];
-    private static ConnectionProfile TestProfile(string? actor = null)
+    private static ConnectionProfile TestProfile(string? tenant = null)
         => new("https://gateway.example/", "https://auth.example/realms/hexalith", "hexalith-eventstore",
-            TokenSourceKinds.BearerEnv, Actor: actor);
-    private static ConnectionProfile LoopbackProfile(string token)
-        => new("http://127.0.0.1:18170/", "http://127.0.0.1:18080/realms/hexalith", "hexalith-eventstore",
-            TokenSourceKinds.LoopbackToken, token, "json");
+            TokenSourceKinds.BearerEnv, Tenant: tenant);
+
+    private static ConnectionProfile LoopbackTestProfile(string token, string? format = "json", string gateway = "http://127.0.0.1:18170/")
+        => new(gateway, "http://127.0.0.1:18080/realms/hexalith", "hexalith-eventstore",
+            TokenSourceKinds.LoopbackToken, token, format);
+
+    private static string[] LoopbackAddFlags(string gateway = "http://127.0.0.1:18170/")
+        => ["--gateway", gateway, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+            "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken];
+
+    private static void AssertMetadataOnlyStderr(string stderr, params string[] secrets)
+    {
+        foreach (string secret in secrets)
+        {
+            stderr.ShouldNotContain(secret);
+        }
+
+        if (string.IsNullOrEmpty(stderr))
+        {
+            return;
+        }
+
+        string[] lines = stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        lines.ShouldAllBe(line =>
+            line.StartsWith("info: System.Net.Http.HttpClient.Hexalith.McpCli.GatewayCatalogMetadata.", StringComparison.Ordinal)
+            || line.StartsWith("Start processing HTTP request GET ", StringComparison.Ordinal)
+            || line.StartsWith("Sending HTTP request GET ", StringComparison.Ordinal)
+            || line.StartsWith("Received HTTP response headers after ", StringComparison.Ordinal)
+            || line.StartsWith("End processing HTTP request after ", StringComparison.Ordinal), stderr);
+    }
     private static ConnectionProfile OtherProfile()
         => new("https://other.example/", "https://auth.example/realms/hexalith", "hexalith-eventstore",
             TokenSourceKinds.BearerEnv);
@@ -167,7 +186,7 @@ public sealed class CliOutputContractTests
             byte[] originalProfile = File.ReadAllBytes(profilePath);
             foreach (string[] arguments in new[]
                 {
-                    new[] { "[x]", "config", "set", "dev", "actor", "bracket" },
+                    new[] { "[x]", "config", "set", "dev", "tenant", "bracket" },
                     new[] { "[bogus]", "config", "profile", "remove", "dev" },
                     new[] { rootName, "[bogus]", "config", "profile", "remove", "dev" },
                 })
@@ -302,37 +321,17 @@ public sealed class CliOutputContractTests
             mcpFormatOut.ShouldBeEmpty();
             AssertInvalidArguments(mcpFormatError, HelpMessage, "arguments");
 
-            store.Add("dev", TestProfile());
-            (int literalExit, string literalOutput, string literalError) = await InvokeAsync(store,
-                ["config", "set", "dev", "actor", "--", "--help"]);
-            literalExit.ShouldBe(0, literalOutput + literalError);
-            QueryCliHarness.AssertJson(literalOutput, """{"profile":"dev","field":"actor"}""");
-            literalError.ShouldBeEmpty();
-            store.Read().Profiles["dev"].Actor.ShouldBe("--help");
-
-            (int dashExit, string dashOutput, string dashError) = await InvokeAsync(store,
-                ["config", "set", "dev", "actor", "-"]);
-            dashExit.ShouldBe(0, dashOutput + dashError);
-            QueryCliHarness.AssertJson(dashOutput, """{"profile":"dev","field":"actor"}""");
-            dashError.ShouldBeEmpty();
-            store.Read().Profiles["dev"].Actor.ShouldBe("-");
-
-            foreach (string value in new[] { "[suggest]", "[suggest:3]" })
+            foreach (string value in new[] { "--help", "-", "[suggest]", "[suggest:3]", "/h", "/?", "/h:x", "/?=x" })
             {
-                (int settingExit, string settingOutput, string settingError) = await InvokeAsync(store,
-                    ["config", "set", "dev", "actor", value]);
-                settingExit.ShouldBe(0, settingOutput + settingError);
-                settingError.ShouldBeEmpty();
-                store.Read().Profiles["dev"].Actor.ShouldBe(value);
-            }
-
-            foreach (string value in new[] { "/h", "/?", "/h:x", "/?=x" })
-            {
-                (int settingExit, string settingOutput, string settingError) = await InvokeAsync(store,
-                    ["config", "set", "dev", "actor", "--", value]);
-                settingExit.ShouldBe(0, settingOutput + settingError);
-                settingError.ShouldBeEmpty();
-                store.Read().Profiles["dev"].Actor.ShouldBe(value);
+                string[] args = value.StartsWith('-') || value.StartsWith('/')
+                    ? ["describe", "--", value]
+                    : ["describe", value];
+                (int literalExit, string literalOutput, string literalError) = await InvokeAsync(store, args);
+                literalExit.ShouldBe(2, literalOutput + literalError);
+                literalError.ShouldBeEmpty();
+                using JsonDocument literalDoc = JsonDocument.Parse(literalOutput);
+                literalDoc.RootElement.GetProperty("error").GetProperty("code").GetString().ShouldBe("unknown_operation");
+                literalDoc.RootElement.GetProperty("error").GetProperty("operation").GetString().ShouldBe(value);
             }
         }
         finally
@@ -356,7 +355,7 @@ public sealed class CliOutputContractTests
                     "--audience <audience> Gateway audience (EVENTSTORE_AUDIENCE)",
                     "--token-source <token-source> Token source: bearer-env, bearer-stdin, loopback-token, or oidc (EVENTSTORE_TOKEN_SOURCE)",
                     "--token <token> Loopback-only bearer token (EVENTSTORE_TOKEN)",
-                    "--tenant <tenant> Session tenant (EVENTSTORE_TENANT)", "--actor <actor> Trusted operator actor (EVENTSTORE_ACTOR)",
+                    "--tenant <tenant> Session tenant (EVENTSTORE_TENANT)",
                     "--allow-tenant-override Allow MCP per-call tenant overrides (EVENTSTORE_ALLOW_TENANT_OVERRIDE)",
                     "--profile <profile> Connection profile (EVENTSTORE_PROFILE)", "--format <format> Result format, json or table (EVENTSTORE_FORMAT)",
                     "--read-only Disable command submission (EVENTSTORE_READ_ONLY)", "--strict Reject any Catalog diagnostic (EVENTSTORE_STRICT)",
@@ -368,7 +367,6 @@ public sealed class CliOutputContractTests
                 (["config", "profile", "remove", "--help"], ["Removing the active profile clears the selection"]),
                 (["config", "use", "--help"], ["Existing case-sensitive profile name to activate", "Omit with --clear"]),
                 (["config", "set", "--help"], ["Existing case-sensitive profile", "Profile management uses its own arguments", "1–64 ASCII letters, digits, or hyphens", "start and end with a letter or digit",
-                    "nonblank text for actor",
                     "true, false, 1 or 0", "comma-separated keys without spaces", "empty string to clear"]),
                 (["mcp", "--help"], ["stdio (default)", "HTTP transport is planned for the next release", "Explicit --format table and --output are rejected"]),
             ];
@@ -379,6 +377,12 @@ public sealed class CliOutputContractTests
                 exit.ShouldBe(0, string.Join(' ', arguments));
                 error.ShouldBeEmpty();
                 string help = string.Join(' ', output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                if (arguments is ["--help"])
+                {
+                    help.ShouldNotContain("--actor");
+                    help.ShouldNotContain("--surface");
+                }
+
                 foreach (string detail in details)
                 {
                     help.ShouldContain(detail);
@@ -446,22 +450,20 @@ public sealed class CliOutputContractTests
             store.Add("dev", TestProfile());
 
             (int exit, string output, string error) = await InvokeAsync(store,
-                ["config", "set", "dev", "actor", "--", "--version"]);
-            exit.ShouldBe(0, output + error);
+                ["describe", "--", "--version"]);
+            exit.ShouldBe(2, output + error);
             error.ShouldBeEmpty();
             using (JsonDocument document = JsonDocument.Parse(output))
             {
-                document.RootElement.GetProperty("field").GetString().ShouldBe("actor");
+                document.RootElement.GetProperty("error").GetProperty("code").GetString().ShouldBe("unknown_operation");
+                document.RootElement.GetProperty("error").GetProperty("operation").GetString().ShouldBe("--version");
             }
 
-            store.Read().Profiles["dev"].Actor.ShouldBe("--version");
-
             (int malformedExit, string malformedOutput, string malformedError) = await InvokeAsync(store,
-                ["config", "set", "dev", "actor", "--version"]);
+                ["describe", "--version"]);
             malformedExit.ShouldBe(2);
             malformedError.ShouldBeEmpty();
             AssertInvalidArguments(malformedOutput, "Version must be requested alone.", "arguments");
-            store.Read().Profiles["dev"].Actor.ShouldBe("--version");
         }
         finally
         {
@@ -890,8 +892,8 @@ public sealed class CliOutputContractTests
                     (string[])["config", "profile", "add", "new", .. AtomicAddFlags],
                     new[] { "config", "profile", "remove", "dev" },
                     new[] { "config", "use", "dev" },
-                    new[] { "config", "set", "dev", "actor", "operator" },
-                    new[] { "config", "set", "dev", "actor", "--clear" },
+                    new[] { "config", "set", "dev", "tenant", "operator" },
+                    new[] { "config", "set", "dev", "tenant", "--clear" },
                 })
             {
                 (int exit, string output, string error) = await InvokeAsync(store, [.. arguments, "--output", bad]);
@@ -1005,14 +1007,14 @@ public sealed class CliOutputContractTests
             File.SetUnixFileMode(parent, UnixFileMode.UserRead | UnixFileMode.UserExecute);
 
             (int exit, string output, string error) = await InvokeAsync(store,
-                ["config", "set", "dev", "actor", "x", "--output", target]);
+                ["config", "set", "dev", "tenant", "x", "--output", target]);
             exit.ShouldBe(0, output + error);
             output.ShouldBeEmpty();
             error.ShouldBeEmpty();
-            store.Read().Profiles["dev"].Actor.ShouldBe("x");
+            store.Read().Profiles["dev"].Tenant.ShouldBe("x");
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(target));
             document.RootElement.GetProperty("profile").GetString().ShouldBe("dev");
-            document.RootElement.GetProperty("field").GetString().ShouldBe("actor");
+            document.RootElement.GetProperty("field").GetString().ShouldBe("tenant");
         }
         finally
         {
@@ -1075,7 +1077,7 @@ public sealed class CliOutputContractTests
             string[] beforeTemp = Directory.GetFiles(Path.GetTempPath(), ".mcpcli-probe-*");
             string created = Path.Combine(directory, "new-result.json");
             (int newExit, string newOutput, string newError) = await InvokeAsync(store,
-                ["config", "set", "dev", "actor", "first", "--output", created]);
+                ["config", "set", "dev", "tenant", "first", "--output", created]);
             newExit.ShouldBe(0, newOutput + newError);
             newOutput.ShouldBeEmpty();
             newError.ShouldBeEmpty();
@@ -1084,7 +1086,7 @@ public sealed class CliOutputContractTests
             Directory.GetFiles(Path.GetTempPath(), ".mcpcli-probe-*").ShouldBe(beforeTemp);
 
             (int existingExit, string existingOutput, string existingError) = await InvokeAsync(store,
-                ["config", "set", "dev", "actor", "second", "--output", created]);
+                ["config", "set", "dev", "tenant", "second", "--output", created]);
             existingExit.ShouldBe(0, existingOutput + existingError);
             existingOutput.ShouldBeEmpty();
             existingError.ShouldBeEmpty();
@@ -1096,7 +1098,7 @@ public sealed class CliOutputContractTests
                 string link = Path.Combine(directory, "result-link");
                 File.CreateSymbolicLink(link, created);
                 (int linkExit, string linkOutput, string linkError) = await InvokeAsync(store,
-                    ["config", "set", "dev", "actor", "third", "--output", link]);
+                    ["config", "set", "dev", "tenant", "third", "--output", link]);
                 linkExit.ShouldBe(0, linkOutput + linkError);
                 linkOutput.ShouldBeEmpty();
                 linkError.ShouldBeEmpty();
@@ -1394,11 +1396,11 @@ public sealed class CliOutputContractTests
 
             store.Add("dev", TestProfile());
             (int mutationExit, string mutationOutput, string mutationError) = await InvokeAsync(store,
-                ["config", "set", "dev", "actor", "device", "--output", "/dev/null"]);
+                ["config", "set", "dev", "tenant", "device", "--output", "/dev/null"]);
             mutationExit.ShouldBe(0, mutationOutput + mutationError);
             mutationOutput.ShouldBeEmpty();
             mutationError.ShouldBeEmpty();
-            store.Read().Profiles["dev"].Actor.ShouldBe("device");
+            store.Read().Profiles["dev"].Tenant.ShouldBe("device");
 
             for (int index = 0; index < 2; index++)
             {
@@ -1407,7 +1409,7 @@ public sealed class CliOutputContractTests
                 string path = "/proc/self/fd/" + server.SafePipeHandle.DangerousGetHandle().ToInt64();
                 string[] arguments = index == 0
                     ? ["config", "current", "--output", path]
-                    : ["config", "set", "dev", "actor", "pipe", "--output", path];
+                    : ["config", "set", "dev", "tenant", "pipe", "--output", path];
                 (int pipeExit, string pipeOutput, string pipeError) = await InvokeAsync(store, arguments);
                 pipeExit.ShouldBe(0, pipeOutput + pipeError);
                 pipeOutput.ShouldBeEmpty();
@@ -1422,8 +1424,8 @@ public sealed class CliOutputContractTests
                 }
                 else
                 {
-                    result.RootElement.GetProperty("field").GetString().ShouldBe("actor");
-                    store.Read().Profiles["dev"].Actor.ShouldBe("pipe");
+                    result.RootElement.GetProperty("field").GetString().ShouldBe("tenant");
+                    store.Read().Profiles["dev"].Tenant.ShouldBe("pipe");
                 }
             }
         }
@@ -1540,7 +1542,7 @@ public sealed class CliOutputContractTests
             File.SetAttributes(target, FileAttributes.ReadOnly);
 
             (int exit, string output, string error) = await InvokeAsync(store,
-                ["config", "set", "dev", "actor", "operator", "--output", target]);
+                ["config", "set", "dev", "tenant", "operator", "--output", target]);
             exit.ShouldBe(2, output + error);
             error.ShouldBeEmpty();
             AssertPreflightError(output);
@@ -1591,7 +1593,7 @@ public sealed class CliOutputContractTests
             });
 
             (int exit, string output, string error) = await InvokeAsync(store,
-                ["config", "set", "dev", "actor", "operator", "--output", target]);
+                ["config", "set", "dev", "tenant", "operator", "--output", target]);
             exit.ShouldBe(2, output + error);
             error.ShouldBeEmpty();
             AssertPreflightError(output);
@@ -1684,7 +1686,7 @@ public sealed class CliOutputContractTests
             using (new FileStream(target, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             {
                 (int exit, string output, string error) = await InvokeAsync(store,
-                    ["config", "set", "dev", "actor", "locked", "--output", target]);
+                    ["config", "set", "dev", "tenant", "locked", "--output", target]);
                 exit.ShouldBe(2, output + error);
                 AssertPreflightError(output);
                 error.ShouldBeEmpty();
@@ -1741,8 +1743,7 @@ public sealed class CliOutputContractTests
             string offlineRoot = Path.Combine(directory, "offline-case");
             Directory.CreateDirectory(offlineRoot);
             var offlineStore = new ProfileStore(Path.Combine(offlineRoot, "store", "mcpcli.json"));
-            offlineStore.Add("dev", LoopbackProfile(secretToken));
-            offlineStore.Set("dev", "actor", "original-actor");
+            offlineStore.Add("dev", LoopbackTestProfile(secretToken));
             offlineStore.Set("dev", "tenant", "acme");
             offlineStore.Add("other", OtherProfile());
 
@@ -1779,9 +1780,8 @@ public sealed class CliOutputContractTests
 
             string storeDirectory = Path.Combine(directory, "store");
             var store = new ProfileStore(Path.Combine(storeDirectory, "mcpcli.json"));
-            store.Add("dev", LoopbackProfile(secretToken));
+            store.Add("dev", LoopbackTestProfile(secretToken));
             store.Use("dev");
-            store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
             store.Add("other", OtherProfile());
 
@@ -1799,21 +1799,29 @@ public sealed class CliOutputContractTests
                 (["config", "current", "--format", "table"], SampleManifest, false),
                 (["config", "profile", "list"], SampleManifest, false),
                 (["config", "profile", "list", "--format", "table"], SampleManifest, false),
-                (["config", "profile", "add", "added", .. LoopbackAddFlags, "--token", inlineSecret], SampleManifest, true),
-                (["config", "profile", "add", "added", .. LoopbackAddFlags, "--token-input", "stdin"], SampleManifest, true),
+                (["config", "profile", "add", "added", .. LoopbackAddFlags(), "--token", inlineSecret], SampleManifest, true),
+                (["config", "profile", "add", "added", .. LoopbackAddFlags(), "--token-input", "stdin"], SampleManifest, true),
                 (["config", "profile", "rotate-token", "dev", "--token-input", "stdin"], SampleManifest, true),
                 (["config", "profile", "remove", "dev"], SampleManifest, true),
                 (["config", "use", "other"], SampleManifest, true),
                 (["config", "use", "--clear"], SampleManifest, true),
-                (["config", "set", "dev", "actor", "changed"], SampleManifest, true),
-                (["config", "set", "dev", "actor", "--clear"], SampleManifest, true),
+                (["config", "set", "dev", "tenant", "changed"], SampleManifest, true),
+                (["config", "set", "dev", "tenant", "--clear"], SampleManifest, true),
             ];
 
             foreach ((string[] arguments, Assembly[] manifest, bool preflighted) in localVerbs)
             {
                 (int exit, string output, string error) = await InvokeAsync(store, [.. arguments, "--output", destination], () => manifest);
                 exit.ShouldBe(2, $"{target} / {string.Join(' ', arguments)}: {output}{error}");
-                error.ShouldBeEmpty();
+                if (arguments[0] is "modules" or "operations" or "describe")
+                {
+                    AssertMetadataOnlyStderr(error, secretToken, inlineSecret);
+                }
+                else
+                {
+                    error.ShouldBeEmpty();
+                }
+
                 output.ShouldNotContain(secretToken);
                 output.ShouldNotContain(inlineSecret);
                 output.ShouldNotContain(store.ProfilePath);
@@ -1890,9 +1898,8 @@ public sealed class CliOutputContractTests
             string profileHome = Path.Combine(directory, "home");
             string profilePath = Path.Combine(profileHome, ".eventstore", "mcpcli.json");
             var store = new ProfileStore(profilePath);
-            store.Add("dev", LoopbackProfile(secretToken));
+            store.Add("dev", LoopbackTestProfile(secretToken));
             store.Use("dev");
-            store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
             store.Add("other", OtherProfile());
 
@@ -1930,10 +1937,10 @@ public sealed class CliOutputContractTests
 
             (string[] Arguments, bool Preflighted, bool KeepStdinOpen)[] invocations =
             [
-                (["config", "set", "dev", "actor", "hacked", "--output", destination], true, false),
+                (["config", "set", "dev", "tenant", "hacked", "--output", destination], true, false),
                 (["config", "current", "--output", destination], false, false),
                 (["config", "profile", "list", "--output", destination], false, false),
-                (["config", "profile", "add", "added", .. LoopbackAddFlags, "--token-input", "stdin", "--output", destination], true, true),
+                (["config", "profile", "add", "added", .. LoopbackAddFlags(), "--token-input", "stdin", "--output", destination], true, true),
                 (["config", "profile", "rotate-token", "dev", "--token-input", "stdin", "--output", destination], true, true),
             ];
 
@@ -1973,9 +1980,8 @@ public sealed class CliOutputContractTests
         {
             const string secretToken = "s3cret-procfd-token";
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", LoopbackProfile(secretToken));
+            store.Add("dev", LoopbackTestProfile(secretToken));
             store.Use("dev");
-            store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
             store.Add("other", OtherProfile());
 
@@ -1999,7 +2005,7 @@ public sealed class CliOutputContractTests
                 AssertProfileStoreConflictError(currentOutput);
 
                 (int setExit, string setOutput, string setError) = await InvokeAsync(store,
-                    ["config", "set", "dev", "actor", "changed", "--output", fdPath]);
+                    ["config", "set", "dev", "tenant", "changed", "--output", fdPath]);
                 setExit.ShouldBe(2, setOutput + setError);
                 setError.ShouldBeEmpty();
                 AssertPreflightError(setOutput);
@@ -2024,9 +2030,8 @@ public sealed class CliOutputContractTests
         {
             const string secretToken = "s3cret-macos-token";
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", LoopbackProfile(secretToken));
+            store.Add("dev", LoopbackTestProfile(secretToken));
             store.Use("dev");
-            store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
             store.Add("other", OtherProfile());
 
@@ -2045,7 +2050,7 @@ public sealed class CliOutputContractTests
             AssertProfileStoreConflictError(currentOutput);
 
             (int setExit, string setOutput, string setError) = await InvokeAsync(store,
-                ["config", "set", "dev", "actor", "changed", "--output", caseVariant]);
+                ["config", "set", "dev", "tenant", "changed", "--output", caseVariant]);
             setExit.ShouldBe(2, setOutput + setError);
             setError.ShouldBeEmpty();
             AssertPreflightError(setOutput);
@@ -2171,9 +2176,8 @@ public sealed class CliOutputContractTests
         {
             const string token = "s3cret-explicit-path-token";
             var store = new ProfileStore(Path.Combine(directory, leaf));
-            store.Add("dev", LoopbackProfile(token));
+            store.Add("dev", LoopbackTestProfile(token));
             store.Use("dev");
-            store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
             store.Add("other", OtherProfile());
             string target = store.ProfilePath + suffix;
@@ -2190,7 +2194,7 @@ public sealed class CliOutputContractTests
                 AssertProfileStoreConflictError(output);
                 error.ShouldBeEmpty();
                 (exit, output, error) = await InvokeAsync(store,
-                    ["config", "set", "dev", "actor", "changed", "--output", candidate]);
+                    ["config", "set", "dev", "tenant", "changed", "--output", candidate]);
                 exit.ShouldBe(2, output + error);
                 AssertPreflightError(output);
                 error.ShouldBeEmpty();
@@ -2216,9 +2220,8 @@ public sealed class CliOutputContractTests
             string home = Path.Combine(directory, "home");
             string parent = Path.Combine(home, ".eventstore");
             var store = new ProfileStore(Path.Combine(parent, "mcpcli.json"));
-            store.Add("dev", LoopbackProfile(token));
+            store.Add("dev", LoopbackTestProfile(token));
             store.Use("dev");
-            store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
             store.Add("other", OtherProfile());
             byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
@@ -2237,7 +2240,7 @@ public sealed class CliOutputContractTests
                     error.ShouldBeEmpty();
 
                     (exit, output, error) = await RunCliSubprocessAsync(home,
-                        ["config", "set", "dev", "actor", "changed", "--output", alias], workingDirectory: parent);
+                        ["config", "set", "dev", "tenant", "changed", "--output", alias], workingDirectory: parent);
                     exit.ShouldBe(2, output + error);
                     AssertPreflightError(output);
                     error.ShouldBeEmpty();
@@ -2284,7 +2287,7 @@ public sealed class CliOutputContractTests
             {
                 OutputFileType.Inspect(outputPath).Kind.ShouldBe(OutputTargetKind.Missing);
                 (int exit, string output, string error) = await InvokeAsync(store,
-                    ["config", "set", "dev", "actor", "changed", "--output", outputPath]);
+                    ["config", "set", "dev", "tenant", "changed", "--output", outputPath]);
                 exit.ShouldBe(2, output + error);
                 AssertPreflightError(output);
                 error.ShouldBeEmpty();
@@ -2351,7 +2354,7 @@ public sealed class CliOutputContractTests
                     var conflict = Should.Throw<OutputPreflightException>(() => CliOutput.Preflight(target, leafProfilePath));
                     conflict.InnerException.ShouldBeOfType<ProfileOutputConflictException>();
 
-                    var writeSettings = new ResolvedSettings(null, null, null, null, null, null, null, false,
+                    var writeSettings = new ResolvedSettings(null, null, null, null, null, null, false,
                         new HashSet<string>(StringComparer.OrdinalIgnoreCase), "json", target, false, false, null,
                         new Dictionary<string, string>());
                     await Should.ThrowAsync<ProfileOutputConflictException>(() => CliOutput.WriteAsync(
@@ -2361,7 +2364,7 @@ public sealed class CliOutputContractTests
 
                 string ordinaryBesideLeaf = Path.Combine(leafStoreDir, "ordinary.json");
                 CliOutput.Preflight(ordinaryBesideLeaf, leafProfilePath);
-                var ordinarySettings = new ResolvedSettings(null, null, null, null, null, null, null, false,
+                var ordinarySettings = new ResolvedSettings(null, null, null, null, null, null, false,
                     new HashSet<string>(StringComparer.OrdinalIgnoreCase), "json", ordinaryBesideLeaf, false, false, null,
                     new Dictionary<string, string>());
                 (await CliOutput.WriteAsync(new { ok = true }, null, ordinarySettings,
@@ -2385,9 +2388,8 @@ public sealed class CliOutputContractTests
         {
             const string secretToken = "s3cret-fifo-token";
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", LoopbackProfile(secretToken));
+            store.Add("dev", LoopbackTestProfile(secretToken));
             store.Use("dev");
-            store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
             store.Add("other", OtherProfile());
 
@@ -2443,9 +2445,8 @@ public sealed class CliOutputContractTests
             const string secretToken = "s3cret-swap-token";
             const string distinctCorrelationId = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", LoopbackProfile(secretToken));
+            store.Add("dev", LoopbackTestProfile(secretToken));
             store.Use("dev");
-            store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
             store.Add("other", OtherProfile());
 
@@ -2563,7 +2564,7 @@ public sealed class CliOutputContractTests
             {
                 var preflight = Should.Throw<OutputPreflightException>(() => CliOutput.Preflight(output, profilePath));
                 preflight.InnerException.ShouldBeOfType<ProfileOutputConflictException>();
-                var settings = new ResolvedSettings(null, null, null, null, null, null, null, false,
+                var settings = new ResolvedSettings(null, null, null, null, null, null, false,
                     new HashSet<string>(StringComparer.OrdinalIgnoreCase), "json", output, false, false, null,
                     new Dictionary<string, string>());
                 await Should.ThrowAsync<ProfileOutputConflictException>(() => CliOutput.WriteAsync(
@@ -2576,8 +2577,7 @@ public sealed class CliOutputContractTests
             // Case 2: valid profile store with dangling symlinks at .lock and .tmp-* pointing into existing outside directory
             const string secretToken = "s3cret-dangling-token";
             var store = new ProfileStore(profilePath);
-            store.Add("dev", LoopbackProfile(secretToken));
-            store.Set("dev", "actor", "original-actor");
+            store.Add("dev", LoopbackTestProfile(secretToken));
             store.Set("dev", "tenant", "acme");
             store.Add("other", OtherProfile());
             byte[] originalProfileBytes = File.ReadAllBytes(profilePath);
@@ -2617,12 +2617,12 @@ public sealed class CliOutputContractTests
             {
                 (int modExit, string modOut, string modErr) = await InvokeAsync(store, ["modules", "--output", alias]);
                 modExit.ShouldBe(2, alias + modOut + modErr);
-                modErr.ShouldBeEmpty();
+                AssertMetadataOnlyStderr(modErr, secretToken);
                 AssertProfileStoreConflictError(modOut);
                 File.Exists(outsideTarget).ShouldBeFalse();
 
                 (int setExit, string setOut, string setErr) = await InvokeAsync(store,
-                    ["config", "set", "dev", "actor", "changed", "--output", alias]);
+                    ["config", "set", "dev", "tenant", "changed", "--output", alias]);
                 setExit.ShouldBe(2, alias + setOut + setErr);
                 setErr.ShouldBeEmpty();
                 AssertPreflightError(setOut);
@@ -2746,13 +2746,13 @@ public sealed class CliOutputContractTests
             JsonDocument.Parse(File.ReadAllText(existingSibling)).RootElement.GetProperty("profile").GetString().ShouldBe("dev");
 
             (int setExtExit, string setExtOut, string setExtErr) = await InvokeAsync(store,
-                ["config", "set", "dev", "actor", "updated-actor", "--output", existingExternal]);
+                ["config", "set", "dev", "tenant", "updated-tenant", "--output", existingExternal]);
             setExtExit.ShouldBe(0, setExtOut + setExtErr);
             setExtOut.ShouldBeEmpty();
             setExtErr.ShouldBeEmpty();
-            JsonDocument.Parse(File.ReadAllText(existingExternal)).RootElement.GetProperty("field").GetString().ShouldBe("actor");
+            JsonDocument.Parse(File.ReadAllText(existingExternal)).RootElement.GetProperty("field").GetString().ShouldBe("tenant");
             File.ReadAllText(staleTmp).ShouldBe("stale transaction bytes");
-            new ProfileStore(store.ProfilePath).Read().Profiles["dev"].Actor.ShouldBe("updated-actor");
+            new ProfileStore(store.ProfilePath).Read().Profiles["dev"].Tenant.ShouldBe("updated-tenant");
 
             // Wildcard metacharacters in profile filename must not cause false matches
             if (!OperatingSystem.IsWindows())
@@ -2830,7 +2830,7 @@ public sealed class CliOutputContractTests
             error.ShouldBeEmpty();
 
             (exit, output, error) = await InvokeAsync(store,
-                ["config", "set", "dev", "actor", "changed", "--output", alias]);
+                ["config", "set", "dev", "tenant", "changed", "--output", alias]);
             exit.ShouldBe(2, output + error);
             AssertPreflightError(output);
             error.ShouldBeEmpty();
@@ -2854,9 +2854,8 @@ public sealed class CliOutputContractTests
         {
             const string token = "s3cret-stale-entry-token";
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", LoopbackProfile(token));
+            store.Add("dev", LoopbackTestProfile(token));
             store.Use("dev");
-            store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
             store.Add("other", OtherProfile());
             byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
@@ -2947,9 +2946,8 @@ public sealed class CliOutputContractTests
             OutputFileType.FileIdentity(destination).ShouldNotBeNull().Volume
                 .ShouldNotBe(OutputFileType.DirectoryIdentity(directory).ShouldNotBeNull().Volume);
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", LoopbackProfile(token));
+            store.Add("dev", LoopbackTestProfile(token));
             store.Use("dev");
-            store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
             store.Add("other", OtherProfile());
             byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
@@ -2962,7 +2960,7 @@ public sealed class CliOutputContractTests
             AssertProfileStoreConflictError(stdout);
             stderr.ShouldBeEmpty();
             (exit, stdout, stderr) = await InvokeAsync(store,
-                ["config", "set", "dev", "actor", "changed", "--output", destination]);
+                ["config", "set", "dev", "tenant", "changed", "--output", destination]);
             exit.ShouldBe(2, stdout + stderr);
             AssertPreflightError(stdout);
             stderr.ShouldBeEmpty();
@@ -2989,9 +2987,8 @@ public sealed class CliOutputContractTests
         {
             const string token = "s3cret-hidden-token";
             var store = new ProfileStore(Path.Combine(directory, ".mcpcli.json"));
-            store.Add("dev", LoopbackProfile(token));
+            store.Add("dev", LoopbackTestProfile(token));
             store.Use("dev");
-            store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
             store.Add("other", OtherProfile());
             byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
@@ -3011,7 +3008,7 @@ public sealed class CliOutputContractTests
             AssertProfileStoreConflictError(stdout);
             stderr.ShouldBeEmpty();
             (exit, stdout, stderr) = await InvokeAsync(store,
-                ["config", "set", "dev", "actor", "changed", "--output", destination]);
+                ["config", "set", "dev", "tenant", "changed", "--output", destination]);
             exit.ShouldBe(2, stdout + stderr);
             AssertPreflightError(stdout);
             stderr.ShouldBeEmpty();
@@ -3182,11 +3179,11 @@ public sealed class CliOutputContractTests
                 store.ProfilePath, originalProfileBytes, token, expectedActiveProfile: null);
 
             (int setExit, string setOut, string setErr) = await InvokeAsync(store,
-                ["config", "set", "dev", "actor", "updated-actor", "--output", target]);
+                ["config", "set", "dev", "tenant", "updated-tenant", "--output", target]);
             setExit.ShouldBe(0, setOut + setErr);
             setOut.ShouldBeEmpty();
             setErr.ShouldBeEmpty();
-            store.Read().Profiles["dev"].Actor.ShouldBe("updated-actor");
+            store.Read().Profiles["dev"].Tenant.ShouldBe("updated-tenant");
         }
         finally
         {
@@ -3205,8 +3202,7 @@ public sealed class CliOutputContractTests
             const string secretToken = "s3cret-fifo-reserved-token";
             string storeDir = Path.Combine(directory, "store");
             var store = new ProfileStore(Path.Combine(storeDir, "mcpcli.json"));
-            store.Add("dev", LoopbackProfile(secretToken));
-            store.Set("dev", "actor", "original-actor");
+            store.Add("dev", LoopbackTestProfile(secretToken));
             store.Set("dev", "tenant", "acme");
             store.Add("other", OtherProfile());
             byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
@@ -3236,11 +3232,11 @@ public sealed class CliOutputContractTests
                 (int modExit, string modOut, string modErr) = await InvokeAsync(store, ["modules", "--output", candidate])
                     .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
                 modExit.ShouldBe(2, candidate + modOut + modErr);
-                modErr.ShouldBeEmpty();
+                AssertMetadataOnlyStderr(modErr, secretToken);
                 AssertProfileStoreConflictError(modOut);
 
                 (int setExit, string setOut, string setErr) = await InvokeAsync(store,
-                    ["config", "set", "dev", "actor", "changed", "--output", candidate])
+                    ["config", "set", "dev", "tenant", "changed", "--output", candidate])
                     .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
                 setExit.ShouldBe(2, candidate + setOut + setErr);
                 setErr.ShouldBeEmpty();
@@ -3265,9 +3261,8 @@ public sealed class CliOutputContractTests
         {
             const string secretToken = "s3cret-precedence-token";
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", LoopbackProfile(secretToken));
+            store.Add("dev", LoopbackTestProfile(secretToken));
             store.Use("dev");
-            store.Set("dev", "actor", "original-actor");
             store.Set("dev", "tenant", "acme");
             store.Add("other", OtherProfile());
 
@@ -3329,8 +3324,7 @@ public sealed class CliOutputContractTests
             const string secretToken = "s3cret-ordinary-token";
             string storeDirectory = Path.Combine(directory, ".eventstore");
             var store = new ProfileStore(Path.Combine(storeDirectory, "mcpcli.json"));
-            store.Add("dev", LoopbackProfile(secretToken));
-            store.Set("dev", "actor", "original-actor");
+            store.Add("dev", LoopbackTestProfile(secretToken));
             store.Set("dev", "tenant", "acme");
             store.Add("other", OtherProfile());
 
@@ -3343,7 +3337,7 @@ public sealed class CliOutputContractTests
             (int modExit, string modOut, string modErr) = await InvokeAsync(store, ["modules", "--output", siblingOutput]);
             modExit.ShouldBe(0, modOut + modErr);
             modOut.ShouldBeEmpty();
-            modErr.ShouldBeEmpty();
+            AssertMetadataOnlyStderr(modErr, secretToken);
             JsonDocument.Parse(File.ReadAllText(siblingOutput)).RootElement.GetProperty("modules").GetArrayLength().ShouldBeGreaterThan(0);
             AssertProfileAndTargetIntact(store.ProfilePath, offlineProfileBytes, offlinePermissions,
                 store.ProfilePath, offlineProfileBytes, secretToken, expectedActiveProfile: null);
@@ -3390,12 +3384,12 @@ public sealed class CliOutputContractTests
 
             string setSibling = Path.Combine(storeDirectory, "set-sibling.json");
             (int setExit, string setOut, string setErr) = await InvokeAsync(store,
-                ["config", "set", "dev", "actor", "updated-actor", "--output", setSibling]);
+                ["config", "set", "dev", "tenant", "updated-tenant", "--output", setSibling]);
             setExit.ShouldBe(0, setOut + setErr);
             setOut.ShouldBeEmpty();
             setErr.ShouldBeEmpty();
-            JsonDocument.Parse(File.ReadAllText(setSibling)).RootElement.GetProperty("field").GetString().ShouldBe("actor");
-            new ProfileStore(store.ProfilePath).Read().Profiles["dev"].Actor.ShouldBe("updated-actor");
+            JsonDocument.Parse(File.ReadAllText(setSibling)).RootElement.GetProperty("field").GetString().ShouldBe("tenant");
+            new ProfileStore(store.ProfilePath).Read().Profiles["dev"].Tenant.ShouldBe("updated-tenant");
         }
         finally
         {
@@ -3481,13 +3475,12 @@ public sealed class CliOutputContractTests
     private static ProfileStore CreateOutputProtectionProfile(string path, string token, bool useDev = true)
     {
         var store = new ProfileStore(path);
-        store.Add("dev", LoopbackProfile(token));
+        store.Add("dev", LoopbackTestProfile(token));
         if (useDev)
         {
             store.Use("dev");
         }
 
-        store.Set("dev", "actor", "original-actor");
         store.Set("dev", "tenant", "acme");
         store.Add("other", OtherProfile());
         return store;
@@ -3517,9 +3510,8 @@ public sealed class CliOutputContractTests
         reopened.ActiveProfile.ShouldBe(expectedActiveProfile);
         reopened.Profiles.Count.ShouldBe(2);
         ConnectionProfile dev = reopened.Profiles["dev"];
-        dev.Gateway.ShouldBe("http://127.0.0.1:18170/");
+        dev.Gateway.ShouldStartWith("http://127.0.0.1:");
         dev.Token.ShouldBe(expectedToken);
-        dev.Actor.ShouldBe("original-actor");
         dev.Tenant.ShouldBe("acme");
         if (expectedTargetBytes is null)
         {

@@ -41,10 +41,10 @@ public sealed class BoundaryProcessHarnessTests
         Directory.CreateDirectory(directory);
         try
         {
-            await using var gateway = new ScriptedGateway(request => refused
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(request => refused
                 ? ScriptedGateway.Response(401, "Unauthorized", null, string.Empty)
                 : command ? ScriptedGateway.AcceptCommand(request)
-                : ScriptedGateway.Response(200, "OK", "application/json", """{"correlationId":"01J9MZHXT3RKM0VWXRXGSJDATK","payload":{"id":"process-party"}}"""));
+                : ScriptedGateway.Response(200, "OK", "application/json", """{"correlationId":"01J9MZHXT3RKM0VWXRXGSJDATK","payload":{"id":"process-party"}}""")));
             var environment = new Dictionary<string, string?>
             {
                 ["EVENTSTORE_GATEWAY"] = gateway.Url,
@@ -71,7 +71,7 @@ public sealed class BoundaryProcessHarnessTests
                 HeadDiagnostics.AssertGatewayOnly(result, gateway.Url, command ? "/api/v1/commands" : "/api/v1/queries",
                     refused ? 401 : command ? 202 : 200, process: true);
             }
-            gateway.Requests.Count.ShouldBe(2);
+            gateway.PostRequests.Count.ShouldBe(2);
         }
         finally { Directory.Delete(directory, recursive: true); }
     }
@@ -88,7 +88,7 @@ public sealed class BoundaryProcessHarnessTests
         string? responseBody = null;
         try
         {
-            await using var gateway = new ScriptedGateway(request =>
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(request =>
             {
                 using JsonDocument sent = JsonDocument.Parse(request.Body);
                 responseBody = JsonSerializer.Serialize(new
@@ -98,7 +98,7 @@ public sealed class BoundaryProcessHarnessTests
                     resultPayload = withResult ? new { id = "process-party", isActive = false, identifiers = new[] { "kept-result" } } : null,
                 });
                 return ScriptedGateway.Response(202, "Accepted", "application/json", responseBody);
-            });
+            }));
             var environment = new Dictionary<string, string?>
             {
                 ["EVENTSTORE_GATEWAY"] = gateway.Url,
@@ -112,14 +112,14 @@ public sealed class BoundaryProcessHarnessTests
             const string payload = """{"PartyId":"process-party"}""";
             foreach (bool mcp in new[] { false, true })
             {
-                int before = gateway.Requests.Count;
+                int before = gateway.PostRequests.Count;
                 HeadResult result = mcp
                     ? await BoundaryHeads.InvokeMcpAsync(profile, environment, ["--tenant", "tenant-a"], "send_command",
                         new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = payload })
                     : await BoundaryHeads.InvokeCliAsync(profile, environment,
                         ["send", operation, "--payload", payload, "--tenant", "tenant-a"]);
-                gateway.Requests.Count.ShouldBe(before + 1);
-                BoundaryHeads.AssertCommandAccepted(result, operation, "tenant-a", "process-party", gateway.Requests[^1], responseBody!);
+                gateway.PostRequests.Count.ShouldBe(before + 1);
+                BoundaryHeads.AssertCommandAccepted(result, operation, "tenant-a", "process-party", gateway.PostRequests[^1], responseBody!);
                 HeadDiagnostics.AssertGatewayOnly(result, gateway.Url, "/api/v1/commands", 202, process: true);
             }
         }
@@ -167,9 +167,9 @@ public sealed class BoundaryProcessHarnessTests
         string? token = scenario == "missing-token" ? null : "process-private-credential";
         try
         {
-            await using var gateway = new ScriptedGateway(_ => ScriptedGateway.Response(status,
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(_ => ScriptedGateway.Response(status,
                 authentication ? "Unauthorized" : "Forbidden", emptyBody ? null : "application/problem+json",
-                emptyBody ? string.Empty : JsonSerializer.Serialize(problem)));
+                emptyBody ? string.Empty : JsonSerializer.Serialize(problem))));
             var environment = new Dictionary<string, string?>
             {
                 ["EVENTSTORE_GATEWAY"] = gateway.Url,
@@ -183,7 +183,7 @@ public sealed class BoundaryProcessHarnessTests
             const string payload = """{"PartyId":"process-party"}""";
             foreach (bool mcp in new[] { false, true })
             {
-                int before = gateway.Requests.Count;
+                int before = gateway.PostRequests.Count;
                 HeadResult result = mcp
                     ? await BoundaryHeads.InvokeMcpAsync(profile, environment, ["--tenant", "tenant-b"],
                         command ? "send_command" : "run_query", new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = payload })
@@ -192,13 +192,13 @@ public sealed class BoundaryProcessHarnessTests
                 if (token is null)
                 {
                     // bearer-env with missing EVENTSTORE_TOKEN fails closed before calling the gateway.
-                    gateway.Requests.Count.ShouldBe(before);
+                    gateway.Requests.Count.ShouldBe(0);
                     JsonDocument.Parse(result.Document).RootElement.GetProperty("error").GetProperty("code").GetString().ShouldBe("unauthorized");
                     continue;
                 }
 
-                gateway.Requests.Count.ShouldBe(before + 1);
-                gateway.Requests[^1].Headers.ContainsKey("Authorization").ShouldBeTrue();
+                gateway.PostRequests.Count.ShouldBe(before + 1);
+                gateway.PostRequests[^1].Headers.ContainsKey("Authorization").ShouldBeTrue();
                 if (authentication) BoundaryHeads.AssertAuthenticationRefusal(result, true, emptyBody);
                 else BoundaryHeads.AssertTenantAuthorizationRefusal(result, "tenant-b", reason, correlation, emptyBody);
                 result.AllChannels.ShouldNotContain(token);

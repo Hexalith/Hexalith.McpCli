@@ -9,7 +9,8 @@ namespace Hexalith.McpCli.Core.Settings;
 /// <param name="TokenSource">The explicit token source kind.</param>
 /// <param name="Token">The explicit loopback-only bearer token.</param>
 /// <param name="Tenant">The explicit session tenant.</param>
-/// <param name="Actor">The explicit session actor.</param>
+/// <param name="Actor">Disallowed actor override flag captured only for refusal.</param>
+/// <param name="Surface">Disallowed surface override flag captured only for refusal.</param>
 /// <param name="AllowTenantOverride">The explicit tenant override gate.</param>
 /// <param name="Profile">The explicit profile name.</param>
 /// <param name="Format">The explicit output format.</param>
@@ -29,13 +30,14 @@ public sealed record SettingsInput(
     string? Format = null,
     string? Output = null,
     bool? ReadOnly = null,
-    bool? Strict = null)
+    bool? Strict = null,
+    string? Surface = null)
 {
     /// <summary>Formats explicit settings without exposing any bearer token.</summary>
     /// <returns>A redacted diagnostic representation.</returns>
     public override string ToString()
         => $"{nameof(SettingsInput)} {{ Gateway = {Gateway}, Issuer = {Issuer}, Audience = {Audience}, "
             + $"TokenSource = {TokenSource}, Token = {ProfileStore.MaskToken(Token)}, Tenant = {Tenant}, "
-            + $"Actor = {Actor}, AllowTenantOverride = {AllowTenantOverride}, Profile = {Profile}, Format = {Format}, "
+            + $"Actor = {Actor}, Surface = {Surface}, AllowTenantOverride = {AllowTenantOverride}, Profile = {Profile}, Format = {Format}, "
             + $"Output = {Output}, ReadOnly = {ReadOnly}, Strict = {Strict} }}";
 }

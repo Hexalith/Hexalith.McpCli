@@ -31,10 +31,13 @@ internal static class QueryTestHarness
 
     /// <summary>Creates the shared executor with a controlled Gateway availability state.</summary>
     internal static IOperationExecutor Executor(IEventStoreGatewayClient gateway, bool hasUrl = true, Assembly? probe = null)
-        => new OperationExecutor(Provider(probe), new ExecutionAvailability(false, hasUrl), gateway, strict: false);
+        => new OperationExecutor(Provider(probe), new ExecutionAvailability(false, hasUrl), gateway, strict: false,
+            TestCatalogMetadata.FromAssemblies(probe is null
+                ? [typeof(Lint.Module).Assembly, typeof(Routing.Module).Assembly, typeof(StringContracts.Module).Assembly]
+                : [probe]));
 
     /// <summary>Creates trusted session state without tenant override or command extensions.</summary>
-    internal static EnvelopeContext Context(string? tenant = "session-tenant") => new(tenant, null, false, new HashSet<string>());
+    internal static EnvelopeContext Context(string? tenant = "session-tenant") => new(tenant, false, new HashSet<string>());
 
     /// <summary>Creates a Gateway substitute with an object or null document and optional response metadata.</summary>
     internal static IEventStoreGatewayClient Gateway(QueryResponseMetadata? metadata = null, bool nullDocument = false)

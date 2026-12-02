@@ -193,23 +193,37 @@ public sealed class CatalogService(
 
         var localByRouteKey = new Dictionary<(string Kind, string Domain, string MessageType), (ModuleDescriptor Module, OperationDescriptor Operation)>();
         var ambiguousRouteKeys = new HashSet<(string Kind, string Domain, string MessageType)>();
+        var localByFallbackKey = new Dictionary<(string Kind, string Domain, string MessageType), (ModuleDescriptor Module, OperationDescriptor Operation)>();
+        var ambiguousFallbackKeys = new HashSet<(string Kind, string Domain, string MessageType)>();
         var usedNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (ModuleDescriptor module in catalog.Modules)
         {
             foreach (OperationDescriptor op in module.Operations)
             {
-                string routeKind = op.Kind == OperationKind.Command ? "command" : "query";
-                (string Kind, string Domain, string MessageType) routeKey = (routeKind, op.Routing.Domain, op.Routing.WireType);
+                (string Kind, string Domain, string MessageType) routeKey = RouteKeyMatcher.PrimaryKey(
+                    op.Kind, op.Routing.Domain, op.Routing.WireType);
                 if (!ambiguousRouteKeys.Contains(routeKey) && !localByRouteKey.TryAdd(routeKey, (module, op)))
                 {
                     localByRouteKey.Remove(routeKey);
                     ambiguousRouteKeys.Add(routeKey);
                 }
 
+                (string Kind, string Domain, string MessageType)? fallbackKey = RouteKeyMatcher.ShortNameFallbackKey(
+                    op.Kind, op.Routing.Domain, op.Routing.WireType, op.ContractType);
+                if (fallbackKey is not null
+                    && !ambiguousFallbackKeys.Contains(fallbackKey.Value)
+                    && !localByFallbackKey.TryAdd(fallbackKey.Value, (module, op)))
+                {
+                    localByFallbackKey.Remove(fallbackKey.Value);
+                    ambiguousFallbackKeys.Add(fallbackKey.Value);
+                }
+
                 usedNames.Add(op.Name);
             }
         }
 
+        var servedKeys = new HashSet<(string Kind, string Domain, string MessageType)>(
+            metadata.Document.Operations.Select(item => (item.Kind, item.Domain, item.MessageType)));
         var reconciled = new List<ReconciledOperation>(metadata.Document.Operations.Count);
         foreach (GatewayServedOperation served in metadata.Document.Operations
             .OrderBy(item => item.RouteId, StringComparer.Ordinal))
@@ -217,7 +231,26 @@ public sealed class CatalogService(
             OperationKind opKind = string.Equals(served.Kind, "command", StringComparison.Ordinal)
                 ? OperationKind.Command
                 : OperationKind.Query;
-            if (localByRouteKey.TryGetValue((served.Kind, served.Domain, served.MessageType), out var local))
+            (string Kind, string Domain, string MessageType) servedKey = (served.Kind, served.Domain, served.MessageType);
+            (ModuleDescriptor Module, OperationDescriptor Operation)? matched = null;
+            if (!ambiguousRouteKeys.Contains(servedKey))
+            {
+                if (localByRouteKey.TryGetValue(servedKey, out var exact))
+                {
+                    matched = exact;
+                }
+                else if (!ambiguousFallbackKeys.Contains(servedKey) && localByFallbackKey.TryGetValue(servedKey, out var fallback))
+                {
+                    (string Kind, string Domain, string MessageType) fallbackPrimary = RouteKeyMatcher.PrimaryKey(
+                        fallback.Operation.Kind, fallback.Operation.Routing.Domain, fallback.Operation.Routing.WireType);
+                    if (!servedKeys.Contains(fallbackPrimary))
+                    {
+                        matched = fallback;
+                    }
+                }
+            }
+
+            if (matched is { } local)
             {
                 OperationExecutability exec = availability.EvaluateConnected(
                     local.Operation.Kind,

@@ -153,7 +153,7 @@ public sealed class QueryValidationTests
     public async Task InvalidPerCallTenantsMakeZeroCallsAsync(string value, bool overrideSession)
     {
         IEventStoreGatewayClient gateway = Gateway();
-        EnvelopeContext context = overrideSession ? new("session-tenant", null, true, new HashSet<string>()) : Context(null);
+        EnvelopeContext context = overrideSession ? new("session-tenant", true, new HashSet<string>()) : Context(null);
         OperationOutcome outcome = await Executor(gateway).ExecuteAsync(
             new RunQueryArguments("routing-fixture.get-http2-status", "{}", Tenant: value, AggregateId: ItemId), context,
             TestContext.Current.CancellationToken);

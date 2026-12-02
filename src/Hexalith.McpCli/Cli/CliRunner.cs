@@ -558,7 +558,6 @@ internal sealed class CliRunner
                     tokenSource = settings.TokenSource,
                     token = ProfileStore.MaskToken(settings.Token),
                     settings.Tenant,
-                    settings.Actor,
                     settings.AllowTenantOverride,
                     allowedExtensions = settings.AllowedExtensions
                         .OrderBy(extension => extension, StringComparer.OrdinalIgnoreCase)
@@ -585,7 +584,10 @@ internal sealed class CliRunner
         Command list = new("list", "List profile names and masked credentials");
         list.SetAction((parsed, token) =>
         {
-            OperationError? flagError = RejectConnectionFlags(_globals.Read(parsed), "config profile list");
+            Func<string, string?> readEnv = CreateInvocationEnvironmentReader();
+            SettingsInput input = _globals.Read(parsed);
+            OperationError? flagError = RejectDisallowedOverrides(input, readEnv)
+                ?? RejectConnectionFlags(input, "config profile list");
             if (flagError is not null)
             {
                 return CliOutput.WriteErrorAsync(flagError, token);
@@ -608,13 +610,12 @@ internal sealed class CliRunner
                             token = ProfileStore.MaskToken(entry.Value.Token),
                             format = entry.Value.Format,
                             tenant = entry.Value.Tenant,
-                            actor = entry.Value.Actor,
                             allowTenantOverride = entry.Value.AllowTenantOverride,
                             allowedExtensions = entry.Value.AllowedExtensions ?? [],
                         }).ToArray(),
                 };
                 return WriteResultAsync(document, null, settings, cancellationToken, tableHeader: "FIELD\tVALUE");
-            }, token);
+            }, token, readEnv);
         });
 
         Argument<string?> addName = new("name") { Description = "Case-sensitive profile name (1-64 ASCII letters, digits, underscores or hyphens). For a leading hyphen, put options first and the name after --.", Arity = ArgumentArity.ZeroOrOne };
@@ -625,15 +626,17 @@ internal sealed class CliRunner
         add.SetAction((parsed, token) =>
         {
             // Operator settings are edited only through config set; an explicit flag here is refused, never dropped.
+            Func<string, string?> readEnv = CreateInvocationEnvironmentReader();
             string? mode = parsed.GetValue(addTokenInput);
             SettingsInput input = _globals.Read(parsed);
-            OperationError? error = input.Tenant is string tenant && !Ascii.IsValid(tenant)
-                ? new OperationError("configuration_invalid", Message: ProfileStore.InvalidTenantMessage)
-                : RejectOperatorFlags(input, "add") ?? ValidateTokenInputMode(mode);
+            OperationError? error = RejectDisallowedOverrides(input, readEnv)
+                ?? (input.Tenant is string tenant && !Ascii.IsValid(tenant)
+                    ? new OperationError("configuration_invalid", Message: ProfileStore.InvalidTenantMessage)
+                    : RejectOperatorFlags(input, "add") ?? ValidateTokenInputMode(mode));
             return error is not null
                 ? CliOutput.WriteErrorAsync(error, token)
                 : RunManagementAsync(parsed,
-                    (_, settings, cancellationToken) => AddProfileAsync(parsed, addName, mode, settings, cancellationToken), token);
+                    (_, settings, cancellationToken) => AddProfileAsync(parsed, addName, mode, settings, cancellationToken), token, readEnv);
         });
 
         Argument<string?> rotateName = new("name") { Description = "Existing case-sensitive loopback-token profile name.", Arity = ArgumentArity.ZeroOrOne };
@@ -643,8 +646,10 @@ internal sealed class CliRunner
         rotate.Options.Add(rotateTokenInput);
         rotate.SetAction((parsed, token) =>
         {
+            Func<string, string?> readEnv = CreateInvocationEnvironmentReader();
             SettingsInput input = _globals.Read(parsed);
-            OperationError? flagError = RejectConnectionFlags(input, "config profile rotate-token", rejectToken: false)
+            OperationError? flagError = RejectDisallowedOverrides(input, readEnv)
+                ?? RejectConnectionFlags(input, "config profile rotate-token", rejectToken: false)
                 ?? RejectOperatorFlags(input, "rotate-token");
             if (flagError is not null)
             {
@@ -675,7 +680,7 @@ internal sealed class CliRunner
                     ProfileSnapshot snapshot = _profileStore.RotateToken(name, gatewayUrl, issuerUrl, audience, credential, cancellationToken);
                     return await WriteResultAsync(new { name, activeProfile = snapshot.ActiveProfile }, null, settings,
                         cancellationToken, tableHeader: "FIELD\tVALUE").ConfigureAwait(false);
-                }, token);
+                }, token, readEnv);
         });
 
         Argument<string?> removeName = new("name") { Description = "Name of the profile to remove. Removing the active profile clears the selection.", Arity = ArgumentArity.ZeroOrOne };
@@ -683,7 +688,10 @@ internal sealed class CliRunner
         remove.Arguments.Add(removeName);
         remove.SetAction((parsed, token) =>
         {
-            OperationError? flagError = RejectConnectionFlags(_globals.Read(parsed), "config profile remove");
+            Func<string, string?> readEnv = CreateInvocationEnvironmentReader();
+            SettingsInput input = _globals.Read(parsed);
+            OperationError? flagError = RejectDisallowedOverrides(input, readEnv)
+                ?? RejectConnectionFlags(input, "config profile remove");
             if (flagError is not null)
             {
                 return CliOutput.WriteErrorAsync(flagError, token);
@@ -701,7 +709,7 @@ internal sealed class CliRunner
                 CliOutput.Preflight(settings.Output, _profileStore.ProfilePath);
                 ProfileSnapshot snapshot = _profileStore.Remove(name);
                 return WriteResultAsync(new { name, activeProfile = snapshot.ActiveProfile }, null, settings, cancellationToken, tableHeader: "FIELD\tVALUE");
-            }, token);
+            }, token, readEnv);
         });
 
         profile.Subcommands.Add(list);
@@ -782,9 +790,34 @@ internal sealed class CliRunner
                             ? Invalid("token", $"{verb} does not accept --token; use config profile add or rotate-token to change credentials")
                             : null;
 
+    private Func<string, string?> CreateInvocationEnvironmentReader()
+    {
+        Func<string, string?> source = _readEnvironment ?? Environment.GetEnvironmentVariable;
+        var cache = new Dictionary<string, string?>(StringComparer.Ordinal);
+        return name =>
+        {
+            if (!cache.TryGetValue(name, out string? value))
+            {
+                value = source(name);
+                cache[name] = value;
+            }
+
+            return value;
+        };
+    }
+
+    private static OperationError? RejectDisallowedOverrides(SettingsInput input, Func<string, string?> readEnv)
+    {
+        var overrideEnv = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["EVENTSTORE_ACTOR"] = readEnv("EVENTSTORE_ACTOR"),
+            ["EVENTSTORE_SURFACE"] = readEnv("EVENTSTORE_SURFACE"),
+        };
+        return SettingsResolver.ValidateDisallowedOverrides(input, overrideEnv);
+    }
+
     private static OperationError? RejectOperatorFlags(SettingsInput input, string verb)
         => input.Tenant is not null ? OperatorFlag(verb, "tenant", "--tenant")
-            : input.Actor is not null ? OperatorFlag(verb, "actor", "--actor")
             : input.AllowTenantOverride is not null ? OperatorFlag(verb, "allowTenantOverride", "--allow-tenant-override")
             : null;
 
@@ -800,7 +833,10 @@ internal sealed class CliRunner
         use.Options.Add(clear);
         use.SetAction((parsed, token) =>
         {
-            OperationError? flagError = RejectConnectionFlags(_globals.Read(parsed), "config use");
+            Func<string, string?> readEnv = CreateInvocationEnvironmentReader();
+            SettingsInput input = _globals.Read(parsed);
+            OperationError? flagError = RejectDisallowedOverrides(input, readEnv)
+                ?? RejectConnectionFlags(input, "config use");
             if (flagError is not null)
             {
                 return CliOutput.WriteErrorAsync(flagError, token);
@@ -819,7 +855,7 @@ internal sealed class CliRunner
                 CliOutput.Preflight(settings.Output, _profileStore.ProfilePath);
                 ProfileSnapshot snapshot = _profileStore.Use(shouldClear ? null : selected);
                 return WriteResultAsync(new { activeProfile = snapshot.ActiveProfile }, null, settings, cancellationToken, tableHeader: "FIELD\tVALUE");
-            }, token);
+            }, token, readEnv);
         });
         return use;
     }
@@ -827,21 +863,24 @@ internal sealed class CliRunner
     private Command CreateConfigSet()
     {
         Argument<string?> name = new("profile") { Description = "Existing case-sensitive profile name.", Arity = ArgumentArity.ZeroOrOne };
-        Argument<string?> field = new("field") { Description = "One of tenant, actor, allowTenantOverride or allowedExtensions.", Arity = ArgumentArity.ZeroOrOne };
-        Argument<string?> value = new("value") { Description = "A tenant must be 1–64 ASCII letters, digits, or hyphens and start and end with a letter or digit. The profile keeps the supplied spelling; requests use its lowercase form. Supply nonblank text for actor. For allowTenantOverride use true, false, 1 or 0. For allowedExtensions use comma-separated keys without spaces, or an empty string to clear.", Arity = ArgumentArity.ZeroOrOne };
+        Argument<string?> field = new("field") { Description = "One of tenant, allowTenantOverride or allowedExtensions.", Arity = ArgumentArity.ZeroOrOne };
+        Argument<string?> value = new("value") { Description = "A tenant must be 1–64 ASCII letters, digits, or hyphens and start and end with a letter or digit. The profile keeps the supplied spelling; requests use its lowercase form. For allowTenantOverride use true, false, 1 or 0. For allowedExtensions use comma-separated keys without spaces, or an empty string to clear.", Arity = ArgumentArity.ZeroOrOne };
         Option<bool> clear = new("--clear")
         {
-            Description = "Remove the stored tenant or actor. Omit the value argument.",
+            Description = "Remove the stored tenant. Omit the value argument.",
             Arity = ArgumentArity.Zero,
         };
-        Command set = new("set", "Set tenant, actor, allowTenantOverride, or allowedExtensions");
+        Command set = new("set", "Set tenant, allowTenantOverride, or allowedExtensions");
         set.Arguments.Add(name);
         set.Arguments.Add(field);
         set.Arguments.Add(value);
         set.Options.Add(clear);
         set.SetAction((parsed, token) =>
         {
-            OperationError? flagError = RejectConnectionFlags(_globals.Read(parsed), "config set");
+            Func<string, string?> readEnv = CreateInvocationEnvironmentReader();
+            SettingsInput input = _globals.Read(parsed);
+            OperationError? flagError = RejectDisallowedOverrides(input, readEnv)
+                ?? RejectConnectionFlags(input, "config set");
             if (flagError is not null)
             {
                 return CliOutput.WriteErrorAsync(flagError, token);
@@ -863,7 +902,7 @@ internal sealed class CliRunner
                 CliOutput.Preflight(settings.Output, _profileStore.ProfilePath);
                 _profileStore.SetField(selected, key, content);
                 return WriteResultAsync(new { profile = selected, field = key }, null, settings, cancellationToken, tableHeader: "FIELD\tVALUE");
-            }, token);
+            }, token, readEnv);
         });
         return set;
     }
@@ -1013,21 +1052,23 @@ internal sealed class CliRunner
 
     private Task<int> RunManagementAsync(ParseResult parsed,
         Func<IServiceProvider, ResolvedSettings, CancellationToken, Task<int>> action,
-        CancellationToken cancellationToken)
-        => RunAsync(parsed, action, presentationOnly: true, cancellationToken);
+        CancellationToken cancellationToken,
+        Func<string, string?>? readEnvironment = null)
+        => RunAsync(parsed, action, presentationOnly: true, cancellationToken, readEnvironment: readEnvironment);
 
     private async Task<int> RunAsync(ParseResult parsed,
         Func<IServiceProvider, ResolvedSettings, CancellationToken, Task<int>> action,
         bool presentationOnly,
         CancellationToken cancellationToken,
-        bool deferNonAsciiTenantValidation = false)
+        bool deferNonAsciiTenantValidation = false,
+        Func<string, string?>? readEnvironment = null)
     {
         // Host configuration errors can name files; only profile validation inside the action is echoed.
         bool actionStarted = false;
         try
         {
             IHost? created = HostFactory.Create(_globals.Read(parsed), _profileStore, out OperationError? error,
-                manifest: _manifest, readEnvironment: _readEnvironment, presentationOnly: presentationOnly,
+                manifest: _manifest, readEnvironment: readEnvironment ?? _readEnvironment, presentationOnly: presentationOnly,
                 deferNonAsciiTenantValidation: deferNonAsciiTenantValidation);
             if (error is not null)
             {

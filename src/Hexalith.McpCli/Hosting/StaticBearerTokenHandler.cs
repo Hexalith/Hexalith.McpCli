@@ -10,20 +10,26 @@ internal sealed class StaticBearerTokenHandler(ITokenSource tokenSource) : Deleg
     /// <inheritdoc />
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        TokenAcquisitionResult acquired = await tokenSource.AcquireTokenAsync(cancellationToken).ConfigureAwait(false);
-        if (acquired.Error is not null || string.IsNullOrWhiteSpace(acquired.AccessToken))
+        string? accessToken = BoundBearerTokenScope.Current;
+        if (accessToken is null)
         {
-            throw new TokenAcquisitionException(acquired.Error
-                ?? new OperationError("unauthorized", Message: "Token source did not provide a bearer token."));
+            TokenAcquisitionResult acquired = await tokenSource.AcquireTokenAsync(cancellationToken).ConfigureAwait(false);
+            if (acquired.Error is not null || string.IsNullOrWhiteSpace(acquired.AccessToken))
+            {
+                throw new TokenAcquisitionException(acquired.Error
+                    ?? new OperationError("unauthorized", Message: "Token source did not provide a bearer token."));
+            }
+
+            accessToken = acquired.AccessToken;
         }
 
-        if (!TokenSourceKinds.IsValidBearerToken(acquired.AccessToken))
+        if (!TokenSourceKinds.IsValidBearerToken(accessToken))
         {
             throw new TokenAcquisitionException(
                 new OperationError("unauthorized", Message: TokenSourceKinds.InvalidBearerTokenMessage));
         }
 
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", acquired.AccessToken);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
     }
 }

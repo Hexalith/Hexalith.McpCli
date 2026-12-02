@@ -180,16 +180,17 @@ def sdk_response_cases(repo: Path, root: Path, host: Path, artifact: Path, env: 
     (sources / 'replay.stderr.txt').write_text(result.stderr)
     # An omitted JsonElement remains Undefined, which fails in each head's
     # serializer. Preserve the two actual error documents and require parity refusal.
-    from run_loopback import HeadProcess, ReplayGateway, _assert_error_parity, _run_step
+    from run_loopback import HeadProcess, ReplayGateway, _assert_error_parity, _routing_catalog_bytes, _run_step
     from validate import VectorError
     missing = copy.deepcopy(query['invocation'])
     missing['scriptedResponse']['body'] = {'correlationId': correlation}
     observed = {}
     head = HeadProcess(host, str(sources), 30)
     head.env.update(env)
+    catalog_bytes = _routing_catalog_bytes(head)
     for label, message in [('CLI', 'The CLI action failed.'), ('MCP', 'MCP tool invocation failed.')]:
         missing['assertions'] = [{'path': '/error', 'operator': 'equals', 'value': {'code': 'internal_error', 'message': message}}]
-        with ReplayGateway([missing]) as gateway:
+        with ReplayGateway([missing], catalog_bytes=catalog_bytes) as gateway:
             observed[label], _ = _run_step(head, missing, gateway.url, label)
             gateway.assert_consumed('missing-payload ' + label)
     (sources / 'missing-payload-head-outcomes.json').write_text(json.dumps(observed, indent=2) + '\n')

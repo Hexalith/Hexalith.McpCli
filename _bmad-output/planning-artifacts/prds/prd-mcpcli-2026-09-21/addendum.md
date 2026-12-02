@@ -10,6 +10,7 @@ changeProposals:
   - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-10-shape-coverage.md
   - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-20.md
   - platform-story-3-7-slice-1-connected-discovery-2026-12-02
+  - platform-story-3-8-slice-1-execution-gating-2026-12-02
 ---
 
 # PRD Addendum: Hexalith.McpCli
@@ -300,7 +301,6 @@ acquisition runs before Slice 2).
 | tokenSource | `--token-source` | `EVENTSTORE_TOKEN_SOURCE` | `tokenSource` | none (`bearer-env`, `bearer-stdin`, `loopback-token`, `oidc`) |
 | token | `--token` | `EVENTSTORE_TOKEN` | `token` | none; plaintext permitted only on loopback gateways |
 | tenant | `--tenant` | `EVENTSTORE_TENANT` | `tenant` | none |
-| actor | `--actor` | `EVENTSTORE_ACTOR` | `actor` | none |
 | allowTenantOverride | `--allow-tenant-override` | `EVENTSTORE_ALLOW_TENANT_OVERRIDE` | `allowTenantOverride` | `false` |
 | allowedExtensions | none | none | `allowedExtensions` | empty |
 | format | `--format json\|table` | `EVENTSTORE_FORMAT` | `format` | `json` |
@@ -324,6 +324,19 @@ startup with one §G `invalid_arguments` object on stderr (`argument: format` or
 `output`, format first if both), zero stdout bytes, exit 2, and no output file
 opened. Malformed inherited settings still fail ordinary validation. These
 options never reformat or redirect the protocol stream.
+
+**Actor and surface override refusal (amended 2026-12-02).** Operator actor and
+surface overrides are forbidden across both Heads: `--actor`, `--surface`,
+`EVENTSTORE_ACTOR`, `EVENTSTORE_SURFACE`, stored profile `actor`/`surface`
+fields, and `config set <profile> actor|surface` are refused with
+`configuration_invalid` before execution, profile writes, or gateway calls.
+`actor` is removed from `ResolvedSettings`, `EnvelopeContext`, v2 profiles, and
+`config` output. For `PropertyRole.Actor` operations, McpCli derives the actor
+exclusively from the acquired JWT bearer token's single non-empty string `sub`
+claim (the Gateway remains responsible for JWT signature validation): omitted or
+matching payload actors are filled with `sub`, mismatched payload actors fail
+with `validation_failed`, and missing or non-JWT tokens fail closed with
+`unauthorized`. Non-actor operations do not inspect JWT claims.
 
 Under the 2026-12-02 atomic binding amendment (§E above), `gateway`, `issuer`,
 `audience`, and `tokenSource` must resolve together from one source: flags,
@@ -378,7 +391,6 @@ Profile document (schema v2):
       "tokenSource": "bearer-env",
       "format": "json",
       "tenant": "acme",
-      "actor": "01J9MZHXT3RKM0VWXRXGSJDATK",
       "allowTenantOverride": false,
       "allowedExtensions": ["task-id"]
     }
@@ -388,8 +400,8 @@ Profile document (schema v2):
 
 `config use`, `config current`, and `config profile list|add|remove` mirror
 the admin CLI; `config set <profile> <field> <value>` manages `tenant`,
-`actor`, `allowTenantOverride`, and `allowedExtensions` (a comma-separated
-list).
+`allowTenantOverride`, and `allowedExtensions` (a comma-separated list).
+Setting or clearing `actor` or `surface` is refused with `configuration_invalid`.
 
 ## F. Deferred capabilities
 
@@ -558,7 +570,7 @@ Normal MCP shutdown exits 0. A faulted hosting service writes
 | `unknown_operation` | `code`, `operation`, `suggestions` | none |
 | `unknown_module` | `code`, `module`, `suggestions` | none |
 | `invalid_arguments` | `code`, `argument`, `message` | none |
-| `read_only`, `catalog_empty`, `catalog_invalid`, `unsupported_transport`, `configuration_invalid`, `internal_error`, `gateway_unavailable`, `unauthorized`, `invalid_metadata` | `code`, `message` | none |
+| `read_only`, `catalog_empty`, `catalog_invalid`, `unsupported_transport`, `configuration_invalid`, `internal_error`, `gateway_unavailable`, `unauthorized`, `invalid_metadata`, `not_served`, `eligibility_denied`, `digest_mismatch` | `code`, `message` | none |
 
 Error member types and constraints:
 
@@ -581,7 +593,7 @@ Error member types and constraints:
   `operation`, `payload`, `tenant`, `aggregateId`, `correlationId`,
   `idempotencyKey`, `extensions`, `entityId`, `pageSize`, `offset`, `cursor`,
   `lint`, `gateway`, `url`, `issuer`, `audience`, `tokenSource`, `tokenInput`,
-  `token`, `actor`, `allowTenantOverride`, `profile`, `format`, `output`,
+  `token`, `actor`, `surface`, `allowTenantOverride`, `profile`, `format`, `output`,
   `readOnly`, `strict`, `name`, `set`, `arguments`, `clear`, `transport`, and
   `extension`. CLI syntax errors can name a recognized option such as
   `extension`, or use `arguments` for general command syntax.
@@ -665,6 +677,22 @@ reports `executable: false`, `nonExecutableReason: "offline"`, omitting
 `servedEligibility` and `contractDigestMatch`. Execution calls (`send`, `query`,
 `send_command`, `run_query`) still fail with `configuration_invalid` when no
 gateway is configured.
+
+### Connected execution gating (amended 2026-12-02)
+
+Every CLI (`send`, `query`) and stdio MCP (`send_command`, `run_query`)
+execution call gates on a fresh `GET /api/v1/routing/catalog` fetch and
+`ExecutionAvailability.EvaluateConnected` immediately before submitting a
+command or query POST. Execution proceeds only when the operation is served as
+public with `eligibility: "agent-eligible"`, a verified local
+`RouteOperationContract.Digest` match, and (for commands) Read-only Mode is not
+active. Unserved/disabled-module operations fail closed with `not_served`;
+`UI-only`, `confirmation-required`, and `step-up` operations fail closed with
+`eligibility_denied`; digest mismatches fail closed with `digest_mismatch`; and
+metadata fetch errors fail closed with `unauthorized`, `gateway_unavailable`, or
+`invalid_metadata` — all with zero command/query POST requests sent and zero
+token leakage. Gateway `401`/`403` rejections on submitted operations surface as
+`gateway_error` identically across both Heads with zero token leakage.
 
 ## H. Module prerequisite detail
 

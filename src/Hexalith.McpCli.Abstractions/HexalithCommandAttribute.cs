@@ -44,6 +44,6 @@ public sealed class HexalithCommandAttribute(string description) : Attribute
     /// <summary>Gets or sets the exact CLR property filled from the envelope idempotency key.</summary>
     public string? IdempotencyKeyProperty { get; set; }
 
-    /// <summary>Gets or sets the exact CLR property filled from the operator's actor.</summary>
+    /// <summary>Gets or sets the exact CLR property filled from the authenticated JWT bearer token <c>sub</c> claim (never from a CLI flag, environment variable, or profile field).</summary>
     public string? ActorProperty { get; set; }
 }

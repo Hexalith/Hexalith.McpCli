@@ -68,6 +68,11 @@ public static class McpCliMcpServiceCollectionExtensions
                         throw new McpProtocolException("Tool name must be a string.", McpErrorCode.InvalidParams);
                     }
 
+                    if (parameters["arguments"] is JsonObject callArguments)
+                    {
+                        ValidateDisallowedToolArgumentNames(callArguments);
+                    }
+
                     string? required = toolName switch
                     {
                         "list_operations" => "module",
@@ -153,6 +158,21 @@ public static class McpCliMcpServiceCollectionExtensions
                 new JsonObject { ["not"] = new JsonObject { ["pattern"] = $@"^(?:{caseVariants})(?![\s\S])" } }),
         };
         tool.ProtocolTool.InputSchema = JsonSerializer.SerializeToElement(schema);
+    }
+
+    private static void ValidateDisallowedToolArgumentNames(JsonObject arguments)
+    {
+        foreach (KeyValuePair<string, JsonNode?> argument in arguments)
+        {
+            if (argument.Key.All(char.IsAscii)
+                && (string.Equals(argument.Key, "actor", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(argument.Key, "surface", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new McpProtocolException(
+                    $"Argument '{argument.Key}' is forbidden; actor and surface identity are derived from the authenticated caller and transport.",
+                    McpErrorCode.InvalidParams);
+            }
+        }
     }
 
     private static void ValidateQueryArgumentNames(JsonObject arguments)

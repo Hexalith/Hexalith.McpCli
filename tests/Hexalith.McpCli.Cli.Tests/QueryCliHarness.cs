@@ -101,7 +101,8 @@ internal sealed class QueryCliHarness : IAsyncDisposable
             Func<IReadOnlyList<Assembly>> manifest = () => [typeof(Lint.Module).Assembly, typeof(Routing.Module).Assembly, typeof(StringContracts.Module).Assembly];
             string[] invocation = withUrl
                 ? [.. arguments, "--gateway", Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
-                    "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "harness-token"]
+                    "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken,
+                    "--token", ScriptedGateway.CreateTestJwt("harness-operator")]
                 : arguments;
             int exit = await new CliRunner(profileStore, manifest, key => key == "EVENTSTORE_READ_ONLY" ? readOnlyEnvironment : null)
                 .InvokeAsync(invocation, _timeout.Token);
@@ -148,8 +149,10 @@ internal sealed class QueryCliHarness : IAsyncDisposable
         lines.Count(line => line.StartsWith("warn: Hexalith.McpCli.Core.Catalog.CatalogProvider", StringComparison.Ordinal)).ShouldBe(7);
         lines.Count(line => line.StartsWith("Catalog warning conflicting_value", StringComparison.Ordinal)).ShouldBe(5);
         lines.Count(line => line.StartsWith("Catalog warning redundant_value", StringComparison.Ordinal)).ShouldBe(2);
-        int httpMessages = lines.Count(line => line.StartsWith("info: System.Net.Http.HttpClient.IEventStoreGatewayClient", StringComparison.Ordinal));
-        httpMessages.ShouldBeOneOf(0, 4);
+        int httpMessages = lines.Count(line =>
+            line.StartsWith("info: System.Net.Http.HttpClient.IEventStoreGatewayClient", StringComparison.Ordinal)
+            || line.StartsWith("info: System.Net.Http.HttpClient.Hexalith.McpCli.GatewayCatalogMetadata", StringComparison.Ordinal));
+        httpMessages.ShouldBeOneOf(0, 4, 8);
         lines.Length.ShouldBe(14 + httpMessages * 2);
     }
 
@@ -184,8 +187,7 @@ internal sealed class QueryCliHarness : IAsyncDisposable
             if (string.Equals(context.Request.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase)
                 && string.Equals(context.Request.Url?.AbsolutePath, "/api/v1/routing/catalog", StringComparison.Ordinal))
             {
-                byte[] catalog = Encoding.UTF8.GetBytes(
-                    $$"""{"schemaVersion":3,"generation":1,"rootDigest":"{{new string('0', 64)}}","operations":[]}""");
+                byte[] catalog = Encoding.UTF8.GetBytes(ScriptedGateway.DefaultCatalogJson);
                 context.Response.StatusCode = 200;
                 context.Response.ContentType = "application/json";
                 context.Response.ContentLength64 = catalog.Length;

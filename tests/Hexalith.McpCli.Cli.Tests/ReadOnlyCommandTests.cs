@@ -44,7 +44,7 @@ public sealed class ReadOnlyCommandTests
             switch (source)
             {
                 case "invalid": args.AddRange(["--payload", "{"]); break;
-                case "valid": args.AddRange(["--payload", $$"""{"ItemId":"{{ItemId}}"}""", "--tenant", "acme", "--actor", "operator-1"]); break;
+                case "valid": args.AddRange(["--payload", $$"""{"ItemId":"{{ItemId}}"}""", "--tenant", "acme"]); break;
                 case "file": args.AddRange(["--payload", "@" + Path.Combine(outputPath, "missing.json")]); break;
                 case "stdin": args.AddRange(["--payload", "-"]); break;
                 case "extension": args.AddRange(["--payload", "{}", "--extension", "missing-equals"]); break;
@@ -182,7 +182,7 @@ public sealed class ReadOnlyCommandTests
         await using var harness = new QueryCliHarness(commandResponse: true);
         (int exit, string output, string error) = await harness.InvokeAsync(
             ["send", "routing-fixture.computed-envelope", "--read-only", "false",
-                "--payload", $$"""{"ItemId":"{{ItemId}}"}""", "--tenant", "acme", "--actor", "operator-1"],
+                "--payload", $$"""{"ItemId":"{{ItemId}}"}""", "--tenant", "acme"],
             readOnlyEnvironment: "true");
         exit.ShouldBe(0, output + error);
         using JsonDocument document = JsonDocument.Parse(output);

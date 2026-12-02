@@ -58,7 +58,7 @@ public sealed class PartiesMigrationCompatibilityTests
         string directory = TemporaryDirectory();
         try
         {
-            await using var gateway = new ScriptedGateway(_ => FailureResponse(scenario, command));
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(_ => FailureResponse(scenario, command)));
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             string expected = scenario switch
             {
@@ -90,9 +90,9 @@ public sealed class PartiesMigrationCompatibilityTests
                     ReceivedStatus(scenario, command));
             }
 
-            gateway.Requests.Select(request => request.Path).ShouldBe(
+            gateway.PostRequests.Select(request => request.Path).ShouldBe(
                 Enumerable.Repeat(command ? "/api/v1/commands" : "/api/v1/queries", 4));
-            gateway.Requests.Select(request => JsonDocument.Parse(request.Body).RootElement.GetProperty("domain").GetString())
+            gateway.PostRequests.Select(request => JsonDocument.Parse(request.Body).RootElement.GetProperty("domain").GetString())
                 .ShouldBe(["party", "party", "sample", "sample"]);
             if (scenario == "inner-transport")
             {
@@ -127,7 +127,7 @@ public sealed class PartiesMigrationCompatibilityTests
         string directory = TemporaryDirectory();
         try
         {
-            await using var gateway = new ScriptedGateway(ScriptedGateway.AcceptCommand);
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(ScriptedGateway.AcceptCommand));
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             string operation = command ? "parties.deactivate-party" : "parties.get-party";
             string payload = JsonSerializer.Serialize(new { PartyId = partyId });
@@ -177,7 +177,7 @@ public sealed class PartiesMigrationCompatibilityTests
         string directory = TemporaryDirectory();
         try
         {
-            await using var gateway = new ScriptedGateway(ScriptedGateway.AcceptCommand);
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(ScriptedGateway.AcceptCommand));
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             string payload = JsonSerializer.Serialize(new
             {
@@ -213,7 +213,7 @@ public sealed class PartiesMigrationCompatibilityTests
 
             BothHeads.AssertDocument(cli, expected, isError: false, "messageId");
             BothHeads.AssertDocument(mcp, expected, isError: false, "messageId");
-            gateway.Requests.Count.ShouldBe(2);
+            gateway.PostRequests.Count.ShouldBe(2);
             string expectedBody = JsonSerializer.Serialize(new
             {
                 messageId = "<generated>",
@@ -224,7 +224,7 @@ public sealed class PartiesMigrationCompatibilityTests
                 payload = JsonNode.Parse(payload),
                 correlationId = CorrelationId,
             });
-            foreach (GatewayRequest request in gateway.Requests)
+            foreach (GatewayRequest request in gateway.PostRequests)
             {
                 request.Path.ShouldBe("/api/v1/commands");
                 BothHeads.AssertJson(request.Body, expectedBody, "messageId");

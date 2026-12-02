@@ -82,6 +82,15 @@ public sealed class ResultDocumentSchemaTests
         { typeof(QueryResult), """{"error":{"code":"gateway_unavailable","message":"Gateway unavailable."}}""", true },
         { typeof(QueryResult), """{"error":{"code":"unauthorized","message":"Unauthorized."}}""", true },
         { typeof(QueryResult), """{"error":{"code":"invalid_metadata","message":"Invalid metadata."}}""", true },
+        { typeof(QueryResult), """{"error":{"code":"not_served","message":"Operation is not served."}}""", true },
+        { typeof(QueryResult), """{"error":{"code":"eligibility_denied","message":"Operation is not agent-eligible."}}""", true },
+        { typeof(QueryResult), """{"error":{"code":"digest_mismatch","message":"Contract digest mismatch."}}""", true },
+        { typeof(CommandResult), """{"error":{"code":"not_served","message":"Operation is not served."}}""", true },
+        { typeof(CommandResult), """{"error":{"code":"eligibility_denied","message":"Operation is not agent-eligible."}}""", true },
+        { typeof(CommandResult), """{"error":{"code":"digest_mismatch","message":"Contract digest mismatch."}}""", true },
+        { typeof(QueryResult), """{"error":{"code":"not_served","message":""}}""", false },
+        { typeof(QueryResult), """{"error":{"code":"eligibility_denied","message":""}}""", false },
+        { typeof(QueryResult), """{"error":{"code":"digest_mismatch","message":""}}""", false },
         { typeof(QueryResult), """{"operation":"sample.get-item","tenant":"platform:tenant-admin","document":null,"paging":{"pageSize":1,"offset":0,"totalCount":0,"nextCursor":"next"}}""", true },
         { typeof(QueryResult), """{"operation":"sample.get-item","tenant":"acme","document":null,"paging":{"pageSize":0}}""", false },
         { typeof(QueryResult), """{"operation":"sample.get-item","tenant":"acme","document":null,"paging":{"pageSize":1,"offset":-1}}""", false },
@@ -121,7 +130,7 @@ public sealed class ResultDocumentSchemaTests
             var data = new TheoryData<string, bool>();
             foreach (string name in new[] { "module", "kind", "operation", "payload", "tenant", "aggregateId", "correlationId",
                 "idempotencyKey", "extensions", "entityId", "pageSize", "offset", "cursor", "lint", "gateway", "url", "issuer",
-                "audience", "tokenSource", "tokenInput", "token", "actor", "allowTenantOverride", "profile", "format", "output",
+                "audience", "tokenSource", "tokenInput", "token", "actor", "surface", "allowTenantOverride", "profile", "format", "output",
                 "readOnly", "strict", "name", "set", "arguments", "clear", "transport", "extension" })
             {
                 data.Add(name, true);

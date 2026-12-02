@@ -1612,6 +1612,141 @@ class McpInvocationBudgetTests(unittest.TestCase):
         # Shutdown ended after the budget; only the reply time decides acceptance.
         self.assertGreater(tick[0], 1)
 
+    def test_head_never_passes_actor_flag_and_encodes_actor_in_loopback_jwt_sub(self):
+        import subprocess
+        from unittest.mock import Mock
+        from run_loopback import HeadProcess
+        document = {'ok': True}
+        seen_profiles = []
+
+        def fake_run(command, **kwargs):
+            self.assertNotIn('--actor', command)
+            profile_path = Path(kwargs['env']['MCPCLI_CONFORMANCE_PROFILE_PATH'])
+            seen_profiles.append(json.loads(profile_path.read_text()))
+            return subprocess.CompletedProcess(command, 0, json.dumps(document).encode('utf-8'), b'')
+
+        client = Mock()
+        client.request.return_value = {'result': {'structuredContent': document,
+                                                 'content': [{'text': json.dumps(document)}]}}
+        process = Mock()
+        process.poll.return_value = None
+
+        def fake_popen(command, **kwargs):
+            self.assertNotIn('--actor', command)
+            profile_path = Path(kwargs['env']['MCPCLI_CONFORMANCE_PROFILE_PATH'])
+            seen_profiles.append(json.loads(profile_path.read_text()))
+            return process
+
+        with tempfile.TemporaryDirectory() as directory:
+            head = HeadProcess(Path('Host.dll'), directory, 15)
+            with patch('run_loopback.subprocess.run', side_effect=fake_run):
+                code, out = head.cli(['send', 'sample.create-item'], 'http://127.0.0.1:18999/', 'tenant-a', 'alice-sub')
+            self.assertEqual((0, document), (code, out))
+            with patch('run_loopback.subprocess.Popen', side_effect=fake_popen), \
+                    patch('run_loopback._JsonRpcClient', return_value=client):
+                is_err, out = head.mcp('send_command', {}, 'http://127.0.0.1:18999/', 'tenant-a', 'alice-sub')
+            self.assertEqual((False, document), (is_err, out))
+
+        self.assertEqual(2, len(seen_profiles))
+        for doc in seen_profiles:
+            token = doc['profiles']['conformance']['token']
+            parts = token.split('.')
+            self.assertEqual(3, len(parts))
+            padded = parts[1] + '=' * (-len(parts[1]) % 4)
+            claims = json.loads(base64.urlsafe_b64decode(padded))
+            self.assertEqual('alice-sub', claims['sub'])
+
+    def test_replay_gateway_serves_routing_catalog_when_configured_and_404_otherwise(self):
+        from urllib.error import HTTPError
+        from urllib.request import urlopen
+        from run_loopback import ReplayGateway
+
+        catalog = json.dumps({
+            'schemaVersion': 3, 'generation': 1,
+            'rootDigest': '0' * 64, 'operations': [],
+        }).encode('utf-8')
+        with ReplayGateway([], catalog_bytes=catalog) as gateway:
+            with urlopen(gateway.url + 'api/v1/routing/catalog', timeout=5) as response:
+                self.assertEqual(200, response.status)
+                self.assertEqual(catalog, response.read())
+            with self.assertRaises(HTTPError) as unknown:
+                urlopen(gateway.url + 'api/v1/other', timeout=5)
+            self.assertEqual(404, unknown.exception.code)
+            unknown.exception.close()
+            self.assertEqual([], gateway.captured)
+            gateway.assert_consumed('catalog-only')
+
+        with ReplayGateway([]) as gateway:
+            with self.assertRaises(HTTPError) as missing:
+                urlopen(gateway.url + 'api/v1/routing/catalog', timeout=5)
+            self.assertEqual(404, missing.exception.code)
+            missing.exception.close()
+
+    def test_run_catalog_populates_and_restores_replay_gateway_catalog_bytes(self):
+        import subprocess
+        from unittest.mock import Mock
+        from run_loopback import ReplayGateway, run_catalog
+
+        source = HERE / 'sample-query.json'
+        step = json.loads(source.read_text())['invocation']
+        operation = step['operation']
+        modules = {'modules': [{'name': 'sample'}]}
+        listed = {'operations': [{'name': operation, 'kind': 'read'}]}
+        catalog_doc = json.dumps({
+            'schemaVersion': 3, 'generation': 1,
+            'rootDigest': '0' * 64, 'operations': [],
+        })
+        observed_catalog = []
+
+        class RecordingGateway:
+            def __init__(self, steps):
+                observed_catalog.append(ReplayGateway.default_catalog_bytes)
+                self.url = 'http://127.0.0.1:18999/'
+                self.captured = [{key: copy.deepcopy(step['expectedGateway'][key]) for key in ('method', 'path', 'body')}] if steps else []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                pass
+
+            def assert_consumed(self, _):
+                pass
+
+        malformed_payload = {'error': {'code': 'validation_failed', 'operation': operation,
+                                       'violations': [{'path': '/', 'message': 'The payload must be valid JSON without duplicate properties.'}]}}
+        success = {'operation': operation, 'tenant': 'sample-tenant', 'document': {'title': 'Conformance item'}}
+        gateway_err = {'error': {'code': 'gateway_error', 'status': 503, 'detail': 'scripted Gateway failure'}}
+
+        head = Mock(_base=Mock(return_value=[]), env={}, timeout=15)
+        head.cli.side_effect = [(0, modules), (0, listed), (0, {'name': operation}), (2, malformed_payload)]
+        head.mcp.side_effect = [(False, modules), (False, listed), (False, {'name': operation}), (True, malformed_payload)]
+
+        def fake_subprocess(command, **_):
+            if '--routing-catalog' in command:
+                return subprocess.CompletedProcess(command, 0, catalog_doc + '\n', '')
+            return subprocess.CompletedProcess(command, 2, '{"error":{"code":"invalid_arguments"}}', '')
+
+        def fake_run_step(_head, current_step, _url, _label, verify_assertions=True, evidence=None, diagnostics=None):
+            doc = copy.deepcopy(success if verify_assertions else gateway_err)
+            if evidence is not None:
+                evidence.append(doc)
+            return doc, {}
+
+        self.assertIsNone(ReplayGateway.default_catalog_bytes)
+        with patch('run_loopback._verify_artifact_in_host'), patch('run_loopback.validate_vectors', return_value=[]), \
+                patch('run_loopback._manifest_operations', return_value={operation: 'query'}), \
+                patch('run_loopback._manifest_shapes', return_value={operation: 'opaque-shape'}), \
+                patch('run_loopback._preflight_vectors'), patch('run_loopback.HeadProcess', return_value=head), \
+                patch('run_loopback._run_step', side_effect=fake_run_step), \
+                patch('run_loopback.ReplayGateway', RecordingGateway), \
+                patch('run_loopback.subprocess.run', side_effect=fake_subprocess):
+            run_catalog(Path('Host.dll'), [(Path('sample.nupkg'), ('Sample.Contracts', '1.0.0'), [source])])
+
+        self.assertTrue(observed_catalog)
+        self.assertTrue(all(item == (catalog_doc + '\n').encode('utf-8') for item in observed_catalog))
+        self.assertIsNone(ReplayGateway.default_catalog_bytes)
+
 
 if __name__ == "__main__":
     unittest.main()

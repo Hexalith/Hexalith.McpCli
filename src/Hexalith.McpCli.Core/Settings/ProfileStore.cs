@@ -189,7 +189,7 @@ public sealed partial class ProfileStore
         return SetField(name, field, value);
     }
 
-    /// <summary>Changes one field, with null clearing a stored tenant or actor.</summary>
+    /// <summary>Changes one field, with null clearing a stored tenant.</summary>
     internal ProfileSnapshot SetField(string name, string field, string? value)
     {
         ValidateName(name);
@@ -370,12 +370,44 @@ public sealed partial class ProfileStore
         try
         {
             using JsonDocument parsed = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            RejectDisallowedProfileFields(parsed.RootElement);
             return JsonSerializer.Deserialize<ProfileSnapshot>(json, JsonOptions);
         }
         catch (JsonException)
         {
             // The parser message can quote document content, so only a fixed message is surfaced.
             throw new InvalidDataException("The mcpcli profile document is malformed or has unknown or duplicate fields.");
+        }
+    }
+
+    private static void RejectDisallowedProfileFields(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("profiles", out JsonElement profiles)
+            || profiles.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        foreach (JsonProperty entry in profiles.EnumerateObject())
+        {
+            if (entry.Value.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            foreach (JsonProperty property in entry.Value.EnumerateObject())
+            {
+                if (string.Equals(property.Name, "actor", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException("Profile field 'actor' is forbidden; actor identity is derived from the authenticated token subject.");
+                }
+
+                if (string.Equals(property.Name, "surface", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException("Profile field 'surface' is forbidden; execution surface is attested by the gateway and realm.");
+                }
+            }
         }
     }
 
@@ -407,14 +439,24 @@ public sealed partial class ProfileStore
 
     private static void ValidateFieldChange(string field, string? value)
     {
-        if (value is null && field is not ("tenant" or "actor"))
+        if (string.Equals(field, "actor", StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidDataException("Only tenant and actor can be cleared with --clear.");
+            throw new InvalidDataException("Profile field 'actor' is forbidden; actor identity is derived from the authenticated token subject.");
         }
 
-        if (field is not ("tenant" or "actor" or "allowTenantOverride" or "allowedExtensions"))
+        if (string.Equals(field, "surface", StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidDataException("Only tenant, actor, allowTenantOverride, and allowedExtensions can be set.");
+            throw new InvalidDataException("Profile field 'surface' is forbidden; execution surface is attested by the gateway and realm.");
+        }
+
+        if (value is null && field is not "tenant")
+        {
+            throw new InvalidDataException("Only tenant can be cleared with --clear.");
+        }
+
+        if (field is not ("tenant" or "allowTenantOverride" or "allowedExtensions"))
+        {
+            throw new InvalidDataException("Only tenant, allowTenantOverride, and allowedExtensions can be set.");
         }
     }
 
@@ -423,7 +465,6 @@ public sealed partial class ProfileStore
         ConnectionProfile updated = field switch
         {
             "tenant" => profile with { Tenant = value },
-            "actor" => profile with { Actor = value },
             "allowTenantOverride" when value is not null => profile with { AllowTenantOverride = ParseBoolean(value) },
             "allowedExtensions" when value is not null => profile with
             {
@@ -524,10 +565,9 @@ public sealed partial class ProfileStore
         }
 
         if (profile.Token is not null && string.IsNullOrWhiteSpace(profile.Token)
-            || profile.Tenant is not null && string.IsNullOrWhiteSpace(profile.Tenant)
-            || profile.Actor is not null && string.IsNullOrWhiteSpace(profile.Actor))
+            || profile.Tenant is not null && string.IsNullOrWhiteSpace(profile.Tenant))
         {
-            throw new InvalidDataException("A profile token, tenant, or actor cannot be blank.");
+            throw new InvalidDataException("A profile token or tenant cannot be blank.");
         }
 
         var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

@@ -1,7 +1,11 @@
+using System.Buffers.Text;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
+using System.Text.Json;
+using Hexalith.EventStore.Contracts.Routing;
 
 namespace Hexalith.McpCli.Cli.Tests;
 
@@ -40,6 +44,127 @@ internal sealed class ScriptedGateway : IAsyncDisposable
 
     /// <summary>Gets the requests captured so far, in arrival order.</summary>
     internal IReadOnlyList<GatewayRequest> Requests => [.. _requests];
+
+    /// <summary>Gets the captured POST command/query submission requests, in arrival order.</summary>
+    internal IReadOnlyList<GatewayRequest> PostRequests => [.. _requests.Where(r => r.Method == "POST")];
+
+    /// <summary>Gets the captured GET routing-catalog metadata requests, in arrival order.</summary>
+    internal IReadOnlyList<GatewayRequest> MetadataRequests
+        => [.. _requests.Where(r => r.Method == "GET" && r.Path == "/api/v1/routing/catalog")];
+
+    private static readonly Lazy<string> LazyDefaultCatalogJson = new(() => BuildCatalogJson(LoadDefaultCatalogAssemblies()));
+
+    /// <summary>Gets a valid v3 routing catalog document covering all fixture and enrolled test assemblies.</summary>
+    internal static string DefaultCatalogJson => LazyDefaultCatalogJson.Value;
+
+    /// <summary>Wraps a command/query responder to serve <c>GET /api/v1/routing/catalog</c> with a valid v3 document.</summary>
+    internal static Func<GatewayRequest, byte[]> WithCatalog(Func<GatewayRequest, byte[]> respond, string? catalogJson = null)
+        => request => request.Method == "GET" && request.Path == "/api/v1/routing/catalog"
+            ? Response(200, "OK", "application/json", catalogJson ?? DefaultCatalogJson)
+            : respond(request);
+
+    /// <summary>Wraps an async command/query responder to serve <c>GET /api/v1/routing/catalog</c> with a valid v3 document.</summary>
+    internal static Func<GatewayRequest, Task<byte[]>> WithCatalogAsync(
+        Func<GatewayRequest, Task<byte[]>> respond,
+        string? catalogJson = null)
+        => request => request.Method == "GET" && request.Path == "/api/v1/routing/catalog"
+            ? Task.FromResult(Response(200, "OK", "application/json", catalogJson ?? DefaultCatalogJson))
+            : respond(request);
+
+    /// <summary>Builds a valid v3 <c>GET /api/v1/routing/catalog</c> JSON document from assemblies carrying <see cref="RouteCatalogDeclarationSourceAttribute" />.</summary>
+    internal static string BuildCatalogJson(
+        IEnumerable<Assembly> assemblies,
+        Func<RouteOperationContract, RouteOperationContract?>? transform = null)
+    {
+        var seenRouteIds = new HashSet<string>(StringComparer.Ordinal);
+        var operations = new List<object>();
+        foreach (Assembly assembly in assemblies)
+        {
+            foreach (RouteCatalogDeclarationSourceAttribute attribute in assembly
+                .GetCustomAttributes(typeof(RouteCatalogDeclarationSourceAttribute), inherit: false)
+                .OfType<RouteCatalogDeclarationSourceAttribute>())
+            {
+                if (attribute.SourceType?.GetProperty("Operations", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
+                    is not IEnumerable<RouteOperationContract> contracts)
+                {
+                    continue;
+                }
+
+                foreach (RouteOperationContract contract in contracts)
+                {
+                    if (!string.Equals(contract.Ingress, "public", StringComparison.Ordinal)
+                        || contract.Kind is not ("command" or "query")
+                        || string.IsNullOrEmpty(contract.Domain)
+                        || string.IsNullOrEmpty(contract.MessageType))
+                    {
+                        continue;
+                    }
+
+                    RouteOperationContract? current = transform is null ? contract : transform(contract);
+                    if (current is null || !seenRouteIds.Add(current.RouteId))
+                    {
+                        continue;
+                    }
+
+                    operations.Add(new
+                    {
+                        routeId = current.RouteId,
+                        contractVersion = current.ContractVersion,
+                        eligibility = current.Eligibility,
+                        digest = current.Digest,
+                        requestSchema = current.RequestSchema,
+                        resultSchema = current.ResultSchema,
+                        kind = current.Kind,
+                        domain = current.Domain,
+                        messageType = current.MessageType,
+                    });
+                }
+            }
+        }
+
+        return JsonSerializer.Serialize(new
+        {
+            schemaVersion = 3,
+            generation = 1,
+            rootDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            operations,
+        });
+    }
+
+    /// <summary>Creates a structurally valid compact JWS test token with the requested <c>sub</c> claim.</summary>
+    internal static string CreateTestJwt(string subject, string alg = "RS256")
+    {
+        string header = Base64Url.EncodeToString(JsonSerializer.SerializeToUtf8Bytes(new { alg, typ = "JWT" }));
+        string payload = Base64Url.EncodeToString(JsonSerializer.SerializeToUtf8Bytes(new { sub = subject }));
+        return $"{header}.{payload}.cli-test-sig";
+    }
+
+    private static IReadOnlyList<Assembly> LoadDefaultCatalogAssemblies()
+    {
+        var assemblies = new List<Assembly>();
+        string[] names =
+        [
+            "Hexalith.McpCli.Sample.Contracts",
+            "Catalog.Routing.Contracts",
+            "Catalog.String.Contracts",
+            "Catalog.Lint.Contracts",
+            "Hexalith.Parties.Contracts",
+            "Hexalith.Tenants.Contracts",
+            "Hexalith.Projects.Contracts",
+        ];
+        foreach (string name in names)
+        {
+            try
+            {
+                assemblies.Add(Assembly.Load(new AssemblyName(name)));
+            }
+            catch (FileNotFoundException)
+            {
+            }
+        }
+
+        return assemblies;
+    }
 
     /// <summary>Builds a complete HTTP/1.1 response that closes its connection.</summary>
     /// <param name="status">The status code on the status line.</param>

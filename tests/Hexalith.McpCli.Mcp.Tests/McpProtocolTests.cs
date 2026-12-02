@@ -13,6 +13,7 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using ModelContextProtocol;
+using NSubstitute;
 using Shouldly;
 
 namespace Hexalith.McpCli.Mcp.Tests;
@@ -43,7 +44,7 @@ public sealed class McpProtocolTests
             hasGatewayUrl ? new Uri("https://auth.example/realms/hexalith") : null,
             hasGatewayUrl ? "hexalith-eventstore" : null,
             hasGatewayUrl ? TokenSourceKinds.BearerEnv : null,
-            null, "session-tenant", null,
+            null, "session-tenant",
             false, new HashSet<string>(), "json", null, readOnly, false, null, new Dictionary<string, string>());
         Assembly[] manifest = expandedCatalog
             ? [typeof(CreateItemCommand).Assembly, typeof(Catalog.Routing.Contracts.Module).Assembly,
@@ -274,6 +275,71 @@ public sealed class McpProtocolTests
         text.ShouldBe(Core.Serialization.McpCliJson.SerializeText(new { error = expected }));
         text.ShouldContain("\"operation\": \"sample.<item>&'+\\u00E9\"");
         text.All(char.IsAscii).ShouldBeTrue();
+    }
+
+    /// <summary>One persistent MCP session re-fetches gateway metadata on each call and refuses newly revoked eligibility with zero POST.</summary>
+    [Fact]
+    public async Task PersistentSessionRefetchesMetadataPerCallAndRefusesRevokedEligibilityAsync()
+    {
+        Hexalith.EventStore.Contracts.Routing.RouteOperationContract create =
+            SampleCatalogDeclarations.Operations.Single(o => o.MessageType == "create-item");
+        var eligible = new GatewayServedOperation(create.RouteId, create.ContractVersion, ServedEligibilityKinds.AgentEligible,
+            create.Digest, create.RequestSchema, create.ResultSchema, create.Kind!, create.Domain!, create.MessageType!);
+        var revoked = eligible with { Eligibility = ServedEligibilityKinds.UiOnly };
+
+        IGatewayCatalogMetadataClient metadata = Substitute.For<IGatewayCatalogMetadataClient>();
+        metadata.FetchAsync(Arg.Any<CancellationToken>()).Returns(
+            Task.FromResult(new GatewayCatalogMetadataResult(new GatewayCatalogMetadataDocument(3, 1, new string('0', 64), [eligible]), null)),
+            Task.FromResult(new GatewayCatalogMetadataResult(new GatewayCatalogMetadataDocument(3, 2, new string('0', 64), [revoked]), null)));
+
+        await using McpTestSession session = await McpTestSession.CreateAsync("2025-06-18",
+            configure: (services, _) => services.AddSingleton(metadata));
+
+        var args = new Dictionary<string, object?>
+        {
+            ["operation"] = "sample.create-item",
+            ["payload"] = """{"ItemId":"01ARZ3NDEKTSV4RRFFQ69G5FAV","Title":"First"}""",
+        };
+
+        CallToolResult first = await session.CallAsync("send_command", args);
+        first.IsError.ShouldBe(false);
+
+        CallToolResult second = await session.CallAsync("send_command", args);
+        second.IsError.ShouldBe(true);
+        second.StructuredContent.ShouldNotBeNull().GetProperty("error").GetProperty("code").GetString()
+            .ShouldBe(NonExecutableReasons.EligibilityDenied);
+
+        await metadata.Received(2).FetchAsync(Arg.Any<CancellationToken>());
+        session.Gateway.ReceivedCalls().Count().ShouldBe(1);
+    }
+
+    /// <summary>tools/call rejects actor and surface argument keys in any ASCII casing with InvalidParams and zero gateway calls.</summary>
+    [Theory]
+    [InlineData("send_command", "actor")]
+    [InlineData("send_command", "Actor")]
+    [InlineData("send_command", "SURFACE")]
+    [InlineData("run_query", "actor")]
+    [InlineData("run_query", "surface")]
+    [InlineData("list_modules", "actor")]
+    [InlineData("list_modules", "surface")]
+    public async Task ToolsCallRejectsDisallowedActorAndSurfaceArgumentsAsync(string toolName, string forbiddenKey)
+    {
+        await using McpTestSession session = await McpTestSession.CreateAsync("2025-06-18");
+        var args = new Dictionary<string, object?> { [forbiddenKey] = "spoofed" };
+        if (toolName == "send_command")
+        {
+            args["operation"] = "sample.create-item";
+            args["payload"] = """{"ItemId":"01ARZ3NDEKTSV4RRFFQ69G5FAV","Title":"Spoof"}""";
+        }
+        else if (toolName == "run_query")
+        {
+            args["operation"] = "sample.get-item";
+            args["payload"] = """{"ItemId":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}""";
+        }
+
+        McpProtocolException error = await Should.ThrowAsync<McpProtocolException>(() => session.CallAsync(toolName, args));
+        error.ErrorCode.ShouldBe(McpErrorCode.InvalidParams);
+        session.Gateway.ReceivedCalls().ShouldBeEmpty();
     }
 
     private static JsonElement AssertCoreDocument<T>(CallToolResult result, T expected, bool isError = false)

@@ -45,20 +45,38 @@ public sealed class ConfigCommandTests
         string gateway = HostedGateway,
         string? format = null,
         string? tenant = null,
-        string? actor = null,
         bool? allowTenantOverride = null,
         IReadOnlyList<string>? allowedExtensions = null)
-        => new(gateway, HostedIssuer, DefaultAudience, TokenSourceKinds.BearerEnv, null, format, tenant, actor, allowTenantOverride, allowedExtensions);
+        => new(gateway, HostedIssuer, DefaultAudience, TokenSourceKinds.BearerEnv, null, format, tenant, allowTenantOverride, allowedExtensions);
 
     private static ConnectionProfile LoopbackProfile(
         string? token = StoredToken,
         string gateway = LoopbackGateway,
         string? format = null,
         string? tenant = null,
-        string? actor = null,
         bool? allowTenantOverride = null,
         IReadOnlyList<string>? allowedExtensions = null)
-        => new(gateway, LoopbackIssuer, DefaultAudience, TokenSourceKinds.LoopbackToken, token, format, tenant, actor, allowTenantOverride, allowedExtensions);
+        => new(gateway, LoopbackIssuer, DefaultAudience, TokenSourceKinds.LoopbackToken, token, format, tenant, allowTenantOverride, allowedExtensions);
+
+    private static IReadOnlyList<string> BuildPaddingExtensions(int extraBytes)
+    {
+        var keys = new List<string> { "seed" };
+        int remaining = extraBytes;
+        int index = 0;
+        while (remaining > 103)
+        {
+            keys.Add($"k{index++:D6}-" + new string('x', 89));
+            remaining -= 100;
+        }
+
+        if (remaining >= 4)
+        {
+            int length = remaining - 3;
+            keys.Add(length == 1 ? "z" : "z" + new string('a', length - 1));
+        }
+
+        return keys;
+    }
 
     private static string[] HostedAddFlags(string gateway = HostedGateway) =>
         ["--gateway", gateway, "--issuer", HostedIssuer, "--audience", DefaultAudience, "--token-source", TokenSourceKinds.BearerEnv];
@@ -150,7 +168,7 @@ public sealed class ConfigCommandTests
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             store.Add("environment", LoopbackProfile(
-                token: "profile-token", format: "table", tenant: "profile-tenant", actor: "profile-actor", allowTenantOverride: false));
+                token: "profile-token", format: "table", tenant: "profile-tenant", allowTenantOverride: false));
             var environment = new Dictionary<string, string?>
             {
                 ["EVENTSTORE_GATEWAY"] = "https://environment.example/",
@@ -159,7 +177,6 @@ public sealed class ConfigCommandTests
                 ["EVENTSTORE_TOKEN_SOURCE"] = TokenSourceKinds.BearerEnv,
                 ["EVENTSTORE_TOKEN"] = "environment-token",
                 ["EVENTSTORE_TENANT"] = "environment-tenant",
-                ["EVENTSTORE_ACTOR"] = "environment-actor",
                 ["EVENTSTORE_ALLOW_TENANT_OVERRIDE"] = "true",
                 ["EVENTSTORE_FORMAT"] = "json",
                 ["EVENTSTORE_READ_ONLY"] = "true",
@@ -180,7 +197,7 @@ public sealed class ConfigCommandTests
             current.GetProperty("tokenSource").GetString().ShouldBe(TokenSourceKinds.BearerEnv);
             current.GetProperty("token").GetString().ShouldBe("envi***");
             current.GetProperty("tenant").GetString().ShouldBe("environment-tenant");
-            current.GetProperty("actor").GetString().ShouldBe("environment-actor");
+            current.TryGetProperty("actor", out _).ShouldBeFalse();
             current.GetProperty("allowTenantOverride").GetBoolean().ShouldBeTrue();
             current.GetProperty("format").GetString().ShouldBe("json");
             current.GetProperty("readOnly").GetBoolean().ShouldBeTrue();
@@ -197,7 +214,6 @@ public sealed class ConfigCommandTests
                     "EVENTSTORE_TOKEN_SOURCE" => "tokenSource",
                     "EVENTSTORE_TOKEN" => "token",
                     "EVENTSTORE_TENANT" => "tenant",
-                    "EVENTSTORE_ACTOR" => "actor",
                     "EVENTSTORE_ALLOW_TENANT_OVERRIDE" => "allowTenantOverride",
                     "EVENTSTORE_FORMAT" => "format",
                     "EVENTSTORE_READ_ONLY" => "readOnly",
@@ -329,7 +345,6 @@ public sealed class ConfigCommandTests
             (exit, output, error).ShouldBe((0, success, ""));
             store.Read().Profiles["dev"].Token.ShouldBe(initial);
             store.Set("dev", "tenant", "acme");
-            store.Set("dev", "actor", "operator");
             store.Set("dev", "allowTenantOverride", "true");
             store.Set("dev", "allowedExtensions", "trace-label");
             store.Use("dev");
@@ -361,7 +376,6 @@ public sealed class ConfigCommandTests
             profile.Token.ShouldBe(replacement);
             profile.Gateway.ShouldBe("http://127.0.0.1:18170");
             profile.Tenant.ShouldBe("acme");
-            profile.Actor.ShouldBe("operator");
             profile.AllowTenantOverride.ShouldBe(true);
             profile.AllowedExtensions.ShouldBe(["trace-label"]);
         }
@@ -445,7 +459,6 @@ public sealed class ConfigCommandTests
     [InlineData("audience", "config profile rotate-token does not accept --audience; use config profile add to change connection settings", "dev", "--token-input", "stdin", "--audience", "other-aud")]
     [InlineData("tokenSource", "config profile rotate-token does not accept --token-source; use config profile add to change connection settings", "dev", "--token-input", "stdin", "--token-source", "bearer-env")]
     [InlineData("tenant", "config profile rotate-token does not accept --tenant and wrote nothing; rerun it without --tenant, then run config set PROFILE tenant VALUE", "dev", "--token-input", "stdin", "--tenant", "acme")]
-    [InlineData("actor", "config profile rotate-token does not accept --actor and wrote nothing; rerun it without --actor, then run config set PROFILE actor VALUE", "dev", "--token-input", "stdin", "--actor", "operator")]
     [InlineData("allowTenantOverride", "config profile rotate-token does not accept --allow-tenant-override and wrote nothing; rerun it without --allow-tenant-override, then run config set PROFILE allowTenantOverride VALUE", "dev", "--token-input", "stdin", "--allow-tenant-override=false")]
     public async Task InvalidRotationArgumentsDoNotChangeProfileAsync(string argument, string message, params string[] args)
     {
@@ -689,13 +702,13 @@ public sealed class ConfigCommandTests
                 ["config", "profile", "add", "dev", .. LoopbackAddFlags(), "--token-input", "stdin"]))
                 .ShouldBe((0, McpCliJson.SerializeText(new { name = "dev", activeProfile = (string?)null }) + "\n", ""));
             store.Read().Profiles["dev"].ShouldBe(LoopbackProfile("new-token"));
-            foreach ((string field, string value) in new[] { ("tenant", "acme"), ("actor", "operator") })
+            foreach ((string field, string value) in new[] { ("tenant", "acme"), ("allowTenantOverride", "true") })
             {
                 (await RunExecutableAsync(directory, "config", "set", "dev", field, value))
                     .ShouldBe((0, McpCliJson.SerializeText(new { profile = "dev", field }) + "\n", ""));
             }
 
-            store.Read().Profiles["dev"].ShouldBe(LoopbackProfile("new-token", tenant: "acme", actor: "operator"));
+            store.Read().Profiles["dev"].ShouldBe(LoopbackProfile("new-token", tenant: "acme", allowTenantOverride: true));
         }
         finally
         {
@@ -756,7 +769,7 @@ public sealed class ConfigCommandTests
         string directory = TemporaryDirectory();
         try
         {
-            await using var gateway = new ScriptedGateway(ScriptedGateway.AcceptCommand);
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(ScriptedGateway.AcceptCommand));
             await using var proxy = new ScriptedGateway(ScriptedGateway.AcceptCommand);
             var environment = new Dictionary<string, string>
             {
@@ -771,7 +784,7 @@ public sealed class ConfigCommandTests
                 .. LoopbackAddFlags(gateway.Url), "--token", SuppliedToken]);
             exit.ShouldBe(0, output + error);
             AssertNoSecret(output, error, SuppliedToken);
-            gateway.Requests.ShouldHaveSingleItem().Headers["Authorization"].ShouldBe("Bearer " + SuppliedToken);
+            gateway.PostRequests.ShouldHaveSingleItem().Headers["Authorization"].ShouldBe("Bearer " + SuppliedToken);
             proxy.Requests.ShouldBeEmpty();
         }
         finally
@@ -802,7 +815,7 @@ public sealed class ConfigCommandTests
             current.GetProperty("tokenSource").ValueKind.ShouldBe(JsonValueKind.Null);
             current.GetProperty("token").ValueKind.ShouldBe(JsonValueKind.Null);
             current.GetProperty("tenant").ValueKind.ShouldBe(JsonValueKind.Null);
-            current.GetProperty("actor").ValueKind.ShouldBe(JsonValueKind.Null);
+            current.TryGetProperty("actor", out _).ShouldBeFalse();
             current.GetProperty("allowTenantOverride").GetBoolean().ShouldBeTrue();
             current.GetProperty("allowedExtensions").GetArrayLength().ShouldBe(0);
             current.GetProperty("format").GetString().ShouldBe("json");
@@ -914,24 +927,26 @@ public sealed class ConfigCommandTests
         string directory = TemporaryDirectory();
         try
         {
-            const string actor = "O'Brien+<ops>&\u00E9";
+            const string audience = "O'Brien+<ops>&aud";
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             store.Add("dev", new ConnectionProfile("https://gateway.example/", "https://auth.example/realms/hexalith",
-                "hexalith-eventstore", TokenSourceKinds.BearerEnv, null, "json", "acme", actor, false, []));
+                audience, TokenSourceKinds.BearerEnv, null, "json", "acme", false, []));
             store.Use("dev");
             string target = Path.Combine(directory, "current.json");
 
-            (int tableExit, string table, string tableError) = await InvokeAsync(store, "config", "current", "--format", "table");
-            (int fileExit, string fileOutput, string fileError) = await InvokeAsync(store, "config", "current", "--output", target);
+            (int tableExit, string table, string tableError) = await InvokeAsync(store, "config", "current", "--format", "table", "--tenant", "caf\u00E9");
+            (int fileExit, string fileOutput, string fileError) = await InvokeAsync(store, "config", "current", "--output", target, "--tenant", "caf\u00E9");
 
             (tableExit, tableError, fileExit, fileOutput, fileError).ShouldBe((0, string.Empty, 0, string.Empty, string.Empty));
-            const string escaped = "\"O'Brien+<ops>&\\u00E9\"";
-            table.Split(Environment.NewLine).ShouldContain("actor\t" + escaped);
+            const string escapedAudience = "\"O'Brien+<ops>&aud\"";
+            table.Split(Environment.NewLine).ShouldContain("audience\t" + escapedAudience);
+            table.Split(Environment.NewLine).ShouldContain("tenant\t\"caf\\u00E9\"");
             table.All(char.IsAscii).ShouldBeTrue();
             string written = await File.ReadAllTextAsync(target, TestContext.Current.CancellationToken);
-            written.ShouldContain("\"actor\": " + escaped);
+            written.ShouldContain("\"audience\": " + escapedAudience);
+            written.ShouldContain("\"tenant\": \"caf\\u00E9\"");
             written.All(char.IsAscii).ShouldBeTrue();
-            JsonDocument.Parse(written).RootElement.GetProperty("actor").GetString().ShouldBe(actor);
+            JsonDocument.Parse(written).RootElement.GetProperty("audience").GetString().ShouldBe(audience);
         }
         finally
         {
@@ -950,7 +965,7 @@ public sealed class ConfigCommandTests
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             store.Add("dev", new ConnectionProfile(
                 "http://127.0.0.1:18170/", "http://127.0.0.1:18080/realms/hexalith", "hexalith-eventstore",
-                TokenSourceKinds.LoopbackToken, token, "json", "acme", "operator", true, ["trace-id"]));
+                TokenSourceKinds.LoopbackToken, token, "json", "acme", true, ["trace-id"]));
             store.Use("dev");
             var environment = new Dictionary<string, string?>
             {
@@ -967,10 +982,10 @@ public sealed class ConfigCommandTests
             output.ShouldNotContain(token);
             string[] rows = output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
             rows[0].ShouldBe("FIELD\tVALUE");
-            rows.Length.ShouldBe(16);
+            rows.Length.ShouldBe(15);
             rows.Skip(1).ShouldAllBe(row => row.Count(character => character == '\t') == 1);
             rows.Skip(1).Select(row => row[..row.IndexOf('\t')]).ShouldBe([
-                "profile", "gateway", "issuer", "audience", "tokenSource", "token", "tenant", "actor",
+                "profile", "gateway", "issuer", "audience", "tokenSource", "token", "tenant",
                 "allowTenantOverride", "allowedExtensions", "format", "output", "readOnly", "strict", "sources",
             ]);
             rows.ShouldContain("profile\t\"dev\"");
@@ -980,7 +995,6 @@ public sealed class ConfigCommandTests
             rows.ShouldContain("tokenSource\t\"loopback-token\"");
             rows.ShouldContain("token\t\"secr***\"");
             rows.ShouldContain("tenant\t\"acme\"");
-            rows.ShouldContain("actor\t\"operator\"");
             rows.ShouldContain("allowTenantOverride\ttrue");
             rows.ShouldContain("allowedExtensions\t[\"trace-id\"]");
             rows.ShouldContain("format\t\"table\"");
@@ -990,7 +1004,7 @@ public sealed class ConfigCommandTests
             string sourceRow = rows.Single(row => row.StartsWith("sources\t", StringComparison.Ordinal));
             JsonElement sources = JsonDocument.Parse(sourceRow["sources\t".Length..]).RootElement;
             sources.EnumerateObject().Select(property => property.Name).ShouldBe([
-                "profile", "gateway", "issuer", "audience", "tokenSource", "token", "tenant", "actor", "format",
+                "profile", "gateway", "issuer", "audience", "tokenSource", "token", "tenant", "format",
                 "allowTenantOverride", "readOnly", "strict", "output", "allowedExtensions",
             ], ignoreOrder: true);
             sources.GetProperty("profile").GetString().ShouldBe("activeProfile");
@@ -1679,7 +1693,7 @@ public sealed class ConfigCommandTests
             {
                 directHostRuns++;
                 catalogBuilds.ShouldBe(1);
-                reads.Count.ShouldBe(13);
+                reads.Count.ShouldBe(14);
                 reads.Values.ShouldAllBe(count => count == 1);
                 host.Services.GetRequiredService<ResolvedSettings>().Format.ShouldBe("table");
                 return Task.FromResult(0);
@@ -1690,7 +1704,7 @@ public sealed class ConfigCommandTests
             directExit.ShouldBe(0);
             directHostRuns.ShouldBe(1);
             catalogBuilds.ShouldBe(1);
-            reads.Count.ShouldBe(13);
+            reads.Count.ShouldBe(14);
             reads.Values.ShouldAllBe(count => count == 1);
         }
         finally
@@ -2131,7 +2145,7 @@ public sealed class ConfigCommandTests
                 (["config", "profile", "list"], TableOutput("activeProfile\t\"dev\"",
                     "profiles\t[{\"name\":\"dev\",\"gateway\":\"http://127.0.0.1:18170/\",\"issuer\":\"http://127.0.0.1:18080/realms/hexalith\","
                     + "\"audience\":\"hexalith-eventstore\",\"tokenSource\":\"loopback-token\",\"token\":\"secr***\",\"format\":\"table\","
-                    + "\"tenant\":\"acme\",\"actor\":null,\"allowTenantOverride\":null,\"allowedExtensions\":[]}]")),
+                    + "\"tenant\":\"acme\",\"allowTenantOverride\":null,\"allowedExtensions\":[]}]")),
                 (["config", "use", "--clear"], TableOutput("activeProfile\tnull")),
                 (["config", "profile", "remove", "dev"], TableOutput("name\t\"dev\"", "activeProfile\tnull")),
             ];
@@ -2426,15 +2440,16 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", HostedProfile(actor: "caf\u00E9"));
+            store.Add("dev", HostedProfile(allowedExtensions: ["seed"]));
             store.Use("dev");
-            store.Add("filler", HostedProfile(actor: "x"));
+            store.Add("filler", HostedProfile(allowedExtensions: ["seed"]));
             int padding = Limit - (int)new FileInfo(store.ProfilePath).Length;
-            store.Set("filler", "actor", new string('x', padding + 1));
+            IReadOnlyList<string> exactFiller = BuildPaddingExtensions(padding);
+            store.Set("filler", "allowedExtensions", string.Join(',', exactFiller));
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
             previous.Length.ShouldBe(Limit);
 
-            (int exit, string output, string error) = await InvokeAsync(store, "config", "set", "dev", "actor", "caf\u00E9x");
+            (int exit, string output, string error) = await InvokeAsync(store, "config", "set", "dev", "allowedExtensions", "seedx");
 
             exit.ShouldBe(2);
             output.ShouldBe(McpCliJson.SerializeText(new
@@ -2446,7 +2461,7 @@ public sealed class ConfigCommandTests
             File.ReadAllBytes(store.ProfilePath).ShouldBe(previous);
             ProfileSnapshot reopened = new ProfileStore(store.ProfilePath).Read();
             reopened.ActiveProfile.ShouldBe("dev");
-            reopened.Profiles["dev"].Actor.ShouldBe("caf\u00E9");
+            reopened.Profiles["dev"].AllowedExtensions.ShouldBe(["seed"]);
             Directory.GetFiles(directory, "mcpcli.json.tmp-*").ShouldBeEmpty();
         }
         finally
@@ -2466,15 +2481,16 @@ public sealed class ConfigCommandTests
         string directory = TemporaryDirectory();
         try
         {
+            IReadOnlyList<string> fillerExtensions = BuildPaddingExtensions(1_040_000);
             var sizingStore = new ProfileStore(Path.Combine(sizingDirectory, "sizing.json"));
-            sizingStore.Add("filler", HostedProfile(actor: new string('a', 1_040_000)));
+            sizingStore.Add("filler", HostedProfile(allowedExtensions: fillerExtensions));
             sizingStore.Add("dev", LoopbackProfile(TokenPrefix, Gateway));
             int padding = Limit - (int)new FileInfo(sizingStore.ProfilePath).Length;
             padding.ShouldBeInRange(1, TokenSourceKinds.MaximumTokenLength - TokenPrefix.Length - 1);
             string exactToken = TokenPrefix + new string('x', padding);
 
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("filler", HostedProfile(actor: new string('a', 1_040_000)));
+            store.Add("filler", HostedProfile(allowedExtensions: fillerExtensions));
             byte[] before = File.ReadAllBytes(store.ProfilePath);
 
             (int exit, string output, string error) = await InvokeAsync(
@@ -2525,21 +2541,21 @@ public sealed class ConfigCommandTests
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             var original = LoopbackProfile(StoredToken, tenant: "acme");
-            var other = HostedProfile("https://test.example/", actor: "tester");
+            var other = HostedProfile("https://test.example/", tenant: "tester");
             store.Add("dev", original);
             store.Add("test", other);
             store.Use("test");
 
-            (int exit, string output, string error) = await InvokeAsync(store, "config", "set", "dev", "actor", "ops");
+            (int exit, string output, string error) = await InvokeAsync(store, "config", "set", "dev", "allowTenantOverride", "true");
 
             exit.ShouldBe(0, output);
             error.ShouldBeEmpty();
             AssertNoSecret(output, error, StoredToken);
             JsonElement document = JsonDocument.Parse(output).RootElement;
             document.GetProperty("profile").GetString().ShouldBe("dev");
-            document.GetProperty("field").GetString().ShouldBe("actor");
+            document.GetProperty("field").GetString().ShouldBe("allowTenantOverride");
             ProfileSnapshot snapshot = store.Read();
-            snapshot.Profiles["dev"].ShouldBe(original with { Actor = "ops" });
+            snapshot.Profiles["dev"].ShouldBe(original with { AllowTenantOverride = true });
             snapshot.Profiles["test"].ShouldBe(other);
             snapshot.ActiveProfile.ShouldBe("test");
         }
@@ -2552,7 +2568,6 @@ public sealed class ConfigCommandTests
     /// <summary>Clearing a stored identity field preserves the rest of the profile.</summary>
     [Theory]
     [InlineData("tenant")]
-    [InlineData("actor")]
     public async Task SetClearRemovesOnlyTheNamedIdentityFieldAsync(string field)
     {
         string directory = TemporaryDirectory();
@@ -2560,9 +2575,9 @@ public sealed class ConfigCommandTests
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             var original = LoopbackProfile(StoredToken, format: "table",
-                tenant: "acme", actor: "ops", allowTenantOverride: true, allowedExtensions: ["task-id"]);
+                tenant: "acme", allowTenantOverride: true, allowedExtensions: ["task-id"]);
             store.Add("dev", original);
-            store.Add("test", HostedProfile(actor: "tester"));
+            store.Add("test", HostedProfile(tenant: "tester"));
             store.Use("test");
 
             string expected = McpCliJson.SerializeText(new { profile = "dev", field }) + "\n";
@@ -2573,9 +2588,9 @@ public sealed class ConfigCommandTests
             error.ShouldBeEmpty();
             ProfileSnapshot snapshot = store.Read();
             snapshot.ActiveProfile.ShouldBe("test");
-            snapshot.Profiles["test"].Actor.ShouldBe("tester");
+            snapshot.Profiles["test"].Tenant.ShouldBe("tester");
             snapshot.Profiles["dev"].AllowedExtensions.ShouldBe(["task-id"]);
-            ConnectionProfile identity = field == "tenant" ? original with { Tenant = null } : original with { Actor = null };
+            ConnectionProfile identity = original with { Tenant = null };
             (snapshot.Profiles["dev"] with { AllowedExtensions = original.AllowedExtensions }).ShouldBe(identity);
             using JsonDocument stored = JsonDocument.Parse(File.ReadAllText(store.ProfilePath));
             stored.RootElement.GetProperty("profiles").GetProperty("dev").TryGetProperty(field, out _).ShouldBeFalse();
@@ -2590,8 +2605,10 @@ public sealed class ConfigCommandTests
     [Theory]
     [InlineData("dev", "tenant", "other", "invalid_arguments", "provide a profile, a field, and either a value or --clear")]
     [InlineData("dev", "actor", "true", "invalid_arguments", "provide a profile, a field, and either a value or --clear")]
-    [InlineData("dev", "allowedExtensions", null, "configuration_invalid", "Only tenant and actor can be cleared with --clear.")]
-    [InlineData("missing", "actor", null, "configuration_invalid", "The named mcpcli profile does not exist.")]
+    [InlineData("dev", "allowedExtensions", null, "configuration_invalid", "Only tenant can be cleared with --clear.")]
+    [InlineData("dev", "actor", null, "configuration_invalid", "Profile field 'actor' is forbidden; actor identity is derived from the authenticated token subject.")]
+    [InlineData("dev", "surface", null, "configuration_invalid", "Profile field 'surface' is forbidden; execution surface is attested by the gateway and realm.")]
+    [InlineData("missing", "tenant", null, "configuration_invalid", "The named mcpcli profile does not exist.")]
     public async Task SetRejectsInvalidClearWithoutWritingAsync(string profile, string field, string? value,
         string code, string message)
     {
@@ -2599,7 +2616,7 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", HostedProfile(tenant: "acme", actor: "ops"));
+            store.Add("dev", HostedProfile(tenant: "acme"));
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
             string[] arguments = value is null ? ["config", "set", profile, field, "--clear"]
                 : ["config", "set", profile, field, "--clear", value];
@@ -2808,7 +2825,7 @@ public sealed class ConfigCommandTests
             var other = new ConnectionProfile("http://127.0.0.1:18171/", "http://127.0.0.1:18080/realms/hexalith",
                 "hexalith-eventstore", TokenSourceKinds.LoopbackToken, "test-secret-value", Tenant: "other");
             store.Add("dev", new ConnectionProfile("http://127.0.0.1:18170/", "http://127.0.0.1:18080/realms/hexalith",
-                "hexalith-eventstore", TokenSourceKinds.LoopbackToken, StoredToken, "table", "acme", "ops", true));
+                "hexalith-eventstore", TokenSourceKinds.LoopbackToken, StoredToken, "table", "acme", true));
             store.Set("dev", "allowedExtensions", "task-id");
             store.Add("test", other);
             store.Use("dev");
@@ -2842,13 +2859,9 @@ public sealed class ConfigCommandTests
             (string[] Flags, string Argument)[] inputs =
             [
                 (["--tenant", "acme"], "tenant"),
-                (["--actor", "x"], "actor"),
-                (["--actor", ""], "actor"),
-                (["--actor", " "], "actor"),
                 (["--allow-tenant-override"], "allowTenantOverride"),
                 (["--allow-tenant-override", "false"], "allowTenantOverride"),
-                (["--allow-tenant-override", "--actor", "x", "--tenant", "acme"], "tenant"),
-                (["--allow-tenant-override", "--actor", "x"], "actor"),
+                (["--allow-tenant-override", "--tenant", "acme"], "tenant"),
                 (["--tenant", " "], "tenant"),
                 (["--tenant", ""], "tenant"),
             ];
@@ -2953,7 +2966,6 @@ public sealed class ConfigCommandTests
                 ["EVENTSTORE_URL"] = "https://environment.example/",
                 ["EVENTSTORE_TOKEN"] = environmentToken,
                 ["EVENTSTORE_TENANT"] = "environment-tenant",
-                ["EVENTSTORE_ACTOR"] = "environment-actor",
                 ["EVENTSTORE_ALLOW_TENANT_OVERRIDE"] = "true",
             };
 
@@ -2990,7 +3002,6 @@ public sealed class ConfigCommandTests
             profile.TokenSource.ShouldBe(TokenSourceKinds.LoopbackToken);
             profile.Token.ShouldBe(SuppliedToken);
             profile.Tenant.ShouldBeNull();
-            profile.Actor.ShouldBeNull();
             profile.AllowTenantOverride.ShouldBeNull();
         }
         finally
@@ -3044,19 +3055,19 @@ public sealed class ConfigCommandTests
 
             // Holding the transaction lock forces both processes to queue on it, so they contend when it is released.
             Task<(int Exit, string Output, string Error)> tenant;
-            Task<(int Exit, string Output, string Error)> actor;
+            Task<(int Exit, string Output, string Error)> overrideFlag;
             using (new FileStream(store.ProfilePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
             {
                 tenant = RunExecutableAsync(directory, "config", "set", "dev", "tenant", "a");
-                actor = RunExecutableAsync(directory, "config", "set", "dev", "actor", "b");
+                overrideFlag = RunExecutableAsync(directory, "config", "set", "dev", "allowTenantOverride", "true");
                 await Task.Delay(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
 
                 // A set that skipped the lock would already have finished; both must still be waiting on it.
                 tenant.IsCompleted.ShouldBeFalse("`set dev tenant a` finished while the transaction lock was held.");
-                actor.IsCompleted.ShouldBeFalse("`set dev actor b` finished while the transaction lock was held.");
+                overrideFlag.IsCompleted.ShouldBeFalse("`set dev allowTenantOverride true` finished while the transaction lock was held.");
             }
 
-            (int Exit, string Output, string Error)[] results = await Task.WhenAll(tenant, actor);
+            (int Exit, string Output, string Error)[] results = await Task.WhenAll(tenant, overrideFlag);
 
             foreach ((int exit, string output, string error) in results)
             {
@@ -3067,7 +3078,7 @@ public sealed class ConfigCommandTests
 
             ConnectionProfile profile = store.Read().Profiles["dev"];
             profile.Tenant.ShouldBe("a");
-            profile.Actor.ShouldBe("b");
+            profile.AllowTenantOverride.ShouldBe(true);
             profile.Token.ShouldBe(StoredToken);
         }
         finally
@@ -3257,8 +3268,8 @@ public sealed class ConfigCommandTests
                 ? ScriptedGateway.AcceptCommand(request)
                 : ScriptedGateway.Response(200, "OK", "application/json",
                     """{"correlationId":"01J9MZHXT3RKM0VWXRXGSJDATK","payload":{"title":"Hello"},"success":true}""");
-            await using var gateway = new ScriptedGateway(Respond);
-            await using var decoy = new ScriptedGateway(Respond);
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(Respond));
+            await using var decoy = new ScriptedGateway(ScriptedGateway.WithCatalog(Respond));
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             store.Add("dev", source == "profile"
                 ? (withToken ? LoopbackProfile(token, gateway.Url) : HostedProfile(gateway.Url))
@@ -3329,7 +3340,7 @@ public sealed class ConfigCommandTests
 
             BothHeads.AssertDocument(result, expected, isError: false, "messageId");
             HeadDiagnostics.AssertGatewayOnly(result, gateway.Url, command ? "/api/v1/commands" : "/api/v1/queries", command ? 202 : 200);
-            GatewayRequest request = gateway.Requests.ShouldHaveSingleItem();
+            GatewayRequest request = gateway.PostRequests.ShouldHaveSingleItem();
             request.Headers["Authorization"].ShouldBe("Bearer " + token);
 
             decoy.Requests.ShouldBeEmpty();
@@ -3361,7 +3372,8 @@ public sealed class ConfigCommandTests
         [
             "EVENTSTORE_ACTOR", "EVENTSTORE_ALLOW_TENANT_OVERRIDE", "EVENTSTORE_AUDIENCE", "EVENTSTORE_FORMAT",
             "EVENTSTORE_GATEWAY", "EVENTSTORE_ISSUER", "EVENTSTORE_PROFILE", "EVENTSTORE_READ_ONLY",
-            "EVENTSTORE_STRICT", "EVENTSTORE_TENANT", "EVENTSTORE_TOKEN", "EVENTSTORE_TOKEN_SOURCE", "EVENTSTORE_URL",
+            "EVENTSTORE_STRICT", "EVENTSTORE_SURFACE", "EVENTSTORE_TENANT", "EVENTSTORE_TOKEN",
+            "EVENTSTORE_TOKEN_SOURCE", "EVENTSTORE_URL",
         ];
         string clean = TemporaryDirectory();
         string hostile = TemporaryDirectory();

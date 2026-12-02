@@ -1,4 +1,5 @@
 using System.Reflection;
+using Hexalith.EventStore.Contracts.Routing;
 using Hexalith.McpCli.Abstractions;
 
 namespace Hexalith.McpCli.Core.Tests;
@@ -13,6 +14,14 @@ internal sealed class InventoryCoverageContractsAssembly(string name, params Typ
         WireTypeConvention = WireTypeConvention.KebabCase,
     };
 
+    private RouteCatalogDeclarationSourceAttribute? _declarationSource;
+
+    internal InventoryCoverageContractsAssembly WithDeclarationSource(Type sourceType)
+    {
+        _declarationSource = new RouteCatalogDeclarationSourceAttribute(sourceType);
+        return this;
+    }
+
     /// <inheritdoc />
     public override string FullName => "InventoryCoverage.Contracts";
 
@@ -23,11 +32,16 @@ internal sealed class InventoryCoverageContractsAssembly(string name, params Typ
     public override AssemblyName GetName(bool copiedName) => new(FullName);
 
     /// <inheritdoc />
-    public override object[] GetCustomAttributes(bool inherit) => new Attribute[] { _marker };
+    public override object[] GetCustomAttributes(bool inherit)
+        => _declarationSource is null ? new Attribute[] { _marker } : new Attribute[] { _marker, _declarationSource };
 
     /// <inheritdoc />
     public override object[] GetCustomAttributes(Type attributeType, bool inherit)
-        => attributeType.IsInstanceOfType(_marker) ? new Attribute[] { _marker } : Array.Empty<Attribute>();
+        => attributeType.IsInstanceOfType(_marker)
+            ? new Attribute[] { _marker }
+            : _declarationSource is not null && attributeType.IsInstanceOfType(_declarationSource)
+                ? new Attribute[] { _declarationSource }
+                : Array.Empty<Attribute>();
 
     /// <inheritdoc />
     public override Type[] GetTypes() => types;

@@ -42,9 +42,9 @@ public sealed class CliMcpCommandParityTests
         string directory = Directory.CreateTempSubdirectory("mcpcli-ack-").FullName;
         try
         {
-            await using var gateway = new ScriptedGateway(_ => ScriptedGateway.Response(status,
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(_ => ScriptedGateway.Response(status,
                 status == 202 ? "Accepted" : "OK", "application/json",
-                $$"""{"correlationId":"{{ItemId}}"{{messageId}}}"""));
+                $$"""{"correlationId":"{{ItemId}}"{{messageId}}}""")));
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             Func<IReadOnlyList<System.Reflection.Assembly>> manifest = () => [typeof(CreateItemCommand).Assembly];
             IReadOnlyDictionary<string, string?> environment = new Dictionary<string, string?>();
@@ -64,16 +64,16 @@ public sealed class CliMcpCommandParityTests
 
             HeadResult cli = await BothHeads.InvokeCliAsync(store, manifest, environment,
                 ["send", "sample.create-item", "--payload", payload, .. correlationOption, .. globals]);
-            gateway.Requests.Count.ShouldBe(1);
+            gateway.PostRequests.Count.ShouldBe(1);
             var heads = new List<HeadResult> { cli };
             foreach (string version in new[] { "2025-06-18", "2026-07-28" })
             {
                 heads.Add(await BothHeads.InvokeMcpAsync(store, manifest, environment, globals, "send_command", arguments,
                     captureOutputSchema: true, protocolVersion: version));
-                gateway.Requests.Count.ShouldBe(heads.Count);
+                gateway.PostRequests.Count.ShouldBe(heads.Count);
             }
 
-            foreach ((HeadResult head, GatewayRequest request) in heads.Zip(gateway.Requests))
+            foreach ((HeadResult head, GatewayRequest request) in heads.Zip(gateway.PostRequests))
             {
                 using JsonDocument sent = JsonDocument.Parse(request.Body);
                 string? submitted = sent.RootElement.GetProperty("messageId").GetString();
@@ -122,9 +122,20 @@ public sealed class CliMcpCommandParityTests
         var captured = new List<JsonNode>();
         Task responses = Task.Run(async () =>
         {
-            for (int index = 0; index < 2; index++)
+            while (captured.Count < 2)
             {
                 HttpListenerContext request = await gateway.GetContextAsync();
+                if (request.Request.HttpMethod == "GET" && request.Request.Url!.AbsolutePath == "/api/v1/routing/catalog")
+                {
+                    byte[] catalog = Encoding.UTF8.GetBytes(ScriptedGateway.DefaultCatalogJson);
+                    request.Response.StatusCode = 200;
+                    request.Response.ContentType = "application/json";
+                    request.Response.ContentLength64 = catalog.Length;
+                    await request.Response.OutputStream.WriteAsync(catalog);
+                    request.Response.Close();
+                    continue;
+                }
+
                 request.Request.HttpMethod.ShouldBe("POST");
                 request.Request.Url!.AbsolutePath.ShouldBe("/api/v1/commands");
                 using var reader = new StreamReader(request.Request.InputStream);
@@ -150,7 +161,7 @@ public sealed class CliMcpCommandParityTests
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             Func<IReadOnlyList<System.Reflection.Assembly>> manifest = () => [typeof(CreateItemCommand).Assembly];
             var settings = new ResolvedSettings(new Uri(url), new Uri("http://127.0.0.1:18080/realms/hexalith"),
-                "hexalith-eventstore", TokenSourceKinds.LoopbackToken, "parity-token", "sample-tenant", null, false,
+                "hexalith-eventstore", TokenSourceKinds.LoopbackToken, "parity-token", "sample-tenant", false,
                 new HashSet<string>(), "json", null, false, false, null, new Dictionary<string, string>());
             var services = new ServiceCollection();
             services.AddLogging();
@@ -268,7 +279,7 @@ public sealed class CliMcpCommandParityTests
         Directory.CreateDirectory(directory);
         try
         {
-            await using var gateway = new ScriptedGateway(ScriptedGateway.AcceptCommand);
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(ScriptedGateway.AcceptCommand));
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             bool routing = module == "routing";
             string operation = routing ? "routing-fixture.envelope-item" : "parties.deactivate-party";
@@ -279,7 +290,7 @@ public sealed class CliMcpCommandParityTests
             payload[member] = member == "Actor" ? "intruder" : "tenant-b";
             object[] violations = (routing, member) switch
             {
-                (true, "Actor") => [new { path = "/Actor", message = "The payload actor disagrees with the trusted actor." }],
+                (true, "Actor") => [new { path = "/Actor", message = "The payload actor disagrees with the authenticated token subject." }],
                 (true, _) => [new { path = "/tenant~1~0", message = "The payload tenant disagrees with the resolved tenant." }],
                 _ =>
                 [
@@ -288,22 +299,38 @@ public sealed class CliMcpCommandParityTests
                 ],
             };
             string expected = JsonSerializer.Serialize(new { error = new { code = "validation_failed", operation, violations } });
+            string token = member == "Actor" ? ScriptedGateway.CreateTestJwt("operator-1") : "parity-token";
             string[] globals = ["--gateway", gateway.Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
-                "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "parity-token",
-                "--tenant", "session-tenant", "--actor", "operator-1"];
+                "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", token,
+                "--tenant", "session-tenant"];
             IReadOnlyDictionary<string, string?> environment = new Dictionary<string, string?>();
 
+            string[] extraCli = routing && member == "Actor" ? ["--idempotency-key", IdempotencyKey] : [];
+            var mcpArguments = new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = payload.ToJsonString() };
+            if (routing && member == "Actor")
+            {
+                mcpArguments["idempotencyKey"] = IdempotencyKey;
+            }
+
             HeadResult cli = await BothHeads.InvokeCliAsync(store, manifest, environment,
-                ["send", operation, "--payload", payload.ToJsonString(), .. globals]);
-            HeadResult mcp = await BothHeads.InvokeMcpAsync(store, manifest, environment, globals, "send_command",
-                new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = payload.ToJsonString() });
+                ["send", operation, "--payload", payload.ToJsonString(), .. extraCli, .. globals]);
+            HeadResult mcp = await BothHeads.InvokeMcpAsync(store, manifest, environment, globals, "send_command", mcpArguments);
 
             BothHeads.AssertDocument(cli, expected, isError: true);
             BothHeads.AssertDocument(mcp, expected, isError: true);
             // The routing fixture deliberately declares seven conflicting or redundant routing values.
-            HeadDiagnostics.AssertNoGateway(cli, catalogWarnings: routing ? 7 : 0);
-            HeadDiagnostics.AssertNoGateway(mcp, catalogWarnings: routing ? 7 : 0);
-            gateway.Requests.ShouldBeEmpty();
+            if (routing && member == "Actor")
+            {
+                HeadDiagnostics.AssertMetadataOnly(cli, gateway.Url, 200, catalogWarnings: 7);
+                HeadDiagnostics.AssertMetadataOnly(mcp, gateway.Url, 200, catalogWarnings: 7);
+                gateway.PostRequests.ShouldBeEmpty();
+            }
+            else
+            {
+                HeadDiagnostics.AssertNoGateway(cli, catalogWarnings: routing ? 7 : 0);
+                HeadDiagnostics.AssertNoGateway(mcp, catalogWarnings: routing ? 7 : 0);
+                gateway.Requests.ShouldBeEmpty();
+            }
         }
         finally
         {
@@ -349,7 +376,24 @@ public sealed class CliMcpCommandParityTests
             JsonNode? captured = null;
             Task response = Task.Run(async () =>
             {
-                HttpListenerContext context = await gateway.GetContextAsync().WaitAsync(timeout.Token);
+                HttpListenerContext context;
+                while (true)
+                {
+                    context = await gateway.GetContextAsync().WaitAsync(timeout.Token);
+                    if (context.Request.HttpMethod == "GET" && context.Request.Url!.AbsolutePath == "/api/v1/routing/catalog")
+                    {
+                        byte[] catalog = Encoding.UTF8.GetBytes(ScriptedGateway.DefaultCatalogJson);
+                        context.Response.StatusCode = 200;
+                        context.Response.ContentType = "application/json";
+                        context.Response.ContentLength64 = catalog.Length;
+                        await context.Response.OutputStream.WriteAsync(catalog, timeout.Token);
+                        context.Response.Close();
+                        continue;
+                    }
+
+                    break;
+                }
+
                 Interlocked.Increment(ref calls);
                 method = context.Request.HttpMethod;
                 path = context.Request.Url!.AbsolutePath;

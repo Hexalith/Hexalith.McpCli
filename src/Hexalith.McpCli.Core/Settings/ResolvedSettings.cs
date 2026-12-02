@@ -9,7 +9,6 @@ namespace Hexalith.McpCli.Core.Settings;
 /// <param name="TokenSource">The validated token source identifier, when bound.</param>
 /// <param name="Token">The resolved bearer token for local token sources, never serialized.</param>
 /// <param name="Tenant">The session tenant.</param>
-/// <param name="Actor">The trusted operator actor.</param>
 /// <param name="AllowTenantOverride">Whether per-call MCP tenant selection is allowed.</param>
 /// <param name="AllowedExtensions">The immutable extension allowlist.</param>
 /// <param name="Format">The output format.</param>
@@ -25,7 +24,6 @@ public sealed record ResolvedSettings(
     string? TokenSource,
     [property: JsonIgnore] string? Token,
     string? Tenant,
-    string? Actor,
     bool AllowTenantOverride,
     IReadOnlySet<string> AllowedExtensions,
     string Format,
@@ -44,6 +42,6 @@ public sealed record ResolvedSettings(
     public override string ToString()
         => $"{nameof(ResolvedSettings)} {{ Gateway = {Gateway}, Issuer = {Issuer}, Audience = {Audience}, "
             + $"TokenSource = {TokenSource}, Token = {ProfileStore.MaskToken(Token)}, "
-            + $"Tenant = {Tenant}, Actor = {Actor}, AllowTenantOverride = {AllowTenantOverride}, "
+            + $"Tenant = {Tenant}, AllowTenantOverride = {AllowTenantOverride}, "
             + $"Format = {Format}, Output = {Output}, ReadOnly = {ReadOnly}, Strict = {Strict}, Profile = {Profile} }}";
 }

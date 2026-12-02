@@ -133,6 +133,7 @@ public static class CatalogBuilder
                 }
             }
 
+            ClearAmbiguousFallbackDigests(operations, verifiedDigests);
             OperationDescriptor[] valid = operations.OrderBy(item => item.Name, StringComparer.Ordinal).ToArray();
             if (valid.Length == 0)
             {
@@ -249,8 +250,17 @@ public static class CatalogBuilder
             && (binding.Metadata.IsRequired || !binding.Metadata.IsSetNullable);
         string description = command?.Description ?? query!.Description;
         IReadOnlyList<LintFinding> lintFindings = DescriptionLinter.Inspect(type, description, kind, options, schema);
-        string routeKind = kind == OperationKind.Command ? "command" : "query";
-        verifiedDigests.TryGetValue((routeKind, routing.Routing.Domain, routing.Routing.WireType), out string? contractDigest);
+        (string Kind, string Domain, string MessageType) primaryKey = RouteKeyMatcher.PrimaryKey(
+            kind, routing.Routing.Domain, routing.Routing.WireType);
+        if (!verifiedDigests.TryGetValue(primaryKey, out string? contractDigest))
+        {
+            (string Kind, string Domain, string MessageType)? fallbackKey = RouteKeyMatcher.ShortNameFallbackKey(
+                kind, routing.Routing.Domain, routing.Routing.WireType, type);
+            if (fallbackKey is not null)
+            {
+                verifiedDigests.TryGetValue(fallbackKey.Value, out contractDigest);
+            }
+        }
         var operation = new OperationDescriptor(module.Name + "." + part, kind, description,
             example, platformScope, schema, routing.Routing, accessor, aggregateConstant,
             kind == OperationKind.Query && accessor is null && aggregateConstant is null, idempotencyRequired, type, lintFindings,
@@ -359,6 +369,52 @@ public static class CatalogBuilder
         }
 
         return digests;
+    }
+
+    private static void ClearAmbiguousFallbackDigests(
+        List<OperationDescriptor> operations,
+        IReadOnlyDictionary<(string Kind, string Domain, string MessageType), string> verifiedDigests)
+    {
+        if (operations.Count < 2 || verifiedDigests.Count == 0)
+        {
+            return;
+        }
+
+        var primaryKeys = new HashSet<(string Kind, string Domain, string MessageType)>();
+        var fallbackCounts = new Dictionary<(string Kind, string Domain, string MessageType), int>();
+        foreach (OperationDescriptor op in operations)
+        {
+            primaryKeys.Add(RouteKeyMatcher.PrimaryKey(op.Kind, op.Routing.Domain, op.Routing.WireType));
+            (string Kind, string Domain, string MessageType)? fallback = RouteKeyMatcher.ShortNameFallbackKey(
+                op.Kind, op.Routing.Domain, op.Routing.WireType, op.ContractType);
+            if (fallback is not null)
+            {
+                fallbackCounts[fallback.Value] = fallbackCounts.GetValueOrDefault(fallback.Value) + 1;
+            }
+        }
+
+        for (int index = 0; index < operations.Count; index++)
+        {
+            OperationDescriptor op = operations[index];
+            if (op.ContractDigest is null)
+            {
+                continue;
+            }
+
+            (string Kind, string Domain, string MessageType) primary = RouteKeyMatcher.PrimaryKey(
+                op.Kind, op.Routing.Domain, op.Routing.WireType);
+            if (verifiedDigests.ContainsKey(primary))
+            {
+                continue;
+            }
+
+            (string Kind, string Domain, string MessageType)? fallback = RouteKeyMatcher.ShortNameFallbackKey(
+                op.Kind, op.Routing.Domain, op.Routing.WireType, op.ContractType);
+            if (fallback is not null && (primaryKeys.Contains(fallback.Value) || fallbackCounts.GetValueOrDefault(fallback.Value) > 1))
+            {
+                operations[index] = op.WithoutContractDigest();
+            }
+        }
     }
 
     private static string? DescribeMarkerProblem(HexalithModuleAttribute marker)
