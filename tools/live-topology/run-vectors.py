@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import stat
 import tempfile
 from threading import Event, Lock
 import time
@@ -49,9 +50,28 @@ def require_coverage(selections: list[dict], expected: list[str]) -> None:
         raise VectorError('Preflight execution selections differ from complete approved live vector coverage.')
 
 
+def _read_regular_capped(path: Path, limit: int | None = None, *, label: str | None = None) -> bytes:
+    max_bytes = OUTPUT_LIMIT if limit is None else limit
+    name = path.name if label is None else label
+
+    def open_regular(name_arg, flags):
+        return os.open(name_arg, flags | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+
+    with open(path, 'rb', opener=open_regular) as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError(f'{name} must be a regular file.')
+        content, size = read_capped(stream, max_bytes)
+        if content is None:
+            raise ValueError(f'{name} exceeded {max_bytes} bytes ({size} bytes observed)')
+        return content
+
+
 def require_case(path: Path, operation: str) -> None:
     """A zero exit is insufficient: require exactly one passing, unskipped selected row."""
-    root = ET.parse(path).getroot()
+    try:
+        root = ET.fromstring(_read_regular_capped(path))
+    except (OSError, ET.ParseError, LookupError, ValueError) as error:
+        raise VectorError(f'{operation}: malformed or unreadable tests.xml: {error}') from error
     assemblies = root.findall('assembly')
     tests = root.findall('.//test')
     if len(assemblies) != 1 or len(tests) != 1:
@@ -139,19 +159,18 @@ def classify_immediate_fail_fast(output: Path, exit_code: int | None) -> str | N
         return 'child process timed out (exit 124)'
     stdout_path = output / 'child.stdout.txt'
     try:
-        with stdout_path.open('rb') as stream:
-            stdout, omitted = read_capped(stream, OUTPUT_LIMIT)
+        stdout = _read_regular_capped(stdout_path, label='isolated child stdout')
     except OSError:
         return 'wrapper initialization failed: missing isolated child stdout'
-    if stdout is None:
-        return f'wrapper initialization failed: isolated child stdout exceeded {OUTPUT_LIMIT} bytes ({omitted} bytes observed)'
+    except ValueError as error:
+        return f'wrapper initialization failed: {error}'
     lines = stdout.decode('utf-8', errors='replace').splitlines()
     runs = [Path(line.removeprefix('Isolated run: ')) for line in lines if line.startswith('Isolated run: ')]
     if len(runs) != 1:
         return 'wrapper initialization failed: missing isolated runtime receipt'
     try:
-        owned = json.loads((runs[0] / 'result.json').read_text())
-    except (OSError, ValueError):
+        owned = json.loads(_read_regular_capped(runs[0] / 'result.json').decode('utf-8'))
+    except (OSError, ValueError, RecursionError):
         return 'wrapper initialization failed: missing or unreadable runtime receipt'
     if not isinstance(owned, dict):
         return 'wrapper initialization failed: invalid runtime receipt'
@@ -167,10 +186,10 @@ def classify_immediate_fail_fast(output: Path, exit_code: int | None) -> str | N
             or any(value is None for value in stopped.values())):
         return 'wrapper initialization failed: incomplete ownedInfrastructureStopped'
     tests_xml = output / 'tests.xml'
-    if not tests_xml.is_file():
+    if not tests_xml.is_symlink() and not tests_xml.exists():
         return 'fixture initialization failed: missing tests.xml'
     try:
-        root = ET.parse(tests_xml).getroot()
+        root = ET.fromstring(_read_regular_capped(tests_xml))
     except (OSError, ET.ParseError, LookupError, ValueError):
         return 'fixture initialization failed: malformed tests.xml'
     assemblies = root.findall('assembly')
@@ -203,29 +222,38 @@ def run_vector(item: dict, outcome: dict, environment: dict, output: Path, timeo
         if code != 0:
             raise VectorError(f'{operation}: isolated child exited {code}; see {output}')
         require_case(output / 'tests.xml', operation)
-        live = json.loads((output / 'live-result.json').read_text())
-        if live.get('operation') != operation or live.get('result') != 'passed' \
+        try:
+            live = json.loads(_read_regular_capped(output / 'live-result.json').decode('utf-8'))
+        except (OSError, ValueError, RecursionError) as error:
+            raise VectorError(f'{operation}: unreadable semantic receipt: {error}') from error
+        if not isinstance(live, dict) or live.get('operation') != operation or live.get('result') != 'passed' \
                 or live.get('binding') != selection_binding(item):
             raise VectorError(f'{operation}: missing, stale or unsuccessful semantic receipt')
         require_phases(item, live.get('phases', []))
         # Verify the wrapper's ownership receipt, including successful private infrastructure cleanup.
-        with (output / 'child.stdout.txt').open('rb') as stream:
-            stdout, omitted = read_capped(stream, OUTPUT_LIMIT)
-        if stdout is None:
-            raise VectorError(f'{operation}: isolated child stdout exceeded {OUTPUT_LIMIT} bytes ({omitted} bytes observed)')
+        try:
+            stdout = _read_regular_capped(output / 'child.stdout.txt', label='isolated child stdout')
+        except (OSError, ValueError) as error:
+            raise VectorError(f'{operation}: {error}') from error
         lines = stdout.decode('utf-8', errors='replace').splitlines()
         runs = [Path(line.removeprefix('Isolated run: ')) for line in lines if line.startswith('Isolated run: ')]
         if len(runs) != 1:
             raise VectorError(f'{operation}: missing isolated runtime receipt')
-        owned = json.loads((runs[0] / 'result.json').read_text())
-        if owned.get('commandExitCode') != 0 or not owned.get('prerequisitesReady') \
+        try:
+            owned = json.loads(_read_regular_capped(runs[0] / 'result.json').decode('utf-8'))
+        except (OSError, ValueError, RecursionError) as error:
+            raise VectorError(f'{operation}: unreadable isolated runtime receipt: {error}') from error
+        if not isinstance(owned, dict) or owned.get('commandExitCode') != 0 or not owned.get('prerequisitesReady') \
                 or set(owned.get('ownedInfrastructureStopped', {})) != {'sentry', 'redis', 'placement', 'scheduler'} \
                 or any(value is None for value in owned['ownedInfrastructureStopped'].values()):
             raise VectorError(f'{operation}: private runtime did not prove successful cleanup')
-        bootstrap = json.loads((output / 'writer-bootstrap.json').read_text())
+        try:
+            bootstrap = json.loads(_read_regular_capped(output / 'writer-bootstrap.json').decode('utf-8'))
+        except (OSError, ValueError, RecursionError) as error:
+            raise VectorError(f'{operation}: unreadable writer bootstrap receipt: {error}') from error
         backup = owned.get('initialRedisBackup', {})
         reference = verified_backup_reference(backup, runs[0])
-        if bootstrap.get('result') != 'passed' or bootstrap.get('activationCount') != 1 \
+        if not isinstance(bootstrap, dict) or bootstrap.get('result') != 'passed' or bootstrap.get('activationCount') != 1 \
                 or bootstrap.get('readinessObserved') is not True or bootstrap.get('backupReference') != reference \
                 or len(bootstrap.get('sourceCommit', '')) != 40:
             raise VectorError(f'{operation}: private writer bootstrap is missing or not bound to its genesis backup')

@@ -1,5 +1,6 @@
 """Exercise the controller's real child CLI parsers, package custody and OS/discovery contracts."""
 import contextlib
+import errno
 import importlib
 import io
 import json
@@ -9,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 from xml.etree import ElementTree
@@ -495,9 +497,8 @@ else:
             boundary.write_text(json.dumps({**boundary_payload,
                 'contentSha256': product_packages.canonical_digest(boundary_payload) if digest is None else digest}))
             report.write_text(json.dumps({**prior,
-                'boundaryReceipt': {'path': str(boundary), 'sha256': product_packages.digest(boundary)}}))
+                'boundaryReceipt': {'path': str(boundary.resolve()), 'sha256': product_packages.digest(boundary)}}))
 
-        argv = ['product_ci.py', 'linux-conformance', '--live-preparation', str(preparation)]
         invalid = 'receipt sealed by the passing live boundary'
 
         for mode, heads, changes, calls, message in (
@@ -508,31 +509,72 @@ else:
                 ('dirty-after', [SHA, SHA], ['', '?? source.cs'], 5, 'exact clean checkout SHA'),
                 ('changed-evidence', [SHA, SHA], ['', ''], 5, 'evidence changed during split conformance'),
                 ('unsealed-preparation', ['b' * 40], [''], 0, invalid),
-                ('failed-boundary', [], [], 0, invalid),
-                ('wrong-phase', [], [], 0, invalid),
-                ('wrong-schema', [], [], 0, invalid),
-                ('content-hash', [], [], 0, invalid),
+                ('wrong-prep-name', [SHA, SHA], ['', ''], 0, invalid),
+                ('failed-preparation', [SHA, SHA], ['', ''], 0, invalid),
+                ('invalid-source-sha', ['not-a-sha', 'not-a-sha'], ['', ''], 0, invalid),
+                ('invalid-prep-id', [SHA, SHA], ['', ''], 0, invalid),
+                ('invalid-boundary-id', [SHA, SHA], ['', ''], 0, invalid),
+                ('failed-boundary', [SHA, SHA], ['', ''], 0, invalid),
+                ('boundary-full-live-true', [SHA, SHA], ['', ''], 0, invalid),
+                ('boundary-prep-run-mismatch', [SHA, SHA], ['', ''], 0, invalid),
+                ('wrong-phase', [SHA, SHA], ['', ''], 0, invalid),
+                ('report-result-not-boundary-passed', [SHA, SHA], ['', ''], 0, invalid),
+                ('report-full-live-true', [SHA, SHA], ['', ''], 0, invalid),
+                ('report-prep-run-mismatch', [SHA, SHA], ['', ''], 0, invalid),
+                ('wrong-schema', [SHA, SHA], ['', ''], 0, invalid),
+                ('content-hash', [SHA, SHA], ['', ''], 0, invalid),
                 ('wrong-receipt-path', [SHA, SHA], ['', ''], 0, invalid),
                 ('wrong-receipt-digest', [SHA, SHA], ['', ''], 0, invalid),
-                ('different-boundary-run', [], [], 0, invalid),
-                ('missing-run-ids', [], [], 0, invalid)):
+                ('different-boundary-run', [SHA, SHA], ['', ''], 0, invalid),
+                ('missing-run-ids', [SHA, SHA], ['', ''], 0, invalid),
+                ('symlink-preparation', [SHA, SHA], ['', ''], 0, 'Evidence must be a regular file.'),
+                ('symlink-boundary', [SHA, SHA], ['', ''], 0, 'Evidence must be a regular file.'),
+                ('symlink-report', [SHA, SHA], ['', ''], 0, 'Evidence must be a regular file.')):
             with self.subTest(mode=mode):
-                preparation.write_text(json.dumps(preparation_data))
+                for path in (preparation, boundary, report, self.root / 'other.json', self.root / 'link-target.json'):
+                    if path.is_symlink() or path.exists():
+                        path.unlink()
+                prep_doc = preparation_data.copy()
                 payload, prior = boundary_data.copy(), report_data.copy()
+                target_prep = preparation
+                if mode == 'wrong-prep-name':
+                    target_prep = self.root / 'other.json'
+                if mode == 'failed-preparation':
+                    prep_doc['result'] = 'failed'
+                if mode == 'invalid-source-sha':
+                    prep_doc['source_sha'] = 'not-a-sha'
+                if mode == 'invalid-prep-id':
+                    prep_doc['runId'] = 'not-32-hex'
+                    payload['preparationRunId'] = 'not-32-hex'
+                    prior['preparationRunId'] = 'not-32-hex'
+                if mode == 'invalid-boundary-id':
+                    payload['boundaryRunId'] = 'not-32-hex'
+                    prior['runId'] = 'not-32-hex'
                 if mode == 'failed-boundary':
                     payload['result'] = 'failed'
+                if mode == 'boundary-full-live-true':
+                    payload['fullLiveAccepted'] = True
+                if mode == 'boundary-prep-run-mismatch':
+                    payload['preparationRunId'] = '9' * 32
                 if mode == 'wrong-phase':
                     prior['phase'] = 'remaining'
+                if mode == 'report-result-not-boundary-passed':
+                    prior['result'] = 'passed'
+                if mode == 'report-full-live-true':
+                    prior['fullLiveAccepted'] = True
+                if mode == 'report-prep-run-mismatch':
+                    prior['preparationRunId'] = '9' * 32
                 if mode == 'wrong-schema':
                     payload['schema'] = 'unknown'
                 if mode == 'different-boundary-run':
                     prior['runId'] = '3' * 32
                 if mode == 'missing-run-ids':
-                    preparation.write_text(json.dumps({key: value for key, value in preparation_data.items() if key != 'runId'}))
-                    payload.update(preparationSha256=product_packages.digest(preparation))
+                    prep_doc.pop('runId')
                     for document, keys in ((payload, ('preparationRunId', 'boundaryRunId')), (prior, ('preparationRunId', 'runId'))):
                         for key in keys:
                             document.pop(key)
+                target_prep.write_text(json.dumps(prep_doc))
+                payload['preparationSha256'] = product_packages.digest(target_prep)
                 seal(payload, prior, digest='invalid' if mode == 'content-hash' else None)
                 if mode in ('wrong-receipt-path', 'wrong-receipt-digest'):
                     report_document = json.loads(report.read_bytes())
@@ -543,11 +585,17 @@ else:
                     report.write_text(json.dumps(report_document))
                 if mode == 'unsealed-preparation':
                     preparation.write_text(json.dumps({**preparation_data, 'source_sha': 'b' * 40}))
+                if mode in ('symlink-preparation', 'symlink-boundary', 'symlink-report'):
+                    linked = {'symlink-preparation': preparation, 'symlink-boundary': boundary, 'symlink-report': report}[mode]
+                    backing = self.root / 'link-target.json'
+                    linked.rename(backing)
+                    linked.symlink_to(backing)
 
                 def execute(*_args, **_kwargs):
                     if mode == 'changed-evidence':
                         report.write_bytes(report.read_bytes() + b' ')
 
+                argv = ['product_ci.py', 'linux-conformance', '--live-preparation', str(target_prep)]
                 with patch.object(sys, 'argv', argv), \
                         patch.dict(os.environ, {'HEXALITH_CI_PYTHON': sys.executable}), \
                         patch('importlib.metadata.version', return_value='4.26.0'), \
@@ -563,6 +611,166 @@ else:
                     else:
                         self.assertEqual('', stderr.getvalue())
                     self.assertEqual(calls, child.call_count)
+
+    def test_live_preparation_requires_linux_conformance_phase(self):
+        for phase in ('stage', 'linux', 'linux-packages', 'linux-census', 'platform'):
+            with self.subTest(phase=phase), \
+                    patch.object(sys, 'argv', ['product_ci.py', phase, '--live-preparation', 'TestResults/live-ci/preparation.json']), \
+                    patch.object(product_ci.signal, 'signal'), \
+                    patch.object(product_ci, 'execute') as execute, \
+                    contextlib.redirect_stderr(io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit) as raised:
+                    product_ci.main()
+                self.assertEqual(2, raised.exception.code)
+                self.assertIn('--live-preparation requires linux-conformance', stderr.getvalue())
+                execute.assert_not_called()
+
+    def test_split_conformance_resolves_relative_live_preparation_against_root(self):
+        evidence = self.fixture.root / 'relative-evidence'
+        evidence.mkdir()
+        preparation = evidence / 'preparation.json'
+        boundary = evidence / 'boundary-receipt.json'
+        report = evidence / 'ci-live.json'
+        preparation_id, boundary_id = '1' * 32, '2' * 32
+        preparation.write_text(json.dumps({'result': 'prepared', 'runId': preparation_id, 'source_sha': SHA}))
+        boundary_payload = {'schema': 'mcpcli-live-boundary/v1', 'result': 'passed', 'fullLiveAccepted': False,
+                            'boundaryRunId': boundary_id, 'preparationRunId': preparation_id,
+                            'preparationSha256': product_packages.digest(preparation)}
+        boundary.write_text(json.dumps({**boundary_payload, 'contentSha256': product_packages.canonical_digest(boundary_payload)}))
+        report.write_text(json.dumps({'result': 'boundary-passed', 'phase': 'boundary', 'fullLiveAccepted': False,
+                                      'runId': boundary_id, 'preparationRunId': preparation_id,
+                                      'boundaryReceipt': {'path': str(boundary.resolve()), 'sha256': product_packages.digest(boundary)}}))
+        self.assertFalse((Path.cwd() / 'relative-evidence/preparation.json').exists())
+        argv = ['product_ci.py', 'linux-conformance', '--live-preparation', 'relative-evidence/preparation.json']
+        with patch.object(sys, 'argv', argv), \
+                patch.dict(os.environ, {'HEXALITH_CI_PYTHON': sys.executable}), \
+                patch('importlib.metadata.version', return_value='4.26.0'), \
+                patch.object(product_ci.signal, 'signal'), \
+                patch.object(product_ci, 'execute') as child, \
+                contextlib.redirect_stderr(io.StringIO()) as stderr:
+            self.assertEqual(0, product_ci.main(), stderr.getvalue())
+            self.assertEqual('', stderr.getvalue())
+            self.assertEqual(5, child.call_count)
+
+    def test_read_json_with_digest_refuses_symlinks_fifos_oversized_and_deep_nesting(self):
+        regular = self.root / 'valid.json'
+        regular.write_text('{"ok": true}\n')
+        document, digest_hex = product_packages.read_json_with_digest(regular)
+        self.assertEqual({'ok': True}, document)
+        self.assertEqual(product_packages.digest(regular), digest_hex)
+
+        symlink = self.root / 'link.json'
+        symlink.symlink_to(regular)
+        with self.assertRaisesRegex(ValueError, '^Evidence must be a regular file\\.$'):
+            product_packages.read_json_with_digest(symlink)
+        # Bypass the pre-check to prove O_NOFOLLOW still refuses a symlink swapped before open.
+        if hasattr(os, 'O_NOFOLLOW'):
+            with patch.object(Path, 'is_symlink', return_value=False), \
+                    self.assertRaisesRegex(ValueError, '^Evidence must be a regular file\\.$'):
+                product_packages.read_json_with_digest(symlink)
+
+        if hasattr(os, 'mkfifo'):
+            fifo = self.root / 'evidence.fifo'
+            os.mkfifo(fifo)
+            outcome: list[object] = []
+
+            def read_fifo():
+                try:
+                    outcome.append(product_packages.read_json_with_digest(fifo))
+                except BaseException as exc:
+                    outcome.append(exc)
+
+            worker = threading.Thread(target=read_fifo, daemon=True)
+            worker.start()
+            worker.join(timeout=2)
+            self.assertFalse(worker.is_alive(), 'read_json_with_digest blocked on a FIFO without O_NONBLOCK')
+            self.assertEqual(1, len(outcome))
+            self.assertIsInstance(outcome[0], ValueError)
+            self.assertEqual('Evidence must be a regular file.', str(outcome[0]))
+
+        with self.assertRaisesRegex(ValueError, '^Evidence must be a regular file\\.$'):
+            product_packages.read_json_with_digest(self.root)
+        with self.assertRaisesRegex(ValueError, '^Evidence must be a regular file\\.$'):
+            product_packages.read_json_with_digest(self.root / 'missing.json')
+        with self.assertRaisesRegex(ValueError, '^Evidence must be a regular file\\.$'):
+            product_packages.read_json_with_digest(regular / 'child.json')
+        # Simulate Windows raising EACCES when opening a directory; non-directory EACCES must still propagate.
+        with patch.object(product_packages.os, 'open', side_effect=PermissionError(errno.EACCES, 'Permission denied')), \
+                self.assertRaisesRegex(ValueError, '^Evidence must be a regular file\\.$'):
+            product_packages.read_json_with_digest(self.root)
+        with patch.object(product_packages.os, 'open', side_effect=PermissionError(errno.EACCES, 'Permission denied')), \
+                self.assertRaises(PermissionError):
+            product_packages.read_json_with_digest(regular)
+
+        oversized = self.root / 'oversized.json'
+        oversized.write_text('{"pad": "' + 'x' * 128 + '"}')
+        with patch.object(product_packages, 'OUTPUT_LIMIT', 64), \
+                self.assertRaisesRegex(ValueError, 'Evidence exceeds the size limit'):
+            product_packages.read_json_with_digest(oversized)
+
+        nested = self.root / 'nested.json'
+        nested.write_text('{"ok": true}')
+        with patch.object(product_packages.json, 'loads', side_effect=RecursionError('maximum recursion depth exceeded')), \
+                self.assertRaisesRegex(ValueError, '^Evidence must contain valid JSON\\.$'):
+            product_packages.read_json_with_digest(nested)
+
+        array_doc = self.root / 'array.json'
+        array_doc.write_text('[1, 2, 3]')
+        with self.assertRaisesRegex(ValueError, '^Evidence must contain a JSON object\\.$'):
+            product_packages.read_json_with_digest(array_doc)
+
+    def test_source_checks_propagate_root_cwd(self):
+        sha_cwds: list[object] = []
+        change_cwds: list[object] = []
+
+        def record_sha(*, cwd=None):
+            sha_cwds.append(cwd)
+            return SHA
+
+        def record_changes(*, cwd=None):
+            change_cwds.append(cwd)
+            return ''
+
+        shutil.rmtree(self.staged)
+
+        def fake_stage_execute(command, **_kwargs):
+            if command[:2] == ['dotnet', 'msbuild']:
+                return subprocess.CompletedProcess(command, 0, stdout='1.0.0\n', stderr='')
+            if command[0] == 'dotnet' and command[1].endswith('.dll'):
+                return subprocess.CompletedProcess(command, 0, stdout='1.0.0+' + SHA + '\n', stderr='')
+            if command[:2] == ['dotnet', 'pack']:
+                package_id = Path(command[2]).stem
+                shutil.copyfile(self.fixture.root / 'nupkgs/bootstrap' / (package_id + '.1.0.0.nupkg'),
+                                Path(command[command.index('--output') + 1]) / (package_id + '.1.0.0.nupkg'))
+            return subprocess.CompletedProcess(command, 0, stdout='', stderr='')
+
+        with patch.object(product_ci, 'source_sha', side_effect=record_sha), \
+                patch.object(product_ci, 'source_changes', side_effect=record_changes):
+            product_ci.require_source({'source_sha': SHA})
+            self.assertEqual([self.fixture.root], sha_cwds)
+            self.assertEqual([self.fixture.root], change_cwds)
+
+            sha_cwds.clear()
+            change_cwds.clear()
+            with patch.object(product_ci, 'execute', side_effect=fake_stage_execute):
+                product_ci.stage_packages()
+            self.assertEqual([self.fixture.root] * 3, sha_cwds)
+            self.assertEqual([self.fixture.root] * 2, change_cwds)
+
+            sha_cwds.clear()
+            change_cwds.clear()
+            with patch.object(product_ci, 'execute', return_value=subprocess.CompletedProcess([], 0)):
+                product_ci.linux_conformance()
+            self.assertEqual([self.fixture.root] * 3, sha_cwds)
+            self.assertEqual([self.fixture.root] * 2, change_cwds)
+
+            sha_cwds.clear()
+            change_cwds.clear()
+            with patch.object(product_ci, 'initialize_direct_submodules', return_value=[]), \
+                    patch.object(product_ci, 'execute', return_value=subprocess.CompletedProcess([], 0)):
+                product_ci.linux_census()
+            self.assertEqual([self.fixture.root] * 3, sha_cwds)
+            self.assertEqual([self.fixture.root] * 2, change_cwds)
 
 
 class ProductPlatformTests(unittest.TestCase):

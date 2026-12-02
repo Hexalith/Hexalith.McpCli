@@ -1,12 +1,16 @@
 """Product-only package byte checks and isolated-consumer primitives."""
 
+import errno
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 
 from evidence_redaction import sanitized
+from retained_output import OUTPUT_LIMIT, read_capped
 
 ROOT = Path(__file__).resolve().parents[1]
 PAIR = ["Hexalith.McpCli.Abstractions", "Hexalith.McpCli"]
@@ -47,12 +51,32 @@ def canonical_digest(payload: dict) -> str:
     return hashlib.sha256(canonical).hexdigest()
 
 
-def read_json_with_digest(path):
+def read_json_with_digest(path, *, max_bytes=None):
     path = Path(path)
-    if path.is_symlink() or not path.is_file():
+    limit = OUTPUT_LIMIT if max_bytes is None else max_bytes
+    if path.is_symlink():
         raise ValueError('Evidence must be a regular file.')
-    content = path.read_bytes()
-    document = json.loads(content.decode('utf-8'))
+
+    def open_regular(name, flags):
+        return os.open(name, flags | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+
+    try:
+        with open(path, 'rb', opener=open_regular) as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise ValueError('Evidence must be a regular file.')
+            content, size = read_capped(stream, limit)
+    except OSError as error:
+        if (error.errno in (errno.ELOOP, errno.EISDIR, errno.ENOENT, errno.ENOTDIR,
+                            errno.ENXIO, getattr(errno, 'EOPNOTSUPP', -1))
+                or (error.errno == errno.EACCES and path.is_dir())):
+            raise ValueError('Evidence must be a regular file.') from error
+        raise
+    if content is None:
+        raise ValueError(f'Evidence exceeds the size limit ({size} bytes).')
+    try:
+        document = json.loads(content.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError, RecursionError) as error:
+        raise ValueError('Evidence must contain valid JSON.') from error
     if not isinstance(document, dict):
         raise ValueError('Evidence must contain a JSON object.')
     return document, hashlib.sha256(content).hexdigest()

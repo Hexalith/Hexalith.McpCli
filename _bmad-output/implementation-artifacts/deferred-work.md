@@ -2010,3 +2010,9 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-23-protect-profile-files-from-cli-result-output.md`
   summary: Recognize `/proc/<pid>/task/<tid>/fd/<n>` and `/proc/thread-self/fd/<n>` in Linux `IsProcFdPath`.
   evidence: Medium, pre-existing. `src/Hexalith.McpCli/Cli/CliOutput.cs:657-669` checks only `/proc/<pid>/fd/<n>` (`Path.GetDirectoryName(processDirectory) == "/proc"`), so `/proc/thread-self/fd/<n>` (which resolves to `/proc/<pid>/task/<tid>/fd/<n>`) is dereferenced via `readlink` rather than kept as an fd path, breaking pipes/unlinked fds and skipping fd identity lookup for unlinked external hard links.
+
+## Deferred from: build review of spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md (2026-12-02)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
+  summary: Adopt `read_json_with_digest` (O_NOFOLLOW, O_NONBLOCK, S_ISREG, size cap, and RecursionError handling) in `scripts/product_packages.py:check_prepared`.
+  evidence: Medium, pre-existing. `scripts/product_packages.py:108-119` (`check_prepared`) still performs a TOCTOU `is_file()`/`is_symlink()` pre-check followed by uncapped `receipt.read_text(encoding='utf-8')` and `json.loads(...)` without catching `RecursionError`, `UnicodeDecodeError`, or `ValueError`; untouched by Story 5.25.

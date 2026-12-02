@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import errno
 import json
 import contextlib
 import base64
@@ -17,6 +18,7 @@ import sys
 import tarfile
 import tempfile
 import textwrap
+import threading
 import time
 import unittest
 import xml.etree.ElementTree as ET
@@ -3963,8 +3965,633 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                 self.assertEqual('passed', receipt['smoke']['result'])
                 self.assertIn('Complete current passing evidence for every approved live vector is required', result.stderr)
 
+    def test_standalone_run_refuses_root_drift_on_entry_and_exit(self):
+        prepared = self.prepare()
+        drift = self.root / 'source-drift.json'
+        report_path = self.evidence / 'ci-live.json'
+        prior_report = report_path.read_bytes()
+        for mode in ('moved-source', 'dirty-source', 'untracked-source', 'staged-gitlink'):
+            with self.subTest(stage='entry', mode=mode):
+                drift.write_text(json.dumps({'source': self.root.name, 'mode': mode}))
+                try:
+                    before = len(self.calls())
+                    result = self.invoke('run-ci.sh')
+                    self.assertEqual(1, result.returncode)
+                    self.assertIn('exact clean McpCli checkout SHA', result.stderr)
+                    report = json.loads(report_path.read_bytes())
+                    self.assertEqual('failed', report['result'])
+                    self.assertIs(False, report['fullLiveAccepted'])
+                    self.assertFalse(any(any(arg.endswith(('run-isolated.py', 'run-vectors.py')) for arg in call)
+                                         for call in self.calls()[before:]))
+                finally:
+                    drift.unlink(missing_ok=True)
+                    report_path.write_bytes(prior_report)
+
+        module = self.ci_module()
+        bounded = module.bounded
+        prep_path = self.evidence / 'preparation.json'
+        original_prep = prep_path.read_bytes()
+        for mode, expected in (
+                ('moved-source', 'exact clean McpCli checkout SHA'),
+                ('dirty-source', 'exact clean McpCli checkout SHA'),
+                ('preparation', 'preparation.json receipt changed')):
+            with self.subTest(stage='exit', mode=mode):
+                shutil.rmtree(Path(prepared['runtime']) / 'runs', ignore_errors=True)
+
+                def execute(command, *args, **kwargs):
+                    result = bounded(command, *args, **kwargs)
+                    if 'Hexalith.McpCli.Integration.Tests.GatewaySmokeTests' in command:
+                        if mode == 'preparation':
+                            prep_path.write_bytes(original_prep + b' ')
+                        else:
+                            drift.write_text(json.dumps({'source': self.root.name, 'mode': mode}))
+                    return result
+
+                try:
+                    with patch.dict(os.environ, self.env, clear=True), patch.object(module, 'bounded', side_effect=execute):
+                        with self.assertRaisesRegex(ValueError, expected):
+                            module.run(self.evidence)
+                    report = json.loads(report_path.read_bytes())
+                    self.assertEqual('failed', report['result'])
+                    self.assertIs(False, report['fullLiveAccepted'])
+                    self.assertEqual('passed', report['smoke']['result'])
+                    self.assertIn(expected, report['error'])
+                finally:
+                    drift.unlink(missing_ok=True)
+                    prep_path.write_bytes(original_prep)
+                    report_path.write_bytes(prior_report)
+
+    def test_finally_isolates_diagnostics_and_redaction_and_preserves_errors_across_all_run_modes(self):
+        secret = 'fixture-secret-token-value'
+        for phase in ('run', 'run-boundary', 'run-remaining'):
+            for scenario in ('success-copy-fails', 'primary-error-copy-fails',
+                             'primary-error-copy-sigterm', 'primary-error-copy-interrupt'):
+                with self.subTest(phase=phase, scenario=scenario):
+                    self.fresh_evidence()
+                    self.prepare()
+                    if phase == 'run-remaining':
+                        boundary = self.invoke_ci('run-boundary')
+                        self.assertEqual(0, boundary.returncode, boundary.stderr)
+                    module = self.ci_module()
+                    bounded = module.bounded
+                    primary = RuntimeError(f'fixture {phase} primary failure')
+                    secondary = (
+                        PermissionError('fixture diagnostics copy failed')
+                        if scenario in ('success-copy-fails', 'primary-error-copy-fails')
+                        else SystemExit(143) if scenario == 'primary-error-copy-sigterm'
+                        else KeyboardInterrupt('fixture interrupt')
+                    )
+                    injected_xml: list[Path] = []
+
+                    def execute_with_secret(command, *args, **kwargs):
+                        result = bounded(command, *args, **kwargs)
+                        if '-result-xml' in command:
+                            xml_path = Path(command[command.index('-result-xml') + 1])
+                            xml_path.write_text(xml_path.read_text() + f'<!-- {secret} -->')
+                            injected_xml.append(xml_path)
+                        if scenario != 'success-copy-fails':
+                            target_class = (
+                                'Hexalith.McpCli.Integration.Tests.SharedHeadBoundaryTests'
+                                if phase == 'run-boundary'
+                                else 'Hexalith.McpCli.Integration.Tests.GatewaySmokeTests'
+                            )
+                            if target_class in command:
+                                raise primary
+                        return result
+
+                    entry = {'run': module.run, 'run-boundary': module.run_boundary,
+                             'run-remaining': module.run_remaining}[phase]
+                    env = {**self.env, 'MCPCLI_LIVE_TOKEN': secret}
+                    expected_primary = f'independent {"boundary" if phase == "run-boundary" else "smoke"} failed: {primary}'
+                    with patch.dict(os.environ, env, clear=True), \
+                            patch.object(module, 'bounded', side_effect=execute_with_secret), \
+                            patch.object(module, 'copy_diagnostics', side_effect=secondary), \
+                            patch.object(module, 'redact_generation', wraps=module.redact_generation) as redact:
+                        if scenario == 'primary-error-copy-fails':
+                            with self.assertRaises(RuntimeError) as raised:
+                                entry(self.evidence)
+                            self.assertEqual(expected_primary, str(raised.exception))
+                        else:
+                            with self.assertRaises(type(secondary)) as raised:
+                                entry(self.evidence)
+                            self.assertIs(secondary, raised.exception)
+
+                    report = json.loads((self.evidence / 'ci-live.json').read_bytes())
+                    self.assertEqual('failed', report['result'])
+                    self.assertIs(False, report['fullLiveAccepted'])
+                    redact.assert_called_once_with(self.evidence / report['runId'])
+                    self.assertTrue(injected_xml)
+                    for xml_path in injected_xml:
+                        self.assertNotIn(secret, xml_path.read_text())
+                    if scenario == 'success-copy-fails':
+                        self.assertEqual(f'PermissionError: {secondary}', report['error'])
+                        self.assertNotIn('diagnosticsError', report)
+                    else:
+                        self.assertEqual(f'RuntimeError: {expected_primary}', report['error'])
+                        self.assertEqual(f'{type(secondary).__name__}: {secondary}', report['diagnosticsError'])
+                    if phase == 'run-boundary':
+                        self.assertFalse((self.evidence / 'boundary-receipt.json').exists())
+
+    def test_run_boundary_writes_boundary_receipt_without_following_midrun_symlink(self):
+        self.prepare()
+        module = self.ci_module()
+        bounded = module.bounded
+        receipt_path = self.evidence / 'boundary-receipt.json'
+        target = self.root / 'boundary-symlink-target'
+        target.write_bytes(b'owner data\n')
+
+        def swap_receipt_link(command, *args, **kwargs):
+            result = bounded(command, *args, **kwargs)
+            if 'Hexalith.McpCli.Integration.Tests.SharedHeadBoundaryTests' in command:
+                receipt_path.symlink_to(target)
+            return result
+
+        with patch.dict(os.environ, self.env, clear=True), \
+                patch.object(module, 'bounded', side_effect=swap_receipt_link):
+            with self.assertRaisesRegex(ValueError, 'without an existing boundary receipt'):
+                module.run_boundary(self.evidence)
+        self.assertEqual(b'owner data\n', target.read_bytes())
+        self.assertTrue(receipt_path.is_symlink())
+        self.assertEqual(target, receipt_path.readlink())
+        report = json.loads((self.evidence / 'ci-live.json').read_bytes())
+        self.assertEqual('failed', report['result'])
+        self.assertIs(False, report['fullLiveAccepted'])
+
+        # Clean run writes a single-link regular boundary-receipt.json and hashes the written bytes directly.
+        self.fresh_evidence()
+        self.prepare()
+        module = self.ci_module()
+        receipt_path = self.evidence / 'boundary-receipt.json'
+        real_save = module.save
+
+        def forbid_receipt_save(path: Path, *args, **kwargs):
+            if Path(path).name == module.BOUNDARY_RECEIPT_FILE:
+                raise AssertionError('run_boundary must not use symlink-following save for boundary-receipt.json')
+            return real_save(path, *args, **kwargs)
+
+        with patch.dict(os.environ, self.env, clear=True), \
+                patch.object(module, 'save', side_effect=forbid_receipt_save):
+            module.run_boundary(self.evidence)
+        self.assertFalse(receipt_path.is_symlink())
+        self.assertEqual(1, receipt_path.lstat().st_nlink)
+        report = json.loads((self.evidence / 'ci-live.json').read_bytes())
+        self.assertEqual('boundary-passed', report['result'])
+        self.assertEqual(hashlib.sha256(receipt_path.read_bytes()).hexdigest(), report['boundaryReceipt']['sha256'])
+
+    def test_verify_boundary_receipt_reads_artifacts_once_and_catches_recursion_error(self):
+        prepared = self.prepare()
+        boundary = self.invoke_ci('run-boundary')
+        self.assertEqual(0, boundary.returncode, boundary.stderr)
+        module = self.ci_module()
+        report_path = self.evidence / 'ci-live.json'
+        receipt_path = self.evidence / 'boundary-receipt.json'
+        prior_report = json.loads(report_path.read_bytes())
+        original_receipt_bytes = receipt_path.read_bytes()
+        receipt_doc = json.loads(original_receipt_bytes)
+        prep_sha = receipt_doc['preparationSha256']
+        runtime = Path(prepared['runtime'])
+        ownership_id = prepared['ownershipId']
+
+        # 1. Deeply nested JSON in boundary-receipt.json raises ValueError, not RecursionError.
+        nested_bytes = b'{"nested": true}'
+        receipt_path.write_bytes(nested_bytes)
+        nested_report = {**prior_report, 'boundaryReceipt': {
+            'path': str(receipt_path.resolve()), 'sha256': hashlib.sha256(nested_bytes).hexdigest()}}
+        real_loads = module.json.loads
+
+        def recursive_loads(raw, *args, **kwargs):
+            if raw == '{"nested": true}':
+                raise RecursionError('maximum recursion depth exceeded')
+            return real_loads(raw, *args, **kwargs)
+
+        try:
+            with patch.object(module.json, 'loads', side_effect=recursive_loads), \
+                    self.assertRaisesRegex(ValueError, r'^The boundary-receipt\.json file is malformed\.$'):
+                module.verify_boundary_receipt(self.evidence, prepared, prep_sha, runtime, ownership_id, nested_report)
+        finally:
+            receipt_path.write_bytes(original_receipt_bytes)
+
+        # 2. result.json, outside.json, and tests.xml are each read once via read_receipt_bytes with no second read.
+        case = receipt_doc['cases']['boundary']
+        case_receipt = Path(case['receipt'])
+        outside = case_receipt.parent / 'outside.json'
+        tests_xml = Path(case['testsXml'])
+        originals = {p.resolve(): p.read_bytes() for p in (case_receipt, outside, tests_xml)}
+        read_counts = {p.resolve(): 0 for p in (case_receipt, outside, tests_xml)}
+        real_read = module.read_receipt_bytes
+
+        def counting_mutating_read(path: Path) -> bytes:
+            data = real_read(path)
+            resolved = path.resolve()
+            if resolved in read_counts:
+                read_counts[resolved] += 1
+                # Mutate immediately after the single read; any second read would fail hash or parse checks.
+                path.write_bytes(b'mutated-after-single-read')
+            return data
+
+        try:
+            with patch.object(module, 'read_receipt_bytes', side_effect=counting_mutating_read):
+                module.verify_boundary_receipt(self.evidence, prepared, prep_sha, runtime, ownership_id, prior_report)
+            self.assertEqual({p: 1 for p in originals}, read_counts)
+        finally:
+            for p, content in originals.items():
+                p.write_bytes(content)
+
+    def test_save_live_report_protects_run_entry_and_finally_writes_for_all_modes(self):
+        self.prepare()
+        report_path = self.evidence / 'ci-live.json'
+        prior_report = report_path.read_bytes()
+        target = self.root / 'run-report-target'
+        # 1. Standalone run-ci.sh entry refuses existing-target and dangling symlinks before launching children.
+        for content in (b'owner data\n', None):
+            with self.subTest(stage='run-entry', existing_target=content is not None):
+                if content is not None:
+                    target.write_bytes(content)
+                report_path.unlink()
+                report_path.symlink_to(target)
+                try:
+                    before = len(self.calls())
+                    result = self.invoke('run-ci.sh')
+                    self.assertEqual(1, result.returncode)
+                    self.assertIn('ci-live.json report must not be a symbolic link', result.stderr)
+                    self.assertEqual(target, report_path.readlink())
+                    self.assertEqual(before + 1, len(self.calls()))
+                    if content is None:
+                        self.assertFalse(target.exists())
+                    else:
+                        self.assertEqual(content, target.read_bytes())
+                finally:
+                    report_path.unlink()
+                    report_path.write_bytes(prior_report)
+                    target.unlink(missing_ok=True)
+
+        # 2. Mid-run symlink swap before finally write is refused without clobbering target across all three modes.
+        for phase in ('run', 'run-boundary', 'run-remaining'):
+            with self.subTest(stage='finally-swap', phase=phase):
+                self.fresh_evidence()
+                self.prepare()
+                if phase == 'run-remaining':
+                    boundary = self.invoke_ci('run-boundary')
+                    self.assertEqual(0, boundary.returncode, boundary.stderr)
+                module = self.ci_module()
+                redact = module.redact_generation
+                current_report = self.evidence / 'ci-live.json'
+                target.write_bytes(b'owner data\n')
+
+                def swap_before_finally_save(generation: Path) -> None:
+                    redact(generation)
+                    current_report.unlink()
+                    current_report.symlink_to(target)
+
+                entry = {'run': module.run, 'run-boundary': module.run_boundary,
+                         'run-remaining': module.run_remaining}[phase]
+                try:
+                    with patch.dict(os.environ, self.env, clear=True), \
+                            patch.object(module, 'redact_generation', side_effect=swap_before_finally_save):
+                        with self.assertRaisesRegex(ValueError, r'ci-live\.json report must not be a symbolic link'):
+                            entry(self.evidence)
+                    self.assertEqual(b'owner data\n', target.read_bytes())
+                    self.assertTrue(current_report.is_symlink())
+                    self.assertEqual(target, current_report.readlink())
+                    if phase == 'run-boundary':
+                        self.assertFalse((self.evidence / 'boundary-receipt.json').exists())
+                finally:
+                    if current_report.is_symlink():
+                        current_report.unlink()
+                    target.unlink(missing_ok=True)
+
+    def test_run_boundary_seals_each_artifact_once_revalidates_and_refuses_symlinks(self):
+        # 1. Sealing reads result.json, outside.json, and tests.xml once and validates those exact bytes.
+        self.prepare()
+        module = self.ci_module()
+        real_read = module.read_receipt_bytes
+        real_redact = module.redact_generation
+        sealing = False
+        sealing_counts: dict[str, int] = {'result.json': 0, 'outside.json': 0, 'tests.xml': 0}
+        sealing_digests: dict[str, str] = {}
+
+        def mark_sealing(generation: Path) -> None:
+            nonlocal sealing
+            real_redact(generation)
+            sealing = True
+
+        def counting_mutating_read(path: Path) -> bytes:
+            data = real_read(path)
+            if sealing and path.name in sealing_counts:
+                sealing_counts[path.name] += 1
+                sealing_digests[path.name] = hashlib.sha256(data).hexdigest()
+                # Mutate immediately after the single sealing read; any second read would fail parse or change the hash.
+                path.write_bytes(b'mutated-after-sealing-read')
+            return data
+
+        with patch.dict(os.environ, self.env, clear=True), \
+                patch.object(module, 'redact_generation', side_effect=mark_sealing), \
+                patch.object(module, 'read_receipt_bytes', side_effect=counting_mutating_read):
+            module.run_boundary(self.evidence)
+        self.assertEqual({'result.json': 1, 'outside.json': 1, 'tests.xml': 1}, sealing_counts)
+        receipt = json.loads((self.evidence / 'boundary-receipt.json').read_bytes())
+        case = receipt['cases']['boundary']
+        self.assertEqual(sealing_digests['result.json'], case['receiptSha256'])
+        self.assertEqual(sealing_digests['outside.json'], case['outsideSha256'])
+        self.assertEqual(sealing_digests['tests.xml'], case['testsXmlSha256'])
+
+        # 2. Tampering result.json before sealing fails require_owned during sealing and writes no boundary receipt.
+        self.fresh_evidence()
+        self.prepare()
+        module = self.ci_module()
+        real_redact = module.redact_generation
+
+        def tamper_before_sealing(generation: Path) -> None:
+            real_redact(generation)
+            runs = list((Path(json.loads((self.evidence / 'preparation.json').read_bytes())['runtime']) / 'runs').iterdir())
+            result_file = runs[0] / 'result.json'
+            owned = json.loads(result_file.read_bytes())
+            owned['prerequisitesReady'] = False
+            result_file.write_text(json.dumps(owned))
+
+        with patch.dict(os.environ, self.env, clear=True), \
+                patch.object(module, 'redact_generation', side_effect=tamper_before_sealing):
+            with self.assertRaisesRegex(ValueError, 'Private runtime did not prove prerequisites'):
+                module.run_boundary(self.evidence)
+        self.assertFalse((self.evidence / 'boundary-receipt.json').exists())
+
+        # 3. Swapping result.json, outside.json, or tests.xml to a symlink before sealing is refused via O_NOFOLLOW.
+        for artifact in ('result.json', 'outside.json', 'tests.xml'):
+            with self.subTest(artifact=artifact):
+                self.fresh_evidence()
+                self.prepare()
+                module = self.ci_module()
+                real_redact = module.redact_generation
+
+                def swap_to_symlink(generation: Path, *, target_name: str = artifact) -> None:
+                    real_redact(generation)
+                    if target_name == 'tests.xml':
+                        path = generation / 'boundary' / 'tests.xml'
+                        backing = path.with_name('backing-' + target_name)
+                    else:
+                        runs = list((Path(json.loads((self.evidence / 'preparation.json').read_bytes())['runtime']) / 'runs').iterdir())
+                        path = runs[0] / target_name
+                        backing = path.with_name('backing-' + target_name)
+                        if target_name == 'result.json':
+                            other_run = runs[0].parent / 'backing-run'
+                            other_run.mkdir()
+                            backing = other_run / 'result.json'
+                    path.rename(backing)
+                    path.symlink_to(backing)
+
+                with patch.dict(os.environ, self.env, clear=True), \
+                        patch.object(module, 'redact_generation', side_effect=swap_to_symlink):
+                    with self.assertRaises(OSError) as err:
+                        module.run_boundary(self.evidence)
+                self.assertEqual(errno.ELOOP, err.exception.errno)
+                self.assertFalse((self.evidence / 'boundary-receipt.json').exists())
+
 
 class IndependentCaseTests(unittest.TestCase):
+    def run_bounded_fifo(self, action, description: str):
+        outcome: list[object] = []
+
+        def run():
+            try:
+                outcome.append(('return', action()))
+            except BaseException as exc:
+                outcome.append(('raise', exc))
+
+        worker = threading.Thread(target=run, daemon=True)
+        worker.start()
+        worker.join(timeout=2)
+        self.assertFalse(worker.is_alive(), f'{description} blocked on a FIFO without O_NONBLOCK')
+        self.assertEqual(1, len(outcome))
+        return outcome[0]
+
+    def test_save_boundary_receipt_atomic_link_guard_and_post_link_rollback(self):
+        # 1. Bypass the pre-check to exercise os.link FileExistsError refusal against file, symlink, and dangling link.
+        for mode in ('existing-file', 'existing-symlink', 'dangling-symlink'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                evidence = Path(directory) / 'evidence'
+                evidence.mkdir()
+                receipt_path = evidence / ci.BOUNDARY_RECEIPT_FILE
+                backing = Path(directory) / 'target.json'
+                if mode == 'existing-file':
+                    receipt_path.write_bytes(b'existing receipt\n')
+                elif mode == 'existing-symlink':
+                    backing.write_bytes(b'owner data\n')
+                    receipt_path.symlink_to(backing)
+                else:
+                    receipt_path.symlink_to(backing)
+
+                with patch.object(Path, 'is_symlink', return_value=False), \
+                        patch.object(Path, 'exists', return_value=False), \
+                        self.assertRaisesRegex(ValueError, 'without an existing boundary receipt'):
+                    ci.save_boundary_receipt(evidence, {'result': 'passed'})
+
+                self.assertEqual([ci.BOUNDARY_RECEIPT_FILE], sorted(p.name for p in evidence.iterdir()))
+                if mode == 'existing-file':
+                    self.assertEqual(b'existing receipt\n', receipt_path.read_bytes())
+                else:
+                    self.assertTrue(receipt_path.is_symlink())
+                    self.assertEqual(backing, receipt_path.readlink())
+                    if mode == 'existing-symlink':
+                        self.assertEqual(b'owner data\n', backing.read_bytes())
+                    else:
+                        self.assertFalse(backing.exists())
+
+        # 2. Interrupting save_boundary_receipt after os.link rolls back boundary-receipt.json and leaves no temp files.
+        with tempfile.TemporaryDirectory() as directory:
+            evidence = Path(directory) / 'evidence'
+            evidence.mkdir()
+            receipt_path = evidence / ci.BOUNDARY_RECEIPT_FILE
+            real_resolve = Path.resolve
+
+            def interrupt_after_link(self_path: Path, *args, **kwargs):
+                if self_path == receipt_path:
+                    raise SystemExit(143)
+                return real_resolve(self_path, *args, **kwargs)
+
+            with patch.object(Path, 'resolve', autospec=True, side_effect=interrupt_after_link), \
+                    self.assertRaises(SystemExit) as err:
+                ci.save_boundary_receipt(evidence, {'result': 'passed'})
+            self.assertEqual(143, err.exception.code)
+            self.assertEqual([], list(evidence.iterdir()))
+
+    def test_require_owned_enforces_unresolved_symlinks_bounded_reads_and_json_validation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = Path(directory) / 'runtime'
+            run_dir = runtime / 'runs/case-1'
+            run_dir.mkdir(parents=True)
+            valid_owned = {
+                'commandExitCode': 0, 'supervisorPid': 1, 'prerequisitesReady': True,
+                'ownedInfrastructureStopped': {name: 0 for name in ci.SERVICES},
+                'namespaces': {name: f'{name}:[200{i}]' for i, name in enumerate(sorted(ci.NAMESPACES), start=1)},
+            }
+            valid_outside = {
+                'namespaces': {name: f'{name}:[100{i}]' for i, name in enumerate(sorted(ci.NAMESPACES), start=1)},
+            }
+            result_path = run_dir / 'result.json'
+            outside_path = run_dir / 'outside.json'
+
+            def reset():
+                for path in (result_path, outside_path):
+                    if path.is_symlink() or path.exists():
+                        path.unlink()
+                for extra in list(run_dir.iterdir()):
+                    extra.unlink()
+                result_path.write_text(json.dumps(valid_owned))
+                outside_path.write_text(json.dumps(valid_outside))
+
+            reset()
+            self.assertEqual(valid_owned, ci.require_owned(result_path, runtime))
+
+            # Symlinked result.json pointing to a valid result.json in another run dir (so .resolve() passes containment).
+            other_run = runtime / 'runs/case-2'
+            other_run.mkdir()
+            backing_result = other_run / 'result.json'
+            result_path.rename(backing_result)
+            result_path.symlink_to(backing_result)
+            with self.assertRaises(OSError) as err:
+                ci.require_owned(result_path, runtime)
+            self.assertEqual(errno.ELOOP, err.exception.errno)
+            shutil.rmtree(other_run)
+            reset()
+
+            # Symlinked outside.json.
+            backing_outside = run_dir / 'real-outside.json'
+            outside_path.rename(backing_outside)
+            outside_path.symlink_to(backing_outside)
+            with self.assertRaises(OSError) as err:
+                ci.require_owned(result_path, runtime)
+            self.assertEqual(errno.ELOOP, err.exception.errno)
+            reset()
+
+            # FIFO result.json and outside.json retain read_receipt_bytes regular-file ValueError (not masked as malformed).
+            for target_name in ('result.json', 'outside.json'):
+                with self.subTest(fifo=target_name):
+                    reset()
+                    target = run_dir / target_name
+                    target.unlink()
+                    os.mkfifo(target)
+                    kind, exc = self.run_bounded_fifo(lambda: ci.require_owned(result_path, runtime), f'require_owned FIFO {target_name}')
+                    self.assertEqual('raise', kind)
+                    self.assertIsInstance(exc, ValueError)
+                    self.assertIn(f'The {target_name} receipt must be a regular file.', str(exc))
+
+            # Oversized result.json and outside.json retain read_receipt_bytes size-limit ValueError.
+            for target_name in ('result.json', 'outside.json'):
+                with self.subTest(oversized=target_name):
+                    reset()
+                    (run_dir / target_name).write_bytes(b'{"pad":"' + b'x' * 520 + b'"}')
+                    with patch.object(ci, 'COMMAND_CHANNEL_LIMIT', 512), \
+                            self.assertRaisesRegex(ValueError, f'The {target_name} receipt exceeds the evidence capture limit'):
+                        ci.require_owned(result_path, runtime)
+
+            # Invalid UTF-8, malformed JSON, RecursionError, non-object JSON arrays, and missing namespaces.
+            for label, target_name, payload, pattern in (
+                    ('invalid-utf8', 'result.json', b'\xff\xfe', 'receipt or namespace proof is malformed'),
+                    ('malformed-json', 'outside.json', b'{broken', 'receipt or namespace proof is malformed'),
+                    ('array-result', 'result.json', b'[]', 'did not prove prerequisites'),
+                    ('array-outside', 'outside.json', b'[]', 'did not prove prerequisites'),
+                    ('missing-namespaces', 'outside.json', b'{}', 'did not prove prerequisites')):
+                with self.subTest(case=label):
+                    reset()
+                    (run_dir / target_name).write_bytes(payload)
+                    with self.assertRaisesRegex(ValueError, pattern):
+                        ci.require_owned(result_path, runtime)
+
+            reset()
+            result_path.write_text('{"nested": true}')
+            real_loads = ci.json.loads
+
+            def recursive_loads(raw, *args, **kwargs):
+                if raw == '{"nested": true}':
+                    raise RecursionError('maximum recursion depth exceeded')
+                return real_loads(raw, *args, **kwargs)
+
+            with patch.object(ci.json, 'loads', side_effect=recursive_loads), \
+                    self.assertRaisesRegex(ValueError, 'receipt or namespace proof is malformed'):
+                ci.require_owned(result_path, runtime)
+
+    def test_require_independent_case_enforces_xml_and_bounded_regular_reads(self):
+        _, class_name, method = ci.INDEPENDENT_CASES[0]
+        valid_xml = (f'<assemblies><assembly total="1" passed="1" failed="0" skipped="0" errors="0">'
+                     f'<collection><test result="Pass" type="{class_name}" method="{method}" /></collection>'
+                     f'</assembly></assemblies>')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            xml_path = root / 'tests.xml'
+
+            xml_path.write_text('<assemblies><broken')
+            with self.assertRaisesRegex(ValueError, 'must contain valid XML'):
+                ci.require_independent_case(xml_path, class_name, method)
+
+            xml_path.write_text('<?xml version="1.0" encoding="unknown-encoding"?><assemblies/>')
+            with self.assertRaisesRegex(ValueError, 'must contain valid XML'):
+                ci.require_independent_case(xml_path, class_name, method)
+
+            backing = root / 'backing.xml'
+            backing.write_text(valid_xml)
+            xml_path.unlink()
+            xml_path.symlink_to(backing)
+            with self.assertRaises(OSError) as err:
+                ci.require_independent_case(xml_path, class_name, method)
+            self.assertEqual(errno.ELOOP, err.exception.errno)
+
+            xml_path.unlink()
+            os.mkfifo(xml_path)
+            kind, exc = self.run_bounded_fifo(
+                lambda: ci.require_independent_case(xml_path, class_name, method), 'require_independent_case FIFO')
+            self.assertEqual('raise', kind)
+            self.assertIsInstance(exc, ValueError)
+            self.assertIn('The tests.xml receipt must be a regular file.', str(exc))
+
+            xml_path.unlink()
+            xml_path.write_text('<!-- ' + 'x' * 128 + ' -->' + valid_xml)
+            with patch.object(ci, 'COMMAND_CHANNEL_LIMIT', 64), \
+                    self.assertRaisesRegex(ValueError, 'The tests.xml receipt exceeds the evidence capture limit'):
+                ci.require_independent_case(xml_path, class_name, method)
+
+    def test_read_receipt_bytes_refuses_symlinks_fifos_and_oversized_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            regular = root / 'receipt.json'
+            regular.write_bytes(b'{"ok":true}\n')
+            self.assertEqual(b'{"ok":true}\n', ci.read_receipt_bytes(regular))
+
+            link = root / 'link.json'
+            link.symlink_to(regular)
+            with self.assertRaises(OSError) as err:
+                ci.read_receipt_bytes(link)
+            self.assertEqual(errno.ELOOP, err.exception.errno)
+
+            dangling = root / 'dangling.json'
+            dangling.symlink_to(root / 'missing.json')
+            with self.assertRaises(OSError) as err:
+                ci.read_receipt_bytes(dangling)
+            self.assertEqual(errno.ELOOP, err.exception.errno)
+
+            fifo = root / 'receipt.fifo'
+            os.mkfifo(fifo)
+            outcome: list[object] = []
+
+            def read_fifo():
+                try:
+                    outcome.append(ci.read_receipt_bytes(fifo))
+                except BaseException as exc:
+                    outcome.append(exc)
+
+            worker = threading.Thread(target=read_fifo, daemon=True)
+            worker.start()
+            worker.join(timeout=2)
+            self.assertFalse(worker.is_alive(), 'read_receipt_bytes blocked on a FIFO without O_NONBLOCK')
+            self.assertEqual(1, len(outcome))
+            self.assertIsInstance(outcome[0], ValueError)
+            self.assertIn('must be a regular file', str(outcome[0]))
+
+            oversized = root / 'oversized.json'
+            oversized.write_bytes(b'x' * 65)
+            with patch.object(ci, 'COMMAND_CHANNEL_LIMIT', 64), \
+                    self.assertRaisesRegex(ValueError, 'exceeds the evidence capture limit'):
+                ci.read_receipt_bytes(oversized)
+
     def test_passing_lane_counts_and_exit_code_require_json_integers(self):
         operation = 'fixture.operation'
         for field, invalid in (('passed', True), ('failed', False), ('exitCode', False)):

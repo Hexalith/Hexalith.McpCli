@@ -722,6 +722,49 @@ if args[:2] == ["nuget", "push"]:
         self.assertEqual(self.calls(), calls)
         self.assert_no_push()
 
+    def test_real_source_changes_detects_staged_gitlink_while_allowing_unstaged_submodule_drift(self):
+        def run_git(repo, *args):
+            return subprocess.run(
+                ['git', '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Test', '-c', 'user.email=t@example.invalid',
+                 '-c', 'protocol.file.allow=always', '-C', str(repo), *args],
+                capture_output=True, text=True, check=True,
+            ).stdout.strip()
+
+        sub_origin = self.root / 'sub-origin'
+        sub_origin.mkdir()
+        run_git(sub_origin, 'init', '-q')
+        (sub_origin / 'file.txt').write_text('v1\n')
+        run_git(sub_origin, 'add', 'file.txt')
+        run_git(sub_origin, 'commit', '-q', '-m', 'v1')
+
+        repo = self.root / 'real-root'
+        repo.mkdir()
+        run_git(repo, 'init', '-q')
+        (repo / 'README.md').write_text('root\n')
+        run_git(repo, 'add', 'README.md')
+        run_git(repo, 'commit', '-q', '-m', 'init')
+        run_git(repo, 'submodule', 'add', str(sub_origin), 'references/Sub')
+        run_git(repo, 'commit', '-q', '-m', 'add submodule')
+
+        self.assertEqual('', product_packages.source_changes(cwd=repo))
+
+        # Advance and dirty the submodule worktree without staging its gitlink in the root index.
+        (sub_origin / 'file.txt').write_text('v2\n')
+        run_git(sub_origin, 'add', 'file.txt')
+        run_git(sub_origin, 'commit', '-q', '-m', 'v2')
+        sub_checkout = repo / 'references/Sub'
+        run_git(sub_checkout, 'pull', '-q', 'origin', 'HEAD')
+        (sub_checkout / 'local-dirty.txt').write_text('untracked in submodule\n')
+        self.assertEqual('', product_packages.source_changes(cwd=repo))
+
+        # Staging the gitlink update changes the root repository and must be refused.
+        run_git(repo, 'add', 'references/Sub')
+        self.assertEqual('references/Sub', product_packages.source_changes(cwd=repo))
+
+        # Unstaging restores clean root status while unstaged submodule drift remains allowed.
+        run_git(repo, 'reset', '-q', 'HEAD', '--', 'references/Sub')
+        self.assertEqual('', product_packages.source_changes(cwd=repo))
+
 
 if __name__ == '__main__':
     unittest.main()

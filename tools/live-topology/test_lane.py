@@ -42,7 +42,7 @@ class LaneTests(unittest.TestCase):
             (output / 'tests.xml').write_text(self.xml())
             (output / 'live-result.json').write_text(json.dumps({
                 'operation': operation, 'result': 'passed', 'binding': selection_binding(selected)}))
-            (output / 'child.stdout.txt').write_bytes(b'x' * 65)
+            (output / 'child.stdout.txt').write_bytes(b'x' * 513)
             return 0
 
         with tempfile.TemporaryDirectory() as directory, \
@@ -51,11 +51,11 @@ class LaneTests(unittest.TestCase):
                 patch.object(lane, 'preflight', return_value=[selected]), \
                 patch.object(lane, 'require_phases'), \
                 patch.object(lane, 'bounded_child', side_effect=child), \
-                patch.object(lane, 'OUTPUT_LIMIT', 64):
+                patch.object(lane, 'OUTPUT_LIMIT', 512):
             self.assertEqual(1, lane.main(['--output', directory]))
             report = json.loads((Path(directory) / 'live-lane.json').read_text())
             self.assertFalse(report['fullLiveAccepted'])
-            self.assertIn('isolated child stdout exceeded 64 bytes (65 bytes observed)', report['vectors'][0]['error'])
+            self.assertIn('isolated child stdout exceeded 512 bytes (513 bytes observed)', report['vectors'][0]['error'])
 
     def test_full_coverage_cannot_be_inferred_from_returned_preflight_subset(self):
         expected = ['fixture.first', 'fixture.second']
@@ -334,18 +334,18 @@ lane.main(['--output',sys.argv[2],'--preflight-only'])
                         'backupReference': 'bad' if broken == 'bootstrap' else 'sha256:' + backup_hash + ';file:' + str(backup_file)}))
                     (output / 'child.stdout.txt').write_text('Isolated run: ' + str(runtime) + '\n')
                     return 0
-                read_text = Path.read_text
+                read_regular = lane._read_regular_capped
                 def read(path, *args, **kwargs):
                     if broken == 'bootstrap-interrupted' and path.name == 'writer-bootstrap.json':
                         raise SystemExit(143)
-                    return read_text(path, *args, **kwargs)
+                    return read_regular(path, *args, **kwargs)
                 selections = ([{'operation': 'fixture.first'}, selection] if broken == 'selected-subset' else [selection])
                 arguments = ['--output', directory]
                 if broken == 'selected-subset': arguments.extend(['--operation', 'fixture.operation'])
                 with patch.object(lane, 'preflight', return_value=selections), \
                         patch.object(lane, 'expected_operations', return_value=[item['operation'] for item in selections]), \
                         patch.dict('os.environ', {'MCPCLI_ISOLATED_RUNTIME_DIR': '/private/test-runtime'}), \
-                        patch.object(Path, 'read_text', autospec=True, side_effect=read), \
+                        patch.object(lane, '_read_regular_capped', side_effect=read), \
                         patch.object(lane, 'bounded_child', side_effect=child) as process:
                     if broken == 'bootstrap-interrupted':
                         with self.assertRaises(SystemExit):
@@ -952,3 +952,214 @@ lane.main(['--output',sys.argv[2],'--max-workers','2'])
             self.assertFalse(report['failFastTriggered'])
             self.assertIsNone(report['failFastReason'])
             self.assertEqual(0, report['skipped'])
+
+    def run_bounded_fifo(self, action, description: str):
+        import threading
+        outcome: list[object] = []
+
+        def run():
+            try:
+                outcome.append(('return', action()))
+            except BaseException as exc:
+                outcome.append(('raise', exc))
+
+        worker = threading.Thread(target=run, daemon=True)
+        worker.start()
+        worker.join(timeout=3)
+        self.assertFalse(worker.is_alive(), f'{description} blocked on a FIFO without O_NONBLOCK')
+        self.assertEqual(1, len(outcome))
+        return outcome[0]
+
+    def test_classify_immediate_fail_fast_handles_nested_json_symlinks_fifos_and_oversized_artifacts(self):
+        import os
+        cases = (
+            ('nested-receipt', 'wrapper initialization failed: missing or unreadable runtime receipt'),
+            ('symlink-stdout', 'wrapper initialization failed: missing isolated child stdout'),
+            ('fifo-stdout', 'wrapper initialization failed: isolated child stdout must be a regular file.'),
+            ('oversized-stdout', 'wrapper initialization failed: isolated child stdout exceeded 256 bytes'),
+            ('symlink-receipt', 'wrapper initialization failed: missing or unreadable runtime receipt'),
+            ('fifo-receipt', 'wrapper initialization failed: missing or unreadable runtime receipt'),
+            ('oversized-receipt', 'wrapper initialization failed: missing or unreadable runtime receipt'),
+            ('symlink-tests-xml', 'fixture initialization failed: malformed tests.xml'),
+            ('fifo-tests-xml', 'fixture initialization failed: malformed tests.xml'),
+            ('oversized-tests-xml', 'fixture initialization failed: malformed tests.xml'),
+        )
+        for mode, expected_reason in cases:
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                selections = [{'operation': f'fixture.operation-{i}', **{key: key for key in BINDING_KEYS}} for i in range(3)]
+
+                def failing_child(_command, environment, output, _timeout, *, cancel):
+                    op = environment['MCPCLI_LIVE_OPERATION']
+                    runtime = self.write_wrapper_receipt(output, prerequisites_ready=True, command_exit_code=1)
+                    stdout_path = output / 'child.stdout.txt'
+                    receipt = runtime / 'result.json'
+                    xml_path = output / 'tests.xml'
+                    valid_xml = self.xml(total='1', passed='0', failed='1', skipped='0', errors='0', result='Fail', operation=op)
+                    xml_path.write_text(valid_xml)
+                    if mode == 'nested-receipt':
+                        receipt.write_text('{"nested": true}')
+                    elif mode == 'symlink-stdout':
+                        backing = output / 'backing-stdout.txt'
+                        stdout_path.rename(backing)
+                        stdout_path.symlink_to(backing)
+                    elif mode == 'fifo-stdout':
+                        stdout_path.unlink()
+                        os.mkfifo(stdout_path)
+                    elif mode == 'oversized-stdout':
+                        stdout_path.write_text('x' * 512)
+                    elif mode == 'symlink-receipt':
+                        backing = runtime / 'backing-result.json'
+                        receipt.rename(backing)
+                        receipt.symlink_to(backing)
+                    elif mode == 'fifo-receipt':
+                        receipt.unlink()
+                        os.mkfifo(receipt)
+                    elif mode == 'oversized-receipt':
+                        receipt.write_text('{"pad":"' + 'x' * 512 + '"}')
+                    elif mode == 'symlink-tests-xml':
+                        backing = output / 'backing-tests.xml'
+                        xml_path.rename(backing)
+                        xml_path.symlink_to(backing)
+                    elif mode == 'fifo-tests-xml':
+                        xml_path.unlink()
+                        os.mkfifo(xml_path)
+                    elif mode == 'oversized-tests-xml':
+                        xml_path.write_text('<!-- ' + 'x' * 512 + ' -->' + valid_xml)
+                    return 1
+
+                limit_patch = patch.object(lane, 'OUTPUT_LIMIT', 256) if mode.startswith('oversized-') else patch.object(lane, 'OUTPUT_LIMIT', lane.OUTPUT_LIMIT)
+                real_loads = lane.json.loads
+
+                def guarded_loads(raw, *args, **kwargs):
+                    if mode == 'nested-receipt' and raw == '{"nested": true}':
+                        raise RecursionError('maximum recursion depth exceeded')
+                    return real_loads(raw, *args, **kwargs)
+
+                with patch.object(lane, 'preflight', return_value=selections), \
+                        patch.object(lane, 'expected_operations', return_value=[item['operation'] for item in selections]), \
+                        patch.dict('os.environ', {'MCPCLI_ISOLATED_RUNTIME_DIR': '/private/test-runtime'}), \
+                        patch.object(lane, 'bounded_child', side_effect=failing_child) as child, \
+                        limit_patch, patch.object(lane.json, 'loads', side_effect=guarded_loads):
+                    if mode.startswith('fifo-'):
+                        with patch.object(lane.signal, 'signal'), patch.object(lane.signal, 'getsignal'):
+                            kind, result_code = self.run_bounded_fifo(
+                                lambda: lane.main(['--output', directory]), f'classify_immediate_fail_fast({mode})')
+                        self.assertEqual('return', kind, result_code)
+                        self.assertEqual(1, result_code)
+                    else:
+                        self.assertEqual(1, lane.main(['--output', directory]))
+                self.assertEqual(1, child.call_count)
+                report = json.loads((Path(directory) / 'live-lane.json').read_text())
+                self.assertEqual('failed', report['result'])
+                self.assertFalse(report['fullLiveAccepted'])
+                self.assertTrue(report['failFastTriggered'])
+                if mode == 'oversized-stdout':
+                    self.assertIn(f'fixture.operation-0: {expected_reason}', report['failFastReason'])
+                else:
+                    self.assertEqual(f'fixture.operation-0: {expected_reason}', report['failFastReason'])
+                self.assertEqual(2, report['skipped'])
+                self.assertEqual(['failed', 'skipped-fail-fast', 'skipped-fail-fast'],
+                                 [item['result'] for item in report['vectors']])
+
+    def test_require_case_and_run_vector_refuse_symlinks_fifos_and_oversized_artifacts(self):
+        import os
+        from threading import Event
+
+        # 1. Direct require_case coverage for symlink, FIFO (bounded thread), oversized, and unknown XML encoding.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            valid = root / 'valid.xml'
+            valid.write_text(self.xml())
+            lane.require_case(valid, 'fixture.operation')
+
+            link = root / 'link.xml'
+            link.symlink_to(valid)
+            with self.assertRaisesRegex(VectorError, 'malformed or unreadable tests\\.xml'):
+                lane.require_case(link, 'fixture.operation')
+
+            fifo = root / 'tests.fifo'
+            os.mkfifo(fifo)
+            kind, exc = self.run_bounded_fifo(lambda: lane.require_case(fifo, 'fixture.operation'), 'require_case FIFO')
+            self.assertEqual('raise', kind)
+            self.assertIsInstance(exc, VectorError)
+            self.assertIn('must be a regular file', str(exc))
+
+            oversized = root / 'oversized.xml'
+            oversized.write_text('<!-- ' + 'x' * 256 + ' -->' + self.xml())
+            with patch.object(lane, 'OUTPUT_LIMIT', 64), \
+                    self.assertRaisesRegex(VectorError, 'exceeded 64 bytes'):
+                lane.require_case(oversized, 'fixture.operation')
+
+            bad_encoding = root / 'bad-encoding.xml'
+            bad_encoding.write_text('<?xml version="1.0" encoding="unknown-encoding"?><assemblies/>')
+            with self.assertRaisesRegex(VectorError, 'malformed or unreadable tests\\.xml'):
+                lane.require_case(bad_encoding, 'fixture.operation')
+
+        # 2. run_vector coverage for symlink, FIFO, and oversized artifacts on every parsed output file.
+        targets = ('tests.xml', 'live-result.json', 'child.stdout.txt', 'result.json', 'writer-bootstrap.json')
+        for target_name in targets:
+            for defect in ('symlink', 'fifo', 'oversized'):
+                with self.subTest(target=target_name, defect=defect), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    output = root / 'out'
+                    output.mkdir()
+                    vector = root / 'vector.json'
+                    vector.write_text(json.dumps({'prerequisites': [], 'invocation': {'operation': 'fixture.operation', 'kind': 'command'}, 'postconditions': []}))
+                    item = {'operation': 'fixture.operation', 'vector': vector,
+                            'plan': {'actions': [{'step': '/invocation'}]},
+                            **{key: f'bound-{key}' for key in BINDING_KEYS}}
+                    runtime = output / 'runtime'
+                    runtime.mkdir()
+                    backup_file = runtime / 'initial-empty.rdb'
+                    backup_file.write_bytes(b'REDIS0011fixture')
+                    backup_hash = hashlib.sha256(backup_file.read_bytes()).hexdigest()
+                    phases = [{'head': 'cli', 'phase': '/invocation', 'operation': 'fixture.operation', 'kind': 'command',
+                               'result': 'passed', 'attempts': [{'result': 'passed', 'exitCode': 0}]}]
+
+                    def prepare_outputs(*_args, **_kwargs):
+                        (output / 'tests.xml').write_text(self.xml())
+                        (output / 'live-result.json').write_text(json.dumps({
+                            'operation': 'fixture.operation', 'result': 'passed',
+                            'binding': selection_binding(item), 'phases': phases}))
+                        (output / 'child.stdout.txt').write_text('Isolated run: ' + str(runtime) + '\n')
+                        (runtime / 'result.json').write_text(json.dumps({
+                            'commandExitCode': 0, 'prerequisitesReady': True,
+                            'ownedInfrastructureStopped': {name: 0 for name in ('sentry', 'redis', 'placement', 'scheduler')},
+                            'initialRedisBackup': {'sha256': backup_hash, 'backupFile': str(backup_file),
+                                                   'databaseSize': 0, 'createdBeforeApplications': True}}))
+                        (output / 'writer-bootstrap.json').write_text(json.dumps({
+                            'result': 'passed', 'sourceCommit': 'a' * 40, 'activationCount': 1,
+                            'readinessObserved': True, 'backupReference': f'sha256:{backup_hash};file:{backup_file}'}))
+                        target_path = (runtime / target_name) if target_name == 'result.json' else (output / target_name)
+                        if defect == 'symlink':
+                            backing = target_path.with_name('backing-' + target_name)
+                            target_path.rename(backing)
+                            target_path.symlink_to(backing)
+                        elif defect == 'fifo':
+                            target_path.unlink()
+                            os.mkfifo(target_path)
+                        else:
+                            if target_name.endswith('.xml'):
+                                target_path.write_text('<!-- ' + 'x' * 520 + ' -->' + self.xml())
+                            elif target_name.endswith('.json'):
+                                target_path.write_text('{"pad":"' + 'x' * 520 + '"}')
+                            else:
+                                target_path.write_text('x' * 520)
+                        return 0
+
+                    limit = 512 if defect == 'oversized' else lane.OUTPUT_LIMIT
+                    outcome_in = {'operation': 'fixture.operation', 'command': ['stub']}
+                    with patch.object(lane, 'bounded_child', side_effect=prepare_outputs), \
+                            patch.object(lane, 'OUTPUT_LIMIT', limit):
+                        if defect == 'fifo':
+                            kind, result = self.run_bounded_fifo(
+                                lambda: lane.run_vector(item, outcome_in, {}, output, 10, Event()),
+                                f'run_vector({target_name}, fifo)')
+                            self.assertEqual('return', kind)
+                        else:
+                            result = lane.run_vector(item, outcome_in, {}, output, 10, Event())
+                    self.assertEqual('failed', result['result'])
+                    if defect == 'fifo':
+                        self.assertIn('must be a regular file', result['error'])
+                    elif defect == 'oversized':
+                        self.assertIn(f'exceeded {limit} bytes', result['error'])

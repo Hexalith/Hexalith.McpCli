@@ -169,6 +169,35 @@ def save_live_report(evidence: Path, report: dict) -> None:
             staged.unlink(missing_ok=True)
 
 
+def save_boundary_receipt(evidence: Path, document: dict) -> tuple[Path, str]:
+    require_evidence_credentials()
+    receipt_path = evidence / BOUNDARY_RECEIPT_FILE
+    if receipt_path.is_symlink() or receipt_path.exists():
+        raise ValueError('CI requires a fresh prepared evidence directory without an existing boundary receipt.')
+    content = (sanitized(json.dumps(document, indent=2)) + '\n').encode('utf-8')
+    receipt_sha256 = hashlib.sha256(content).hexdigest()
+    linked = False
+    try:
+        with tempfile.NamedTemporaryFile(mode='wb', dir=evidence, delete=False) as stream:
+            staged = Path(stream.name)
+            try:
+                stream.write(content)
+                stream.close()
+                try:
+                    # Hard-link publication never follows symlinks and atomically refuses existing targets.
+                    os.link(staged, receipt_path)
+                    linked = True
+                except FileExistsError as error:
+                    raise ValueError('CI requires a fresh prepared evidence directory without an existing boundary receipt.') from error
+            finally:
+                staged.unlink(missing_ok=True)
+        return receipt_path.resolve(), receipt_sha256
+    except BaseException:
+        if linked:
+            receipt_path.unlink(missing_ok=True)
+        raise
+
+
 def read_receipt_bytes(path: Path) -> bytes:
     def open_receipt(name, flags):
         return os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -1255,14 +1284,26 @@ def prepare(evidence: Path) -> None:
         raise
 
 
-def require_owned(path: Path, runtime: Path) -> dict:
-    path = path.resolve()
-    if path.name != 'result.json' or path.parent.parent != (runtime / 'runs').resolve():
+def require_owned(path: Path, runtime: Path, *,
+                  owned_bytes: bytes | None = None,
+                  outside_bytes: bytes | None = None) -> dict:
+    resolved = path.resolve()
+    if resolved.name != 'result.json' or resolved.parent.parent != (runtime / 'runs').resolve():
         raise ValueError('Isolated receipt is outside the prepared runtime.')
-    owned = json.loads(path.read_text())
+    if owned_bytes is None:
+        owned_bytes = read_receipt_bytes(path)
+    if outside_bytes is None:
+        outside_bytes = read_receipt_bytes(path.parent / 'outside.json')
+    try:
+        owned = json.loads(owned_bytes.decode('utf-8'))
+        outside_doc = json.loads(outside_bytes.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError, RecursionError) as error:
+        raise ValueError('Private runtime receipt or namespace proof is malformed.') from error
+    if not isinstance(owned, dict) or not isinstance(outside_doc, dict) or 'namespaces' not in outside_doc:
+        raise ValueError('Private runtime did not prove prerequisites, private namespaces and owned cleanup.')
     stopped = owned.get('ownedInfrastructureStopped', {})
     namespaces = owned.get('namespaces', {})
-    outside = json.loads((path.parent / 'outside.json').read_text())['namespaces']
+    outside = outside_doc['namespaces']
     def native_namespaces(value):
         return isinstance(value, dict) and set(value) == NAMESPACES and all(
             isinstance(identity, str) and re.fullmatch(name + r':\[[1-9][0-9]*\]', identity)
@@ -1311,9 +1352,13 @@ POST_VECTOR_CASES = (
 INDEPENDENT_CASES = (*PRE_VECTOR_CASES, *POST_VECTOR_CASES)
 
 
-def require_independent_case(path: Path, class_name: str, method: str) -> None:
+def require_independent_case(path: Path, class_name: str, method: str, *, xml_bytes: bytes | None = None) -> None:
     """Reject skipped, replaced, duplicate or runner-error cases even after a zero process exit."""
-    xml = ET.parse(path).getroot()
+    raw = read_receipt_bytes(path) if xml_bytes is None else xml_bytes
+    try:
+        xml = ET.fromstring(raw)
+    except (ET.ParseError, LookupError, ValueError) as error:
+        raise ValueError(f'Independent case must contain valid XML for {class_name}.{method}.') from error
     assemblies, cases = xml.findall('assembly'), xml.findall('.//test')
     if len(assemblies) != 1 or len(cases) != 1 or any(assemblies[0].get(key) != value for key, value in
             [('total', '1'), ('passed', '1'), ('failed', '0'), ('skipped', '0'), ('errors', '0')]) \
@@ -1332,7 +1377,7 @@ def redact_generation(generation: Path) -> None:
             path.write_text(content)
 
 
-def load_prepared_context(evidence: Path, *, bind_source: bool = False) -> tuple[dict, Path, Path, dict[str, str], str, str]:
+def load_prepared_context(evidence: Path) -> tuple[dict, Path, Path, dict[str, str], str, str]:
     """Validate caller contract, preparation provenance, runtime binaries, and build child environment."""
     require_contract()
     source = Path(os.environ.get('MCPCLI_CI_PREPARATION', str(evidence / 'preparation.json')))
@@ -1343,8 +1388,7 @@ def load_prepared_context(evidence: Path, *, bind_source: bool = False) -> tuple
     ownership_id = (evidence / OWNER_FILE).read_text().strip()
     if prepared.get('result') != 'prepared' or prepared.get('ownershipId') != ownership_id:
         raise ValueError('Current successful preparation receipt is required.')
-    if bind_source:
-        require_prepared_source(prepared.get('source_sha'))
+    require_prepared_source(prepared.get('source_sha'))
     gateway = require_prepared_provenance(prepared, evidence)
     source_overrides = require_source_catalog(prepared)
     reader_audit = require_reader_audit(prepared)
@@ -1413,8 +1457,9 @@ def execute_independent_cases(cases, *, generation: Path, prepared: dict, python
             runs = [Path(line.removeprefix('Isolated run: ')) for line in lines if line.startswith('Isolated run: ')]
             if len(runs) != 1:
                 raise ValueError(f'Independent {name} omitted its isolated runtime receipt.')
-            receipt = (runs[0] / 'result.json').resolve()
-            require_owned(receipt, runtime)
+            raw_receipt = runs[0] / 'result.json'
+            require_owned(raw_receipt, runtime)
+            receipt = raw_receipt.resolve()
             if receipt in independent_receipts:
                 raise ValueError('Independent cases reused an isolated runtime receipt.')
             independent_receipts.append(receipt)
@@ -1461,8 +1506,9 @@ def execute_vectors_and_post_cases(*, generation: Path, prepared: dict, python: 
                        or item['exitCode'] != 0 for item in outcomes):
             raise ValueError('Complete current passing evidence for every approved live vector is required; partial/preflight/skipped evidence is refused.')
         for item in outcomes:
-            vector_receipt = Path(item['isolatedReceipt']).resolve()
-            require_owned(vector_receipt, runtime)
+            raw_vector_receipt = Path(item['isolatedReceipt'])
+            require_owned(raw_vector_receipt, runtime)
+            vector_receipt = raw_vector_receipt.resolve()
             vector_run = vector_receipt.parent
             if vector_run in vector_runs:
                 raise ValueError('Vectors reused an isolated runtime directory.')
@@ -1541,7 +1587,7 @@ def verify_boundary_receipt(evidence: Path, prepared: dict, preparation_sha256: 
         raise ValueError('A verified boundary-passed ci-live.json matching boundary-receipt.json is required before running remaining live checks.')
     try:
         document = json.loads(raw_bytes.decode('utf-8'))
-    except (UnicodeDecodeError, ValueError) as error:
+    except (UnicodeDecodeError, ValueError, RecursionError) as error:
         raise ValueError('The boundary-receipt.json file is malformed.') from error
     if not isinstance(document, dict):
         raise ValueError('The boundary-receipt.json file must be a JSON object.')
@@ -1580,25 +1626,31 @@ def verify_boundary_receipt(evidence: Path, prepared: dict, preparation_sha256: 
         if raw_case_receipt.is_symlink() or not raw_case_receipt.is_file():
             raise ValueError(f'The boundary runtime receipt must be a regular file: {name}.')
         case_receipt = raw_case_receipt.resolve()
-        outside = case_receipt.parent / 'outside.json'
-        if outside.is_symlink() or not outside.is_file():
+        if case_receipt.name != 'result.json' or case_receipt.parent.parent != (runtime / 'runs').resolve():
+            raise ValueError('Isolated receipt is outside the prepared runtime.')
+        raw_outside = raw_case_receipt.parent / 'outside.json'
+        if raw_outside.is_symlink() or not raw_outside.is_file():
             raise ValueError(f'The boundary namespace proof must be a regular file: {name}.')
-        require_owned(case_receipt, runtime)
+        case_receipt_bytes = read_receipt_bytes(raw_case_receipt)
+        outside_bytes = read_receipt_bytes(raw_outside)
+        require_owned(raw_case_receipt, runtime, owned_bytes=case_receipt_bytes, outside_bytes=outside_bytes)
         if case_receipt in independent_receipts:
             raise ValueError('Boundary receipt reused an isolated runtime receipt.')
-        if hashlib.sha256(case_receipt.read_bytes()).hexdigest() != entry.get('receiptSha256'):
+        if hashlib.sha256(case_receipt_bytes).hexdigest() != entry.get('receiptSha256'):
             raise ValueError(f'The boundary runtime receipt changed after run-boundary: {name}.')
-        if hashlib.sha256(outside.read_bytes()).hexdigest() != entry.get('outsideSha256'):
+        if hashlib.sha256(outside_bytes).hexdigest() != entry.get('outsideSha256'):
             raise ValueError(f'The boundary namespace proof changed after run-boundary: {name}.')
         raw_expected_xml = evidence / boundary_run_id / name / 'tests.xml'
         raw_tests_xml = Path(entry['testsXml'])
         if raw_tests_xml.is_symlink() or raw_expected_xml.is_symlink() or not raw_tests_xml.is_file():
             raise ValueError(f'The boundary tests.xml artifact must be a regular file: {name}.')
         tests_xml = raw_tests_xml.resolve()
-        if (tests_xml != raw_expected_xml.resolve()
-                or hashlib.sha256(tests_xml.read_bytes()).hexdigest() != entry.get('testsXmlSha256')):
+        if tests_xml != raw_expected_xml.resolve():
             raise ValueError(f'The boundary tests.xml artifact changed or is missing: {name}.')
-        require_independent_case(tests_xml, class_name, method)
+        tests_xml_bytes = read_receipt_bytes(raw_tests_xml)
+        if hashlib.sha256(tests_xml_bytes).hexdigest() != entry.get('testsXmlSha256'):
+            raise ValueError(f'The boundary tests.xml artifact changed or is missing: {name}.')
+        require_independent_case(tests_xml, class_name, method, xml_bytes=tests_xml_bytes)
         if entry.get('runDirectory') != case_receipt.parent.name:
             raise ValueError(f'The boundary run directory identity changed: {name}.')
         independent_receipts.append(case_receipt)
@@ -1624,10 +1676,10 @@ def run_boundary(evidence: Path) -> None:
     save_live_report(evidence, report)
     runtime = None
     wrote_receipt = False
-    diagnostics_copied = False
-    redacted = False
+    diagnostics_attempted = False
+    redaction_attempted = False
     try:
-        prepared, prepared_runtime, python, environment, ownership_id, preparation_sha256 = load_prepared_context(evidence, bind_source=True)
+        prepared, prepared_runtime, python, environment, ownership_id, preparation_sha256 = load_prepared_context(evidence)
         runs_dir = prepared_runtime / 'runs'
         if runs_dir.is_symlink() or runs_dir.exists():
             raise ValueError('CI requires a fresh prepared runtime with no previous runs.')
@@ -1649,24 +1701,30 @@ def run_boundary(evidence: Path) -> None:
         if len(actual_runs) != len(PRE_VECTOR_CASES):
             raise ValueError(f'Expected exactly {len(PRE_VECTOR_CASES)} fresh boundary runtime(s).')
         # Copy diagnostics and redact retained boundary outputs before hashing so sealing is final.
+        diagnostics_attempted = True
         copy_diagnostics(runtime, generation / 'runtime-diagnostics')
-        diagnostics_copied = True
+        redaction_attempted = True
         redact_generation(generation)
-        redacted = True
         cases = {}
         for name, class_name, method in PRE_VECTOR_CASES:
-            case_receipt = Path(report[name]['receipt']).resolve()
-            tests_xml = (generation / name / 'tests.xml').resolve()
-            require_independent_case(tests_xml, class_name, method)
+            raw_case_receipt = Path(report[name]['receipt'])
+            raw_tests_xml = generation / name / 'tests.xml'
+            case_receipt_bytes = read_receipt_bytes(raw_case_receipt)
+            outside_bytes = read_receipt_bytes(raw_case_receipt.parent / 'outside.json')
+            require_owned(raw_case_receipt, runtime, owned_bytes=case_receipt_bytes, outside_bytes=outside_bytes)
+            tests_xml_bytes = read_receipt_bytes(raw_tests_xml)
+            require_independent_case(raw_tests_xml, class_name, method, xml_bytes=tests_xml_bytes)
+            case_receipt = raw_case_receipt.resolve()
+            tests_xml = raw_tests_xml.resolve()
             cases[name] = {
                 'className': class_name,
                 'method': method,
                 'result': 'passed',
                 'receipt': str(case_receipt),
-                'receiptSha256': hashlib.sha256(case_receipt.read_bytes()).hexdigest(),
-                'outsideSha256': hashlib.sha256((case_receipt.parent / 'outside.json').read_bytes()).hexdigest(),
+                'receiptSha256': hashlib.sha256(case_receipt_bytes).hexdigest(),
+                'outsideSha256': hashlib.sha256(outside_bytes).hexdigest(),
                 'testsXml': str(tests_xml),
-                'testsXmlSha256': hashlib.sha256(tests_xml.read_bytes()).hexdigest(),
+                'testsXmlSha256': hashlib.sha256(tests_xml_bytes).hexdigest(),
                 'runDirectory': case_receipt.parent.name,
             }
         boundary_payload = {
@@ -1685,10 +1743,9 @@ def run_boundary(evidence: Path) -> None:
         boundary_document = {**boundary_payload, 'contentSha256': canonical_digest(boundary_payload)}
         require_prepared_source(prepared['source_sha'])
         require_preparation_digest(evidence, preparation_sha256)
+        published_path, published_sha256 = save_boundary_receipt(evidence, boundary_document)
         wrote_receipt = True
-        save(receipt_path, boundary_document)
-        report['boundaryReceipt'] = {'path': str(receipt_path.resolve()),
-                                     'sha256': hashlib.sha256(receipt_path.read_bytes()).hexdigest()}
+        report['boundaryReceipt'] = {'path': str(published_path), 'sha256': published_sha256}
         report.update(result='boundary-passed', fullLiveAccepted=False)
     except BaseException as error:
         report.update(result='failed', fullLiveAccepted=False, error=f'{type(error).__name__}: {error}')
@@ -1698,15 +1755,27 @@ def run_boundary(evidence: Path) -> None:
             try:
                 if wrote_receipt and report['result'] != 'boundary-passed':
                     receipt_path.unlink(missing_ok=True)
-                if runtime and not diagnostics_copied:
+                if runtime and not diagnostics_attempted:
                     copy_diagnostics(runtime, evidence / report['runId'] / 'runtime-diagnostics')
             finally:
-                if not redacted:
+                if not redaction_attempted:
                     redact_generation(evidence / report['runId'])
-        except Exception as error:
-            report['diagnosticsError'] = f'{type(error).__name__}: {error}'
+        except BaseException as error:
+            detail = f'{type(error).__name__}: {error}'
+            if report['result'] == 'failed':
+                report['diagnosticsError'] = detail
+                if not isinstance(error, Exception):
+                    raise
+            else:
+                report.update(result='failed', fullLiveAccepted=False, error=detail)
+                raise
         finally:
-            save_live_report(evidence, report)
+            try:
+                save_live_report(evidence, report)
+            except BaseException:
+                if wrote_receipt:
+                    receipt_path.unlink(missing_ok=True)
+                raise
 
 
 def run_remaining(evidence: Path) -> None:
@@ -1720,7 +1789,7 @@ def run_remaining(evidence: Path) -> None:
     save_live_report(evidence, report)
     runtime = None
     try:
-        prepared, prepared_runtime, python, environment, ownership_id, preparation_sha256 = load_prepared_context(evidence, bind_source=True)
+        prepared, prepared_runtime, python, environment, ownership_id, preparation_sha256 = load_prepared_context(evidence)
         boundary_document, receipt_sha256, independent_receipts = verify_boundary_receipt(
             evidence, prepared, preparation_sha256, prepared_runtime, ownership_id, prior_report)
         require_fresh_boundary_runtime(prepared_runtime, independent_receipts)
@@ -1754,9 +1823,11 @@ def run_remaining(evidence: Path) -> None:
         raise
     finally:
         try:
-            if runtime:
-                copy_diagnostics(runtime, evidence / report['runId'] / 'runtime-diagnostics')
-            redact_generation(evidence / report['runId'])
+            try:
+                if runtime:
+                    copy_diagnostics(runtime, evidence / report['runId'] / 'runtime-diagnostics')
+            finally:
+                redact_generation(evidence / report['runId'])
             if report['result'] == 'running':
                 require_prepared_source(prepared['source_sha'])
                 verify_boundary_receipt(evidence, prepared, preparation_sha256, runtime, ownership_id, prior_report)
@@ -1764,8 +1835,10 @@ def run_remaining(evidence: Path) -> None:
                 report.update(result='passed', fullLiveAccepted=True)
         except BaseException as error:
             detail = f'{type(error).__name__}: {error}'
-            if report['result'] == 'failed' and isinstance(error, Exception):
+            if report['result'] == 'failed':
                 report['diagnosticsError'] = detail
+                if not isinstance(error, Exception):
+                    raise
             else:
                 report.update(result='failed', fullLiveAccepted=False, error=detail)
                 raise
@@ -1778,7 +1851,7 @@ def run(evidence: Path) -> None:
     save_live_report(evidence, report)
     runtime = None
     try:
-        prepared, prepared_runtime, python, environment, _, _ = load_prepared_context(evidence)
+        prepared, prepared_runtime, python, environment, _, preparation_sha256 = load_prepared_context(evidence)
         runs_dir = prepared_runtime / 'runs'
         if runs_dir.is_symlink() or runs_dir.exists():
             raise ValueError('CI requires a fresh prepared runtime with no previous runs.')
@@ -1798,10 +1871,8 @@ def run(evidence: Path) -> None:
         execute_vectors_and_post_cases(generation=generation, prepared=prepared, python=python,
                                        runtime=runtime, environment=environment, report=report,
                                        independent_receipts=independent_receipts, independent_errors=independent_errors)
-        require_prepared_provenance(prepared, evidence)
-        report.update(result='passed', fullLiveAccepted=True)
     except BaseException as error:
-        report.update(result='failed', error=f'{type(error).__name__}: {error}')
+        report.update(result='failed', fullLiveAccepted=False, error=f'{type(error).__name__}: {error}')
         missing = [name for name, _, _ in POST_VECTOR_CASES if not report.get(name)]
         if isinstance(error, Exception) and report.get('vectors', {}).get('result') == 'failed' and missing:
             label = 'smoke' if missing == ['smoke'] else ', '.join(missing)
@@ -1810,10 +1881,28 @@ def run(evidence: Path) -> None:
             raise combined from error
         raise
     finally:
-        if runtime:
-            copy_diagnostics(runtime, evidence / report['runId'] / 'runtime-diagnostics')
-        redact_generation(evidence / report['runId'])
-        save_live_report(evidence, report)
+        try:
+            try:
+                if runtime:
+                    copy_diagnostics(runtime, evidence / report['runId'] / 'runtime-diagnostics')
+            finally:
+                redact_generation(evidence / report['runId'])
+            if report['result'] == 'running':
+                require_prepared_source(prepared['source_sha'])
+                require_preparation_digest(evidence, preparation_sha256)
+                require_prepared_provenance(prepared, evidence)
+                report.update(result='passed', fullLiveAccepted=True)
+        except BaseException as error:
+            detail = f'{type(error).__name__}: {error}'
+            if report['result'] == 'failed':
+                report['diagnosticsError'] = detail
+                if not isinstance(error, Exception):
+                    raise
+            else:
+                report.update(result='failed', fullLiveAccepted=False, error=detail)
+                raise
+        finally:
+            save_live_report(evidence, report)
 
 
 def main() -> int:

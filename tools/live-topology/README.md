@@ -440,8 +440,9 @@ hash-bound `boundary-receipt.json` with `fullLiveAccepted: false`) ahead of
 `product_ci.py linux-conformance --live-preparation TestResults/live-ci/preparation.json`
 and then `ci.py run-remaining` (12840-second outer deadline, giving
 `run-vectors.py` 12840 minus 960 each for `projects-qualification` and `smoke` minus 600 headroom = 10320 seconds).
-Preparation records the clean McpCli root checkout SHA. Both split live phases
-and split conformance require that SHA and a clean root on entry and exit.
+Preparation records the clean McpCli root checkout SHA. Standalone `run-ci.sh`
+(`ci.py run`), both split live phases, and split conformance require that SHA
+and a clean root on entry and exit.
 Conformance verifies that the successful boundary sealed the supplied preparation
 receipt. The remaining phase verifies the sealed boundary artifacts before
 vectors and again before granting full live acceptance. It also requires a
@@ -461,7 +462,7 @@ testing, setup, and upload. Under the staged parallel split proposed in
 runs `prepare-ci.sh` (2280 seconds), `ci.py run-boundary` (1080 seconds), and
 `ci.py run-remaining` (12840 seconds) under a 300-minute `custom-linux-live`
 job budget (~277.5 minutes including Builds prepare and 30-second kill graces),
-preserving clean root-checkout SHA binding (`bind_source=True`) and guarded
+preserving clean root-checkout SHA binding and guarded
 `finally` sealing with all five live-topology direct submodules
 (`Hexalith.EventStore`, `Hexalith.Tenants`, `Hexalith.Parties`,
 `Hexalith.Projects`, and `Hexalith.Platform`) initialized so

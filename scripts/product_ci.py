@@ -142,6 +142,8 @@ def linux_packages() -> None:
 
 
 def sealed_live_source(preparation_path: Path) -> tuple[dict, tuple[str, str, str]]:
+    if preparation_path.name != 'preparation.json':
+        raise ValueError('Split conformance requires a preparation.json receipt sealed by the passing live boundary.')
     preparation, preparation_sha256 = read_json_with_digest(preparation_path)
     boundary_path = preparation_path.with_name('boundary-receipt.json')
     boundary, boundary_sha256 = read_json_with_digest(boundary_path)
@@ -151,6 +153,7 @@ def sealed_live_source(preparation_path: Path) -> tuple[dict, tuple[str, str, st
     payload = {key: value for key, value in boundary.items() if key != 'contentSha256'}
     if (preparation.get('result') != 'prepared'
             or not isinstance(preparation.get('source_sha'), str)
+            or re.fullmatch(r'[0-9a-f]{40}', preparation['source_sha']) is None
             or not isinstance(preparation_id, str) or re.fullmatch(r'[0-9a-f]{32}', preparation_id) is None
             or not isinstance(boundary_id, str) or re.fullmatch(r'[0-9a-f]{32}', boundary_id) is None
             or boundary.get('schema') != 'mcpcli-live-boundary/v1'
