@@ -443,6 +443,9 @@ and then `ci.py run-remaining` (12840-second outer deadline, giving
 Preparation records the clean McpCli root checkout SHA. Standalone `run-ci.sh`
 (`ci.py run`), both split live phases, and split conformance require that SHA
 and a clean root on entry and exit.
+If boundary output redaction fails, the boundary remains failed. Cleanup retries
+redaction for diagnostics only. If that retry also fails, it removes that run's
+diagnostic directory from the upload tree and retains the failed phase report.
 Conformance verifies that the successful boundary sealed the supplied preparation
 receipt. The remaining phase verifies the sealed boundary artifacts before
 vectors and again before granting full live acceptance. It also requires a

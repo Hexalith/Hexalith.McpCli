@@ -11,6 +11,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import warnings
 from zipfile import ZipFile
 
@@ -723,47 +724,65 @@ if args[:2] == ["nuget", "push"]:
         self.assert_no_push()
 
     def test_real_source_changes_detects_staged_gitlink_while_allowing_unstaged_submodule_drift(self):
+        repository_variables = subprocess.check_output(['git', 'rev-parse', '--local-env-vars'], text=True).splitlines()
+        git_env = {key: value for key, value in os.environ.items() if key not in repository_variables}
+
         def run_git(repo, *args):
             return subprocess.run(
                 ['git', '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Test', '-c', 'user.email=t@example.invalid',
                  '-c', 'protocol.file.allow=always', '-C', str(repo), *args],
-                capture_output=True, text=True, check=True,
+                env=git_env, capture_output=True, text=True, check=True,
             ).stdout.strip()
 
-        sub_origin = self.root / 'sub-origin'
-        sub_origin.mkdir()
-        run_git(sub_origin, 'init', '-q')
-        (sub_origin / 'file.txt').write_text('v1\n')
-        run_git(sub_origin, 'add', 'file.txt')
-        run_git(sub_origin, 'commit', '-q', '-m', 'v1')
+        def source_changes(repo):
+            with patch.dict(os.environ, git_env, clear=True):
+                return product_packages.source_changes(cwd=repo)
 
-        repo = self.root / 'real-root'
-        repo.mkdir()
-        run_git(repo, 'init', '-q')
-        (repo / 'README.md').write_text('root\n')
-        run_git(repo, 'add', 'README.md')
-        run_git(repo, 'commit', '-q', '-m', 'init')
-        run_git(repo, 'submodule', 'add', str(sub_origin), 'references/Sub')
-        run_git(repo, 'commit', '-q', '-m', 'add submodule')
+        # A Git hook can select its own repository even when its child uses -C.
+        foreign = self.root / 'foreign-root'
+        foreign.mkdir()
+        run_git(foreign, 'init', '-q')
+        (foreign / 'file.txt').write_text('foreign\n')
+        run_git(foreign, 'add', 'file.txt')
+        run_git(foreign, 'commit', '-qm', 'foreign baseline')
+        original_head = run_git(foreign, 'rev-parse', 'HEAD')
+        (foreign / 'file.txt').write_text('foreign change must remain unstaged\n')
+        original_status = run_git(foreign, 'status', '--porcelain')
+        inherited = {'GIT_DIR': str(foreign / '.git'), 'GIT_WORK_TREE': str(foreign),
+                     'GIT_INDEX_FILE': str(foreign / '.git/index')}
+        with patch.dict(os.environ, inherited):
+            sub_origin = self.root / 'sub-origin'
+            sub_origin.mkdir()
+            run_git(sub_origin, 'init', '-q')
+            (sub_origin / 'file.txt').write_text('v1\n')
+            run_git(sub_origin, 'add', 'file.txt')
+            run_git(sub_origin, 'commit', '-q', '-m', 'v1')
 
-        self.assertEqual('', product_packages.source_changes(cwd=repo))
+            repo = self.root / 'real-root'
+            repo.mkdir()
+            run_git(repo, 'init', '-q')
+            (repo / 'README.md').write_text('root\n')
+            run_git(repo, 'add', 'README.md')
+            run_git(repo, 'commit', '-q', '-m', 'init')
+            run_git(repo, 'submodule', 'add', str(sub_origin), 'references/Sub')
+            run_git(repo, 'commit', '-q', '-m', 'add submodule')
+            self.assertEqual('', source_changes(repo))
 
-        # Advance and dirty the submodule worktree without staging its gitlink in the root index.
-        (sub_origin / 'file.txt').write_text('v2\n')
-        run_git(sub_origin, 'add', 'file.txt')
-        run_git(sub_origin, 'commit', '-q', '-m', 'v2')
-        sub_checkout = repo / 'references/Sub'
-        run_git(sub_checkout, 'pull', '-q', 'origin', 'HEAD')
-        (sub_checkout / 'local-dirty.txt').write_text('untracked in submodule\n')
-        self.assertEqual('', product_packages.source_changes(cwd=repo))
+            # Dirty the submodule without staging its gitlink in the root index.
+            (sub_origin / 'file.txt').write_text('v2\n')
+            run_git(sub_origin, 'add', 'file.txt')
+            run_git(sub_origin, 'commit', '-q', '-m', 'v2')
+            sub_checkout = repo / 'references/Sub'
+            run_git(sub_checkout, 'pull', '-q', 'origin', 'HEAD')
+            (sub_checkout / 'local-dirty.txt').write_text('untracked in submodule\n')
+            self.assertEqual('', source_changes(repo))
 
-        # Staging the gitlink update changes the root repository and must be refused.
-        run_git(repo, 'add', 'references/Sub')
-        self.assertEqual('references/Sub', product_packages.source_changes(cwd=repo))
-
-        # Unstaging restores clean root status while unstaged submodule drift remains allowed.
-        run_git(repo, 'reset', '-q', 'HEAD', '--', 'references/Sub')
-        self.assertEqual('', product_packages.source_changes(cwd=repo))
+            run_git(repo, 'add', 'references/Sub')
+            self.assertEqual('references/Sub', source_changes(repo))
+            run_git(repo, 'reset', '-q', 'HEAD', '--', 'references/Sub')
+            self.assertEqual('', source_changes(repo))
+        self.assertEqual(original_head, run_git(foreign, 'rev-parse', 'HEAD'))
+        self.assertEqual(original_status, run_git(foreign, 'status', '--porcelain'))
 
 
 if __name__ == '__main__':

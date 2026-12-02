@@ -5,6 +5,8 @@ from __future__ import annotations
 import ctypes
 import ctypes.util
 import base64
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -169,32 +171,65 @@ def save_live_report(evidence: Path, report: dict) -> None:
             staged.unlink(missing_ok=True)
 
 
-def save_boundary_receipt(evidence: Path, document: dict) -> tuple[Path, str]:
+@contextmanager
+def publish_boundary_receipt(evidence: Path, document: dict) -> Iterator[tuple[Path, str]]:
+    """Keep rollback active until the report referencing the new receipt is published."""
     require_evidence_credentials()
     receipt_path = evidence / BOUNDARY_RECEIPT_FILE
     if receipt_path.is_symlink() or receipt_path.exists():
         raise ValueError('CI requires a fresh prepared evidence directory without an existing boundary receipt.')
     content = (sanitized(json.dumps(document, indent=2)) + '\n').encode('utf-8')
     receipt_sha256 = hashlib.sha256(content).hexdigest()
-    linked = False
+    identity = None
+    staged = None
     try:
-        with tempfile.NamedTemporaryFile(mode='wb', dir=evidence, delete=False) as stream:
-            staged = Path(stream.name)
-            try:
+        try:
+            with tempfile.NamedTemporaryFile(mode='wb', dir=evidence, delete=False) as stream:
+                staged = Path(stream.name)
+                # Record the inode before linking so cancellation at the syscall return
+                # can still distinguish our receipt from a pre-existing artifact.
+                identity = os.fstat(stream.fileno())
                 stream.write(content)
-                stream.close()
-                try:
-                    # Hard-link publication never follows symlinks and atomically refuses existing targets.
-                    os.link(staged, receipt_path)
-                    linked = True
-                except FileExistsError as error:
-                    raise ValueError('CI requires a fresh prepared evidence directory without an existing boundary receipt.') from error
-            finally:
+            try:
+                # Hard-link publication never follows symlinks and atomically refuses existing targets.
+                os.link(staged, receipt_path)
+            except FileExistsError as error:
+                raise ValueError('CI requires a fresh prepared evidence directory without an existing boundary receipt.') from error
+        finally:
+            if staged is not None:
                 staged.unlink(missing_ok=True)
-        return receipt_path.resolve(), receipt_sha256
+        yield receipt_path.resolve(), receipt_sha256
     except BaseException:
-        if linked:
-            receipt_path.unlink(missing_ok=True)
+        if identity is not None:
+            try:
+                if os.path.samestat(identity, receipt_path.lstat()):
+                    receipt_path.unlink()
+            except FileNotFoundError:
+                pass
+        raise
+
+
+def publish_final_live_report(evidence: Path, report: dict, *, boundary_document: dict | None = None) -> None:
+    """If final success publication fails, seal a failed report instead."""
+    passing = report['result'] in ('passed', 'boundary-passed')
+    try:
+        if boundary_document is None:
+            save_live_report(evidence, report)
+        else:
+            with publish_boundary_receipt(evidence, boundary_document) as (path, sha256):
+                report['boundaryReceipt'] = {'path': str(path), 'sha256': sha256}
+                save_live_report(evidence, report)
+    except BaseException as error:
+        if passing:
+            # Only discard a reference published by this phase. A remaining run's
+            # verified boundary belongs to its already completed predecessor.
+            if boundary_document is not None:
+                report.pop('boundaryReceipt', None)
+            report.update(result='failed', fullLiveAccepted=False, error=f'{type(error).__name__}: {error}')
+            try:
+                save_live_report(evidence, report)
+            except Exception as refusal_error:
+                raise error from refusal_error
         raise
 
 
@@ -1377,6 +1412,66 @@ def redact_generation(generation: Path) -> None:
             path.write_text(content)
 
 
+def live_error_detail(error: BaseException) -> str:
+    return '\n'.join((f'{type(error).__name__}: {error}', *getattr(error, '__notes__', ())))
+
+
+def raise_diagnostic_failures(first: BaseException, second: BaseException) -> None:
+    """Keep the first failure unless the second is a cancellation."""
+    if isinstance(first, Exception) and not isinstance(second, Exception):
+        first, second = second, first
+    first.add_note(f'Additional diagnostics failure: {live_error_detail(second)}')
+    raise first from second
+
+
+def collect_live_diagnostics(runtime: Path | None, generation: Path,
+                             redact: Callable[[Path], None] | None) -> None:
+    copy_error = None
+    if runtime is not None:
+        try:
+            copy_diagnostics(runtime, generation / 'runtime-diagnostics')
+        except BaseException as error:
+            copy_error = error
+    try:
+        if redact is not None:
+            redact(generation)
+    except BaseException as error:
+        if copy_error is not None:
+            raise_diagnostic_failures(copy_error, error)
+        raise
+    if copy_error is not None:
+        raise copy_error
+
+
+def withhold_unredacted_generation(generation: Path) -> None:
+    """Remove only this run's diagnostics from the upload tree before deleting them."""
+    if not generation.exists():
+        return
+    try:
+        with tempfile.TemporaryDirectory(prefix='.mcpcli-withheld-', dir=generation.parent.parent) as withheld:
+            generation.rename(Path(withheld) / 'diagnostics')
+    except OSError:
+        if not generation.exists():
+            raise
+        shutil.rmtree(generation)
+
+
+def redact_boundary_generation(generation: Path) -> None:
+    try:
+        redact_generation(generation)
+    except BaseException as first:
+        try:
+            redact_generation(generation)
+        except BaseException as retry:
+            try:
+                withhold_unredacted_generation(generation)
+            except Exception as withholding_error:
+                retry.add_note(f'Unable to withhold boundary diagnostics: {withholding_error}')
+            raise_diagnostic_failures(first, retry)
+        # A retry salvages uploadable diagnostics, not the failed boundary run.
+        raise
+
+
 def load_prepared_context(evidence: Path) -> tuple[dict, Path, Path, dict[str, str], str, str]:
     """Validate caller contract, preparation provenance, runtime binaries, and build child environment."""
     require_contract()
@@ -1675,7 +1770,8 @@ def run_boundary(evidence: Path) -> None:
     report = {'result': 'running', 'phase': 'boundary', 'fullLiveAccepted': False, 'runId': uuid.uuid4().hex}
     save_live_report(evidence, report)
     runtime = None
-    wrote_receipt = False
+    boundary_document = None
+    generation = evidence / report['runId']
     diagnostics_attempted = False
     redaction_attempted = False
     try:
@@ -1684,7 +1780,6 @@ def run_boundary(evidence: Path) -> None:
         if runs_dir.is_symlink() or runs_dir.exists():
             raise ValueError('CI requires a fresh prepared runtime with no previous runs.')
         runtime = prepared_runtime
-        generation = evidence / report['runId']
         generation.mkdir()
         report.update(preparationRunId=prepared['runId'], output=str(generation))
         report['vectors'] = {'result': 'not-run', 'reason': 'Boundary phase only; remaining live vectors and smoke have not executed yet.'}
@@ -1704,7 +1799,7 @@ def run_boundary(evidence: Path) -> None:
         diagnostics_attempted = True
         copy_diagnostics(runtime, generation / 'runtime-diagnostics')
         redaction_attempted = True
-        redact_generation(generation)
+        redact_boundary_generation(generation)
         cases = {}
         for name, class_name, method in PRE_VECTOR_CASES:
             raw_case_receipt = Path(report[name]['receipt'])
@@ -1741,27 +1836,18 @@ def run_boundary(evidence: Path) -> None:
             'runtimeRuns': actual_runs,
         }
         boundary_document = {**boundary_payload, 'contentSha256': canonical_digest(boundary_payload)}
-        require_prepared_source(prepared['source_sha'])
         require_preparation_digest(evidence, preparation_sha256)
-        published_path, published_sha256 = save_boundary_receipt(evidence, boundary_document)
-        wrote_receipt = True
-        report['boundaryReceipt'] = {'path': str(published_path), 'sha256': published_sha256}
+        require_prepared_source(prepared['source_sha'])
         report.update(result='boundary-passed', fullLiveAccepted=False)
     except BaseException as error:
-        report.update(result='failed', fullLiveAccepted=False, error=f'{type(error).__name__}: {error}')
+        report.update(result='failed', fullLiveAccepted=False, error=live_error_detail(error))
         raise
     finally:
         try:
-            try:
-                if wrote_receipt and report['result'] != 'boundary-passed':
-                    receipt_path.unlink(missing_ok=True)
-                if runtime and not diagnostics_attempted:
-                    copy_diagnostics(runtime, evidence / report['runId'] / 'runtime-diagnostics')
-            finally:
-                if not redaction_attempted:
-                    redact_generation(evidence / report['runId'])
+            collect_live_diagnostics(runtime if not diagnostics_attempted else None, generation,
+                                     redact_boundary_generation if not redaction_attempted else None)
         except BaseException as error:
-            detail = f'{type(error).__name__}: {error}'
+            detail = live_error_detail(error)
             if report['result'] == 'failed':
                 report['diagnosticsError'] = detail
                 if not isinstance(error, Exception):
@@ -1770,12 +1856,8 @@ def run_boundary(evidence: Path) -> None:
                 report.update(result='failed', fullLiveAccepted=False, error=detail)
                 raise
         finally:
-            try:
-                save_live_report(evidence, report)
-            except BaseException:
-                if wrote_receipt:
-                    receipt_path.unlink(missing_ok=True)
-                raise
+            publish_final_live_report(
+                evidence, report, boundary_document=boundary_document if report['result'] == 'boundary-passed' else None)
 
 
 def run_remaining(evidence: Path) -> None:
@@ -1823,18 +1905,14 @@ def run_remaining(evidence: Path) -> None:
         raise
     finally:
         try:
-            try:
-                if runtime:
-                    copy_diagnostics(runtime, evidence / report['runId'] / 'runtime-diagnostics')
-            finally:
-                redact_generation(evidence / report['runId'])
+            collect_live_diagnostics(runtime, evidence / report['runId'], redact_generation)
             if report['result'] == 'running':
-                require_prepared_source(prepared['source_sha'])
-                verify_boundary_receipt(evidence, prepared, preparation_sha256, runtime, ownership_id, prior_report)
                 require_prepared_provenance(prepared, evidence)
+                verify_boundary_receipt(evidence, prepared, preparation_sha256, runtime, ownership_id, prior_report)
+                require_prepared_source(prepared['source_sha'])
                 report.update(result='passed', fullLiveAccepted=True)
         except BaseException as error:
-            detail = f'{type(error).__name__}: {error}'
+            detail = live_error_detail(error)
             if report['result'] == 'failed':
                 report['diagnosticsError'] = detail
                 if not isinstance(error, Exception):
@@ -1843,7 +1921,7 @@ def run_remaining(evidence: Path) -> None:
                 report.update(result='failed', fullLiveAccepted=False, error=detail)
                 raise
         finally:
-            save_live_report(evidence, report)
+            publish_final_live_report(evidence, report)
 
 
 def run(evidence: Path) -> None:
@@ -1882,18 +1960,14 @@ def run(evidence: Path) -> None:
         raise
     finally:
         try:
-            try:
-                if runtime:
-                    copy_diagnostics(runtime, evidence / report['runId'] / 'runtime-diagnostics')
-            finally:
-                redact_generation(evidence / report['runId'])
+            collect_live_diagnostics(runtime, evidence / report['runId'], redact_generation)
             if report['result'] == 'running':
-                require_prepared_source(prepared['source_sha'])
-                require_preparation_digest(evidence, preparation_sha256)
                 require_prepared_provenance(prepared, evidence)
+                require_preparation_digest(evidence, preparation_sha256)
+                require_prepared_source(prepared['source_sha'])
                 report.update(result='passed', fullLiveAccepted=True)
         except BaseException as error:
-            detail = f'{type(error).__name__}: {error}'
+            detail = live_error_detail(error)
             if report['result'] == 'failed':
                 report['diagnosticsError'] = detail
                 if not isinstance(error, Exception):
@@ -1902,7 +1976,7 @@ def run(evidence: Path) -> None:
                 report.update(result='failed', fullLiveAccepted=False, error=detail)
                 raise
         finally:
-            save_live_report(evidence, report)
+            publish_final_live_report(evidence, report)
 
 
 def main() -> int:

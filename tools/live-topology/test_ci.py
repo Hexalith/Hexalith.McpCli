@@ -2474,6 +2474,30 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertIn('Private runtime did not prove prerequisites, private namespaces and owned cleanup.', receipt['error'])
         self.assertIn('Private runtime did not prove prerequisites', result.stderr)
 
+    def test_child_handoffs_refuse_linked_runtime_receipts_without_resolving_the_leaf(self):
+        for mode, phase, case in (
+                ('linked-independent-receipt', 'run-boundary', 'boundary'),
+                ('linked-vector-receipt', 'run', 'vectors')):
+            with self.subTest(case=case):
+                self.fresh_evidence()
+                prepared = self.prepare()
+                result = self.invoke_ci(phase, mode)
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertIn('Too many levels of symbolic links', result.stderr)
+                report = json.loads((self.evidence / 'ci-live.json').read_bytes())
+                self.assertEqual('failed', report['result'])
+                self.assertIs(False, report['fullLiveAccepted'])
+                self.assertEqual('failed', report[case]['result'])
+                self.assertIn('Too many levels of symbolic links', report[case]['error'])
+                self.assertFalse((self.evidence / ci.BOUNDARY_RECEIPT_FILE).exists())
+                if case == 'vectors':
+                    self.assertEqual('passed', report['smoke']['result'])
+                else:
+                    self.assertEqual('not-run', report['vectors']['result'])
+                runtime = Path(prepared['runtime'])
+                target = runtime / 'runs/valid-receipt-target/result.json'
+                self.assertIs(True, ci.require_owned(target, runtime)['prerequisitesReady'])
+
     def test_smoke_runtime_must_be_distinct_from_every_vector_runtime(self):
         self.prepare()
         result = self.invoke('run-ci.sh', 'smoke-reuses-vector')
@@ -4092,6 +4116,171 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                     if phase == 'run-boundary':
                         self.assertFalse((self.evidence / 'boundary-receipt.json').exists())
 
+    def test_final_acceptance_rechecks_each_seal_and_source_after_provenance(self):
+        for phase in ('run', 'run-remaining'):
+            for drift in ('evidence', 'source'):
+                with self.subTest(phase=phase, drift=drift):
+                    self.fresh_evidence()
+                    self.prepare()
+                    seal_input = self.evidence / 'preparation.json'
+                    expected = 'The preparation.json receipt changed during the live phase.'
+                    if phase == 'run-remaining':
+                        boundary = self.invoke_ci('run-boundary')
+                        self.assertEqual(0, boundary.returncode, boundary.stderr)
+                        seal = json.loads((self.evidence / ci.BOUNDARY_RECEIPT_FILE).read_bytes())
+                        seal_input = Path(seal['cases']['boundary']['testsXml'])
+                        expected = 'The boundary tests.xml artifact changed or is missing: boundary.'
+                    source_drift = self.root / 'source-drift.json'
+                    if drift == 'source':
+                        expected = 'source drift is refused'
+                    module = self.ci_module()
+                    provenance = module.require_prepared_provenance
+                    redact = module.redact_generation
+                    redacted = False
+
+                    def complete_redaction(generation):
+                        nonlocal redacted
+                        redact(generation)
+                        redacted = True
+
+                    def drift_in_final_provenance(*args):
+                        result = provenance(*args)
+                        if redacted:
+                            if drift == 'source':
+                                source_drift.write_text(json.dumps({'source': self.root.name, 'mode': 'dirty-source'}))
+                            else:
+                                seal_input.write_bytes(seal_input.read_bytes() + b'\n')
+                        return result
+
+                    entry = module.run if phase == 'run' else module.run_remaining
+                    try:
+                        with patch.dict(os.environ, self.env, clear=True), \
+                                patch.object(module, 'redact_generation', side_effect=complete_redaction), \
+                                patch.object(module, 'require_prepared_provenance', side_effect=drift_in_final_provenance), \
+                                self.assertRaisesRegex(ValueError, re.escape(expected)):
+                            entry(self.evidence)
+                        report = json.loads((self.evidence / 'ci-live.json').read_bytes())
+                        self.assertEqual('failed', report['result'])
+                        self.assertIs(False, report['fullLiveAccepted'])
+                        self.assertIn(expected, report['error'])
+                        self.assertEqual('passed', report['smoke']['result'])
+                    finally:
+                        source_drift.unlink(missing_ok=True)
+
+    def test_boundary_redaction_retries_or_withholds_raw_artifacts_without_passing(self):
+        canary = 'fixture-boundary-retry-canary'
+        for persistent in (False, True):
+            with self.subTest(persistent=persistent):
+                self.fresh_evidence()
+                self.prepare()
+                module = self.ci_module()
+                bounded = module.bounded
+                redact = module.redact_generation
+                attempts = []
+
+                def write_unredacted_child(command, *args, **kwargs):
+                    result = bounded(command, *args, **kwargs)
+                    if '-result-xml' in command:
+                        path = Path(command[command.index('-result-xml') + 1])
+                        path.write_text(path.read_text() + f'<!-- {canary} -->')
+                    return result
+
+                def fail_redaction(generation):
+                    attempts.append(generation)
+                    if len(attempts) == 1 or persistent:
+                        self.assertIn(canary, (generation / 'boundary/tests.xml').read_text())
+                        raise PermissionError('synthetic redaction failure')
+                    redact(generation)
+
+                with patch.dict(os.environ, {**self.env, 'MCPCLI_LIVE_TOKEN': canary}, clear=True), \
+                        patch.object(module, 'bounded', side_effect=write_unredacted_child), \
+                        patch.object(module, 'redact_generation', side_effect=fail_redaction), \
+                        self.assertRaisesRegex(PermissionError, 'synthetic redaction failure'):
+                    module.run_boundary(self.evidence)
+                report = json.loads((self.evidence / 'ci-live.json').read_bytes())
+                generation = self.evidence / report['runId']
+                self.assertEqual([generation, generation], attempts)
+                self.assertEqual('failed', report['result'])
+                self.assertIs(False, report['fullLiveAccepted'])
+                self.assertIn('synthetic redaction failure', report['error'])
+                self.assertFalse((self.evidence / ci.BOUNDARY_RECEIPT_FILE).exists())
+                if persistent:
+                    self.assertFalse(generation.exists())
+                    self.assertIn('Additional diagnostics failure: PermissionError', report['error'])
+                    self.assertEqual([], list(self.evidence.parent.glob('.mcpcli-withheld-*')))
+                else:
+                    self.assertNotIn(canary, (generation / 'boundary/tests.xml').read_text())
+
+    def test_copy_cancellation_survives_redaction_failure_in_both_full_run_modes(self):
+        for phase in ('run', 'run-remaining'):
+            with self.subTest(phase=phase):
+                self.fresh_evidence()
+                self.prepare()
+                if phase == 'run-remaining':
+                    boundary = self.invoke_ci('run-boundary')
+                    self.assertEqual(0, boundary.returncode, boundary.stderr)
+                module = self.ci_module()
+                interruption = SystemExit(143) if phase == 'run' else KeyboardInterrupt()
+                redact_error = PermissionError('synthetic later redaction failure')
+                entry = module.run if phase == 'run' else module.run_remaining
+                with patch.dict(os.environ, self.env, clear=True), \
+                        patch.object(module, 'copy_diagnostics', side_effect=interruption), \
+                        patch.object(module, 'redact_generation', side_effect=redact_error) as redact, \
+                        self.assertRaises(type(interruption)) as raised:
+                    entry(self.evidence)
+                self.assertIs(interruption, raised.exception)
+                self.assertIs(redact_error, raised.exception.__cause__)
+                report = json.loads((self.evidence / 'ci-live.json').read_bytes())
+                self.assertEqual('failed', report['result'])
+                self.assertIs(False, report['fullLiveAccepted'])
+                self.assertIn(type(interruption).__name__, report['error'])
+                self.assertIn(str(redact_error), report['error'])
+                redact.assert_called_once_with(self.evidence / report['runId'])
+
+    def test_interruption_after_final_report_replacement_publishes_refusal_in_all_modes(self):
+        for phase in ('run-boundary', 'run', 'run-remaining'):
+            with self.subTest(phase=phase):
+                self.fresh_evidence()
+                self.prepare()
+                seal_path = self.evidence / ci.BOUNDARY_RECEIPT_FILE
+                report_path = self.evidence / 'ci-live.json'
+                predecessor_receipt = None
+                if phase == 'run-remaining':
+                    boundary = self.invoke_ci('run-boundary')
+                    self.assertEqual(0, boundary.returncode, boundary.stderr)
+                    predecessor_receipt = seal_path.read_bytes()
+                module = self.ci_module()
+                replace = Path.replace
+                publications = []
+
+                def interrupt_after_replace(staged, destination):
+                    result = replace(staged, destination)
+                    if destination == report_path:
+                        published = json.loads(result.read_bytes())
+                        publications.append(published['result'])
+                        if published['result'] in ('passed', 'boundary-passed'):
+                            raise SystemExit(143)
+                    return result
+
+                entry = {'run': module.run, 'run-boundary': module.run_boundary,
+                         'run-remaining': module.run_remaining}[phase]
+                with patch.dict(os.environ, self.env, clear=True), \
+                        patch.object(Path, 'replace', interrupt_after_replace), \
+                        self.assertRaises(SystemExit) as raised:
+                    entry(self.evidence)
+                self.assertEqual(143, raised.exception.code)
+                success = 'boundary-passed' if phase == 'run-boundary' else 'passed'
+                self.assertEqual(['running', success, 'failed'], publications)
+                report = json.loads(report_path.read_bytes())
+                self.assertEqual('failed', report['result'])
+                self.assertIs(False, report['fullLiveAccepted'])
+                self.assertEqual('SystemExit: 143', report['error'])
+                if predecessor_receipt is None:
+                    self.assertNotIn('boundaryReceipt', report)
+                    self.assertFalse(seal_path.exists())
+                else:
+                    self.assertEqual(predecessor_receipt, seal_path.read_bytes())
+
     def test_run_boundary_writes_boundary_receipt_without_following_midrun_symlink(self):
         self.prepare()
         module = self.ci_module()
@@ -4364,7 +4553,7 @@ class IndependentCaseTests(unittest.TestCase):
         self.assertEqual(1, len(outcome))
         return outcome[0]
 
-    def test_save_boundary_receipt_atomic_link_guard_and_post_link_rollback(self):
+    def test_boundary_publication_refuses_existing_destinations_and_rolls_back_an_interrupted_link(self):
         # 1. Bypass the pre-check to exercise os.link FileExistsError refusal against file, symlink, and dangling link.
         for mode in ('existing-file', 'existing-symlink', 'dangling-symlink'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
@@ -4382,8 +4571,9 @@ class IndependentCaseTests(unittest.TestCase):
 
                 with patch.object(Path, 'is_symlink', return_value=False), \
                         patch.object(Path, 'exists', return_value=False), \
-                        self.assertRaisesRegex(ValueError, 'without an existing boundary receipt'):
-                    ci.save_boundary_receipt(evidence, {'result': 'passed'})
+                        self.assertRaisesRegex(ValueError, 'without an existing boundary receipt'), \
+                        ci.publish_boundary_receipt(evidence, {'result': 'passed'}):
+                    self.fail('publication must refuse an existing destination before yielding')
 
                 self.assertEqual([ci.BOUNDARY_RECEIPT_FILE], sorted(p.name for p in evidence.iterdir()))
                 if mode == 'existing-file':
@@ -4396,21 +4586,21 @@ class IndependentCaseTests(unittest.TestCase):
                     else:
                         self.assertFalse(backing.exists())
 
-        # 2. Interrupting save_boundary_receipt after os.link rolls back boundary-receipt.json and leaves no temp files.
+        # 2. Cancel at the link return before the caller can register publication.
         with tempfile.TemporaryDirectory() as directory:
             evidence = Path(directory) / 'evidence'
             evidence.mkdir()
-            receipt_path = evidence / ci.BOUNDARY_RECEIPT_FILE
-            real_resolve = Path.resolve
+            link = os.link
 
-            def interrupt_after_link(self_path: Path, *args, **kwargs):
-                if self_path == receipt_path:
-                    raise SystemExit(143)
-                return real_resolve(self_path, *args, **kwargs)
+            def interrupt_after_link(source, destination):
+                link(source, destination)
+                self.assertTrue(destination.exists())
+                raise SystemExit(143)
 
-            with patch.object(Path, 'resolve', autospec=True, side_effect=interrupt_after_link), \
-                    self.assertRaises(SystemExit) as err:
-                ci.save_boundary_receipt(evidence, {'result': 'passed'})
+            with patch.object(os, 'link', side_effect=interrupt_after_link), \
+                    self.assertRaises(SystemExit) as err, \
+                    ci.publish_boundary_receipt(evidence, {'result': 'passed'}):
+                self.fail('an interrupted link must not enter the publication body')
             self.assertEqual(143, err.exception.code)
             self.assertEqual([], list(evidence.iterdir()))
 

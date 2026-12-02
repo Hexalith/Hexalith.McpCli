@@ -2,7 +2,7 @@
 title: '5.25 Close the fail-fast CI review findings'
 type: 'bugfix'
 created: '2026-11-27'
-status: 'done'
+status: 'in-progress'
 baseline_commit: '4aa663a9ed7a1c1b8066a7c26c857914a90d033f'
 story_key: '5-25-fail-fast-and-reorder-product-ci-gates'
 route: 'dispatch'
@@ -146,3 +146,29 @@ Code review of `4aa663a9..14b2ffb4` (15 files, verified against current `HEAD` `
 - Run the focused Python product and live runner regressions through `run-with-temp`.
 - Restore and build the Release solution, run Manifest.Tests, and enumerate Integration.Tests to verify unchanged discovery.
 - Run live-vector preflight with disposable output and `python3 references/Hexalith.Builds/check.py`.
+
+### Review Findings — 2026-12-02 re-review
+
+Reviewed `afd5d124^..afd5d124` in full-spec mode at checkout `6db6b250`. All four review layers reported. The newer CLI-only commit was outside the review scope.
+
+Verification on the clean checkout passed the Builds checker (Release build and six ordinary test projects), 173 product Python tests, 36 vector-runner tests, 10 focused live-CI tests, vector preflight, and discovery of all 11 integration cases. The full live-CI Python suite was stopped after the focused checks completed. Native live services were not started.
+
+- [x] [Review][Patch] **High** Recheck checkout and sealed evidence after the final provenance pass [tools/live-topology/ci.py:1909,1964] — Both live modes had accepted late drift. They now verify the seal and clean root after provenance, and reject each kind of drift independently in the entry-point tests. (Edge Case Hunter, Acceptance Auditor)
+- [x] [Review][Patch] **High** Prevent a failed boundary redaction pass from leaving raw diagnostics eligible for upload [tools/live-topology/ci.py:1459] — A transient failure now retries redaction for diagnostics without granting acceptance. Persistent failure removes the generation from the upload tree. Both cases are covered with a synthetic credential. (Blind Hunter, Edge Case Hunter, Verification Gap Reviewer, Acceptance Auditor)
+- [x] [Review][Patch] **Medium** Make cancellation consistent with receipt publication [tools/live-topology/ci.py:175,212] — The boundary receipt is rolled back by inode identity if linking or publishing the referencing report is interrupted. All three live modes reseal a failed report if final publication is interrupted after replacement. Tests inject at both publication boundaries. (Blind Hunter, Edge Case Hunter, Verification Gap Reviewer, Acceptance Auditor)
+- [x] [Review][Patch] **Medium** Preserve cancellation if diagnostic copy and redaction both fail [tools/live-topology/ci.py:1427] — Cleanup still attempts both operations, retains both failure details, and propagates the cancellation. Both full-run modes exercise this path. (Edge Case Hunter)
+- [x] [Review][Patch] **Medium** Isolate real-Git fixture commands from inherited Git repository selection [scripts/tests/test_product_packages.py:726] — Both fixture commands and source checks use an environment without Git repository-local overrides. The regression proves that a second disposable repository retains its original HEAD and unstaged state. (Edge Case Hunter)
+- [x] [Review][Patch] **Medium** Cover receipt symlink refusal at both child handoffs [tools/live-topology/ci.py:1555,1604] — The independent wrapper and vector runner now each have a test supplying a symlink to an otherwise valid `result.json` inside the runtime. Both require failed acceptance and the link refusal. (Verification Gap Reviewer)
+- [x] [Review][Defer] **Medium** Use bounded regular-file operations for retained-output redaction [tools/live-topology/ci.py:1409] — deferred: the unchanged redactor can still block on a FIFO or rewrite a symlink target after receipt validation has refused the artifact. (Blind Hunter, Edge Case Hunter)
+- [x] [Review][Defer] **Medium** Preserve the runtime failure when final report publication also fails [tools/live-topology/ci.py:217] — deferred: an ordinary save exception already overrode the pending failure in the parent revision. This is separate from the new copy/redaction collision. (Blind Hunter, Edge Case Hunter)
+- [x] [Review][Defer] **Medium** Classify unavailable XML using the guarded read [tools/live-topology/run-vectors.py:188] — deferred: Python 3.12 propagates a permission error from the new predicates and the old `is_file()` precheck. The lane cancels, but records a generic interruption instead of a fixture-init reason. (Blind Hunter)
+- [x] [Review][Defer] **Medium** Require exact ownership receipt types in the standalone vector runner [tools/live-topology/run-vectors.py:246] — deferred: pre-existing coercion lets false compare as zero, a nonempty string count as ready, and arbitrary non-null shutdown statuses satisfy the standalone check. The outer CI runner still applies its stricter validator. (Blind Hunter)
+- [x] [Review][Defer] **Medium** Require a typed activation count and commit identity in the vector bootstrap receipt [tools/live-topology/run-vectors.py:256] — deferred: pre-existing equality accepts true as one and the length check accepts a non-commit value of length 40. (Edge Case Hunter)
+
+The six patches are applied. The product Python suite, vector runner, focused live-CI regressions, vector preflight and 11-case integration discovery passed. The pre-patch clean commit passed the Builds checker. On the patched worktree, `run-with-temp python3 references/Hexalith.Builds/check.py` exited 1 because it requires committed inputs. No native live run was performed. Sprint closure remains pending the clean-commit check.
+
+#### Rejected
+
+- **Low** Boundary sealing reads the runtime receipt and namespace proof before repeating the containment check [tools/live-topology/ci.py:1805]. The independent case has already validated the path, the reads are bounded and non-following at the leaf, and an intervening parent swap still fails before any seal or acceptance is written. Closing the parent-directory race would add complexity beyond the already declined parent-link guard. (Blind Hunter)
+- **Low** The boundary inventory is sampled before redaction [tools/live-topology/ci.py:1795]. An externally added runtime after the only declared child finishes can make the boundary seal stale, but the boundary never grants full acceptance and the remaining phase rejects the extra inventory. No normal late writer was identified. (Blind Hunter)
+- **Low** The follow-up spec says `done` while sprint tracking says `review`. This is a story bookkeeping issue, not a patch to the code under review. The workflow updates status only after the open findings are resolved or left as action items. (Blind Hunter)

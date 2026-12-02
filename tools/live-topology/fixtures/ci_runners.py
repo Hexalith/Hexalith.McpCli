@@ -57,6 +57,10 @@ def owned(name, base=runtime):
         log.write('\n' + json.dumps({'Authentication:JwtBearer:SigningKey': secret}) + '\n')
         log.write(json.dumps({'diagnostic': json.dumps({'SigningKey': secret})}) + '\n')
     return path
+def link_receipt(receipt):
+    target = owned('valid-receipt-target') / 'result.json'
+    receipt.unlink()
+    receipt.symlink_to(target)
 if pathlib.Path(__file__).name == 'run-vectors.py':
     nested = subprocess.check_output(['python3', '-c', 'import ci_prepared_only,json,sys; print(json.dumps({"prefix":sys.prefix,"executable":sys.executable,"marker":ci_prepared_only.marker}))'], text=True)
     (root / 'nested-python.json').write_text(nested)
@@ -126,6 +130,7 @@ if pathlib.Path(__file__).name == 'run-vectors.py':
     if mode == 'forged-skipped-bool':
         receipt.update(failFastTriggered=False, skipped=False)
     if mode == 'duplicate-isolation': outcomes[1]['isolatedReceipt'] = outcomes[0]['isolatedReceipt']
+    if mode == 'linked-vector-receipt': link_receipt(pathlib.Path(outcomes[0]['isolatedReceipt']))
     if mode == 'aliased-isolation':
         first = pathlib.Path(outcomes[0]['isolatedReceipt'])
         outcomes[1]['isolatedReceipt'] = str(first.parent / '..' / first.parent.name / first.name)
@@ -169,6 +174,8 @@ else:
         raise RuntimeError('Smoke writer bootstrap requires its selected evidence directory.')
     (root / ('runner-' + independent + '-output.json')).write_text(json.dumps(str(output)))
     path = owned(independent)
+    if mode == 'linked-independent-receipt' and independent == 'boundary':
+        link_receipt(path / 'result.json')
     if mode == 'cancel-smoke-after-vector-failure' and independent == 'smoke':
         def terminate(*_):
             print('independent smoke stopped', flush=True)

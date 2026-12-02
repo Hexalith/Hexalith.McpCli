@@ -2016,3 +2016,21 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
   summary: Adopt `read_json_with_digest` (O_NOFOLLOW, O_NONBLOCK, S_ISREG, size cap, and RecursionError handling) in `scripts/product_packages.py:check_prepared`.
   evidence: Medium, pre-existing. `scripts/product_packages.py:108-119` (`check_prepared`) still performs a TOCTOU `is_file()`/`is_symlink()` pre-check followed by uncapped `receipt.read_text(encoding='utf-8')` and `json.loads(...)` without catching `RecursionError`, `UnicodeDecodeError`, or `ValueError`; untouched by Story 5.25.
+
+## Deferred from: code review of spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md (2026-12-02)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
+  summary: Use bounded regular-file operations for retained live-output redaction.
+  evidence: Medium, pre-existing. `tools/live-topology/ci.py:1409` traverses retained logs and `tests.xml` using ordinary stream open and path writes. Even after bounded receipt validation rejects the leaf, cleanup can wait on a FIFO or rewrite a symlink target. The always-run diagnostics upload reads that generation.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
+  summary: Preserve the original live failure when final report publication also fails.
+  evidence: Medium, pre-existing. The final save at `tools/live-topology/ci.py:217` can override an active vector or fixture exception with an ordinary publication error when reporting an already-failed phase, as in the parent revision. This is distinct from losing a cancellation between diagnostic copy and redaction.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
+  summary: Classify missing or inaccessible vector XML in the guarded evidence read.
+  evidence: Medium, pre-existing. `tools/live-topology/run-vectors.py:188` probes the path outside the parser's error handler. Python 3.12 propagates permission failures from both current predicates and the previous `is_file()` probe, producing a generic lane-interruption reason instead of a fixture-initialization reason.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
+  summary: Require exact standalone vector ownership receipt types.
+  evidence: Medium, pre-existing. `tools/live-topology/run-vectors.py:246` accepts coercible exit or readiness values and only checks that shutdown values are non-null. The outer CI gate independently uses typed checks at `tools/live-topology/ci.py:1311`, but direct live-vector execution does not.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
+  summary: Require typed writer activation and a valid commit identity in vector bootstrap evidence.
+  evidence: Medium, pre-existing. `tools/live-topology/run-vectors.py:256` treats true as one activation and `tools/live-topology/run-vectors.py:258` checks source commit length without confirming its type or hexadecimal syntax.
