@@ -354,7 +354,7 @@ if args and args[0] == 'config':
     if mode == 'config-stderr':
         sys.stderr.write('config diag\\n')
     if args[1:3] == ['profile', 'add']:
-        if args[12:] != ['--token-input', 'stdin'] or sys.stdin.isatty():
+        if args[4::2] != ['--gateway', '--issuer', '--audience', '--token-source', '--token-input'] or args[-1] != 'stdin' or sys.stdin.isatty():
             raise SystemExit(2)
         token = sys.stdin.buffer.read().removesuffix(b'\\n').decode('ascii')
         state['profiles'][args[3]] = {{'gateway': args[5], 'issuer': args[7], 'audience': args[9], 'tokenSource': args[11], 'token': token}}
@@ -371,6 +371,8 @@ if args and args[0] == 'config':
             state['profiles'][args[3]]['token'] = token
             if mode == 'config-rotate-drops-tenant':
                 state['profiles'][args[3]].pop('tenant')
+            if mode == 'config-rotate-drops-issuer':
+                state['profiles'][args[3]].pop('issuer')
             store.write_text(json.dumps(state))
         doc = {{'name': args[3], 'activeProfile': state.get('activeProfile')}}
         if mode == 'config-rotated-token-leak':
@@ -609,6 +611,7 @@ raise SystemExit(1)
             ('config-not-persisted', 'config-use did not persist the expected isolated profile state'),
             ('config-rotate-not-persisted', 'config-rotate-token did not persist the expected isolated profile state'),
             ('config-rotate-drops-tenant', 'config-rotate-token did not persist the expected isolated profile state'),
+            ('config-rotate-drops-issuer', 'config-rotate-token did not persist the expected isolated profile state'),
             ('config-rotated-token-leak', 'Config output exposed a token'),
             ('config-current-wrong-tenant-source', 'config-current output document differs from the command contract'),
             ('mcp-wrong-modules', 'MCP/CLI module discovery differs'),

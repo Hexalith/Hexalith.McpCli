@@ -39,6 +39,9 @@ class ProductControllerTests(unittest.TestCase):
         self.staged = self.product / 'staged'
         path = self.fixture.staged(); self.fixture.paired_tool()
         shutil.copytree(path.parent, self.staged / 'packages')
+        self.tool_intermediate = self.fixture.root / 'src/Hexalith.McpCli/obj/Release/net11.0/Hexalith.McpCli.dll'
+        self.tool_intermediate.parent.mkdir(parents=True, exist_ok=True)
+        self.tool_intermediate.write_bytes(b'prebuilt tool')
         self.prepared = self.staged / 'prepared.json'
         product_packages.write_new(self.prepared, {'schema': 'mcpcli-product-packages/v1', 'source_sha': SHA,
             'version': '1.0.0', 'packages': product_packages.packages(self.staged / 'packages', '1.0.0')})
@@ -56,11 +59,13 @@ class ProductControllerTests(unittest.TestCase):
             (directory / name).write_bytes(data)
         return directory
 
-    def test_staging_uses_one_no_build_pair_and_real_payload_validator(self):
+    def test_staging_uses_one_no_build_pair_with_private_pack_outputs_and_real_validator(self):
         shutil.rmtree(self.staged)
         commands = []
+        pack_workdirs = []
         def execute(command, **kwargs):
-            commands.append(list(map(str, command)))
+            command = list(map(str, command))
+            commands.append(command)
             if command[:2] == ['dotnet', 'msbuild']:
                 self.assertIs(True, kwargs.get('require_complete_output'))
                 return subprocess.CompletedProcess(command, 0, stdout='1.0.0\n', stderr='')
@@ -69,6 +74,21 @@ class ProductControllerTests(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 0, stdout='1.0.0+' + SHA + '\n', stderr='')
             if command[:2] == ['dotnet', 'pack']:
                 package_id = Path(command[2]).stem
+                nuspec = [Path(arg.removeprefix('-p:NuspecOutputPath=')) for arg in command
+                          if arg.startswith('-p:NuspecOutputPath=')]
+                self.assertEqual(1, len(nuspec))
+                scratch = nuspec[0].parent
+                self.assertEqual(scratch / 'nuspec', nuspec[0])
+                self.assertEqual(self.product, scratch.parent)
+                self.assertNotEqual(self.staged, scratch)
+                self.assertTrue(scratch.is_dir())
+                pack_workdirs.append(scratch)
+                if package_id == 'Hexalith.McpCli':
+                    self.assertIn('-p:IntermediateOutputPath=' + str(scratch / 'tool-intermediates') + os.sep, command)
+                    self.assertIn('-p:PublishDir=' + str(scratch / 'tool-publish') + os.sep, command)
+                    scratch_image = scratch / 'tool-intermediates' / self.tool_intermediate.name
+                    self.assertEqual(self.tool_intermediate.read_bytes(), scratch_image.read_bytes())
+                    scratch_image.write_bytes(b'writable private intermediate')
                 shutil.copyfile(self.fixture.root / 'nupkgs/bootstrap' / (package_id + '.1.0.0.nupkg'),
                                 Path(command[command.index('--output') + 1]) / (package_id + '.1.0.0.nupkg'))
                 return subprocess.CompletedProcess(command, 0)
@@ -79,6 +99,11 @@ class ProductControllerTests(unittest.TestCase):
         packed = [command for command in commands if command[:2] == ['dotnet', 'pack']]
         self.assertEqual(2, len(packed))
         self.assertTrue(all('--no-build' in command and '--no-restore' in command for command in packed))
+        self.assertEqual(2, len(pack_workdirs))
+        self.assertEqual(pack_workdirs[0], pack_workdirs[1])
+        self.assertFalse(pack_workdirs[0].exists())
+        self.assertEqual({'packages', 'prepared.json'}, {path.name for path in self.staged.iterdir()})
+        self.assertEqual(b'prebuilt tool', self.tool_intermediate.read_bytes())
         receipt = product_packages.check_prepared(self.staged / 'packages', self.prepared)
         self.assertEqual(SHA, receipt['source_sha'])
         self.assertEqual('1.0.0+' + SHA, receipt['tool_version'])

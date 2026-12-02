@@ -61,10 +61,22 @@ def stage_packages() -> None:
     manifest = json.loads((ROOT / 'tools/release-packages.json').read_text())['packages']
     if [item['id'] for item in manifest] != ['Hexalith.McpCli.Abstractions', 'Hexalith.McpCli']:
         raise ValueError('Product CI requires exactly the approved Abstractions/tool pair.')
-    for item in manifest:
-        execute(['dotnet', 'pack', item['project'], '--configuration', 'Release', '--no-build', '--no-restore',
-                 '-p:UseHexalithProjectReferences=false', '-p:PackageVersion=' + version,
-                 '-p:RepositoryCommit=' + source, '--output', staging], timeout=300)
+    # The staged tree travels to other platform jobs. Keep pack intermediates outside it.
+    with tempfile.TemporaryDirectory(prefix='pack-', dir=directory.parent) as temporary:
+        scratch = Path(temporary)
+        for item in manifest:
+            outputs = ['-p:NuspecOutputPath=' + str(scratch / 'nuspec')]
+            if item['id'] == 'Hexalith.McpCli':
+                # Tool pack still publishes with --no-build. Give it a writable
+                # copy of the prebuilt intermediates and private publish outputs.
+                intermediates = scratch / 'tool-intermediates'
+                project = ROOT / item['project']
+                shutil.copytree(project.parent / 'obj/Release/net11.0', intermediates)
+                outputs.extend(['-p:IntermediateOutputPath=' + str(intermediates) + os.sep,
+                                '-p:PublishDir=' + str(scratch / 'tool-publish') + os.sep])
+            execute(['dotnet', 'pack', item['project'], '--configuration', 'Release', '--no-build', '--no-restore',
+                     '-p:UseHexalithProjectReferences=false', '-p:PackageVersion=' + version, '-p:RepositoryCommit=' + source,
+                     *outputs, '--output', staging], timeout=300)
     execute([sys.executable, ROOT / 'scripts/validate-release-packages.py', staging, version, 'paired', '--source-sha', source])
     require_source({'source_sha': source})
     write_new(directory / 'prepared.json', {'schema': 'mcpcli-product-packages/v1', 'source_sha': source,
