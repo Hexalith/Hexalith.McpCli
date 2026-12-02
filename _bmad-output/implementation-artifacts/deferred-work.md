@@ -2004,3 +2004,9 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-23-protect-profile-files-from-cli-result-output.md`
   summary: Verify missing-result reservation on a Linux filesystem that folds filename case.
   evidence: Medium if confirmed. `src/Hexalith.McpCli/Cli/CliOutput.cs:132-159` uses ordinal matching on Linux. An isolated case-folding Linux mount and a differently cased missing profile or transaction filename would establish whether filesystem lookup aliases the reserved name despite that comparison.
+
+## Deferred from: code review of spec-5-23-protect-profile-files-from-cli-result-output.md (2026-12-02)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-23-protect-profile-files-from-cli-result-output.md`
+  summary: Recognize `/proc/<pid>/task/<tid>/fd/<n>` and `/proc/thread-self/fd/<n>` in Linux `IsProcFdPath`.
+  evidence: Medium, pre-existing. `src/Hexalith.McpCli/Cli/CliOutput.cs:657-669` checks only `/proc/<pid>/fd/<n>` (`Path.GetDirectoryName(processDirectory) == "/proc"`), so `/proc/thread-self/fd/<n>` (which resolves to `/proc/<pid>/task/<tid>/fd/<n>`) is dereferenced via `readlink` rather than kept as an fd path, breaking pipes/unlinked fds and skipping fd identity lookup for unlinked external hard links.

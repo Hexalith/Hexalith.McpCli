@@ -545,17 +545,24 @@ public sealed class CliOutputContractTests
         }
     }
 
-    /// <summary>A directory swap before staging cannot publish a missing result in the private store.</summary>
+    /// <summary>A directory swap before staging cannot create a staged file or publish a missing result in the private store.</summary>
     [Fact]
     public async Task MissingResultCannotPublishAfterParentSwapsToProfileDirectoryAsync()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "Swapping a directory for a symlink requires Unix.");
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess)
+        {
+            Assert.Skip("Unprivileged Unix directory modes and symlinks are required.");
+            return;
+        }
+
         string directory = NewDirectory();
+        string profileParent = Path.Combine(directory, "store");
+        UnixFileMode originalParentMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
         try
         {
             const string token = "s3cret-publish-race-token";
-            string profileParent = Path.Combine(directory, "store");
             var store = CreateOutputProtectionProfile(Path.Combine(profileParent, "mcpcli.json"), token);
+            originalParentMode = File.GetUnixFileMode(profileParent);
             byte[] profileBytes = File.ReadAllBytes(store.ProfilePath);
             string permissions = CaptureProfilePermissions(store.ProfilePath);
             string resultParent = Directory.CreateDirectory(Path.Combine(directory, "result")).FullName;
@@ -569,13 +576,72 @@ public sealed class CliOutputContractTests
                 new { result = 1 }, null, settings, TestContext.Current.CancellationToken, profilePath: store.ProfilePath,
                 beforeNewDestinationStaging: () =>
                 {
+                    // Make the profile store non-writable so attempting to stage inside it would throw
+                    // UnauthorizedAccessException instead of refusing with ProfileOutputConflictException first.
+                    if (!OperatingSystem.IsWindows())
+                    {
+                        File.SetUnixFileMode(profileParent, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+                    }
+
                     Directory.Move(resultParent, displacedParent);
                     Directory.CreateSymbolicLink(resultParent, profileParent);
                 }));
             conflict.Message.ShouldBe("The result destination belongs to the profile store.");
+            File.SetUnixFileMode(profileParent, originalParentMode);
             AssertProfileAndTargetIntact(store.ProfilePath, profileBytes, permissions, reserved, null, token);
             Directory.EnumerateFiles(profileParent, ".mcpcli-result-*").ShouldBeEmpty();
             Directory.EnumerateFileSystemEntries(displacedParent).ShouldBeEmpty();
+        }
+        finally
+        {
+            if (Directory.Exists(profileParent))
+            {
+                File.SetUnixFileMode(profileParent, originalParentMode);
+            }
+
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>A hard link to a profile file appearing at a missing destination before publish is refused as a profile conflict.</summary>
+    [Theory]
+    [InlineData("profile")]
+    [InlineData("lock")]
+    [InlineData("temporary")]
+    public async Task MissingResultReplacedByProfileHardLinkBeforePublishThrowsProfileConflictAsync(string reservedKind)
+    {
+        string directory = NewDirectory();
+        try
+        {
+            const string token = "s3cret-hardlink-publish-race-token";
+            string profileParent = Path.Combine(directory, "store");
+            var store = CreateOutputProtectionProfile(Path.Combine(profileParent, "mcpcli.json"), token);
+            byte[] profileBytes = File.ReadAllBytes(store.ProfilePath);
+            string permissions = CaptureProfilePermissions(store.ProfilePath);
+            string temporary = store.ProfilePath + ".tmp-active";
+            if (reservedKind == "temporary")
+            {
+                File.WriteAllText(temporary, "active transaction");
+            }
+
+            string reserved = reservedKind switch
+            {
+                "lock" => store.ProfilePath + ".lock",
+                "temporary" => temporary,
+                _ => store.ProfilePath,
+            };
+            byte[] reservedBytes = File.ReadAllBytes(reserved);
+            string resultParent = Directory.CreateDirectory(Path.Combine(directory, "result")).FullName;
+            string destination = Path.Combine(resultParent, "ordinary-result.json");
+            var settings = new SettingsResolver(store, new Dictionary<string, string?>())
+                .Resolve(new SettingsInput(Output: destination)).Settings.ShouldNotBeNull();
+
+            var conflict = await Should.ThrowAsync<ProfileOutputConflictException>(() => CliOutput.WriteAsync(
+                new { result = 1 }, null, settings, TestContext.Current.CancellationToken, profilePath: store.ProfilePath,
+                beforeNewDestinationPublish: () => CreateHardLinkAsync(destination, reserved).GetAwaiter().GetResult()));
+            conflict.Message.ShouldBe("The result destination belongs to the profile store.");
+            AssertProfileAndTargetIntact(store.ProfilePath, profileBytes, permissions, reserved, reservedBytes, token);
+            Directory.EnumerateFiles(resultParent, ".mcpcli-result-*").ShouldBeEmpty();
         }
         finally
         {
@@ -2685,10 +2751,19 @@ public sealed class CliOutputContractTests
             byte[] temporaryBytes = File.ReadAllBytes(temporary);
             string alias = Path.Combine(directory, "alias");
             await CreateHardLinkAsync(alias, temporary);
+            string profileAlias = Path.Combine(directory, "profile-alias");
+            await CreateHardLinkAsync(profileAlias, store.ProfilePath);
 
             File.SetUnixFileMode(profileParent, UnixFileMode.UserExecute);
             Should.Throw<UnauthorizedAccessException>(() => Directory.GetFileSystemEntries(profileParent));
             store.Read().ActiveProfile.ShouldBe("dev");
+
+            (int profileExit, string profileOutput, string profileError) = await InvokeAsync(store,
+                ["config", "current", "--output", profileAlias]);
+            profileExit.ShouldBe(2, profileOutput + profileError);
+            AssertProfileStoreConflictError(profileOutput);
+            profileError.ShouldBeEmpty();
+
             (int exit, string output, string error) = await InvokeAsync(store, ["config", "current", "--output", alias]);
             exit.ShouldBe(2, output + error);
             AssertErrorJson(output, """{"error":{"code":"internal_error","message":"The CLI action failed."}}""");
@@ -2898,22 +2973,165 @@ public sealed class CliOutputContractTests
         }
     }
 
-    /// <summary>Windows metadata opens recognize UNC share roots and do not treat pipe or character handles as directories.</summary>
+    /// <summary>Windows metadata helpers normalize forward-slash UNC roots and keep long extended or device prefixes intact.</summary>
+    [Fact]
+    public void WindowsMetadataPathsNormalizeForwardSlashUncRootsAndPreserveLongDevicePrefixes()
+    {
+        foreach (string unc in new[]
+        {
+            @"\\server\share",
+            @"\\?\UNC\server\share",
+            @"\\.\UNC\server\share",
+            "//server/share",
+            "//?/UNC/server/share",
+            "//./UNC/server/share",
+        })
+        {
+            OutputFileType.WindowsDirectoryMetadataPath(unc).ShouldBe(unc + "\\");
+            string separator = unc.StartsWith("//", StringComparison.Ordinal) ? "/" : "\\";
+            OutputFileType.WindowsDirectoryMetadataPath(unc + separator).ShouldBe(unc + separator);
+            OutputFileType.WindowsDirectoryMetadataPath(unc + separator + "ordinary").ShouldBe(unc + separator + "ordinary");
+        }
+
+        string longSuffix = new('a', 260);
+        OutputFileType.QualifyLongWindowsMetadataPath($@"\\?\C:\{longSuffix}").ShouldBe($@"\\?\C:\{longSuffix}");
+        OutputFileType.QualifyLongWindowsMetadataPath($@"\\.\C:\{longSuffix}").ShouldBe($@"\\.\C:\{longSuffix}");
+        OutputFileType.QualifyLongWindowsMetadataPath($@"\\?\UNC\server\share\{longSuffix}")
+            .ShouldBe($@"\\?\UNC\server\share\{longSuffix}");
+        OutputFileType.QualifyLongWindowsMetadataPath($@"\\.\UNC\server\share\{longSuffix}")
+            .ShouldBe($@"\\.\UNC\server\share\{longSuffix}");
+        OutputFileType.QualifyLongWindowsMetadataPath($@"\\server\share\{longSuffix}")
+            .ShouldBe($@"\\?\UNC\server\share\{longSuffix}");
+        OutputFileType.QualifyLongWindowsMetadataPath($@"C:\{longSuffix}").ShouldBe($@"\\?\C:\{longSuffix}");
+    }
+
+    /// <summary>Windows root-relative symlink targets anchor to the symlink's own drive or share root rather than the CWD drive.</summary>
+    [Theory]
+    [InlineData(@"\store\mcpcli.json", @"D:\", @"D:\", @"store\mcpcli.json")]
+    [InlineData("/store/mcpcli.json", @"D:\", @"D:\", "store/mcpcli.json")]
+    [InlineData(@"\", @"D:\", @"D:\", "")]
+    [InlineData("/", @"\\?\D:\", @"\\?\D:\", "")]
+    [InlineData(@"\store\mcpcli.json", @"\\server\share", @"\\server\share", @"store\mcpcli.json")]
+    public void WindowsRootRelativeSymlinkTargetsAnchorToCurrentVolumeRoot(
+        string target, string currentRoot, string expectedRoot, string expectedRemaining)
+    {
+        (string resolvedRoot, string remaining) = CliOutput.ResolveRootedSymlinkTarget(target, currentRoot, isWindows: true);
+        resolvedRoot.ShouldBe(expectedRoot);
+        remaining.ShouldBe(expectedRemaining);
+    }
+
+    /// <summary>A dangling symlink addressed with a Windows ADS suffix resolves the base link before preflight.</summary>
+    [Fact]
+    public void SymlinkLeafWithAlternateDataStreamResolvesBaseLinkBeforePreflight()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Symlink fixture uses unprivileged Unix symlinks.");
+        string directory = NewDirectory();
+        try
+        {
+            string storeDir = Directory.CreateDirectory(Path.Combine(directory, "store")).FullName;
+            string otherDir = Directory.CreateDirectory(Path.Combine(directory, "other")).FullName;
+            string safeDir = Directory.CreateDirectory(Path.Combine(directory, "safe")).FullName;
+            string profilePath = Path.Combine(storeDir, "mcpcli.json");
+
+            string danglingTmpLink = Path.Combine(otherDir, "dangling-tmp-link");
+            File.CreateSymbolicLink(danglingTmpLink, Path.Combine("..", "store", "mcpcli.json.tmp-missing"));
+            Should.Throw<ProfileOutputConflictException>(
+                () => CliOutput.ResolveOutputPath(danglingTmpLink + ":stream", profilePath, windowsLeafStreams: true))
+                .Message.ShouldBe("The result destination belongs to the profile store.");
+
+            string hopTwo = Path.Combine(otherDir, "hop-two");
+            File.CreateSymbolicLink(hopTwo, Path.Combine("..", "store", "mcpcli.json.lock"));
+            string hopOne = Path.Combine(otherDir, "hop-one");
+            File.CreateSymbolicLink(hopOne, "hop-two");
+            Should.Throw<ProfileOutputConflictException>(
+                () => CliOutput.ResolveOutputPath(hopOne + ":stream", profilePath, windowsLeafStreams: true))
+                .Message.ShouldBe("The result destination belongs to the profile store.");
+
+            string ordinaryTarget = Path.Combine(safeDir, "ordinary.json");
+            string ordinaryLink = Path.Combine(otherDir, "ordinary-link");
+            File.CreateSymbolicLink(ordinaryLink, ordinaryTarget);
+            CliOutput.ResolveOutputPath(ordinaryLink + ":stream", profilePath, windowsLeafStreams: true)
+                .ShouldBe(ordinaryTarget + ":stream");
+
+            string plainPath = Path.Combine(otherDir, "plain:stream");
+            CliOutput.ResolveOutputPath(plainPath, profilePath, windowsLeafStreams: true).ShouldBe(plainPath);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Windows metadata opens recognize UNC share roots, long forward-slash device paths, and non-disk handles.</summary>
     [Fact]
     public void WindowsDirectoryIdentityAcceptsUncShareRootSpellingsAndIgnoresNonDiskHandles()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows handle metadata is required.");
-        foreach (string unc in new[] { @"\\server\share", @"\\?\UNC\server\share", @"\\.\UNC\server\share" })
+        foreach (string unc in new[]
+        {
+            @"\\server\share",
+            @"\\?\UNC\server\share",
+            @"\\.\UNC\server\share",
+            "//server/share",
+            "//?/UNC/server/share",
+            "//./UNC/server/share",
+        })
         {
             OutputFileType.WindowsDirectoryMetadataPath(unc).ShouldBe(unc + "\\");
-            OutputFileType.WindowsDirectoryMetadataPath(unc + "\\").ShouldBe(unc + "\\");
-            OutputFileType.WindowsDirectoryMetadataPath(unc + @"\ordinary").ShouldBe(unc + @"\ordinary");
+            string separator = unc.StartsWith("//", StringComparison.Ordinal) ? "/" : "\\";
+            OutputFileType.WindowsDirectoryMetadataPath(unc + separator).ShouldBe(unc + separator);
+            OutputFileType.WindowsDirectoryMetadataPath(unc + separator + "ordinary").ShouldBe(unc + separator + "ordinary");
         }
+
+        string longSegment = new('a', 260);
+        OutputFileType.WindowsMetadataPath($"//?/C:/{longSegment}").ShouldBe($@"\\?\C:\{longSegment}");
+        OutputFileType.WindowsMetadataPath($"//./C:/{longSegment}").ShouldBe($@"\\.\C:\{longSegment}");
+        OutputFileType.WindowsMetadataPath($"//?/UNC/server/share/{longSegment}")
+            .ShouldBe($@"\\?\UNC\server\share\{longSegment}");
+        OutputFileType.WindowsMetadataPath($"//./UNC/server/share/{longSegment}")
+            .ShouldBe($@"\\.\UNC\server\share\{longSegment}");
 
         OutputFileType.DirectoryIdentity(@"\\.\NUL").ShouldBeNull();
         string pipeName = "mcpcli-output-contract-" + Guid.NewGuid().ToString("N");
         using var pipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut);
         OutputFileType.DirectoryIdentity(@"\\.\pipe\" + pipeName).ShouldBeNull();
+    }
+
+    /// <summary>A directory-qualified Windows character device succeeds through preflight and write against an initialized store.</summary>
+    [Fact]
+    public async Task WindowsDirectoryQualifiedNullDeviceSucceedsWithInitializedProfileStoreAsync()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows character device inspection is required.");
+        string directory = NewDirectory();
+        try
+        {
+            const string token = "s3cret-windows-device-token";
+            var store = CreateOutputProtectionProfile(Path.Combine(directory, "store", "mcpcli.json"), token);
+            byte[] originalProfileBytes = File.ReadAllBytes(store.ProfilePath);
+            string originalPermissions = CaptureProfilePermissions(store.ProfilePath);
+
+            string target = Path.Combine(directory, "NUL");
+            WindowsOutputDevice.Resolve(target).ShouldBeNull();
+            OutputFileType.Inspect(target).Kind.ShouldBe(OutputTargetKind.Device);
+
+            (int modExit, string modOut, string modErr) = await InvokeAsync(store, ["modules", "--output", target]);
+            modExit.ShouldBe(0, modOut + modErr);
+            modOut.ShouldBeEmpty();
+            modErr.ShouldBeEmpty();
+            AssertProfileAndTargetIntact(store.ProfilePath, originalProfileBytes, originalPermissions,
+                store.ProfilePath, originalProfileBytes, token);
+
+            (int setExit, string setOut, string setErr) = await InvokeAsync(store,
+                ["config", "set", "dev", "actor", "updated-actor", "--output", target]);
+            setExit.ShouldBe(0, setOut + setErr);
+            setOut.ShouldBeEmpty();
+            setErr.ShouldBeEmpty();
+            store.Read().Profiles["dev"].Actor.ShouldBe("updated-actor");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     /// <summary>A FIFO placed at or hard-linked to a reserved lock or temporary path is refused without blocking.</summary>
@@ -3284,13 +3502,31 @@ public sealed class CliOutputContractTests
             {
                 process.Kill(entireProcessTree: true);
             }
-            catch (Exception exception) when (exception is InvalidOperationException or Win32Exception && process.HasExited)
+            catch (Exception exception) when (exception is InvalidOperationException or Win32Exception or AggregateException)
             {
-                // The child exited between cancellation and the kill request.
+                // The child or a descendant exited between cancellation and the kill request,
+                // or part of the process tree could not be terminated.
             }
 
-            await process.WaitForExitAsync(CancellationToken.None);
-            await Task.WhenAll(stdout, stderr);
+            using var teardown = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            try
+            {
+                await process.WaitForExitAsync(teardown.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                // Do not hang test teardown if a killed child remains uninterruptible.
+            }
+
+            try
+            {
+                await Task.WhenAll(stdout, stderr).WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+            }
+            catch (TimeoutException)
+            {
+                // Do not hang test teardown if a surviving descendant holds inherited pipes open.
+            }
+
             throw;
         }
 

@@ -190,8 +190,11 @@ internal static class CliOutput
         }
 
         // A directory entry can refer to a different volume than its parent (e.g. a mount or link).
-        // Check the published profile last, in case a transaction was promoted during the scan.
-        if (IsSameFile(lockFile) || HasMatchingTemporaryFile(parent, temporaryFilePrefix, comparison, MatchesTemporaryFile)
+        // Check the published profile before the directory scan (so a direct hard link is still
+        // identified when the store directory is unlistable) and again after it, in case a
+        // transaction was promoted during the scan.
+        if (IsSameFile(profile) || IsSameFile(lockFile)
+            || HasMatchingTemporaryFile(parent, temporaryFilePrefix, comparison, MatchesTemporaryFile)
             || IsSameFile(profile))
         {
             throw new ProfileOutputConflictException();
@@ -336,11 +339,13 @@ internal static class CliOutput
     /// <param name="profilePath">The profile store protected from result writes, when present.</param>
     /// <param name="beforeExistingDestinationOpen">Test seam for a destination change after inspection.</param>
     /// <param name="beforeNewDestinationStaging">Test seam for a parent change after inspecting a missing destination.</param>
+    /// <param name="beforeNewDestinationPublish">Test seam for a destination or parent change after staging a new destination.</param>
     /// <returns>Zero for a result or two for an error.</returns>
     internal static async Task<int> WriteAsync(object? document, OperationError? error,
         ResolvedSettings settings, CancellationToken cancellationToken, string? tableHeader = null,
         Func<FileStream, CancellationToken, Task>? afterDestinationTruncated = null, string? profilePath = null,
-        Action? beforeExistingDestinationOpen = null, Action? beforeNewDestinationStaging = null)
+        Action? beforeExistingDestinationOpen = null, Action? beforeNewDestinationStaging = null,
+        Action? beforeNewDestinationPublish = null)
     {
         bool table = error is null && settings.Format == "table" && tableHeader is not null;
         string terminator = table ? Environment.NewLine : "\n";
@@ -352,7 +357,8 @@ internal static class CliOutput
         if (error is null && settings.Output is not null)
         {
             await WriteResultFileAsync(settings.Output, output + terminator, cancellationToken,
-                afterDestinationTruncated, profilePath, beforeExistingDestinationOpen, beforeNewDestinationStaging).ConfigureAwait(false);
+                afterDestinationTruncated, profilePath, beforeExistingDestinationOpen, beforeNewDestinationStaging,
+                beforeNewDestinationPublish).ConfigureAwait(false);
         }
         else
         {
@@ -381,7 +387,7 @@ internal static class CliOutput
 
     private static async Task WriteResultFileAsync(string path, string output, CancellationToken cancellationToken,
         Func<FileStream, CancellationToken, Task>? afterDestinationTruncated, string? profilePath,
-        Action? beforeExistingDestinationOpen, Action? beforeNewDestinationStaging)
+        Action? beforeExistingDestinationOpen, Action? beforeNewDestinationStaging, Action? beforeNewDestinationPublish)
     {
         if (WindowsOutputDevice.Resolve(path) is string device)
         {
@@ -430,6 +436,11 @@ internal static class CliOutput
             if (!existing)
             {
                 beforeNewDestinationStaging?.Invoke();
+                if (profilePath is not null)
+                {
+                    // Verify before creating the staged file so a swapped parent cannot receive staged output.
+                    VerifyMissingDestination(path, profilePath);
+                }
             }
 
             await using (FileStream stage = CreatePrivateTemporaryFile(stagedPath))
@@ -440,10 +451,11 @@ internal static class CliOutput
 
             if (!existing)
             {
+                beforeNewDestinationPublish?.Invoke();
                 if (profilePath is not null)
                 {
-                    // The parent may have changed since inspection, even before staging began.
-                    _ = ResolveOutputPath(path, profilePath);
+                    // Re-resolve and re-inspect before publish in case the parent or target changed during staging.
+                    VerifyMissingDestination(path, profilePath);
                 }
 
                 File.Move(stagedPath, path);
@@ -528,10 +540,20 @@ internal static class CliOutput
         _ = destination.SafeFileHandle;
     }
 
-    private static string ResolveOutputPath(string path, string? profilePath)
-        => ResolveSymlinks(path, profilePath is null
-            ? null
-            : candidate => ProtectProfileFiles(candidate, OutputTargetKind.Missing, profilePath));
+    private static void VerifyMissingDestination(string path, string profilePath)
+    {
+        string resolved = ResolveOutputPath(path, profilePath);
+        OutputTarget current = OutputFileType.Inspect(resolved);
+        ProtectProfileFiles(resolved, current.Kind, profilePath);
+    }
+
+    /// <summary>Resolves symlinks along an output path while checking leaf hops against the protected profile store.</summary>
+    internal static string ResolveOutputPath(string path, string? profilePath, bool? windowsLeafStreams = null)
+        => ResolveSymlinks(path,
+            profilePath is null
+                ? null
+                : candidate => ProtectProfileFiles(candidate, OutputTargetKind.Missing, profilePath),
+            windowsLeafStreams);
 
     private static string ResolveProfileParent(string parent)
     {
@@ -566,7 +588,8 @@ internal static class CliOutput
             : Path.Combine(Directory.GetCurrentDirectory(), path);
     }
 
-    private static string ResolveSymlinks(string path, Action<string>? beforeFollowingLeaf = null)
+    private static string ResolveSymlinks(string path, Action<string>? beforeFollowingLeaf = null,
+        bool? windowsLeafStreams = null)
     {
         if (Path.EndsInDirectorySeparator(path))
         {
@@ -575,10 +598,12 @@ internal static class CliOutput
 
         // Resolve one component at a time: lexical normalization of ".." before following a
         // directory link can select a different file than the operating system would open.
+        bool checkLeafStreams = windowsLeafStreams ?? OperatingSystem.IsWindows();
         string absolute = QualifyPath(path);
         string root = Path.GetPathRoot(absolute)!;
         string current = root;
         var remaining = new LinkedList<string>(SplitComponents(absolute[root.Length..]));
+        string? pendingStream = null;
         int linkCount = 0;
         while (remaining.First is not null)
         {
@@ -601,12 +626,19 @@ internal static class CliOutput
 
             // A Windows component such as d:stream is an ADS leaf here, not a new drive root.
             string candidate = Path.Join(current, part);
+            string lookupCandidate = candidate;
+            string? leafStream = null;
             if (remaining.Count == 0)
             {
                 beforeFollowingLeaf?.Invoke(candidate);
+                if (checkLeafStreams && pendingStream is null && WindowsStreamSeparator(candidate) is >= 0 and int adsColon)
+                {
+                    lookupCandidate = candidate[..adsColon];
+                    leafStream = candidate[adsColon..];
+                }
             }
 
-            string? target = new FileInfo(candidate).LinkTarget;
+            string? target = new FileInfo(lookupCandidate).LinkTarget;
             if (target is null)
             {
                 if (remaining.Count != 0 && !Directory.Exists(candidate))
@@ -625,18 +657,21 @@ internal static class CliOutput
 
             // Proc fd links may name a pipe, socket, or unlinked file. Keep the fd path so
             // the open handle remains the destination even when its old name is gone.
-            if (remaining.Count == 0 && IsProcFdPath(candidate))
+            if (remaining.Count == 0 && leafStream is null && IsProcFdPath(candidate))
             {
                 return candidate;
+            }
+
+            if (leafStream is not null)
+            {
+                pendingStream = leafStream;
             }
 
             bool directoryRequired = Path.EndsInDirectorySeparator(target);
             if (Path.IsPathRooted(target))
             {
-                target = QualifyPath(target);
-                root = Path.GetPathRoot(target)!;
+                (root, target) = ResolveRootedSymlinkTarget(target, root, OperatingSystem.IsWindows());
                 current = root;
-                target = target[root.Length..];
             }
 
             string[] targetParts = SplitComponents(target);
@@ -651,7 +686,22 @@ internal static class CliOutput
             }
         }
 
-        return current;
+        return pendingStream is null ? current : current + pendingStream;
+    }
+
+    /// <summary>Rebases a rooted symlink target against the link's volume root for Windows root-relative targets.</summary>
+    internal static (string Root, string Remaining) ResolveRootedSymlinkTarget(string target, string currentRoot,
+        bool isWindows)
+    {
+        if (isWindows && target.Length >= 1 && target[0] is '\\' or '/'
+            && (target.Length == 1 || target[1] is not ('\\' or '/')))
+        {
+            return (currentRoot, target[1..]);
+        }
+
+        string qualified = QualifyPath(target);
+        string targetRoot = Path.GetPathRoot(qualified)!;
+        return (targetRoot, qualified[targetRoot.Length..]);
     }
 
     private static bool IsProcFdPath(string path)

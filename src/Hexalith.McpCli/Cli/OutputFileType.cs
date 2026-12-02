@@ -134,12 +134,16 @@ internal static class OutputFileType
     internal static string WindowsDirectoryMetadataPath(string path)
     {
         string normalized = WindowsMetadataPath(path);
-        if (normalized.StartsWith(@"\\", StringComparison.Ordinal)
-            && (!normalized.StartsWith(@"\\?\", StringComparison.Ordinal)
-                && !normalized.StartsWith(@"\\.\", StringComparison.Ordinal)
-                || normalized.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
-                || normalized.StartsWith(@"\\.\UNC\", StringComparison.OrdinalIgnoreCase))
-            && !Path.EndsInDirectorySeparator(normalized) && Path.GetPathRoot(normalized) == normalized)
+        string slash = normalized.StartsWith(@"\\?\", StringComparison.Ordinal)
+            ? normalized
+            : normalized.Replace('/', '\\');
+        if (slash.StartsWith(@"\\", StringComparison.Ordinal)
+            && (!slash.StartsWith(@"\\?\", StringComparison.Ordinal)
+                && !slash.StartsWith(@"\\.\", StringComparison.Ordinal)
+                || slash.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
+                || slash.StartsWith(@"\\.\UNC\", StringComparison.OrdinalIgnoreCase))
+            && !slash.EndsWith('\\')
+            && IsWindowsUncShareRoot(slash))
         {
             return normalized + '\\';
         }
@@ -147,7 +151,21 @@ internal static class OutputFileType
         return normalized;
     }
 
-    private static string WindowsMetadataPath(string path)
+    private static bool IsWindowsUncShareRoot(string slashPath)
+    {
+        int prefixLength = slashPath.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
+            || slashPath.StartsWith(@"\\.\UNC\", StringComparison.OrdinalIgnoreCase)
+            ? 8
+            : 2;
+        string remainder = slashPath[prefixLength..];
+        int firstSeparator = remainder.IndexOf('\\');
+        return firstSeparator > 0
+            && firstSeparator < remainder.Length - 1
+            && remainder.IndexOf('\\', firstSeparator + 1) < 0;
+    }
+
+    /// <summary>Prepares a Windows path for metadata inspection, preserving extended and device prefixes.</summary>
+    internal static string WindowsMetadataPath(string path)
     {
         if (path.Length < 260 || path.StartsWith(@"\\?\", StringComparison.Ordinal)
             || path.StartsWith(@"\\.\", StringComparison.Ordinal))
@@ -155,7 +173,17 @@ internal static class OutputFileType
             return path;
         }
 
-        string full = Path.GetFullPath(path);
+        return QualifyLongWindowsMetadataPath(Path.GetFullPath(path));
+    }
+
+    /// <summary>Prefixes a fully qualified long Windows path unless it already uses an extended or device namespace.</summary>
+    internal static string QualifyLongWindowsMetadataPath(string full)
+    {
+        if (full.StartsWith(@"\\?\", StringComparison.Ordinal) || full.StartsWith(@"\\.\", StringComparison.Ordinal))
+        {
+            return full;
+        }
+
         return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
     }
 
