@@ -8,7 +8,7 @@ using Hexalith.McpCli.Core.Execution;
 
 namespace Hexalith.McpCli.Core.Settings;
 
-/// <summary>Owns this tool's versioned profile file without accessing the admin CLI's store.</summary>
+/// <summary>Owns this tool's version-two atomic profile file without accessing the admin CLI's store.</summary>
 public sealed partial class ProfileStore
 {
     /// <summary>Describes the accepted syntax for a stored tenant.</summary>
@@ -75,7 +75,7 @@ public sealed partial class ProfileStore
         return Path.Combine(home ?? userProfile, ".eventstore", "mcpcli.json");
     }
 
-    /// <summary>Reads and validates the version-one profile document once.</summary>
+    /// <summary>Reads and validates the version-two profile document once.</summary>
     public ProfileSnapshot Read()
     {
         string directory = Path.GetDirectoryName(ProfilePath) ?? throw new InvalidDataException("The profile path has no directory.");
@@ -87,7 +87,8 @@ public sealed partial class ProfileStore
         RejectNonRegularPath(ProfilePath);
         if (!File.Exists(ProfilePath))
         {
-            return new ProfileSnapshot(1, null, new Dictionary<string, ConnectionProfile>(StringComparer.Ordinal));
+            return new ProfileSnapshot(ProfileSnapshot.CurrentVersion, null,
+                new Dictionary<string, ConnectionProfile>(StringComparer.Ordinal));
         }
 
         var information = new FileInfo(ProfilePath);
@@ -99,7 +100,7 @@ public sealed partial class ProfileStore
         string json = File.ReadAllText(ProfilePath);
         ProfileSnapshot snapshot = Parse(json)
             ?? throw new InvalidDataException("The mcpcli profile document is empty.");
-        if (snapshot.Version != 1 || snapshot.Profiles is null)
+        if (snapshot.Version != ProfileSnapshot.CurrentVersion || snapshot.Profiles is null)
         {
             throw new InvalidDataException("The mcpcli profile document has an unsupported version or missing profiles.");
         }
@@ -130,7 +131,7 @@ public sealed partial class ProfileStore
     internal ProfileSnapshot AddWithCancellation(string name, ConnectionProfile profile, CancellationToken cancellationToken)
     {
         ValidateName(name);
-        ValidateProfile(profile, forMutation: true);
+        ValidateProfile(profile);
         ValidateTenant(profile.Tenant);
         return Mutate(snapshot =>
         {
@@ -213,39 +214,49 @@ public sealed partial class ProfileStore
     public void ValidateAdd(string name, ConnectionProfile profile)
         => ValidateAdd(name, profile, tokenInput: false);
 
-    /// <summary>Checks add preconditions before reading a requested token.</summary>
+    /// <summary>Checks add preconditions before reading a requested loopback token.</summary>
     internal void ValidateAdd(string name, ConnectionProfile profile, bool tokenInput)
     {
         ValidateName(name);
-        ValidateProfile(profile, forMutation: true);
-        if (tokenInput && profile.Url is not null)
-        {
-            ValidateTokenEndpoint(new Uri(profile.Url, UriKind.Absolute));
-        }
-
+        ValidateProfile(profile, tokenInputPending: tokenInput);
         ValidateTenant(profile.Tenant);
         _ = Read();
     }
 
-    /// <summary>Checks that the named profile can receive a token and returns its current Gateway URL.</summary>
-    internal string? ValidateRotation(string name)
+    /// <summary>Checks that the named profile can receive a rotated loopback token and returns its current Gateway URL.</summary>
+    internal string ValidateRotation(string name)
     {
         ValidateName(name);
-        string? url = GetProfile(Read(), name).Url;
-        ValidateTokenEndpoint(url is null ? null : new Uri(url, UriKind.Absolute));
-        return url;
+        ConnectionProfile profile = GetProfile(Read(), name);
+        if (!string.Equals(profile.TokenSource, TokenSourceKinds.LoopbackToken, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("Token rotation applies only to loopback-token profiles.");
+        }
+
+        if (!SettingsResolver.IsAbsoluteHttpUri(profile.Gateway, out Uri? gateway)
+            || !SettingsResolver.IsLoopbackTokenAllowed(gateway))
+        {
+            throw new InvalidDataException(SettingsResolver.HostedPlaintextTokenMessage);
+        }
+
+        return profile.Gateway!;
     }
 
-    /// <summary>Updates only the token using the latest locked profile snapshot.</summary>
-    internal ProfileSnapshot RotateToken(string name, string? gatewayUrl, string token, CancellationToken cancellationToken)
+    /// <summary>Updates only the loopback token using the latest locked profile snapshot.</summary>
+    internal ProfileSnapshot RotateToken(string name, string gateway, string token, CancellationToken cancellationToken)
     {
         ValidateName(name);
         return Mutate(snapshot =>
         {
             ConnectionProfile profile = GetProfile(snapshot, name);
-            if (!string.Equals(profile.Url, gatewayUrl, StringComparison.Ordinal))
+            if (!string.Equals(profile.Gateway, gateway, StringComparison.Ordinal))
             {
                 throw new InvalidDataException("The profile Gateway URL changed during token entry. Rerun token rotation.");
+            }
+
+            if (!string.Equals(profile.TokenSource, TokenSourceKinds.LoopbackToken, StringComparison.Ordinal))
+            {
+                throw new InvalidDataException("Token rotation applies only to loopback-token profiles.");
             }
 
             var profiles = new Dictionary<string, ConnectionProfile>(snapshot.Profiles, StringComparer.Ordinal)
@@ -264,7 +275,7 @@ public sealed partial class ProfileStore
     private static ConnectionProfile WithToken(ConnectionProfile profile, string token)
     {
         ConnectionProfile updated = profile with { Token = token };
-        ValidateProfile(updated, forMutation: true);
+        ValidateProfile(updated);
         return updated;
     }
 
@@ -412,7 +423,7 @@ public sealed partial class ProfileStore
             },
             _ => throw new InvalidDataException("Unsupported profile field."),
         };
-        ValidateProfile(updated, forMutation: true);
+        ValidateProfile(updated);
         if (field == "tenant")
         {
             ValidateTenant(updated.Tenant);
@@ -438,20 +449,52 @@ public sealed partial class ProfileStore
         }
     }
 
-    private static void ValidateProfile(ConnectionProfile profile, bool forMutation = false)
+    private static void ValidateProfile(ConnectionProfile profile, bool tokenInputPending = false)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        Uri? uri = null;
-        if (profile.Url is not null && (!Uri.TryCreate(profile.Url, UriKind.Absolute, out uri)
-            || uri.Scheme is not ("http" or "https") || uri.UserInfo.Length > 0
-            || uri.Query.Length > 0 || uri.Fragment.Length > 0))
+        if (!SettingsResolver.IsAbsoluteHttpUri(profile.Gateway, out Uri? gateway))
         {
-            throw new InvalidDataException("A profile URL must be an absolute HTTP(S) gateway URL.");
+            throw new InvalidDataException("A profile gateway must be an absolute HTTP(S) URL without userinfo, query, or fragment.");
         }
 
-        if (forMutation && profile.Token is not null)
+        if (!SettingsResolver.IsAbsoluteHttpUri(profile.Issuer, out _))
         {
-            ValidateTokenEndpoint(uri);
+            throw new InvalidDataException("A profile issuer must be an absolute HTTP(S) URL without userinfo, query, or fragment.");
+        }
+
+        if (!SettingsResolver.IsValidAudience(profile.Audience))
+        {
+            throw new InvalidDataException("A profile audience must be a non-empty printable ASCII string.");
+        }
+
+        if (!TokenSourceKinds.IsValid(profile.TokenSource))
+        {
+            throw new InvalidDataException("A profile tokenSource must be bearer-env, bearer-stdin, loopback-token, or oidc.");
+        }
+
+        if (SettingsResolver.RequiresHttps(gateway))
+        {
+            throw new InvalidDataException("A gateway URL with a token must use HTTPS or a loopback IP address.");
+        }
+
+        if (string.Equals(profile.TokenSource, TokenSourceKinds.LoopbackToken, StringComparison.Ordinal))
+        {
+            if (!SettingsResolver.IsLoopbackTokenAllowed(gateway))
+            {
+                throw new InvalidDataException(SettingsResolver.HostedPlaintextTokenMessage);
+            }
+
+            if (!tokenInputPending && string.IsNullOrWhiteSpace(profile.Token))
+            {
+                throw new InvalidDataException("A loopback-token profile requires a non-blank bearer token.");
+            }
+        }
+        else
+        {
+            if (tokenInputPending || profile.Token is not null)
+            {
+                throw new InvalidDataException("Plaintext tokens are only permitted with tokenSource 'loopback-token' on a loopback gateway.");
+            }
         }
 
         if (profile.Format is not null && profile.Format is not ("json" or "table"))
@@ -478,14 +521,6 @@ public sealed partial class ProfileStore
         if (allowed.Any(key => !ExtensionValidator.IsValidKey(key)))
         {
             throw new InvalidDataException("A profile has invalid allowed extension keys.");
-        }
-    }
-
-    private static void ValidateTokenEndpoint(Uri? uri)
-    {
-        if (SettingsResolver.RequiresHttps(uri))
-        {
-            throw new InvalidDataException("A gateway URL with a token must use HTTPS or a loopback IP address.");
         }
     }
 

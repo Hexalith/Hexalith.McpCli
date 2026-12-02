@@ -76,7 +76,13 @@ public sealed class QueryCommandTests
                     _ => "routing-fixture.interface-item",
                 };
                 var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-                store.Add("query-profile", new ConnectionProfile(gateway.Url, Token: ProfileToken, Tenant: "profile-tenant"));
+                store.Add("query-profile", new ConnectionProfile(
+                    gateway.Url,
+                    "http://127.0.0.1:18080/realms/hexalith",
+                    "hexalith-eventstore",
+                    TokenSourceKinds.LoopbackToken,
+                    Token: ProfileToken,
+                    Tenant: "profile-tenant"));
                 store.Use("query-profile");
                 Func<IReadOnlyList<Assembly>> manifest = () => [typeof(Routing.Module).Assembly, typeof(StringContracts.Module).Assembly];
                 List<string> arguments = ["query", operation, "--payload", payloadArgument];

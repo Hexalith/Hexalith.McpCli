@@ -32,7 +32,8 @@ public static class ResultDocumentSchema
         AddError(["unknown_operation"], ["code", "operation", "suggestions"]);
         AddError(["unknown_module"], ["code", "module", "suggestions"]);
         AddError(["invalid_arguments"], ["code", "argument", "message"]);
-        AddError(["read_only", "catalog_empty", "catalog_invalid", "unsupported_transport", "configuration_invalid", "internal_error"],
+        AddError(["read_only", "catalog_empty", "catalog_invalid", "unsupported_transport", "configuration_invalid", "internal_error",
+            "gateway_unavailable", "unauthorized", "invalid_metadata"],
             ["code", "message"]);
         var schema = new JsonObject
         {
@@ -74,9 +75,9 @@ public static class ResultDocumentSchema
                 // Includes semantic binding names, management/fallback names, and parser-normalized options.
                 properties["argument"] = new JsonObject { ["type"] = "string", ["enum"] = Strings(
                     ["module", "kind", "operation", "payload", "tenant", "aggregateId", "correlationId", "idempotencyKey",
-                        "extensions", "entityId", "pageSize", "offset", "cursor", "lint", "url", "token", "actor",
-                        "allowTenantOverride", "profile", "format", "output", "readOnly", "strict", "name", "set",
-                        "arguments", "clear", "transport", "extension"]) };
+                        "extensions", "entityId", "pageSize", "offset", "cursor", "lint", "gateway", "url", "issuer",
+                        "audience", "tokenSource", "tokenInput", "token", "actor", "allowTenantOverride", "profile",
+                        "format", "output", "readOnly", "strict", "name", "set", "arguments", "clear", "transport", "extension"]) };
             }
 
             properties["code"] = new JsonObject { ["type"] = "string", ["enum"] = Strings(codes) };
@@ -152,15 +153,107 @@ public static class ResultDocumentSchema
             properties["name"] = Text(OperationPattern);
             properties["description"] = Text();
             properties["kind"]!["enum"] = Strings(["read", "write"]);
+            properties["nonExecutableReason"] = new JsonObject
+            {
+                ["type"] = "string",
+                ["enum"] = Strings(
+                [
+                    NonExecutableReasons.Offline,
+                    NonExecutableReasons.NotServed,
+                    NonExecutableReasons.DigestMismatch,
+                    NonExecutableReasons.EligibilityDenied,
+                    NonExecutableReasons.UnknownOperation,
+                    NonExecutableReasons.ReadOnly,
+                ]),
+            };
+            properties["servedEligibility"] = new JsonObject
+            {
+                ["type"] = "string",
+                ["enum"] = Strings(
+                [
+                    ServedEligibilityKinds.AgentEligible,
+                    ServedEligibilityKinds.UiOnly,
+                    ServedEligibilityKinds.ConfirmationRequired,
+                    ServedEligibilityKinds.StepUp,
+                ]),
+            };
+            properties["contractDigestMatch"] = new JsonObject { ["type"] = "boolean" };
+
+            var rules = new JsonArray(
+                Conditional("executable", true,
+                    new JsonObject
+                    {
+                        ["not"] = Required("nonExecutableReason"),
+                        ["required"] = Strings(["servedEligibility", "contractDigestMatch"]),
+                        ["properties"] = new JsonObject
+                        {
+                            ["servedEligibility"] = new JsonObject { ["const"] = ServedEligibilityKinds.AgentEligible },
+                            ["contractDigestMatch"] = new JsonObject { ["const"] = true },
+                        },
+                    },
+                    Required("nonExecutableReason")),
+                ConditionalEnum("nonExecutableReason", [NonExecutableReasons.Offline, NonExecutableReasons.NotServed],
+                    new JsonObject
+                    {
+                        ["allOf"] = new JsonArray(
+                            new JsonObject { ["not"] = Required("servedEligibility") },
+                            new JsonObject { ["not"] = Required("contractDigestMatch") }),
+                    }),
+                Conditional("nonExecutableReason", NonExecutableReasons.EligibilityDenied,
+                    new JsonObject
+                    {
+                        ["required"] = Strings(["servedEligibility", "contractDigestMatch"]),
+                        ["properties"] = new JsonObject
+                        {
+                            ["servedEligibility"] = new JsonObject
+                            {
+                                ["enum"] = Strings(
+                                [
+                                    ServedEligibilityKinds.UiOnly,
+                                    ServedEligibilityKinds.ConfirmationRequired,
+                                    ServedEligibilityKinds.StepUp,
+                                ]),
+                            },
+                        },
+                    }),
+                Conditional("nonExecutableReason", NonExecutableReasons.DigestMismatch,
+                    new JsonObject
+                    {
+                        ["required"] = Strings(["servedEligibility", "contractDigestMatch"]),
+                        ["properties"] = new JsonObject
+                        {
+                            ["contractDigestMatch"] = new JsonObject { ["const"] = false },
+                        },
+                    }),
+                Conditional("nonExecutableReason", NonExecutableReasons.UnknownOperation,
+                    new JsonObject
+                    {
+                        ["required"] = Strings(["servedEligibility", "contractDigestMatch"]),
+                        ["properties"] = new JsonObject
+                        {
+                            ["contractDigestMatch"] = new JsonObject { ["const"] = false },
+                        },
+                    }),
+                Conditional("nonExecutableReason", NonExecutableReasons.ReadOnly,
+                    new JsonObject
+                    {
+                        ["required"] = Strings(["servedEligibility", "contractDigestMatch"]),
+                        ["properties"] = new JsonObject
+                        {
+                            ["kind"] = new JsonObject { ["const"] = "write" },
+                            ["servedEligibility"] = new JsonObject { ["const"] = ServedEligibilityKinds.AgentEligible },
+                            ["contractDigestMatch"] = new JsonObject { ["const"] = true },
+                        },
+                    }));
+
             if (type == typeof(OperationDescriptionDocument))
             {
                 properties["schema"] = new JsonObject { ["type"] = "object" };
                 properties["example"] = new JsonObject { ["type"] = "object" };
-                properties["reason"] = new JsonObject { ["type"] = "string", ["enum"] = Strings(["read_only", "configuration_invalid"]) };
-                schema["allOf"] = new JsonArray(
-                    Conditional("submittable", true, new JsonObject { ["not"] = Required("reason") }, Required("reason")),
-                    Conditional("kind", "read", DescriptionKind(read: true), DescriptionKind(read: false)));
+                rules.Add(Conditional("kind", "read", DescriptionKind(read: true), DescriptionKind(read: false)));
             }
+
+            schema["allOf"] = rules;
         }
         else if (type == typeof(OperationEnvelopeDocument))
         {
@@ -255,13 +348,14 @@ public static class ResultDocumentSchema
             envelope["properties"]!["idempotencyKeyRequired"] = new JsonObject { ["const"] = false };
         }
 
-        JsonObject result = Properties("envelope", envelope);
-        if (read)
-        {
-            result["properties"]!["reason"] = new JsonObject { ["const"] = "configuration_invalid" };
-        }
+        return Properties("envelope", envelope);
+    }
 
-        return result;
+    private static JsonObject ConditionalEnum(string name, string[] values, JsonObject then)
+    {
+        JsonObject condition = Properties(name, new JsonObject { ["enum"] = Strings(values) });
+        condition["required"] = Strings([name]);
+        return new JsonObject { ["if"] = condition, ["then"] = then };
     }
 
     private static JsonObject Conditional<T>(string name, T value, JsonObject then, JsonObject? otherwise = null)

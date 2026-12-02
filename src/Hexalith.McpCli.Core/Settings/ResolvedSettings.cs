@@ -3,8 +3,11 @@ using System.Text.Json.Serialization;
 namespace Hexalith.McpCli.Core.Settings;
 
 /// <summary>The immutable settings used by Core and both heads for one process.</summary>
-/// <param name="Url">The validated gateway URL, when configured.</param>
-/// <param name="Token">The bearer token, when configured.</param>
+/// <param name="Gateway">The validated gateway URL, when bound.</param>
+/// <param name="Issuer">The validated identity issuer URL, when bound.</param>
+/// <param name="Audience">The validated target audience, when bound.</param>
+/// <param name="TokenSource">The validated token source identifier, when bound.</param>
+/// <param name="Token">The resolved bearer token for local token sources, never serialized.</param>
 /// <param name="Tenant">The session tenant.</param>
 /// <param name="Actor">The trusted operator actor.</param>
 /// <param name="AllowTenantOverride">Whether per-call MCP tenant selection is allowed.</param>
@@ -16,7 +19,10 @@ namespace Hexalith.McpCli.Core.Settings;
 /// <param name="Profile">The selected profile name.</param>
 /// <param name="Sources">The source of every resolved setting.</param>
 public sealed record ResolvedSettings(
-    Uri? Url,
+    Uri? Gateway,
+    Uri? Issuer,
+    string? Audience,
+    string? TokenSource,
     [property: JsonIgnore] string? Token,
     string? Tenant,
     string? Actor,
@@ -29,10 +35,15 @@ public sealed record ResolvedSettings(
     string? Profile,
     IReadOnlyDictionary<string, string> Sources)
 {
-    /// <summary>Formats the settings without exposing the bearer token.</summary>
+    /// <summary>Gets the validated gateway URL, matching <see cref="Gateway" />.</summary>
+    [JsonIgnore]
+    public Uri? Url => Gateway;
+
+    /// <summary>Formats the settings without exposing any bearer token.</summary>
     /// <returns>A redacted diagnostic representation.</returns>
     public override string ToString()
-        => $"{nameof(ResolvedSettings)} {{ Url = {Url}, Token = {ProfileStore.MaskToken(Token)}, "
+        => $"{nameof(ResolvedSettings)} {{ Gateway = {Gateway}, Issuer = {Issuer}, Audience = {Audience}, "
+            + $"TokenSource = {TokenSource}, Token = {ProfileStore.MaskToken(Token)}, "
             + $"Tenant = {Tenant}, Actor = {Actor}, AllowTenantOverride = {AllowTenantOverride}, "
             + $"Format = {Format}, Output = {Output}, ReadOnly = {ReadOnly}, Strict = {Strict}, Profile = {Profile} }}";
 }

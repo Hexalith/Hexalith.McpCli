@@ -73,10 +73,11 @@ public sealed class PartiesMigrationCompatibilityTests
             var results = new List<(string Head, HeadResult Result)>();
             foreach ((string module, Func<IReadOnlyList<Assembly>> manifest, string operation, string payload) in Calls(command))
             {
+                string[] connect = Connect(gateway.Url);
                 results.Add((module + " CLI", await BothHeads.InvokeCliAsync(store, manifest, NoEnvironment,
-                    [command ? "send" : "query", operation, "--payload", payload, "--url", gateway.Url, "--tenant", Tenant])));
+                    [command ? "send" : "query", operation, "--payload", payload, .. connect, "--tenant", Tenant])));
                 results.Add((module + " MCP", await BothHeads.InvokeMcpAsync(store, manifest, NoEnvironment,
-                    ["--url", gateway.Url, "--tenant", Tenant], command ? "send_command" : "run_query",
+                    [.. connect, "--tenant", Tenant], command ? "send_command" : "run_query",
                     new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = payload })));
             }
 
@@ -143,10 +144,11 @@ public sealed class PartiesMigrationCompatibilityTests
                 },
             });
 
+            string[] connect = Connect(gateway.Url);
             HeadResult cli = await BothHeads.InvokeCliAsync(store, PartiesManifest, NoEnvironment,
-                [command ? "send" : "query", operation, "--payload", payload, "--url", gateway.Url, "--tenant", Tenant]);
+                [command ? "send" : "query", operation, "--payload", payload, .. connect, "--tenant", Tenant]);
             HeadResult mcp = await BothHeads.InvokeMcpAsync(store, PartiesManifest, NoEnvironment,
-                ["--url", gateway.Url, "--tenant", Tenant], command ? "send_command" : "run_query",
+                [.. connect, "--tenant", Tenant], command ? "send_command" : "run_query",
                 new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = payload });
 
             BothHeads.AssertDocument(cli, expected, isError: true);
@@ -199,11 +201,12 @@ public sealed class PartiesMigrationCompatibilityTests
                 status = "accepted",
             });
 
+            string[] connect = Connect(gateway.Url);
             HeadResult cli = await BothHeads.InvokeCliAsync(store, PartiesManifest, NoEnvironment,
                 ["send", "parties.create-party", "--payload", payload, "--correlation-id", CorrelationId,
-                    "--url", gateway.Url, "--tenant", Tenant]);
+                    .. connect, "--tenant", Tenant]);
             HeadResult mcp = await BothHeads.InvokeMcpAsync(store, PartiesManifest, NoEnvironment,
-                ["--url", gateway.Url, "--tenant", Tenant], "send_command", new Dictionary<string, object?>
+                [.. connect, "--tenant", Tenant], "send_command", new Dictionary<string, object?>
                 {
                     ["operation"] = "parties.create-party", ["payload"] = payload, ["correlationId"] = CorrelationId,
                 });
@@ -295,6 +298,10 @@ public sealed class PartiesMigrationCompatibilityTests
         "inner-transport" => null,
         _ => command ? 202 : 200,
     };
+
+    private static string[] Connect(string gatewayUrl) =>
+        ["--gateway", gatewayUrl, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+            "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "parties-token"];
 
     private static string TemporaryDirectory()
     {

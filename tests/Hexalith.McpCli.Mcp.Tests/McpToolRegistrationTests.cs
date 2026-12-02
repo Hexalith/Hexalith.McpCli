@@ -76,6 +76,6 @@ public sealed class McpToolRegistrationTests
     }
 
     private static ResolvedSettings Settings(bool readOnly)
-        => new(null, null, null, null, false, new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+        => new(null, null, null, null, null, null, null, false, new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             "json", null, readOnly, false, null, new Dictionary<string, string>());
 }

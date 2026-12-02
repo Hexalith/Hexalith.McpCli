@@ -325,12 +325,14 @@ internal sealed class CliRunner
 
     private Command CreateModules()
     {
-        Command command = new("modules", "List declared modules");
+        Command command = new("modules", "List declared or gateway-served modules");
         command.SetAction((parsed, cancellationToken) => RunAsync(parsed,
-            (services, settings, token) =>
+            async (services, settings, token) =>
             {
-                CatalogLookupResult<ModulesDocument> result = services.GetRequiredService<ICatalog>().ListModules();
-                return WriteResultAsync(result.Document, result.Error, settings, token, tableHeader: "NAME\tOPERATIONS\tDESCRIPTION");
+                CatalogLookupResult<ModulesDocument> result = await services.GetRequiredService<ICatalog>()
+                    .ListModulesAsync(token).ConfigureAwait(false);
+                return await WriteResultAsync(result.Document, result.Error, settings, token,
+                    tableHeader: "NAME\tOPERATIONS\tDESCRIPTION").ConfigureAwait(false);
             }, cancellationToken));
         return command;
     }
@@ -343,22 +345,26 @@ internal sealed class CliRunner
         command.Arguments.Add(module);
         command.Options.Add(kind);
         command.SetAction((parsed, cancellationToken) => RunAsync(parsed,
-            (services, settings, token) =>
+            async (services, settings, token) =>
             {
                 string? name = parsed.GetValue(module);
                 if (string.IsNullOrWhiteSpace(name))
                 {
-                    return CliOutput.WriteErrorAsync(Invalid("module", "module is required and must be non-empty"), token);
+                    return await CliOutput.WriteErrorAsync(Invalid("module", "module is required and must be non-empty"), token)
+                        .ConfigureAwait(false);
                 }
 
                 string? filter = parsed.GetValue(kind);
                 if (filter is not null && filter is not ("read" or "write"))
                 {
-                    return CliOutput.WriteErrorAsync(Invalid("kind", "kind must be read or write"), token);
+                    return await CliOutput.WriteErrorAsync(Invalid("kind", "kind must be read or write"), token)
+                        .ConfigureAwait(false);
                 }
 
-                CatalogLookupResult<OperationsDocument> result = services.GetRequiredService<ICatalog>().ListOperations(name, filter);
-                return WriteResultAsync(result.Document, result.Error, settings, token, tableHeader: "NAME\tKIND\tDESCRIPTION");
+                CatalogLookupResult<OperationsDocument> result = await services.GetRequiredService<ICatalog>()
+                    .ListOperationsAsync(name, filter, token).ConfigureAwait(false);
+                return await WriteResultAsync(result.Document, result.Error, settings, token,
+                    tableHeader: "NAME\tKIND\tEXECUTABLE\tREASON\tDESCRIPTION").ConfigureAwait(false);
             }, cancellationToken));
         return command;
     }
@@ -380,7 +386,8 @@ internal sealed class CliRunner
                         .ConfigureAwait(false);
                 }
 
-                CatalogLookupResult<OperationDescriptionDocument> result = services.GetRequiredService<ICatalog>().Describe(name);
+                CatalogLookupResult<OperationDescriptionDocument> result = await services.GetRequiredService<ICatalog>()
+                    .DescribeAsync(name, token).ConfigureAwait(false);
                 int exit = await WriteResultAsync(result.Document, result.Error, settings, token).ConfigureAwait(false);
                 return exit == 0 && parsed.GetValue(lint) && result.Document!.LintFindings.Count > 0 ? 1 : exit;
             }, cancellationToken));
@@ -527,7 +534,10 @@ internal sealed class CliRunner
                 object document = new
                 {
                     profile = settings.Profile,
-                    url = settings.Url?.ToString(),
+                    gateway = settings.Gateway?.ToString(),
+                    issuer = settings.Issuer?.ToString(),
+                    audience = settings.Audience,
+                    tokenSource = settings.TokenSource,
                     token = ProfileStore.MaskToken(settings.Token),
                     settings.Tenant,
                     settings.Actor,
@@ -565,7 +575,10 @@ internal sealed class CliRunner
                     .Select(entry => new
                     {
                         name = entry.Key,
-                        url = entry.Value.Url,
+                        gateway = entry.Value.Gateway,
+                        issuer = entry.Value.Issuer,
+                        audience = entry.Value.Audience,
+                        tokenSource = entry.Value.TokenSource,
                         token = ProfileStore.MaskToken(entry.Value.Token),
                         format = entry.Value.Format,
                         tenant = entry.Value.Tenant,
@@ -579,7 +592,7 @@ internal sealed class CliRunner
 
         Argument<string?> addName = new("name") { Description = "Case-sensitive profile name (1-64 ASCII letters, digits, underscores or hyphens). For a leading hyphen, put options first and the name after --.", Arity = ArgumentArity.ZeroOrOne };
         Option<string?> addTokenInput = CreateTokenInputOption();
-        Command add = new("add", "Add or replace a connection profile. Pass --url explicitly and use --token-input to enter a credential privately. Only the supplied URL, token, and format are stored. Set operator fields with config set.");
+        Command add = new("add", "Add or replace an atomic v2 connection profile. Pass --gateway, --issuer, --audience, and --token-source explicitly. Use --token-input for loopback-token credentials. Set operator fields with config set.");
         add.Arguments.Add(addName);
         add.Options.Add(addTokenInput);
         add.SetAction((parsed, token) =>
@@ -596,17 +609,23 @@ internal sealed class CliRunner
                     (_, settings, cancellationToken) => AddProfileAsync(parsed, addName, mode, settings, cancellationToken), token);
         });
 
-        Argument<string?> rotateName = new("name") { Description = "Existing case-sensitive profile name.", Arity = ArgumentArity.ZeroOrOne };
+        Argument<string?> rotateName = new("name") { Description = "Existing case-sensitive loopback-token profile name.", Arity = ArgumentArity.ZeroOrOne };
         Option<string?> rotateTokenInput = CreateTokenInputOption();
-        Command rotate = new("rotate-token", "Replace a profile token while preserving the other stored settings.");
+        Command rotate = new("rotate-token", "Replace a loopback-token profile credential while preserving the other stored settings.");
         rotate.Arguments.Add(rotateName);
         rotate.Options.Add(rotateTokenInput);
         rotate.SetAction((parsed, token) =>
         {
             SettingsInput input = _globals.Read(parsed);
-            OperationError? flagError = input.Url is not null
-                ? Invalid("url", "config profile rotate-token does not accept --url; use config profile add to change the Gateway URL")
-                : RejectOperatorFlags(input, "rotate-token");
+            OperationError? flagError = input.Gateway is not null
+                ? Invalid("gateway", "config profile rotate-token does not accept --gateway/--url; use config profile add to change the Gateway URL")
+                : input.Issuer is not null
+                    ? Invalid("issuer", "config profile rotate-token does not accept --issuer; use config profile add to change connection settings")
+                    : input.Audience is not null
+                        ? Invalid("audience", "config profile rotate-token does not accept --audience; use config profile add to change connection settings")
+                        : input.TokenSource is not null
+                            ? Invalid("tokenSource", "config profile rotate-token does not accept --token-source; use config profile add to change connection settings")
+                            : RejectOperatorFlags(input, "rotate-token");
             if (flagError is not null)
             {
                 return CliOutput.WriteErrorAsync(flagError, token);
@@ -629,7 +648,7 @@ internal sealed class CliRunner
                 ? CliOutput.WriteErrorAsync(modeError, token)
                 : RunManagementAsync(parsed, async (_, settings, cancellationToken) =>
                 {
-                    string? gatewayUrl = _profileStore.ValidateRotation(name);
+                    string gatewayUrl = _profileStore.ValidateRotation(name);
                     CliOutput.Preflight(settings.Output, _profileStore.ProfilePath);
                     string credential = await ProfileTokenInput.ReadAsync(mode, cancellationToken).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
@@ -679,9 +698,24 @@ internal sealed class CliRunner
             return await CliOutput.WriteErrorAsync(Invalid("name", "profile name is required"), cancellationToken).ConfigureAwait(false);
         }
 
-        if (input.Url is null)
+        if (input.Gateway is null)
         {
-            return await CliOutput.WriteErrorAsync(Invalid("url", "--url is required for profile add"), cancellationToken).ConfigureAwait(false);
+            return await CliOutput.WriteErrorAsync(Invalid("gateway", "--gateway is required for profile add"), cancellationToken).ConfigureAwait(false);
+        }
+
+        if (input.Issuer is null)
+        {
+            return await CliOutput.WriteErrorAsync(Invalid("issuer", "--issuer is required for profile add"), cancellationToken).ConfigureAwait(false);
+        }
+
+        if (input.Audience is null)
+        {
+            return await CliOutput.WriteErrorAsync(Invalid("audience", "--audience is required for profile add"), cancellationToken).ConfigureAwait(false);
+        }
+
+        if (input.TokenSource is null)
+        {
+            return await CliOutput.WriteErrorAsync(Invalid("tokenSource", "--token-source is required for profile add"), cancellationToken).ConfigureAwait(false);
         }
 
         if (mode is not null && input.Token is not null)
@@ -690,9 +724,9 @@ internal sealed class CliRunner
                 cancellationToken).ConfigureAwait(false);
         }
 
-        // Add replaces the whole record with only the supplied connection fields; the store rejects a
+        // Add replaces the whole record with only the supplied atomic connection fields; the store rejects a
         // supplied-but-invalid name or value as configuration_invalid.
-        var profile = new ConnectionProfile(input.Url, input.Token, input.Format);
+        var profile = new ConnectionProfile(input.Gateway, input.Issuer, input.Audience, input.TokenSource, input.Token, input.Format);
         _profileStore.ValidateAdd(name, profile, tokenInput: mode is not null);
         CliOutput.Preflight(settings.Output, _profileStore.ProfilePath);
         if (mode is not null)

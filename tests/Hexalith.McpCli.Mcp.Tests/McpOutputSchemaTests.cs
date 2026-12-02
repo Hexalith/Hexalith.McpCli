@@ -58,9 +58,9 @@ public sealed class McpOutputSchemaTests(ITestOutputHelper output)
             await using McpTestSession broken = await CreateAsync(version, configure: (services, _) =>
             {
                 ICatalog catalog = Substitute.For<ICatalog>();
-                catalog.ListModules().Returns(_ => throw new InvalidOperationException("private"));
-                catalog.ListOperations(Arg.Any<string>(), Arg.Any<string?>()).Returns(_ => throw new InvalidOperationException("private"));
-                catalog.Describe(Arg.Any<string>()).Returns(_ => throw new InvalidOperationException("private"));
+                catalog.ListModulesAsync(Arg.Any<CancellationToken>()).Returns<Task<CatalogLookupResult<ModulesDocument>>>(_ => throw new InvalidOperationException("private"));
+                catalog.ListOperationsAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns<Task<CatalogLookupResult<OperationsDocument>>>(_ => throw new InvalidOperationException("private"));
+                catalog.DescribeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns<Task<CatalogLookupResult<OperationDescriptionDocument>>>(_ => throw new InvalidOperationException("private"));
                 services.AddSingleton(catalog);
                 IOperationExecutor executor = Substitute.For<IOperationExecutor>();
                 executor.ExecuteAsync(Arg.Any<OperationCall>(), Arg.Any<EnvelopeContext>(), Arg.Any<CancellationToken>(),
@@ -272,11 +272,12 @@ public sealed class McpOutputSchemaTests(ITestOutputHelper output)
         AssertClosedObjects(descriptionSchema, JsonNode.Parse(description.GetRawText())!, "describe_operation");
 
         await using McpTestSession readOnly = await CreateAsync(version, Settings(hasUrl: false, readOnly: true));
-        foreach ((string name, string reason) in new[] { ("sample.create-item", "read_only"), ("sample.get-item", "configuration_invalid") })
+        foreach (string name in new[] { "sample.create-item", "sample.get-item" })
         {
-            OperationDescriptionDocument expected = readOnly.Provider.GetRequiredService<ICatalog>().Describe(name).Document!;
+            OperationDescriptionDocument expected = (await readOnly.Provider.GetRequiredService<ICatalog>().DescribeAsync(name, readOnly.Token)).Document!;
             JsonElement actual = AssertDocument(await readOnly.CallAsync("describe_operation", new { operation = name }), expected);
-            actual.GetProperty("reason").GetString().ShouldBe(reason);
+            actual.GetProperty("executable").GetBoolean().ShouldBeFalse();
+            actual.GetProperty("nonExecutableReason").GetString().ShouldBe(NonExecutableReasons.Offline);
             AssertValid(descriptionSchema, actual, "describe_operation");
         }
     }
@@ -285,7 +286,7 @@ public sealed class McpOutputSchemaTests(ITestOutputHelper output)
     {
         "list_modules" => ["modules"],
         "list_operations" => ["module", "operations"],
-        "describe_operation" => ["name", "kind", "description", "schema", "envelope", "lintFindings", "submittable"],
+        "describe_operation" => ["name", "kind", "description", "schema", "envelope", "lintFindings", "executable"],
         "send_command" => ["operation", "messageId", "correlationId", "tenant", "aggregateId", "status"],
         "run_query" => ["operation", "tenant", "document"],
         _ => throw new InvalidOperationException(tool),
@@ -422,8 +423,9 @@ public sealed class McpOutputSchemaTests(ITestOutputHelper output)
         foreach (string tool in schemas.Keys)
         {
             foreach (string name in new[] { "module", "kind", "operation", "payload", "tenant", "aggregateId", "correlationId",
-                "idempotencyKey", "extensions", "entityId", "pageSize", "offset", "cursor", "lint", "url", "token", "actor",
-                "allowTenantOverride", "profile", "format", "output", "readOnly", "strict", "name", "set", "arguments", "clear", "transport", "extension" })
+                "idempotencyKey", "extensions", "entityId", "pageSize", "offset", "cursor", "lint", "gateway", "url", "issuer",
+                "audience", "tokenSource", "tokenInput", "token", "actor", "allowTenantOverride", "profile", "format", "output",
+                "readOnly", "strict", "name", "set", "arguments", "clear", "transport", "extension" })
             {
                 Check(tool, JsonSerializer.SerializeToNode(new { error = new { code = "invalid_arguments", argument = name, message = "Invalid." } })!, true);
             }
@@ -460,17 +462,21 @@ public sealed class McpOutputSchemaTests(ITestOutputHelper output)
              "schema":{"type":"object","properties":{"a/b":{"properties":{"~key":false}}},"examples":[{"messageId":"bad","paging":{"pageSize":-1}}]},
              "example":{"a/b":{"open":{"messageId":42,"values":[null,true]}},"envelope":{"arguments":["arbitrary"]}},
              "envelope":{"aggregateIdRequired":false,"idempotencyKeyRequired":false,"arguments":["tenant","aggregateId","entityId","pageSize","offset","cursor"],"identifierKind":"ulid"},
-             "lintFindings":[],"submittable":true}
+             "lintFindings":[],"executable":true,"servedEligibility":"agent-eligible","contractDigestMatch":true}
             """)!;
         JsonSchema.FromText(description["schema"]!.ToJsonString()).Evaluate(
             JsonSerializer.SerializeToElement(description["example"])).IsValid.ShouldBeTrue();
         Check("describe_operation", description, true);
         Description(node => node["name"] = "Sample.get-item", false);
-        Description(node => node["submittable"] = false, false);
-        Description(node => { node["submittable"] = false; node["reason"] = "unsupported"; }, false);
-        Description(node => { node["submittable"] = false; node["reason"] = "read_only"; }, false);
-        Description(node => node["reason"] = "configuration_invalid", false);
-        Description(node => { node["submittable"] = false; node["reason"] = "configuration_invalid"; }, true);
+        Description(node => node["executable"] = false, false);
+        Description(node => { node["executable"] = false; node["nonExecutableReason"] = "unsupported"; }, false);
+        Description(node => { node["executable"] = false; node["nonExecutableReason"] = "read_only"; }, false);
+        Description(node => node["nonExecutableReason"] = "offline", false);
+        Description(node => { node["executable"] = false; node["nonExecutableReason"] = "offline"; node.AsObject().Remove("servedEligibility"); node.AsObject().Remove("contractDigestMatch"); }, true);
+        Description(node => { node["executable"] = false; node["nonExecutableReason"] = "not_served"; node.AsObject().Remove("servedEligibility"); node.AsObject().Remove("contractDigestMatch"); }, true);
+        Description(node => { node["executable"] = false; node["nonExecutableReason"] = "digest_mismatch"; node["contractDigestMatch"] = false; }, true);
+        Description(node => { node["executable"] = false; node["nonExecutableReason"] = "eligibility_denied"; node["servedEligibility"] = "UI-only"; node["contractDigestMatch"] = false; }, true);
+        Description(node => { node["executable"] = false; node["nonExecutableReason"] = "unknown_operation"; node["contractDigestMatch"] = false; }, true);
         Description(node => node["envelope"]!["arguments"]!.AsArray().Add("tenant"), false);
         Description(node => node["envelope"]!["arguments"]!.AsArray().Add("correlationId"), false);
         Description(node => node["envelope"]!["arguments"]!.AsArray().Add("unknown"), false);
@@ -518,8 +524,8 @@ public sealed class McpOutputSchemaTests(ITestOutputHelper output)
                 node["kind"] = "write";
                 node["envelope"]!["arguments"] = new JsonArray("tenant", "aggregateId", "correlationId", "idempotencyKey", "extensions");
                 node["envelope"]!["idempotencyKeyRequired"] = true;
-                node["submittable"] = false;
-                node["reason"] = "read_only";
+                node["executable"] = false;
+                node["nonExecutableReason"] = "read_only";
                 if (scoped)
                 {
                     Scoped(node, "platformScope", "platform:scope");

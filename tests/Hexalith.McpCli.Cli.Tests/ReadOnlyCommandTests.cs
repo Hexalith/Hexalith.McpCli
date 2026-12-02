@@ -144,38 +144,31 @@ public sealed class ReadOnlyCommandTests
             """);
     }
 
-    /// <summary>Environment-activated read-only discovery retains writes and describes their availability offline.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task EnvironmentPreservesDiscoveryAsync(bool withUrl)
+    /// <summary>Environment-activated read-only offline discovery retains writes and reports offline executability.</summary>
+    [Fact]
+    public async Task EnvironmentPreservesOfflineDiscoveryAsync()
     {
         await using var harness = new QueryCliHarness();
         (int exit, string output, string errorText) = await harness.InvokeAsync(
-            ["operations", "routing-fixture"], withUrl, "true");
+            ["operations", "routing-fixture"], withUrl: false, "true");
         exit.ShouldBe(0, output + errorText);
         using JsonDocument list = JsonDocument.Parse(output);
         list.RootElement.GetProperty("operations").EnumerateArray().ShouldContain(operation =>
             operation.GetProperty("name").GetString() == "routing-fixture.computed-envelope"
-            && operation.GetProperty("kind").GetString() == "write");
+            && operation.GetProperty("kind").GetString() == "write"
+            && !operation.GetProperty("executable").GetBoolean()
+            && operation.GetProperty("nonExecutableReason").GetString() == "offline");
 
         foreach (bool write in new[] { false, true })
         {
             string operation = write ? "routing-fixture.computed-envelope" : "string-fixture.list-items";
-            (int describeExit, string description, string describeError) = await harness.InvokeAsync(["describe", operation], withUrl, "true");
+            (int describeExit, string description, string describeError) = await harness.InvokeAsync(["describe", operation], withUrl: false, "true");
             describeExit.ShouldBe(0, description + describeError);
             AssertDiagnostics(describeError);
             using JsonDocument document = JsonDocument.Parse(description);
             document.RootElement.GetProperty("kind").GetString().ShouldBe(write ? "write" : "read");
-            document.RootElement.GetProperty("submittable").GetBoolean().ShouldBe(!write && withUrl);
-            if (write || !withUrl)
-            {
-                document.RootElement.GetProperty("reason").GetString().ShouldBe(write ? "read_only" : "configuration_invalid");
-            }
-            else
-            {
-                document.RootElement.TryGetProperty("reason", out _).ShouldBeFalse();
-            }
+            document.RootElement.GetProperty("executable").GetBoolean().ShouldBeFalse();
+            document.RootElement.GetProperty("nonExecutableReason").GetString().ShouldBe("offline");
         }
 
         AssertDiagnostics(errorText);

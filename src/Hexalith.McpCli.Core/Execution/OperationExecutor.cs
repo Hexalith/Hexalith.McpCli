@@ -8,6 +8,7 @@ using Hexalith.EventStore.Contracts.Queries;
 using Hexalith.McpCli.Abstractions;
 using Hexalith.McpCli.Core.Catalog;
 using Hexalith.McpCli.Core.Schema;
+using Hexalith.McpCli.Core.Settings;
 
 namespace Hexalith.McpCli.Core.Execution;
 
@@ -39,6 +40,10 @@ public sealed class OperationExecutor(
         {
             throw;
         }
+        catch (TokenAcquisitionException exception)
+        {
+            return new OperationOutcome(null, exception.Error);
+        }
         catch (EventStoreGatewayException exception)
         {
             return new OperationOutcome(null, OperationError.FromGateway(exception));
@@ -67,8 +72,7 @@ public sealed class OperationExecutor(
             .FirstOrDefault(item => string.Equals(item.Operation.Name, call.Operation, StringComparison.Ordinal));
         if (selected.Operation is null)
         {
-            OperationError lookup = new CatalogService(provider, availability, strict).Describe(call.Operation).Error!;
-            return new OperationOutcome(null, lookup);
+            return new OperationOutcome(null, CatalogService.UnknownOperationError(access.Catalog, call.Operation));
         }
 
         (ModuleDescriptor module, OperationDescriptor operation) = selected;

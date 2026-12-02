@@ -152,7 +152,7 @@ public sealed class QueryPagingCommandTests
             """);
         AssertJson(output, """{"operation":"lint-fixture.inspect-item","tenant":"session-tenant","document":{"items":[]}}""");
 
-        (int lintExit, string lintOutput, string lintError) = await harness.InvokeAsync(["describe", "lint-fixture.inspect-item", "--lint"]);
+        (int lintExit, string lintOutput, string lintError) = await harness.InvokeAsync(["describe", "lint-fixture.inspect-item", "--lint"], withUrl: false);
         lintExit.ShouldBe(1);
         AssertDiagnostics(lintError);
         using JsonDocument description = JsonDocument.Parse(lintOutput);

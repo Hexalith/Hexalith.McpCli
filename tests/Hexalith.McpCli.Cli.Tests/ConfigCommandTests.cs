@@ -31,6 +31,41 @@ public sealed class ConfigCommandTests
 
     private const string SampleQuery = """{"ItemId":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}""";
 
+    private const string LoopbackGateway = "http://127.0.0.1:18170/";
+
+    private const string LoopbackIssuer = "http://127.0.0.1:18080/realms/hexalith";
+
+    private const string HostedGateway = "https://gateway.example/";
+
+    private const string HostedIssuer = "https://auth.example/realms/hexalith";
+
+    private const string DefaultAudience = "hexalith-eventstore";
+
+    private static ConnectionProfile HostedProfile(
+        string gateway = HostedGateway,
+        string? format = null,
+        string? tenant = null,
+        string? actor = null,
+        bool? allowTenantOverride = null,
+        IReadOnlyList<string>? allowedExtensions = null)
+        => new(gateway, HostedIssuer, DefaultAudience, TokenSourceKinds.BearerEnv, null, format, tenant, actor, allowTenantOverride, allowedExtensions);
+
+    private static ConnectionProfile LoopbackProfile(
+        string? token = StoredToken,
+        string gateway = LoopbackGateway,
+        string? format = null,
+        string? tenant = null,
+        string? actor = null,
+        bool? allowTenantOverride = null,
+        IReadOnlyList<string>? allowedExtensions = null)
+        => new(gateway, LoopbackIssuer, DefaultAudience, TokenSourceKinds.LoopbackToken, token, format, tenant, actor, allowTenantOverride, allowedExtensions);
+
+    private static string[] HostedAddFlags(string gateway = HostedGateway) =>
+        ["--gateway", gateway, "--issuer", HostedIssuer, "--audience", DefaultAudience, "--token-source", TokenSourceKinds.BearerEnv];
+
+    private static string[] LoopbackAddFlags(string gateway = LoopbackGateway) =>
+        ["--gateway", gateway, "--issuer", LoopbackIssuer, "--audience", DefaultAudience, "--token-source", TokenSourceKinds.LoopbackToken];
+
     /// <summary>A profile can be added, selected, edited, listed, and removed without printing its secret.</summary>
     [Fact]
     public async Task ProfileCommandsRoundTripWithoutExposingTokenAsync()
@@ -39,8 +74,8 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            (int addExit, string added, _) = await InvokeAsync(store, "config", "profile", "add", "dev",
-                "--url", "https://gateway.example/", "--token", "secret-value");
+            (int addExit, string added, _) = await InvokeAsync(store,
+                ["config", "profile", "add", "dev", .. LoopbackAddFlags(), "--token", "secret-value"]);
             addExit.ShouldBe(0);
             added.ShouldNotContain("secret-value");
 
@@ -80,9 +115,9 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("active", new ConnectionProfile(Tenant: "active-tenant"));
-            store.Add("environment", new ConnectionProfile(Tenant: "environment-tenant"));
-            store.Add("flag", new ConnectionProfile(Tenant: "flag-tenant"));
+            store.Add("active", HostedProfile(tenant: "active-tenant"));
+            store.Add("environment", HostedProfile(tenant: "environment-tenant"));
+            store.Add("flag", HostedProfile(tenant: "flag-tenant"));
             store.Use("active");
             var environment = new Dictionary<string, string?> { ["EVENTSTORE_PROFILE"] = "environment" };
 
@@ -114,12 +149,14 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("environment", new ConnectionProfile(
-                "https://profile.example/", "profile-token", "table", "profile-tenant", "profile-actor", false));
+            store.Add("environment", LoopbackProfile(
+                token: "profile-token", format: "table", tenant: "profile-tenant", actor: "profile-actor", allowTenantOverride: false));
             var environment = new Dictionary<string, string?>
             {
-                ["EVENTSTORE_PROFILE"] = "environment",
-                ["EVENTSTORE_URL"] = "https://environment.example/",
+                ["EVENTSTORE_GATEWAY"] = "https://environment.example/",
+                ["EVENTSTORE_ISSUER"] = "https://auth.environment.example/realms/hexalith",
+                ["EVENTSTORE_AUDIENCE"] = "hexalith-eventstore",
+                ["EVENTSTORE_TOKEN_SOURCE"] = TokenSourceKinds.BearerEnv,
                 ["EVENTSTORE_TOKEN"] = "environment-token",
                 ["EVENTSTORE_TENANT"] = "environment-tenant",
                 ["EVENTSTORE_ACTOR"] = "environment-actor",
@@ -132,12 +169,15 @@ public sealed class ConfigCommandTests
             (int exit, string output, string error) = await InvokeAsync(store, environment, null,
                 "config", "current");
 
-            exit.ShouldBe(0);
+            exit.ShouldBe(0, output + error);
             error.ShouldBeEmpty();
             output.ShouldNotContain("environment-token");
             JsonElement current = JsonDocument.Parse(output).RootElement;
-            current.GetProperty("profile").GetString().ShouldBe("environment");
-            current.GetProperty("url").GetString().ShouldBe("https://environment.example/");
+            current.GetProperty("profile").ValueKind.ShouldBe(JsonValueKind.Null);
+            current.GetProperty("gateway").GetString().ShouldBe("https://environment.example/");
+            current.GetProperty("issuer").GetString().ShouldBe("https://auth.environment.example/realms/hexalith");
+            current.GetProperty("audience").GetString().ShouldBe("hexalith-eventstore");
+            current.GetProperty("tokenSource").GetString().ShouldBe(TokenSourceKinds.BearerEnv);
             current.GetProperty("token").GetString().ShouldBe("envi***");
             current.GetProperty("tenant").GetString().ShouldBe("environment-tenant");
             current.GetProperty("actor").GetString().ShouldBe("environment-actor");
@@ -151,8 +191,10 @@ public sealed class ConfigCommandTests
             {
                 string field = name switch
                 {
-                    "EVENTSTORE_PROFILE" => "profile",
-                    "EVENTSTORE_URL" => "url",
+                    "EVENTSTORE_GATEWAY" => "gateway",
+                    "EVENTSTORE_ISSUER" => "issuer",
+                    "EVENTSTORE_AUDIENCE" => "audience",
+                    "EVENTSTORE_TOKEN_SOURCE" => "tokenSource",
                     "EVENTSTORE_TOKEN" => "token",
                     "EVENTSTORE_TENANT" => "tenant",
                     "EVENTSTORE_ACTOR" => "actor",
@@ -164,6 +206,7 @@ public sealed class ConfigCommandTests
                 sources.GetProperty(field).GetString().ShouldBe(name);
             }
 
+            sources.GetProperty("profile").GetString().ShouldBe("default");
             sources.GetProperty("allowedExtensions").GetString().ShouldBe("default");
         }
         finally
@@ -244,8 +287,7 @@ public sealed class ConfigCommandTests
             startInfo.Environment["MCPCLI_HOME"] = directory;
             startInfo.Environment["USERPROFILE"] = directory;
             startInfo.ArgumentList.Add(typeof(CliRunner).Assembly.Location);
-            foreach (string argument in new[]
-                { "config", "profile", "add", "dev", "--url", "https://gateway.example/", "--token", token })
+            foreach (string argument in (string[])["config", "profile", "add", "dev", .. LoopbackAddFlags(), "--token", token])
             {
                 startInfo.ArgumentList.Add(argument);
             }
@@ -282,8 +324,8 @@ public sealed class ConfigCommandTests
             string success = McpCliJson.SerializeText(new { name = "dev", activeProfile = (string?)null }) + "\n";
 
             (int exit, string output, string error) = await RunExecutableWithInputAsync(directory, environment,
-                initial + "\r\n", "config", "profile", "add", "dev", "--url", "http://127.0.0.1:18170",
-                "--token-input", "stdin");
+                initial + "\r\n", ["config", "profile", "add", "dev", .. LoopbackAddFlags("http://127.0.0.1:18170"),
+                "--token-input", "stdin"]);
             (exit, output, error).ShouldBe((0, success, ""));
             store.Read().Profiles["dev"].Token.ShouldBe(initial);
             store.Set("dev", "tenant", "acme");
@@ -317,7 +359,7 @@ public sealed class ConfigCommandTests
             snapshot.ActiveProfile.ShouldBe("dev");
             ConnectionProfile profile = snapshot.Profiles["dev"];
             profile.Token.ShouldBe(replacement);
-            profile.Url.ShouldBe("http://127.0.0.1:18170");
+            profile.Gateway.ShouldBe("http://127.0.0.1:18170");
             profile.Tenant.ShouldBe("acme");
             profile.Actor.ShouldBe("operator");
             profile.AllowTenantOverride.ShouldBe(true);
@@ -337,8 +379,8 @@ public sealed class ConfigCommandTests
         try
         {
             (int exit, string output, string error) = await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(),
-                "", "config", "profile", "add", "dev", "--url", "https://gateway.example",
-                "--token", SuppliedToken, "--token-input", "stdin");
+                "", ["config", "profile", "add", "dev", .. LoopbackAddFlags(),
+                "--token", SuppliedToken, "--token-input", "stdin"]);
             (exit, output, error).ShouldBe((2,
                 McpCliJson.SerializeText(new { error = new OperationError("invalid_arguments", Argument: "token",
                     Message: "provide --token or --token-input") }) + "\n", ""));
@@ -371,7 +413,7 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, ".eventstore", "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", SuppliedToken));
+            store.Add("dev", LoopbackProfile(SuppliedToken));
             byte[] original = File.ReadAllBytes(store.ProfilePath);
             byte[] inputBytes = input switch
             {
@@ -398,7 +440,10 @@ public sealed class ConfigCommandTests
     [InlineData("token", "provide --token-input for rotation without --token", "dev")]
     [InlineData("token", "provide --token-input for rotation without --token", "dev", "--token-input", "stdin", "--token", SuppliedToken)]
     [InlineData("tokenInput", "Token input must be prompt or stdin.", "missing", "--token-input", "unknown")]
-    [InlineData("url", "config profile rotate-token does not accept --url; use config profile add to change the Gateway URL", "dev", "--token-input", "stdin", "--url", "https://other.example/")]
+    [InlineData("gateway", "config profile rotate-token does not accept --gateway/--url; use config profile add to change the Gateway URL", "dev", "--token-input", "stdin", "--url", "https://other.example/")]
+    [InlineData("issuer", "config profile rotate-token does not accept --issuer; use config profile add to change connection settings", "dev", "--token-input", "stdin", "--issuer", "https://other.example/realms/x")]
+    [InlineData("audience", "config profile rotate-token does not accept --audience; use config profile add to change connection settings", "dev", "--token-input", "stdin", "--audience", "other-aud")]
+    [InlineData("tokenSource", "config profile rotate-token does not accept --token-source; use config profile add to change connection settings", "dev", "--token-input", "stdin", "--token-source", "bearer-env")]
     [InlineData("tenant", "config profile rotate-token does not accept --tenant and wrote nothing; rerun it without --tenant, then run config set PROFILE tenant VALUE", "dev", "--token-input", "stdin", "--tenant", "acme")]
     [InlineData("actor", "config profile rotate-token does not accept --actor and wrote nothing; rerun it without --actor, then run config set PROFILE actor VALUE", "dev", "--token-input", "stdin", "--actor", "operator")]
     [InlineData("allowTenantOverride", "config profile rotate-token does not accept --allow-tenant-override and wrote nothing; rerun it without --allow-tenant-override, then run config set PROFILE allowTenantOverride VALUE", "dev", "--token-input", "stdin", "--allow-tenant-override=false")]
@@ -408,7 +453,7 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, ".eventstore", "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", SuppliedToken));
+            store.Add("dev", LoopbackProfile(SuppliedToken));
             byte[] original = File.ReadAllBytes(store.ProfilePath);
             string failure = McpCliJson.SerializeText(new { error = new OperationError("invalid_arguments",
                 Argument: argument, Message: message) }) + "\n";
@@ -455,12 +500,12 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, ".eventstore", "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", SuppliedToken));
+            store.Add("dev", LoopbackProfile(SuppliedToken));
             byte[] original = File.ReadAllBytes(store.ProfilePath);
             string failure = McpCliJson.SerializeText(new { error = new OperationError("internal_error",
                 Message: "The result destination cannot be written; no request was sent.") }) + "\n";
 
-            string[] options = verb == "add" ? ["--url", "https://gateway.example/"] : [];
+            string[] options = verb == "add" ? LoopbackAddFlags() : [];
             string outputPath = outputIsProfilePath ? store.ProfilePath : Path.Combine(directory, "missing", "result.json");
             (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "",
                 ["config", "profile", verb, "dev", .. options, "--token-input", "prompt", "--output", outputPath]))
@@ -482,7 +527,7 @@ public sealed class ConfigCommandTests
         {
             const string replacement = "synthetic-rotation";
             var store = new ProfileStore(Path.Combine(directory, ".eventstore", "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", SuppliedToken));
+            store.Add("dev", LoopbackProfile(SuppliedToken));
             store.Use("dev");
 
             (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), replacement + "\n",
@@ -506,9 +551,9 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", StoredToken));
+            store.Add("dev", LoopbackProfile(StoredToken));
             byte[] original = File.ReadAllBytes(store.ProfilePath);
-            string[] options = verb == "add" ? ["--url", "https://gateway.example/"] : [];
+            string[] options = verb == "add" ? LoopbackAddFlags() : [];
             var environment = new Dictionary<string, string> { ["MCPCLI_STDIO_CANCEL_ON_LOCK_RETRY"] = "1" };
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
             deadline.CancelAfter(TimeSpan.FromSeconds(20));
@@ -547,7 +592,7 @@ public sealed class ConfigCommandTests
         }
     }
 
-    /// <summary>Remote HTTP credentials are refused on profile mutation and before either head starts.</summary>
+    /// <summary>Remote HTTP gateways are refused on profile mutation and before either head starts.</summary>
     [Theory]
     [InlineData("http://gateway.example/")]
     [InlineData("http://loopback/")]
@@ -559,20 +604,19 @@ public sealed class ConfigCommandTests
         {
             string failure = McpCliJson.SerializeText(new { error = new OperationError("configuration_invalid",
                 Message: "A gateway URL with a token must use HTTPS or a loopback IP address.") }) + "\n";
-            (await RunExecutableAsync(directory, "config", "profile", "add", "dev", "--url", remote,
-                "--token", SuppliedToken)).ShouldBe((2, failure, ""));
-            Directory.EnumerateFileSystemEntries(directory).ShouldBeEmpty();
-            (await RunExecutableAsync(directory, "modules", "--url", remote, "--token", SuppliedToken))
+            string[] remoteFlags = ["--gateway", remote, "--issuer", HostedIssuer, "--audience", DefaultAudience,
+                "--token-source", TokenSourceKinds.LoopbackToken, "--token", SuppliedToken];
+            (await RunExecutableAsync(directory, ["config", "profile", "add", "dev", .. remoteFlags]))
                 .ShouldBe((2, failure, ""));
-            (await RunExecutableAsync(directory, "mcp", "--url", remote, "--token", SuppliedToken))
+            Directory.EnumerateFileSystemEntries(directory).ShouldBeEmpty();
+            (await RunExecutableAsync(directory, ["modules", .. remoteFlags]))
+                .ShouldBe((2, failure, ""));
+            (await RunExecutableAsync(directory, ["mcp", .. remoteFlags]))
                 .ShouldBe((2, "", failure));
-            (await RunExecutableAsync(directory, "config", "profile", "add", "dev", "--url", remote))
-                .ShouldBe((0, McpCliJson.SerializeText(new { name = "dev", activeProfile = (string?)null }) + "\n", ""));
-            var store = new ProfileStore(Path.Combine(directory, ".eventstore", "mcpcli.json"));
-            byte[] original = await File.ReadAllBytesAsync(store.ProfilePath, TestContext.Current.CancellationToken);
-            (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "",
-                "config", "profile", "rotate-token", "dev", "--token-input", "stdin")).ShouldBe((2, failure, ""));
-            File.ReadAllBytes(store.ProfilePath).ShouldBe(original);
+            // Even with bearer-env (no plaintext token in file), remote HTTP gateway is refused.
+            (await RunExecutableAsync(directory, ["config", "profile", "add", "dev", .. HostedAddFlags(remote)]))
+                .ShouldBe((2, failure, ""));
+            Directory.EnumerateFileSystemEntries(directory).ShouldBeEmpty();
         }
         finally
         {
@@ -593,7 +637,7 @@ public sealed class ConfigCommandTests
                 Message: "A gateway URL with a token must use HTTPS or a loopback IP address.") }) + "\n";
 
             (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "",
-                "config", "profile", "add", "dev", "--url", "http://gateway.example/", "--token-input", mode))
+                ["config", "profile", "add", "dev", .. LoopbackAddFlags("http://gateway.example/"), "--token-input", mode]))
                 .ShouldBe((2, failure, ""));
             Directory.EnumerateFileSystemEntries(directory).ShouldBeEmpty();
         }
@@ -603,11 +647,11 @@ public sealed class ConfigCommandTests
         }
     }
 
-    /// <summary>A legacy profile cannot retain unsafe credentials through config set and can be re-added securely.</summary>
+    /// <summary>A legacy v1 profile is rejected on every read and a hosted plaintext-token profile is refused.</summary>
     [Theory]
-    [InlineData("http://gateway.example/", "https://gateway.example/")]
-    [InlineData("http://localhost:18170/", "http://127.0.0.1:18170/")]
-    public async Task LegacyProfileCanBeReplacedAndReconfiguredAsync(string oldUrl, string newUrl)
+    [InlineData("http://gateway.example/")]
+    [InlineData("http://localhost:18170/")]
+    public async Task LegacyProfileCanBeReplacedAndReconfiguredAsync(string oldUrl)
     {
         string directory = TemporaryDirectory();
         try
@@ -618,26 +662,40 @@ public sealed class ConfigCommandTests
                 {"version":1,"activeProfile":"dev","profiles":{"dev":{"url":"{{oldUrl}}","token":"old-token","tenant":"acme","actor":"operator"} } }
                 """);
             byte[] original = File.ReadAllBytes(store.ProfilePath);
-            string failure = McpCliJson.SerializeText(new { error = new OperationError("configuration_invalid",
-                Message: "A gateway URL with a token must use HTTPS or a loopback IP address.") }) + "\n";
 
-            (await RunExecutableAsync(directory, "config", "current")).ShouldBe((2, failure, ""));
-            (await RunExecutableAsync(directory, "config", "set", "dev", "tenant", "another")).ShouldBe((2, failure, ""));
-            (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "new-token",
-                "config", "profile", "rotate-token", "dev", "--token-input", "stdin")).ShouldBe((2, failure, ""));
+            (int currentExit, string currentOutput, _) = await RunExecutableAsync(directory, "config", "current");
+            currentExit.ShouldBe(2);
+            AssertError(currentOutput, "configuration_invalid");
+            (int setExit, string setOutput, _) = await RunExecutableAsync(directory, "config", "set", "dev", "tenant", "another");
+            setExit.ShouldBe(2);
+            AssertError(setOutput, "configuration_invalid");
+            (int rotateExit, string rotateOutput, _) = await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "new-token",
+                "config", "profile", "rotate-token", "dev", "--token-input", "stdin");
+            rotateExit.ShouldBe(2);
+            AssertError(rotateOutput, "configuration_invalid");
             File.ReadAllBytes(store.ProfilePath).ShouldBe(original);
 
+            // Hosted HTTPS gateway with plaintext loopback-token is refused too.
+            File.Delete(store.ProfilePath);
+            (int hostedPlaintextExit, string hostedPlaintextOutput, _) = await RunExecutableWithInputAsync(directory,
+                new Dictionary<string, string>(), "new-token",
+                ["config", "profile", "add", "dev", .. LoopbackAddFlags(HostedGateway), "--token-input", "stdin"]);
+            hostedPlaintextExit.ShouldBe(2);
+            AssertError(hostedPlaintextOutput, "configuration_invalid").GetProperty("message").GetString()
+                .ShouldBe("Plaintext bearer tokens are forbidden for non-loopback gateways; use a non-plaintext tokenSource (bearer-env, bearer-stdin, or oidc).");
+
+            // Replacing with a valid v2 loopback-token profile succeeds and can be configured with config set.
             (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "new-token",
-                "config", "profile", "add", "dev", "--url", newUrl, "--token-input", "stdin"))
-                .ShouldBe((0, McpCliJson.SerializeText(new { name = "dev", activeProfile = "dev" }) + "\n", ""));
-            store.Read().Profiles["dev"].ShouldBe(new ConnectionProfile(newUrl, "new-token"));
+                ["config", "profile", "add", "dev", .. LoopbackAddFlags(), "--token-input", "stdin"]))
+                .ShouldBe((0, McpCliJson.SerializeText(new { name = "dev", activeProfile = (string?)null }) + "\n", ""));
+            store.Read().Profiles["dev"].ShouldBe(LoopbackProfile("new-token"));
             foreach ((string field, string value) in new[] { ("tenant", "acme"), ("actor", "operator") })
             {
                 (await RunExecutableAsync(directory, "config", "set", "dev", field, value))
                     .ShouldBe((0, McpCliJson.SerializeText(new { profile = "dev", field }) + "\n", ""));
             }
 
-            store.Read().Profiles["dev"].ShouldBe(new ConnectionProfile(newUrl, "new-token", Tenant: "acme", Actor: "operator"));
+            store.Read().Profiles["dev"].ShouldBe(LoopbackProfile("new-token", tenant: "acme", actor: "operator"));
         }
         finally
         {
@@ -655,11 +713,11 @@ public sealed class ConfigCommandTests
             const string url = "http://[::1]:18170/";
             string success = McpCliJson.SerializeText(new { name = "dev", activeProfile = (string?)null }) + "\n";
             (await RunExecutableWithInputAsync(directory, new Dictionary<string, string>(), "ipv6-token\n",
-                "config", "profile", "add", "dev", "--url", url, "--token-input", "stdin")).ShouldBe((0, success, ""));
+                ["config", "profile", "add", "dev", .. LoopbackAddFlags(url), "--token-input", "stdin"])).ShouldBe((0, success, ""));
             (int exit, string output, string error) = await RunExecutableAsync(directory, "config", "current", "--profile", "dev");
             (exit, error).ShouldBe((0, ""));
             using var current = JsonDocument.Parse(output);
-            current.RootElement.GetProperty("url").GetString().ShouldBe(url);
+            current.RootElement.GetProperty("gateway").GetString().ShouldBe(url);
             current.RootElement.GetProperty("token").GetString().ShouldBe("ipv6***");
         }
         finally
@@ -681,8 +739,8 @@ public sealed class ConfigCommandTests
                 Message: "A gateway URL with a token must use HTTPS or a loopback IP address.") }) + "\n";
             const string payload = """{"PartyId":"private-forward","Type":"Person","PersonDetails":{"FirstName":"Private","LastName":"Forward"}}""";
 
-            (await RunExecutableAsync(directory, "send", "parties.create-party", "--tenant", "tenant-a", "--payload", payload,
-                "--url", url, "--token", SuppliedToken)).ShouldBe((2, failure, ""));
+            (await RunExecutableAsync(directory, ["send", "parties.create-party", "--tenant", "tenant-a", "--payload", payload,
+                .. LoopbackAddFlags(url), "--token", SuppliedToken])).ShouldBe((2, failure, ""));
             gateway.Requests.ShouldBeEmpty();
         }
         finally
@@ -709,8 +767,8 @@ public sealed class ConfigCommandTests
             };
             const string payload = """{"PartyId":"private-forward","Type":"Person","PersonDetails":{"FirstName":"Private","LastName":"Forward"}}""";
             (int exit, string output, string error) = await RunExecutableAsync(directory, environment,
-                "send", "parties.create-party", "--tenant", "tenant-a", "--payload", payload,
-                "--url", gateway.Url, "--token", SuppliedToken);
+                ["send", "parties.create-party", "--tenant", "tenant-a", "--payload", payload,
+                .. LoopbackAddFlags(gateway.Url), "--token", SuppliedToken]);
             exit.ShouldBe(0, output + error);
             AssertNoSecret(output, error, SuppliedToken);
             gateway.Requests.ShouldHaveSingleItem().Headers["Authorization"].ShouldBe("Bearer " + SuppliedToken);
@@ -738,7 +796,10 @@ public sealed class ConfigCommandTests
             error.ShouldBeEmpty();
             JsonElement current = JsonDocument.Parse(output).RootElement;
             current.GetProperty("profile").ValueKind.ShouldBe(JsonValueKind.Null);
-            current.GetProperty("url").ValueKind.ShouldBe(JsonValueKind.Null);
+            current.GetProperty("gateway").ValueKind.ShouldBe(JsonValueKind.Null);
+            current.GetProperty("issuer").ValueKind.ShouldBe(JsonValueKind.Null);
+            current.GetProperty("audience").ValueKind.ShouldBe(JsonValueKind.Null);
+            current.GetProperty("tokenSource").ValueKind.ShouldBe(JsonValueKind.Null);
             current.GetProperty("token").ValueKind.ShouldBe(JsonValueKind.Null);
             current.GetProperty("tenant").ValueKind.ShouldBe(JsonValueKind.Null);
             current.GetProperty("actor").ValueKind.ShouldBe(JsonValueKind.Null);
@@ -768,7 +829,7 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile(AllowTenantOverride: true));
+            store.Add("dev", HostedProfile(allowTenantOverride: true));
             store.Use("dev");
             var environment = new Dictionary<string, string?>
             {
@@ -804,7 +865,7 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile(AllowedExtensions: ["zeta", "Alpha", "beta"]));
+            store.Add("dev", HostedProfile(allowedExtensions: ["zeta", "Alpha", "beta"]));
             store.Use("dev");
 
             (int exit, string output, string error) = await InvokeAsync(store, "config", "current");
@@ -855,7 +916,8 @@ public sealed class ConfigCommandTests
         {
             const string actor = "O'Brien+<ops>&\u00E9";
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", null, "json", "acme", actor, false, []));
+            store.Add("dev", new ConnectionProfile("https://gateway.example/", "https://auth.example/realms/hexalith",
+                "hexalith-eventstore", TokenSourceKinds.BearerEnv, null, "json", "acme", actor, false, []));
             store.Use("dev");
             string target = Path.Combine(directory, "current.json");
 
@@ -887,7 +949,8 @@ public sealed class ConfigCommandTests
             const string token = "secret-value";
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             store.Add("dev", new ConnectionProfile(
-                "https://gateway.example/", token, "json", "acme", "operator", true, ["trace-id"]));
+                "http://127.0.0.1:18170/", "http://127.0.0.1:18080/realms/hexalith", "hexalith-eventstore",
+                TokenSourceKinds.LoopbackToken, token, "json", "acme", "operator", true, ["trace-id"]));
             store.Use("dev");
             var environment = new Dictionary<string, string?>
             {
@@ -904,14 +967,17 @@ public sealed class ConfigCommandTests
             output.ShouldNotContain(token);
             string[] rows = output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
             rows[0].ShouldBe("FIELD\tVALUE");
-            rows.Length.ShouldBe(13);
+            rows.Length.ShouldBe(16);
             rows.Skip(1).ShouldAllBe(row => row.Count(character => character == '\t') == 1);
             rows.Skip(1).Select(row => row[..row.IndexOf('\t')]).ShouldBe([
-                "profile", "url", "token", "tenant", "actor", "allowTenantOverride", "allowedExtensions",
-                "format", "output", "readOnly", "strict", "sources",
+                "profile", "gateway", "issuer", "audience", "tokenSource", "token", "tenant", "actor",
+                "allowTenantOverride", "allowedExtensions", "format", "output", "readOnly", "strict", "sources",
             ]);
             rows.ShouldContain("profile\t\"dev\"");
-            rows.ShouldContain("url\t\"https://gateway.example/\"");
+            rows.ShouldContain("gateway\t\"http://127.0.0.1:18170/\"");
+            rows.ShouldContain("issuer\t\"http://127.0.0.1:18080/realms/hexalith\"");
+            rows.ShouldContain("audience\t\"hexalith-eventstore\"");
+            rows.ShouldContain("tokenSource\t\"loopback-token\"");
             rows.ShouldContain("token\t\"secr***\"");
             rows.ShouldContain("tenant\t\"acme\"");
             rows.ShouldContain("actor\t\"operator\"");
@@ -924,8 +990,8 @@ public sealed class ConfigCommandTests
             string sourceRow = rows.Single(row => row.StartsWith("sources\t", StringComparison.Ordinal));
             JsonElement sources = JsonDocument.Parse(sourceRow["sources\t".Length..]).RootElement;
             sources.EnumerateObject().Select(property => property.Name).ShouldBe([
-                "profile", "url", "token", "tenant", "actor", "format", "allowTenantOverride", "readOnly",
-                "strict", "output", "allowedExtensions",
+                "profile", "gateway", "issuer", "audience", "tokenSource", "token", "tenant", "actor", "format",
+                "allowTenantOverride", "readOnly", "strict", "output", "allowedExtensions",
             ], ignoreOrder: true);
             sources.GetProperty("profile").GetString().ShouldBe("activeProfile");
             sources.GetProperty("format").GetString().ShouldBe("flag");
@@ -982,6 +1048,13 @@ public sealed class ConfigCommandTests
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             var environment = new Dictionary<string, string?> { [name] = value };
+            if (name is "EVENTSTORE_URL" or "EVENTSTORE_TOKEN")
+            {
+                environment.TryAdd("EVENTSTORE_URL", HostedGateway);
+                environment["EVENTSTORE_ISSUER"] = HostedIssuer;
+                environment["EVENTSTORE_AUDIENCE"] = DefaultAudience;
+                environment["EVENTSTORE_TOKEN_SOURCE"] = TokenSourceKinds.BearerEnv;
+            }
 
             (int exit, string output, string error) = await InvokeAsync(store, environment, null,
                 "config", "current");
@@ -1113,7 +1186,10 @@ public sealed class ConfigCommandTests
             error.ShouldNotContain(adminSecret);
             JsonElement current = JsonDocument.Parse(output).RootElement;
             current.GetProperty("profile").ValueKind.ShouldBe(JsonValueKind.Null);
-            current.GetProperty("url").ValueKind.ShouldBe(JsonValueKind.Null);
+            current.GetProperty("gateway").ValueKind.ShouldBe(JsonValueKind.Null);
+            current.GetProperty("issuer").ValueKind.ShouldBe(JsonValueKind.Null);
+            current.GetProperty("audience").ValueKind.ShouldBe(JsonValueKind.Null);
+            current.GetProperty("tokenSource").ValueKind.ShouldBe(JsonValueKind.Null);
             current.GetProperty("token").ValueKind.ShouldBe(JsonValueKind.Null);
         }
         finally
@@ -1142,7 +1218,7 @@ public sealed class ConfigCommandTests
 
             exit.ShouldBe(0);
             error.ShouldBeEmpty();
-            JsonDocument.Parse(output).RootElement.GetProperty("url").ValueKind.ShouldBe(JsonValueKind.Null);
+            JsonDocument.Parse(output).RootElement.GetProperty("gateway").ValueKind.ShouldBe(JsonValueKind.Null);
             manifestReads.ShouldBe(0);
         }
         finally
@@ -1196,7 +1272,13 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            var environment = new Dictionary<string, string?> { ["EVENTSTORE_URL"] = "not-a-url" };
+            var environment = new Dictionary<string, string?>
+            {
+                ["EVENTSTORE_URL"] = "not-a-url",
+                ["EVENTSTORE_ISSUER"] = HostedIssuer,
+                ["EVENTSTORE_AUDIENCE"] = DefaultAudience,
+                ["EVENTSTORE_TOKEN_SOURCE"] = TokenSourceKinds.BearerEnv,
+            };
             int hostRuns = 0;
             Task<int> FailIfRunAsync(IHost _, CancellationToken __)
             {
@@ -1597,7 +1679,7 @@ public sealed class ConfigCommandTests
             {
                 directHostRuns++;
                 catalogBuilds.ShouldBe(1);
-                reads.Count.ShouldBe(9);
+                reads.Count.ShouldBe(13);
                 reads.Values.ShouldAllBe(count => count == 1);
                 host.Services.GetRequiredService<ResolvedSettings>().Format.ShouldBe("table");
                 return Task.FromResult(0);
@@ -1608,7 +1690,7 @@ public sealed class ConfigCommandTests
             directExit.ShouldBe(0);
             directHostRuns.ShouldBe(1);
             catalogBuilds.ShouldBe(1);
-            reads.Count.ShouldBe(9);
+            reads.Count.ShouldBe(13);
             reads.Values.ShouldAllBe(count => count == 1);
         }
         finally
@@ -1734,7 +1816,14 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            var environment = new Dictionary<string, string?> { ["EVENTSTORE_TOKEN"] = token };
+            var environment = new Dictionary<string, string?>
+            {
+                ["EVENTSTORE_GATEWAY"] = HostedGateway,
+                ["EVENTSTORE_ISSUER"] = HostedIssuer,
+                ["EVENTSTORE_AUDIENCE"] = DefaultAudience,
+                ["EVENTSTORE_TOKEN_SOURCE"] = TokenSourceKinds.BearerEnv,
+                ["EVENTSTORE_TOKEN"] = token,
+            };
 
             (int exit, string output, string error) = await InvokeAsync(store, environment, null,
                 "config", "current");
@@ -1745,7 +1834,7 @@ public sealed class ConfigCommandTests
             output.ShouldNotContain(token);
             error.ShouldBeEmpty();
 
-            store.Add("dev", new ConnectionProfile(Token: token));
+            store.Add("dev", LoopbackProfile(token));
             (exit, output, error) = await InvokeAsync(store, "config", "profile", "list");
             exit.ShouldBe(0);
             using JsonDocument listing = JsonDocument.Parse(output);
@@ -1767,8 +1856,8 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            (int exit, string output, _) = await InvokeAsync(store, "config", "profile", "add", "bad name",
-                "--url", "https://gateway.example/");
+            (int exit, string output, _) = await InvokeAsync(store,
+                ["config", "profile", "add", "bad name", .. HostedAddFlags()]);
             exit.ShouldBe(2);
             JsonDocument.Parse(output).RootElement.GetProperty("error").GetProperty("code").GetString()
                 .ShouldBe("configuration_invalid");
@@ -1783,7 +1872,7 @@ public sealed class ConfigCommandTests
         }
     }
 
-    /// <summary>The first add creates a private version-1 file with only the supplied fields and leaves the admin file alone.</summary>
+    /// <summary>The first add creates a private version-2 file with only the supplied atomic fields and leaves the admin file alone.</summary>
     [Fact]
     public async Task FirstAddStoresOnlySuppliedFieldsAsync()
     {
@@ -1797,17 +1886,20 @@ public sealed class ConfigCommandTests
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
 
             (int exit, string output, string error) = await InvokeAsync(store,
-                "config", "profile", "add", "dev", "--url", "https://gateway.example/", "--token", token);
+                ["config", "profile", "add", "dev", .. LoopbackAddFlags(), "--token", token]);
 
             exit.ShouldBe(0);
             AssertNoSecret(output, error, token);
             JsonDocument.Parse(output).RootElement.GetProperty("name").GetString().ShouldBe("dev");
             using JsonDocument written = JsonDocument.Parse(File.ReadAllText(store.ProfilePath));
-            written.RootElement.GetProperty("version").GetInt32().ShouldBe(1);
+            written.RootElement.GetProperty("version").GetInt32().ShouldBe(2);
             written.RootElement.TryGetProperty("activeProfile", out _).ShouldBeFalse();
             JsonElement profile = written.RootElement.GetProperty("profiles").GetProperty("dev");
-            profile.EnumerateObject().Select(property => property.Name).ShouldBe(["url", "token"]);
-            profile.GetProperty("url").GetString().ShouldBe("https://gateway.example/");
+            profile.EnumerateObject().Select(property => property.Name).ShouldBe(["gateway", "issuer", "audience", "tokenSource", "token"]);
+            profile.GetProperty("gateway").GetString().ShouldBe(LoopbackGateway);
+            profile.GetProperty("issuer").GetString().ShouldBe(LoopbackIssuer);
+            profile.GetProperty("audience").GetString().ShouldBe(DefaultAudience);
+            profile.GetProperty("tokenSource").GetString().ShouldBe(TokenSourceKinds.LoopbackToken);
             profile.GetProperty("token").GetString().ShouldBe(token);
             File.ReadAllBytes(adminPath).ShouldBe(adminBytes);
             if (!OperatingSystem.IsWindows())
@@ -1832,9 +1924,9 @@ public sealed class ConfigCommandTests
             var environment = new Dictionary<string, string?> { ["EVENTSTORE_FORMAT"] = "table" };
 
             (int implicitExit, string implicitOutput, string implicitError) = await InvokeAsync(store, environment, null,
-                "config", "profile", "add", "implicit", "--url", "https://gateway.example/");
+                ["config", "profile", "add", "implicit", .. HostedAddFlags()]);
             (int explicitExit, string explicitOutput, string explicitError) = await InvokeAsync(store,
-                "config", "profile", "add", "explicit", "--url", "https://gateway.example/", "--format", "table");
+                ["config", "profile", "add", "explicit", .. HostedAddFlags(), "--format", "table"]);
 
             implicitExit.ShouldBe(0);
             explicitExit.ShouldBe(0);
@@ -1864,10 +1956,10 @@ public sealed class ConfigCommandTests
 
             (int exit, string output, _) = await InvokeAsync(store,
                 new Dictionary<string, string?> { ["EVENTSTORE_PROFILE"] = "staging" }, null,
-                "config", "profile", "add", "staging", "--url", "https://staging.example/");
+                ["config", "profile", "add", "staging", .. HostedAddFlags("https://staging.example/")]);
 
             exit.ShouldBe(0, output);
-            store.Read().Profiles["staging"].Url.ShouldBe("https://staging.example/");
+            store.Read().Profiles["staging"].Gateway.ShouldBe("https://staging.example/");
         }
         finally
         {
@@ -1892,7 +1984,7 @@ public sealed class ConfigCommandTests
             string[] selection = useEnvironment ? [] : ["--profile", "ghost"];
             string[][] verbs =
             [
-                ["config", "profile", "add", "staging", "--url", "https://staging.example/"],
+                ["config", "profile", "add", "staging", .. HostedAddFlags("https://staging.example/")],
                 ["config", "profile", "list"],
                 ["config", "use", "staging"],
                 ["config", "set", "staging", "tenant", "acme"],
@@ -1928,7 +2020,7 @@ public sealed class ConfigCommandTests
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
 
             (int exit, string output, string error) = await InvokeAsync(store,
-                "config", "profile", "add", "dev", "--url", "https://gateway.example/", "--token", token);
+                ["config", "profile", "add", "dev", .. LoopbackAddFlags(), "--token", token]);
 
             exit.ShouldBe(0, output + error);
             AssertNoSecret(output, error, token, token[1..]);
@@ -1951,9 +2043,9 @@ public sealed class ConfigCommandTests
             const string prodToken = "prod-secret-value";
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             (int prodExit, string prodOutput, string prodError) = await InvokeAsync(store,
-                "config", "profile", "add", "prod", "--url", "https://prod.example/", "--token", prodToken);
+                ["config", "profile", "add", "prod", .. LoopbackAddFlags("http://127.0.0.1:18171/"), "--token", prodToken]);
             (int devExit, string devOutput, string devError) = await InvokeAsync(store,
-                "config", "profile", "add", "dev", "--url", "https://dev.example/", "--token", devToken);
+                ["config", "profile", "add", "dev", .. LoopbackAddFlags("http://127.0.0.1:18170/"), "--token", devToken]);
             prodExit.ShouldBe(0);
             devExit.ShouldBe(0);
             AssertNoSecret(prodOutput + devOutput, prodError + devError, devToken, prodToken);
@@ -2000,7 +2092,7 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", Format: "table"));
+            store.Add("dev", HostedProfile(format: "table"));
             store.Use("dev");
 
             (int listExit, string listing, _) = await InvokeAsync(store, "config", "profile", "list");
@@ -2032,12 +2124,13 @@ public sealed class ConfigCommandTests
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             (string[] Args, string Expected)[] steps =
             [
-                (["config", "profile", "add", "dev", "--url", "https://gateway.example/", "--token", token],
+                (["config", "profile", "add", "dev", .. LoopbackAddFlags(), "--token", token],
                     TableOutput("name\t\"dev\"", "activeProfile\tnull")),
                 (["config", "use", "dev"], TableOutput("activeProfile\t\"dev\"")),
                 (["config", "set", "dev", "tenant", "acme"], TableOutput("profile\t\"dev\"", "field\t\"tenant\"")),
                 (["config", "profile", "list"], TableOutput("activeProfile\t\"dev\"",
-                    "profiles\t[{\"name\":\"dev\",\"url\":\"https://gateway.example/\",\"token\":\"secr***\",\"format\":\"table\","
+                    "profiles\t[{\"name\":\"dev\",\"gateway\":\"http://127.0.0.1:18170/\",\"issuer\":\"http://127.0.0.1:18080/realms/hexalith\","
+                    + "\"audience\":\"hexalith-eventstore\",\"tokenSource\":\"loopback-token\",\"token\":\"secr***\",\"format\":\"table\","
                     + "\"tenant\":\"acme\",\"actor\":null,\"allowTenantOverride\":null,\"allowedExtensions\":[]}]")),
                 (["config", "use", "--clear"], TableOutput("activeProfile\tnull")),
                 (["config", "profile", "remove", "dev"], TableOutput("name\t\"dev\"", "activeProfile\tnull")),
@@ -2064,14 +2157,19 @@ public sealed class ConfigCommandTests
         {
             string[][] inputs =
             [
-                ["config", "profile", "add", "bad name", "--url", "https://gateway.example/", "--token", SuppliedToken],
-                ["config", "profile", "add", "", "--url", "https://gateway.example/", "--token", SuppliedToken],
-                ["config", "profile", "add", new string('a', 65), "--url", "https://gateway.example/", "--token", SuppliedToken],
-                ["config", "profile", "add", "dev", "--url", "ftp://x", "--token", SuppliedToken],
-                ["config", "profile", "add", "dev", "--url", "not-a-url", "--token", SuppliedToken],
-                ["config", "profile", "add", "dev", "--url", "https://gateway.example/", "--format", "xml", "--token", SuppliedToken],
-                ["config", "profile", "add", "dev", "--url", "https://gateway.example/", "--token", " "],
-                ["config", "profile", "add", " ", "--url", "https://gateway.example/", "--token", SuppliedToken],
+                ["config", "profile", "add", "bad name", .. LoopbackAddFlags(), "--token", SuppliedToken],
+                ["config", "profile", "add", "", .. LoopbackAddFlags(), "--token", SuppliedToken],
+                ["config", "profile", "add", new string('a', 65), .. LoopbackAddFlags(), "--token", SuppliedToken],
+                ["config", "profile", "add", "dev", .. LoopbackAddFlags("ftp://x"), "--token", SuppliedToken],
+                ["config", "profile", "add", "dev", .. LoopbackAddFlags("not-a-url"), "--token", SuppliedToken],
+                ["config", "profile", "add", "dev", .. LoopbackAddFlags(), "--format", "xml", "--token", SuppliedToken],
+                ["config", "profile", "add", "dev", .. LoopbackAddFlags(), "--token", " "],
+                ["config", "profile", "add", " ", .. LoopbackAddFlags(), "--token", SuppliedToken],
+                ["config", "profile", "add", "dev", .. HostedAddFlags(), "--token", SuppliedToken],
+                ["config", "profile", "add", "dev", .. LoopbackAddFlags(HostedGateway), "--token", SuppliedToken],
+                ["config", "profile", "add", "dev", "--gateway", HostedGateway, "--issuer", "not-a-url", "--audience", DefaultAudience, "--token-source", TokenSourceKinds.BearerEnv],
+                ["config", "profile", "add", "dev", "--gateway", HostedGateway, "--issuer", HostedIssuer, "--audience", " ", "--token-source", TokenSourceKinds.BearerEnv],
+                ["config", "profile", "add", "dev", "--gateway", HostedGateway, "--issuer", HostedIssuer, "--audience", DefaultAudience, "--token-source", "bad-source"],
                 ["config", "use", "missing", "--token", SuppliedToken],
                 ["config", "use", "bad name"],
                 ["config", "use", ""],
@@ -2127,7 +2225,7 @@ public sealed class ConfigCommandTests
             byte[]? previous = null;
             if (existing)
             {
-                store.Add("dev", new ConnectionProfile("https://gateway.example/", StoredToken));
+                store.Add("dev", LoopbackProfile(StoredToken));
                 previous = File.ReadAllBytes(store.ProfilePath);
             }
 
@@ -2166,8 +2264,11 @@ public sealed class ConfigCommandTests
     /// <param name="args">The command-line arguments.</param>
     /// <param name="argument">The reported argument name.</param>
     [Theory]
-    [InlineData(new[] { "config", "profile", "add", "--url", "https://gateway.example/" }, "name")]
-    [InlineData(new[] { "config", "profile", "add", "dev" }, "url")]
+    [InlineData(new[] { "config", "profile", "add", "--gateway", "https://gateway.example/", "--issuer", "https://auth.example/realms/hexalith", "--audience", "hexalith-eventstore", "--token-source", "bearer-env" }, "name")]
+    [InlineData(new[] { "config", "profile", "add", "dev" }, "gateway")]
+    [InlineData(new[] { "config", "profile", "add", "dev", "--gateway", "https://gateway.example/" }, "issuer")]
+    [InlineData(new[] { "config", "profile", "add", "dev", "--gateway", "https://gateway.example/", "--issuer", "https://auth.example/realms/hexalith" }, "audience")]
+    [InlineData(new[] { "config", "profile", "add", "dev", "--gateway", "https://gateway.example/", "--issuer", "https://auth.example/realms/hexalith", "--audience", "hexalith-eventstore" }, "tokenSource")]
     [InlineData(new[] { "config", "use" }, "name")]
     [InlineData(new[] { "config", "profile", "remove" }, "name")]
     [InlineData(new[] { "config", "profile", "rotate-token", "--token-input", "prompt" }, "name")]
@@ -2202,13 +2303,13 @@ public sealed class ConfigCommandTests
         {
             string[][] mutations =
             [
-                ["config", "profile", "add", "dev", "--url", "https://gateway.example/", "--token", SuppliedToken],
+                ["config", "profile", "add", "dev", .. LoopbackAddFlags(), "--token", SuppliedToken],
                 ["config", "use", "dev"],
                 ["config", "use", "--clear"],
             ];
             string[] list = ["config", "profile", "list"];
             var data = new TheoryData<string, string[]>();
-            foreach (string kind in new[] { "symlink-target", "malformed", "version-2", "unknown-field", "duplicate-key" })
+            foreach (string kind in new[] { "symlink-target", "malformed", "version-1", "version-3", "unknown-field", "duplicate-key" })
             {
                 foreach (string[] mutation in mutations)
                 {
@@ -2242,13 +2343,14 @@ public sealed class ConfigCommandTests
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             string external = Path.Combine(directory, "external.json");
-            string stored = "{\"version\":1,\"activeProfile\":\"dev\",\"profiles\":{\"dev\":{\"token\":\"" + StoredToken + "\"}}}";
+            string stored = "{\"version\":2,\"activeProfile\":\"dev\",\"profiles\":{\"dev\":{\"gateway\":\"http://127.0.0.1:18170/\",\"issuer\":\"http://127.0.0.1:18080/realms/hexalith\",\"audience\":\"hexalith-eventstore\",\"tokenSource\":\"loopback-token\",\"token\":\"" + StoredToken + "\"}}}";
             string content = kind switch
             {
-                "malformed" => "{\"version\":1,\"profiles\":{\"dev\":{\"token\":\"" + StoredToken + "\"",
-                "version-2" => stored.Replace("\"version\":1", "\"version\":2", StringComparison.Ordinal),
+                "malformed" => "{\"version\":2,\"profiles\":{\"dev\":{\"token\":\"" + StoredToken + "\"",
+                "version-1" => stored.Replace("\"version\":2", "\"version\":1", StringComparison.Ordinal),
+                "version-3" => stored.Replace("\"version\":2", "\"version\":3", StringComparison.Ordinal),
                 "unknown-field" => stored.Replace("\"token\"", "\"colour\":\"red\",\"token\"", StringComparison.Ordinal),
-                "duplicate-key" => stored.Replace("\"profiles\"", "\"version\":1,\"profiles\"", StringComparison.Ordinal),
+                "duplicate-key" => stored.Replace("\"profiles\"", "\"version\":2,\"profiles\"", StringComparison.Ordinal),
                 _ => stored,
             };
             string linkPath = kind == "symlink-lock" ? store.ProfilePath + ".lock" : store.ProfilePath;
@@ -2297,12 +2399,12 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/"));
+            store.Add("dev", HostedProfile());
             string stale = store.ProfilePath + ".tmp-0123456789abcdef";
             File.WriteAllText(stale, "{broken");
 
             (int exit, string output, string error) = await InvokeAsync(store,
-                "config", "profile", "add", "test", "--url", "https://test.example/", "--token", SuppliedToken);
+                ["config", "profile", "add", "test", .. LoopbackAddFlags("http://127.0.0.1:18171/"), "--token", SuppliedToken]);
 
             exit.ShouldBe(0);
             AssertNoSecret(output, error, SuppliedToken);
@@ -2324,9 +2426,9 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile(Actor: "caf\u00E9"));
+            store.Add("dev", HostedProfile(actor: "caf\u00E9"));
             store.Use("dev");
-            store.Add("filler", new ConnectionProfile(Actor: "x"));
+            store.Add("filler", HostedProfile(actor: "x"));
             int padding = Limit - (int)new FileInfo(store.ProfilePath).Length;
             store.Set("filler", "actor", new string('x', padding + 1));
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
@@ -2358,20 +2460,20 @@ public sealed class ConfigCommandTests
     public async Task ProfileCreationSizeBoundaryEnforcesLimitThroughCliAsync()
     {
         const int Limit = 1_048_576;
-        const string Gateway = "https://gateway.example/";
+        const string Gateway = LoopbackGateway;
         const string TokenPrefix = "caf\u00E9\"";
         string sizingDirectory = TemporaryDirectory();
         string directory = TemporaryDirectory();
         try
         {
             var sizingStore = new ProfileStore(Path.Combine(sizingDirectory, "sizing.json"));
-            sizingStore.Add("dev", new ConnectionProfile(Gateway, TokenPrefix));
+            sizingStore.Add("dev", LoopbackProfile(TokenPrefix, Gateway));
             int padding = Limit - (int)new FileInfo(sizingStore.ProfilePath).Length;
             string exactToken = TokenPrefix + new string('x', padding);
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
 
             (int exit, string output, string error) = await InvokeAsync(
-                store, "config", "profile", "add", "dev", "--url", Gateway, "--token", exactToken + "x");
+                store, ["config", "profile", "add", "dev", .. LoopbackAddFlags(Gateway), "--token", exactToken + "x"]);
 
             exit.ShouldBe(2);
             output.ShouldBe(McpCliJson.SerializeText(new
@@ -2387,14 +2489,14 @@ public sealed class ConfigCommandTests
             Directory.GetFiles(directory, "mcpcli.json.tmp-*").ShouldBeEmpty();
 
             (int acceptExit, string acceptOutput, string acceptError) = await InvokeAsync(
-                store, "config", "profile", "add", "dev", "--url", Gateway, "--token", exactToken);
+                store, ["config", "profile", "add", "dev", .. LoopbackAddFlags(Gateway), "--token", exactToken]);
 
             acceptExit.ShouldBe(0, acceptOutput);
             acceptError.ShouldBeEmpty();
             new FileInfo(store.ProfilePath).Length.ShouldBe(Limit);
             ProfileSnapshot reopened = new ProfileStore(store.ProfilePath).Read();
             reopened.ActiveProfile.ShouldBeNull();
-            reopened.Profiles["dev"].Url.ShouldBe(Gateway);
+            reopened.Profiles["dev"].Gateway.ShouldBe(Gateway);
             reopened.Profiles["dev"].Token.ShouldBe(exactToken);
             Directory.GetFiles(directory, "mcpcli.json.tmp-*").ShouldBeEmpty();
         }
@@ -2420,8 +2522,8 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            var original = new ConnectionProfile("https://gateway.example/", StoredToken, Tenant: "acme");
-            var other = new ConnectionProfile("https://test.example/", Actor: "tester");
+            var original = LoopbackProfile(StoredToken, tenant: "acme");
+            var other = HostedProfile("https://test.example/", actor: "tester");
             store.Add("dev", original);
             store.Add("test", other);
             store.Use("test");
@@ -2455,10 +2557,10 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            var original = new ConnectionProfile("https://gateway.example/", StoredToken, Format: "table",
-                Tenant: "acme", Actor: "ops", AllowTenantOverride: true, AllowedExtensions: ["task-id"]);
+            var original = LoopbackProfile(StoredToken, format: "table",
+                tenant: "acme", actor: "ops", allowTenantOverride: true, allowedExtensions: ["task-id"]);
             store.Add("dev", original);
-            store.Add("test", new ConnectionProfile(Actor: "tester"));
+            store.Add("test", HostedProfile(actor: "tester"));
             store.Use("test");
 
             string expected = McpCliJson.SerializeText(new { profile = "dev", field }) + "\n";
@@ -2495,7 +2597,7 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile(Tenant: "acme", Actor: "ops"));
+            store.Add("dev", HostedProfile(tenant: "acme", actor: "ops"));
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
             string[] arguments = value is null ? ["config", "set", profile, field, "--clear"]
                 : ["config", "set", profile, field, "--clear", value];
@@ -2527,14 +2629,14 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile(Tenant: "acme"));
+            store.Add("dev", HostedProfile(tenant: "acme"));
             store.Use("dev");
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
 
             await using var gateway = new ScriptedGateway(ScriptedGateway.AcceptCommand);
             string[] arguments = add
-                ? ["config", "profile", "add", "dev", "--url", gateway.Url, "--tenant", tenant]
-                : ["config", "set", "dev", "tenant", tenant, "--url", gateway.Url];
+                ? ["config", "profile", "add", "dev", .. LoopbackAddFlags(gateway.Url), "--token", StoredToken, "--tenant", tenant]
+                : ["config", "set", "dev", "tenant", tenant, .. LoopbackAddFlags(gateway.Url), "--token", StoredToken];
             (int exit, string output, string error) = await InvokeAsync(store, arguments);
             string expected = McpCliJson.SerializeText(new
             {
@@ -2565,7 +2667,7 @@ public sealed class ConfigCommandTests
         {
             const string url = "https://gateway.example/";
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile(url, Tenant: "acme"));
+            store.Add("dev", HostedProfile(url, tenant: "acme"));
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
             var environment = new Dictionary<string, string?> { ["EVENTSTORE_TENANT"] = "\u00A0" };
             string expected = McpCliJson.SerializeText(new
@@ -2583,7 +2685,7 @@ public sealed class ConfigCommandTests
                 ["operations", "parties"],
                 ["describe", "parties.get-party"],
                 ["config", "current"],
-                ["config", "profile", "add", "dev", "--url", url],
+                ["config", "profile", "add", "dev", .. HostedAddFlags(url)],
                 ["config", "set", "dev", "tenant", "other"],
             ];
             foreach (string[] arguments in invocations)
@@ -2612,7 +2714,7 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", StoredToken));
+            store.Add("dev", LoopbackProfile(StoredToken));
 
             string[] keys = [.. Enumerable.Range(0, count).Select(index => "task-" + index)];
             (int listExit, string listOutput, string listError) = await InvokeAsync(store,
@@ -2653,9 +2755,9 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://dev.example/", StoredToken));
-            store.Add("test", new ConnectionProfile("https://test.example/"));
-            store.Add("prod", new ConnectionProfile("https://prod.example/"));
+            store.Add("dev", LoopbackProfile(StoredToken));
+            store.Add("test", HostedProfile("https://test.example/"));
+            store.Add("prod", HostedProfile("https://prod.example/"));
             store.Use("dev");
 
             (int devExit, string devOutput, string devError) = await InvokeAsync(store, "config", "profile", "remove", "dev");
@@ -2701,26 +2803,28 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            var other = new ConnectionProfile("https://test.example/", "test-secret-value", Tenant: "other");
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", StoredToken, "table", "acme", "ops", true));
+            var other = new ConnectionProfile("http://127.0.0.1:18171/", "http://127.0.0.1:18080/realms/hexalith",
+                "hexalith-eventstore", TokenSourceKinds.LoopbackToken, "test-secret-value", Tenant: "other");
+            store.Add("dev", new ConnectionProfile("http://127.0.0.1:18170/", "http://127.0.0.1:18080/realms/hexalith",
+                "hexalith-eventstore", TokenSourceKinds.LoopbackToken, StoredToken, "table", "acme", "ops", true));
             store.Set("dev", "allowedExtensions", "task-id");
             store.Add("test", other);
             store.Use("dev");
 
             (int exit, string output, string error) = await InvokeAsync(store,
-                "config", "profile", "add", "dev", "--url", "https://u2.example/");
+                ["config", "profile", "add", "dev", .. HostedAddFlags("https://u2.example/")]);
 
             exit.ShouldBe(0, output);
             error.ShouldBeEmpty();
             AssertNoSecret(output, error, StoredToken, "test-secret-value");
             JsonDocument.Parse(output).RootElement.GetProperty("activeProfile").GetString().ShouldBe("dev");
             ProfileSnapshot snapshot = store.Read();
-            snapshot.Profiles["dev"].ShouldBe(new ConnectionProfile("https://u2.example/"));
+            snapshot.Profiles["dev"].ShouldBe(HostedProfile("https://u2.example/"));
             snapshot.Profiles["test"].ShouldBe(other);
             snapshot.ActiveProfile.ShouldBe("dev");
             using JsonDocument written = JsonDocument.Parse(File.ReadAllText(store.ProfilePath));
             written.RootElement.GetProperty("profiles").GetProperty("dev").EnumerateObject()
-                .Select(property => property.Name).ShouldBe(["url"]);
+                .Select(property => property.Name).ShouldBe(["gateway", "issuer", "audience", "tokenSource"]);
         }
         finally
         {
@@ -2772,12 +2876,12 @@ public sealed class ConfigCommandTests
             byte[]? previous = null;
             if (existing)
             {
-                store.Add("dev", new ConnectionProfile("https://gateway.example/", StoredToken));
+                store.Add("dev", LoopbackProfile(StoredToken));
                 previous = File.ReadAllBytes(store.ProfilePath);
             }
 
             (int exit, string output, string error) = await InvokeAsync(store,
-                ["config", "profile", "add", "dev", "--url", "https://u2.example/", "--token", SuppliedToken, .. flags]);
+                ["config", "profile", "add", "dev", .. LoopbackAddFlags(), "--token", SuppliedToken, .. flags]);
 
             exit.ShouldBe(2);
             error.ShouldBeEmpty();
@@ -2821,12 +2925,11 @@ public sealed class ConfigCommandTests
             exit.ShouldBe(0, output + error);
             error.ShouldBeEmpty();
             string normalizedOutput = string.Join(' ', output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-            normalizedOutput.ShouldContain("Pass --url explicitly and use --token-input to enter a credential privately.");
-            normalizedOutput.ShouldContain("Only the supplied URL, token, and format are stored.");
+            normalizedOutput.ShouldContain("Pass --gateway, --issuer, --audience, and --token-source explicitly.");
+            normalizedOutput.ShouldContain("Use --token-input for loopback-token credentials.");
             normalizedOutput.ShouldContain("Set operator fields with config set.");
-            normalizedOutput.ShouldContain("With a token, use HTTPS or HTTP with a loopback IP address.");
-            normalizedOutput.ShouldContain("When resolving a connection, supply both from the same source.");
-            normalizedOutput.ShouldContain("Other local processes can see token arguments. Use --token-input when saving a profile credential.");
+            normalizedOutput.ShouldContain("Must be bound atomically with --issuer, --audience, and --token-source from one source.");
+            normalizedOutput.ShouldContain("Use --token-input when saving a loopback profile.");
         }
         finally
         {
@@ -2858,32 +2961,31 @@ public sealed class ConfigCommandTests
             exit.ShouldBe(2);
             error.ShouldBeEmpty();
             AssertNoSecret(output, error, environmentToken);
-            AssertError(output, "invalid_arguments").GetProperty("argument").GetString().ShouldBe("url");
+            AssertError(output, "invalid_arguments").GetProperty("argument").GetString().ShouldBe("gateway");
             Directory.EnumerateFileSystemEntries(directory).ShouldBeEmpty();
 
-            // A flag URL beside an inherited token mixes sources, so add refuses it before writing anything.
+            // Partial flag connection settings are refused before writing anything.
             (exit, output, error) = await InvokeAsync(store, environment, null,
-                "config", "profile", "add", "dev", "--url", "https://gateway.example/");
+                "config", "profile", "add", "dev", "--gateway", HostedGateway);
 
             exit.ShouldBe(2);
             error.ShouldBeEmpty();
-            output.ShouldBe(McpCliJson.SerializeText(new
-            {
-                error = new OperationError("configuration_invalid", Message: "The gateway URL from flag and the token from "
-                    + "EVENTSTORE_TOKEN must come from the same source: flags, environment, or the selected profile."),
-            }) + "\n");
+            AssertError(output, "invalid_arguments").GetProperty("argument").GetString().ShouldBe("issuer");
             AssertNoSecret(output, error, environmentToken, ProfileStore.MaskToken(environmentToken)!);
             Directory.EnumerateFileSystemEntries(directory).ShouldBeEmpty();
 
             (exit, output, error) = await InvokeAsync(store, environment, null,
-                "config", "profile", "add", "dev", "--url", "https://gateway.example/", "--token", SuppliedToken);
+                ["config", "profile", "add", "dev", .. LoopbackAddFlags(), "--token", SuppliedToken]);
 
             exit.ShouldBe(0, output);
             error.ShouldBeEmpty();
             AssertNoSecret(output, error, environmentToken, SuppliedToken);
             JsonDocument.Parse(output).RootElement.TryGetProperty("error", out _).ShouldBeFalse();
             ConnectionProfile profile = store.Read().Profiles["dev"];
-            profile.Url.ShouldBe("https://gateway.example/");
+            profile.Gateway.ShouldBe(LoopbackGateway);
+            profile.Issuer.ShouldBe(LoopbackIssuer);
+            profile.Audience.ShouldBe(DefaultAudience);
+            profile.TokenSource.ShouldBe(TokenSourceKinds.LoopbackToken);
             profile.Token.ShouldBe(SuppliedToken);
             profile.Tenant.ShouldBeNull();
             profile.Actor.ShouldBeNull();
@@ -2906,16 +3008,16 @@ public sealed class ConfigCommandTests
             string resultPath = Path.Combine(directory, "result.json");
 
             (int exit, string output, string error) = await InvokeAsync(store,
-                "config", "profile", "add", "dev", "--url", "https://gateway.example/",
-                "--read-only", "--strict", "--output", resultPath);
+                ["config", "profile", "add", "dev", .. HostedAddFlags(),
+                "--read-only", "--strict", "--output", resultPath]);
 
             exit.ShouldBe(0, output);
             output.ShouldBeEmpty();
             error.ShouldBeEmpty();
-            store.Read().Profiles["dev"].ShouldBe(new ConnectionProfile("https://gateway.example/"));
+            store.Read().Profiles["dev"].ShouldBe(HostedProfile());
             using JsonDocument written = JsonDocument.Parse(File.ReadAllText(store.ProfilePath));
             written.RootElement.GetProperty("profiles").GetProperty("dev").EnumerateObject()
-                .Select(property => property.Name).ShouldBe(["url"]);
+                .Select(property => property.Name).ShouldBe(["gateway", "issuer", "audience", "tokenSource"]);
             using JsonDocument result = JsonDocument.Parse(File.ReadAllText(resultPath));
             result.RootElement.EnumerateObject().Select(property => property.Name)
                 .ShouldBe(["name", "activeProfile"], ignoreOrder: true);
@@ -2936,7 +3038,7 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, ".eventstore", "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", StoredToken));
+            store.Add("dev", LoopbackProfile(StoredToken));
 
             // Holding the transaction lock forces both processes to queue on it, so they contend when it is released.
             Task<(int Exit, string Output, string Error)> tenant;
@@ -2991,7 +3093,7 @@ public sealed class ConfigCommandTests
             };
             string[][] verbs =
             [
-                ["config", "profile", "add", "dev", "--url", "https://gateway.example/", "--token", SuppliedToken],
+                ["config", "profile", "add", "dev", .. LoopbackAddFlags(), "--token", SuppliedToken],
                 ["config", "profile", "list"],
                 ["config", "use", "dev"],
                 ["config", "set", "dev", "tenant", "acme"],
@@ -2999,7 +3101,7 @@ public sealed class ConfigCommandTests
                 ["config", "current"],
                 ["config", "use", "--clear"],
                 ["config", "current"],
-                ["config", "profile", "add", "dev", "--url", "https://u2.example/"],
+                ["config", "profile", "add", "dev", .. HostedAddFlags("https://u2.example/")],
                 ["config", "profile", "remove", "dev"],
             ];
 
@@ -3055,17 +3157,21 @@ public sealed class ConfigCommandTests
             await using var profileGateway = new ScriptedGateway(ScriptedGateway.AcceptCommand);
             await using var otherGateway = new ScriptedGateway(ScriptedGateway.AcceptCommand);
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile(profileGateway.Url, tokenSource == "profile" ? StoredToken : null));
+            store.Add("dev", LoopbackProfile(StoredToken, profileGateway.Url));
             store.Use("dev");
             var environment = new Dictionary<string, string?>();
             var globals = new List<string>();
             if (urlSource == "flag")
             {
-                globals.AddRange(["--url", otherGateway.Url]);
+                globals.AddRange(["--gateway", otherGateway.Url, "--issuer", LoopbackIssuer, "--audience", DefaultAudience,
+                    "--token-source", TokenSourceKinds.LoopbackToken]);
             }
             else if (urlSource == "environment")
             {
-                environment["EVENTSTORE_URL"] = otherGateway.Url;
+                environment["EVENTSTORE_GATEWAY"] = otherGateway.Url;
+                environment["EVENTSTORE_ISSUER"] = LoopbackIssuer;
+                environment["EVENTSTORE_AUDIENCE"] = DefaultAudience;
+                environment["EVENTSTORE_TOKEN_SOURCE"] = TokenSourceKinds.LoopbackToken;
             }
 
             if (tokenSource == "flag")
@@ -3077,14 +3183,6 @@ public sealed class ConfigCommandTests
                 environment["EVENTSTORE_TOKEN"] = environmentToken;
             }
 
-            string Source(string source, string variable) => source == "environment" ? variable : source;
-            string expected = McpCliJson.SerializeText(new
-            {
-                error = new OperationError("configuration_invalid", Message:
-                    $"The gateway URL from {Source(urlSource, "EVENTSTORE_URL")} and the token from "
-                    + $"{Source(tokenSource, "EVENTSTORE_TOKEN")} must come from the same source: flags, environment, "
-                    + "or the selected profile."),
-            }) + "\n";
             Func<IReadOnlyList<Assembly>> manifest = () => [typeof(CreateItemCommand).Assembly];
             bool served = false;
             HeadResult result;
@@ -3095,7 +3193,7 @@ public sealed class ConfigCommandTests
                     _ => served = true);
                 result.Exit.ShouldBe(2);
                 result.Output.ShouldBeEmpty();
-                result.Error.ShouldBe(expected);
+                AssertError(result.Error, "configuration_invalid");
                 result.Tool.ShouldBeNull();
                 served.ShouldBeFalse();
             }
@@ -3110,7 +3208,7 @@ public sealed class ConfigCommandTests
                 };
                 result = await BothHeads.InvokeCliAsync(store, manifest, environment, [.. call, .. globals]);
                 result.Exit.ShouldBe(2);
-                result.Output.ShouldBe(expected);
+                AssertError(result.Output, "configuration_invalid");
                 result.Error.ShouldBeEmpty();
             }
 
@@ -3161,18 +3259,23 @@ public sealed class ConfigCommandTests
             await using var decoy = new ScriptedGateway(Respond);
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             store.Add("dev", source == "profile"
-                ? new ConnectionProfile(gateway.Url, withToken ? token : null)
-                : new ConnectionProfile(decoy.Url, withToken ? "decoy-secret-value" : null));
+                ? (withToken ? LoopbackProfile(token, gateway.Url) : HostedProfile(gateway.Url))
+                : (withToken ? LoopbackProfile("decoy-secret-value", decoy.Url) : HostedProfile(decoy.Url)));
             store.Use("dev");
             var environment = new Dictionary<string, string?>();
             var globals = new List<string>();
             if (source == "flag")
             {
-                globals.AddRange(withToken ? ["--url", gateway.Url, "--token", token] : ["--url", gateway.Url]);
+                globals.AddRange(withToken
+                    ? [.. LoopbackAddFlags(gateway.Url), "--token", token]
+                    : HostedAddFlags(gateway.Url));
             }
             else if (source == "environment")
             {
-                environment["EVENTSTORE_URL"] = gateway.Url;
+                environment["EVENTSTORE_GATEWAY"] = gateway.Url;
+                environment["EVENTSTORE_ISSUER"] = withToken ? LoopbackIssuer : HostedIssuer;
+                environment["EVENTSTORE_AUDIENCE"] = DefaultAudience;
+                environment["EVENTSTORE_TOKEN_SOURCE"] = withToken ? TokenSourceKinds.LoopbackToken : TokenSourceKinds.BearerEnv;
                 if (withToken)
                 {
                     environment["EVENTSTORE_TOKEN"] = token;
@@ -3199,9 +3302,9 @@ public sealed class ConfigCommandTests
                     },
                     host => settings = host.Services.GetRequiredService<ResolvedSettings>());
                 ResolvedSettings resolved = settings.ShouldNotBeNull();
-                resolved.Url.ShouldBe(new Uri(gateway.Url));
+                resolved.Gateway.ShouldBe(new Uri(gateway.Url));
                 resolved.Token.ShouldBe(withToken ? token : null);
-                resolved.Sources["url"].ShouldBe(source == "environment" ? "EVENTSTORE_URL" : source);
+                resolved.Sources["gateway"].ShouldBe(source == "environment" ? "EVENTSTORE_GATEWAY" : source);
                 resolved.Sources["token"].ShouldBe(!withToken ? "default" : source == "environment" ? "EVENTSTORE_TOKEN" : source);
             }
             else
@@ -3212,17 +3315,20 @@ public sealed class ConfigCommandTests
                 result = await BothHeads.InvokeCliAsync(store, manifest, environment, [.. call, .. globals]);
             }
 
+            if (!withToken)
+            {
+                // bearer-env without EVENTSTORE_TOKEN fails closed with unauthorized before calling the gateway.
+                JsonDocument.Parse(result.Tool?.StructuredContent?.GetRawText() ?? result.Output)
+                    .RootElement.GetProperty("error").GetProperty("code").GetString().ShouldBe("unauthorized");
+                gateway.Requests.ShouldBeEmpty();
+                decoy.Requests.ShouldBeEmpty();
+                return;
+            }
+
             BothHeads.AssertDocument(result, expected, isError: false, "messageId");
             HeadDiagnostics.AssertGatewayOnly(result, gateway.Url, command ? "/api/v1/commands" : "/api/v1/queries", command ? 202 : 200);
             GatewayRequest request = gateway.Requests.ShouldHaveSingleItem();
-            if (withToken)
-            {
-                request.Headers["Authorization"].ShouldBe("Bearer " + token);
-            }
-            else
-            {
-                request.Headers.ContainsKey("Authorization").ShouldBeFalse();
-            }
+            request.Headers["Authorization"].ShouldBe("Bearer " + token);
 
             decoy.Requests.ShouldBeEmpty();
             AssertNoSecret(result.Output, result.Error, token, ProfileStore.MaskToken(token)!, "decoy-secret-value");
@@ -3251,8 +3357,9 @@ public sealed class ConfigCommandTests
         const string adminSecret = "admin-secret-value";
         string[] supported =
         [
-            "EVENTSTORE_ACTOR", "EVENTSTORE_ALLOW_TENANT_OVERRIDE", "EVENTSTORE_FORMAT", "EVENTSTORE_PROFILE",
-            "EVENTSTORE_READ_ONLY", "EVENTSTORE_STRICT", "EVENTSTORE_TENANT", "EVENTSTORE_TOKEN", "EVENTSTORE_URL",
+            "EVENTSTORE_ACTOR", "EVENTSTORE_ALLOW_TENANT_OVERRIDE", "EVENTSTORE_AUDIENCE", "EVENTSTORE_FORMAT",
+            "EVENTSTORE_GATEWAY", "EVENTSTORE_ISSUER", "EVENTSTORE_PROFILE", "EVENTSTORE_READ_ONLY",
+            "EVENTSTORE_STRICT", "EVENTSTORE_TENANT", "EVENTSTORE_TOKEN", "EVENTSTORE_TOKEN_SOURCE", "EVENTSTORE_URL",
         ];
         string clean = TemporaryDirectory();
         string hostile = TemporaryDirectory();
@@ -3388,8 +3495,8 @@ public sealed class ConfigCommandTests
                 }
                 else if (arguments[0] == "describe")
                 {
-                    document.GetProperty("submittable").GetBoolean().ShouldBeFalse();
-                    document.GetProperty("reason").GetString().ShouldBe("configuration_invalid");
+                    document.GetProperty("executable").GetBoolean().ShouldBeFalse();
+                    document.GetProperty("nonExecutableReason").GetString().ShouldBe("offline");
                 }
                 else
                 {
@@ -3425,12 +3532,12 @@ public sealed class ConfigCommandTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", StoredToken));
+            store.Add("dev", LoopbackProfile(StoredToken));
             store.Use("dev");
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
             string[] arguments = verb switch
             {
-                "add" => ["config", "profile", "add", name, "--url", "https://other.example/"],
+                "add" => ["config", "profile", "add", name, .. HostedAddFlags("https://other.example/")],
                 "use" => ["config", "use", name],
                 "set" => ["config", "set", name, "tenant", "acme"],
                 "rotate-token" => ["config", "profile", "rotate-token", name, "--token-input", "prompt"],
@@ -3618,7 +3725,7 @@ public sealed class ConfigCommandTests
             const string relativeHome = "relative-secret-home";
             string profileName = Path.GetFileName(directory);
             var fallback = new ProfileStore(Path.Combine(directory, ".eventstore", "mcpcli.json"));
-            fallback.Add(profileName, new ConnectionProfile(Tenant: "original"));
+            fallback.Add(profileName, HostedProfile(tenant: "original"));
             fallback.Use(profileName);
             byte[] previous = File.ReadAllBytes(fallback.ProfilePath);
 

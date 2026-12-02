@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using Hexalith.EventStore.Contracts.Routing;
 using Hexalith.McpCli.Abstractions;
 using Hexalith.McpCli.Core.Execution;
 using Hexalith.McpCli.Core.Schema;
@@ -83,6 +84,8 @@ public static class CatalogBuilder
 
             var operations = new List<OperationDescriptor>();
             var seenOperations = new HashSet<string>(StringComparer.Ordinal);
+            Dictionary<(string Kind, string Domain, string MessageType), string> verifiedDigests =
+                ReadVerifiedOperationDigests(assembly, assemblyName, diagnostics);
             foreach (Type type in types.OrderBy(item => item.FullName, StringComparer.Ordinal))
             {
                 HexalithCommandAttribute? command = type.GetCustomAttribute<HexalithCommandAttribute>(false);
@@ -110,7 +113,7 @@ public static class CatalogBuilder
                 (OperationDescriptor Operation, IReadOnlyList<CatalogDiagnostic> Warnings) result;
                 try
                 {
-                    result = BuildOperation(marker, options, type, command, query);
+                    result = BuildOperation(marker, options, type, command, query, verifiedDigests);
                 }
                 catch (ContractDeclarationException exception)
                 {
@@ -149,7 +152,7 @@ public static class CatalogBuilder
 
     private static (OperationDescriptor Operation, IReadOnlyList<CatalogDiagnostic> Warnings) BuildOperation(
         HexalithModuleAttribute module, JsonSerializerOptions options, Type type, HexalithCommandAttribute? command,
-        HexalithQueryAttribute? query)
+        HexalithQueryAttribute? query, IReadOnlyDictionary<(string Kind, string Domain, string MessageType), string> verifiedDigests)
     {
         OperationKind kind = command is null ? OperationKind.Query : OperationKind.Command;
         string attribute = command is null ? "HexalithQuery" : "HexalithCommand";
@@ -246,10 +249,106 @@ public static class CatalogBuilder
             && (binding.Metadata.IsRequired || !binding.Metadata.IsSetNullable);
         string description = command?.Description ?? query!.Description;
         IReadOnlyList<LintFinding> lintFindings = DescriptionLinter.Inspect(type, description, kind, options, schema);
+        string routeKind = kind == OperationKind.Command ? "command" : "query";
+        verifiedDigests.TryGetValue((routeKind, routing.Routing.Domain, routing.Routing.WireType), out string? contractDigest);
         var operation = new OperationDescriptor(module.Name + "." + part, kind, description,
             example, platformScope, schema, routing.Routing, accessor, aggregateConstant,
-            kind == OperationKind.Query && accessor is null && aggregateConstant is null, idempotencyRequired, type, lintFindings);
+            kind == OperationKind.Query && accessor is null && aggregateConstant is null, idempotencyRequired, type, lintFindings,
+            contractDigest);
         return (operation, routing.Warnings);
+    }
+
+    private static Dictionary<(string Kind, string Domain, string MessageType), string> ReadVerifiedOperationDigests(
+        Assembly assembly,
+        string assemblyName,
+        List<CatalogDiagnostic> diagnostics)
+    {
+        var digests = new Dictionary<(string Kind, string Domain, string MessageType), string>();
+        RouteCatalogDeclarationSourceAttribute[] sources = assembly
+            .GetCustomAttributes(typeof(RouteCatalogDeclarationSourceAttribute), inherit: false)
+            .OfType<RouteCatalogDeclarationSourceAttribute>().ToArray();
+        if (sources.Length == 0)
+        {
+            return digests;
+        }
+
+        foreach (RouteCatalogDeclarationSourceAttribute source in sources)
+        {
+            PropertyInfo? property = source.SourceType.GetProperty("Operations", BindingFlags.Public | BindingFlags.Static);
+            if (property is null)
+            {
+                continue;
+            }
+
+            IEnumerable<RouteOperationContract>? declared;
+            try
+            {
+                declared = property.GetValue(null) as IEnumerable<RouteOperationContract>;
+            }
+            catch (Exception exception)
+            {
+                string cause = exception is TargetInvocationException invocation && invocation.InnerException is not null
+                    ? invocation.InnerException.Message
+                    : exception.Message;
+                diagnostics.Add(Diagnostic(source.SourceType.FullName ?? assemblyName, "invalid_route_catalog_declaration",
+                    $"Failed to read RouteCatalogDeclarationSource.Operations: {cause}"));
+                return new Dictionary<(string Kind, string Domain, string MessageType), string>();
+            }
+
+            if (declared is null)
+            {
+                diagnostics.Add(Diagnostic(source.SourceType.FullName ?? assemblyName, "invalid_route_catalog_declaration",
+                    $"RouteCatalogDeclarationSource {source.SourceType.Name}.Operations did not return RouteOperationContract entries."));
+                return new Dictionary<(string Kind, string Domain, string MessageType), string>();
+            }
+
+            foreach (RouteOperationContract operation in declared)
+            {
+                if (operation is null)
+                {
+                    diagnostics.Add(Diagnostic(source.SourceType.FullName ?? assemblyName, "invalid_route_catalog_declaration",
+                        "RouteCatalogDeclarationSource.Operations contains a null entry."));
+                    return new Dictionary<(string Kind, string Domain, string MessageType), string>();
+                }
+
+                string computed;
+                try
+                {
+                    computed = RouteCatalogCodec.ComputeOperationContractDigest(operation);
+                }
+                catch (RouteCatalogValidationException)
+                {
+                    diagnostics.Add(Diagnostic(source.SourceType.FullName ?? assemblyName, "invalid_route_catalog_declaration",
+                        $"RouteOperationContract '{operation.RouteId}' failed routing catalog contract validation."));
+                    return new Dictionary<(string Kind, string Domain, string MessageType), string>();
+                }
+
+                if (!string.Equals(operation.Digest, computed, StringComparison.Ordinal))
+                {
+                    diagnostics.Add(Diagnostic(source.SourceType.FullName ?? assemblyName, "invalid_route_catalog_declaration",
+                        $"RouteOperationContract '{operation.RouteId}' digest does not match RouteCatalogCodec.ComputeOperationContractDigest."));
+                    return new Dictionary<(string Kind, string Domain, string MessageType), string>();
+                }
+
+                if (!string.Equals(operation.Ingress, "public", StringComparison.Ordinal)
+                    || operation.Kind is not ("command" or "query")
+                    || string.IsNullOrEmpty(operation.Domain)
+                    || string.IsNullOrEmpty(operation.MessageType))
+                {
+                    continue;
+                }
+
+                var key = (operation.Kind, operation.Domain, operation.MessageType);
+                if (!digests.TryAdd(key, computed))
+                {
+                    diagnostics.Add(Diagnostic(source.SourceType.FullName ?? assemblyName, "invalid_route_catalog_declaration",
+                        $"Duplicate public RouteOperationContract key ({operation.Kind}, {operation.Domain}, {operation.MessageType})."));
+                    return new Dictionary<(string Kind, string Domain, string MessageType), string>();
+                }
+            }
+        }
+
+        return digests;
     }
 
     private static string? DescribeMarkerProblem(HexalithModuleAttribute marker)
@@ -277,7 +376,7 @@ public static class CatalogBuilder
     private static CatalogDiagnostic Diagnostic(string? typeName, string category, string message, string severity = "error")
         => new(typeName ?? "<unknown>", category, severity, message);
 
-    private static bool IsCanonicalPart(string? value) => value is { Length: > 0 }
+    internal static bool IsCanonicalPart(string? value) => value is { Length: > 0 }
         && value[0] is >= 'a' and <= 'z' or >= '0' and <= '9'
         && value[^1] is >= 'a' and <= 'z' or >= '0' and <= '9'
         && !value.Contains("--", StringComparison.Ordinal)

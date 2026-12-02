@@ -68,9 +68,9 @@ public sealed class DiscoveryCommandTests
         operationsError.ShouldBeEmpty();
         AssertJson(operations, """
             {"module":"sample","operations":[
-                {"name":"sample.create-item","kind":"write","description":"Create a synthetic item in the sample module."},
-                {"name":"sample.get-item","kind":"read","description":"Read one synthetic item from the sample projection."},
-                {"name":"sample.rename-item","kind":"write","description":"Rename a synthetic item in the sample module."}
+                {"name":"sample.create-item","kind":"write","description":"Create a synthetic item in the sample module.","executable":false,"nonExecutableReason":"offline"},
+                {"name":"sample.get-item","kind":"read","description":"Read one synthetic item from the sample projection.","executable":false,"nonExecutableReason":"offline"},
+                {"name":"sample.rename-item","kind":"write","description":"Rename a synthetic item in the sample module.","executable":false,"nonExecutableReason":"offline"}
             ]}
             """);
 
@@ -78,26 +78,23 @@ public sealed class DiscoveryCommandTests
             "describe", "sample.get-item");
         describeExit.ShouldBe(0);
         describeError.ShouldBeEmpty();
-        AssertSampleDescription(describe, write: false, "configuration_invalid");
+        AssertSampleDescription(describe, write: false, "offline");
     }
 
-    /// <summary>Read-only availability takes precedence for writes, and URL availability affects descriptions only.</summary>
+    /// <summary>Offline discovery always reports executable false with reason offline regardless of --read-only.</summary>
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task AvailabilityUsesReadOnlyAndUrlWithoutFilteringListsAsync(bool hasUrl, bool readOnly)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OfflineAvailabilityAlwaysReportsOfflineWithoutFilteringListsAsync(bool readOnly)
     {
-        string[] flags = [.. hasUrl ? new[] { "--url", "http://127.0.0.1:1/" } : [],
-            .. readOnly ? new[] { "--read-only" } : []];
+        string[] flags = readOnly ? ["--read-only"] : [];
         foreach (bool write in new[] { false, true })
         {
             string operation = write ? "sample.create-item" : "sample.get-item";
             (int exit, string output, string error) = await InvokeAsync(SampleManifest, ["describe", operation, .. flags]);
             exit.ShouldBe(0);
             error.ShouldBeEmpty();
-            AssertSampleDescription(output, write, write && readOnly ? "read_only" : hasUrl ? null : "configuration_invalid");
+            AssertSampleDescription(output, write, "offline");
         }
 
         (int listExit, string listing, string listError) = await InvokeAsync(SampleManifest,
@@ -106,9 +103,9 @@ public sealed class DiscoveryCommandTests
         listError.ShouldBeEmpty();
         AssertJson(listing, """
             {"module":"sample","operations":[
-                {"name":"sample.create-item","kind":"write","description":"Create a synthetic item in the sample module."},
-                {"name":"sample.get-item","kind":"read","description":"Read one synthetic item from the sample projection."},
-                {"name":"sample.rename-item","kind":"write","description":"Rename a synthetic item in the sample module."}
+                {"name":"sample.create-item","kind":"write","description":"Create a synthetic item in the sample module.","executable":false,"nonExecutableReason":"offline"},
+                {"name":"sample.get-item","kind":"read","description":"Read one synthetic item from the sample projection.","executable":false,"nonExecutableReason":"offline"},
+                {"name":"sample.rename-item","kind":"write","description":"Rename a synthetic item in the sample module.","executable":false,"nonExecutableReason":"offline"}
             ]}
             """);
 
@@ -118,8 +115,8 @@ public sealed class DiscoveryCommandTests
         writesError.ShouldBeEmpty();
         AssertJson(writes, """
             {"module":"sample","operations":[
-                {"name":"sample.create-item","kind":"write","description":"Create a synthetic item in the sample module."},
-                {"name":"sample.rename-item","kind":"write","description":"Rename a synthetic item in the sample module."}
+                {"name":"sample.create-item","kind":"write","description":"Create a synthetic item in the sample module.","executable":false,"nonExecutableReason":"offline"},
+                {"name":"sample.rename-item","kind":"write","description":"Rename a synthetic item in the sample module.","executable":false,"nonExecutableReason":"offline"}
             ]}
             """);
 
@@ -168,7 +165,7 @@ public sealed class DiscoveryCommandTests
             ]);
             foreach (JsonElement item in list.GetProperty("operations").EnumerateArray())
             {
-                AssertMembers(item, "name", "kind", "description");
+                AssertMembers(item, "name", "kind", "description", "executable", "nonExecutableReason");
                 item.GetProperty("description").GetString().ShouldNotBeNullOrWhiteSpace();
             }
         }
@@ -191,17 +188,17 @@ public sealed class DiscoveryCommandTests
         error.ShouldContain("empty_module");
         string[] operations = module == "marked-empty" ? [] : kind switch
         {
-            "read" => ["""{"name":"sample.get-item","kind":"read","description":"Read one synthetic item from the sample projection."}"""],
+            "read" => ["""{"name":"sample.get-item","kind":"read","description":"Read one synthetic item from the sample projection.","executable":false,"nonExecutableReason":"offline"}"""],
             "write" =>
             [
-                """{"name":"sample.create-item","kind":"write","description":"Create a synthetic item in the sample module."}""",
-                """{"name":"sample.rename-item","kind":"write","description":"Rename a synthetic item in the sample module."}""",
+                """{"name":"sample.create-item","kind":"write","description":"Create a synthetic item in the sample module.","executable":false,"nonExecutableReason":"offline"}""",
+                """{"name":"sample.rename-item","kind":"write","description":"Rename a synthetic item in the sample module.","executable":false,"nonExecutableReason":"offline"}""",
             ],
             _ =>
             [
-                """{"name":"sample.create-item","kind":"write","description":"Create a synthetic item in the sample module."}""",
-                """{"name":"sample.get-item","kind":"read","description":"Read one synthetic item from the sample projection."}""",
-                """{"name":"sample.rename-item","kind":"write","description":"Rename a synthetic item in the sample module."}""",
+                """{"name":"sample.create-item","kind":"write","description":"Create a synthetic item in the sample module.","executable":false,"nonExecutableReason":"offline"}""",
+                """{"name":"sample.get-item","kind":"read","description":"Read one synthetic item from the sample projection.","executable":false,"nonExecutableReason":"offline"}""",
+                """{"name":"sample.rename-item","kind":"write","description":"Rename a synthetic item in the sample module.","executable":false,"nonExecutableReason":"offline"}""",
             ],
         };
         AssertJson(output, $$"""{"module":"{{module}}","operations":[{{string.Join(',', operations)}}]}""");
@@ -301,7 +298,7 @@ public sealed class DiscoveryCommandTests
         exit.ShouldBe(0);
         error.ShouldContain("Catalog warning ");
         JsonElement description = Parse(output);
-        AssertMembers(description, "name", "kind", "description", "schema", "example", "envelope", "lintFindings", "submittable", "reason");
+        AssertMembers(description, "name", "kind", "description", "schema", "example", "envelope", "lintFindings", "executable", "nonExecutableReason");
         description.GetProperty("name").GetString().ShouldBe("routing-fixture.envelope-item");
         description.GetProperty("kind").GetString().ShouldBe("write");
         description.GetProperty("description").GetString().ShouldBe("Change an item using mapped envelope values.");
@@ -310,8 +307,8 @@ public sealed class DiscoveryCommandTests
             {"identifierKind":"ulid","aggregateIdRequired":false,"idempotencyKeyRequired":true,
              "arguments":["tenant","aggregateId","correlationId","idempotencyKey","extensions"]}
             """);
-        description.GetProperty("submittable").GetBoolean().ShouldBeFalse();
-        description.GetProperty("reason").GetString().ShouldBe("configuration_invalid");
+        description.GetProperty("executable").GetBoolean().ShouldBeFalse();
+        description.GetProperty("nonExecutableReason").GetString().ShouldBe("offline");
         AssertJson(description.GetProperty("lintFindings").GetRawText(), """
             [
                 {"code":"missing_property_description","severity":"warning",
@@ -343,7 +340,7 @@ public sealed class DiscoveryCommandTests
              "schema":{"type":["object","null"],"additionalProperties":false},
              "envelope":{"identifierKind":"ulid","aggregateIdRequired":true,"idempotencyKeyRequired":false,
                 "arguments":["tenant","aggregateId","entityId","pageSize","offset","cursor"]},
-             "lintFindings":[],"submittable":false,"reason":"configuration_invalid"}
+             "lintFindings":[],"executable":false,"nonExecutableReason":"offline"}
             """);
 
         (int optionalExit, string optionalOutput, _) = await InvokeAsync(manifest, "describe", "routing-fixture.nullable-idempotency");
@@ -361,7 +358,7 @@ public sealed class DiscoveryCommandTests
                  "message":"Describe payload member Idempotency so callers understand its meaning.","property":"/properties/Idempotency"},
                 {"code":"missing_property_description","severity":"warning",
                  "message":"Describe payload member ItemId so callers understand its meaning.","property":"/properties/ItemId"}
-             ],"submittable":false,"reason":"configuration_invalid"}
+             ],"executable":false,"nonExecutableReason":"offline"}
             """);
     }
 
@@ -392,12 +389,12 @@ public sealed class DiscoveryCommandTests
                     "arguments":["tenant","aggregateId","entityId","pageSize","offset","cursor"]},
                  "lintFindings":[{"code":"hollow_description","severity":"warning",
                     "message":"Operation description only repeats the name of InspectHollowQuery; explain what it does."}],
-                 "submittable":false,"reason":"configuration_invalid"}
+                 "executable":false,"nonExecutableReason":"offline"}
                 """);
         }
         else
         {
-            AssertSampleDescription(normal, write: false, "configuration_invalid");
+            AssertSampleDescription(normal, write: false, "offline");
         }
     }
 
@@ -410,7 +407,7 @@ public sealed class DiscoveryCommandTests
         exit.ShouldBe(1);
         error.ShouldBeEmpty();
         JsonElement description = Parse(output);
-        AssertMembers(description, "name", "kind", "description", "schema", "envelope", "lintFindings", "submittable", "reason");
+        AssertMembers(description, "name", "kind", "description", "schema", "envelope", "lintFindings", "executable", "nonExecutableReason");
         JsonElement[] findings = description.GetProperty("lintFindings").EnumerateArray().ToArray();
         findings.Select(finding => (Code: finding.GetProperty("code").GetString(), Property: finding.GetProperty("property").GetString()))
             .ShouldBe(new (string? Code, string? Property)[]
@@ -470,15 +467,15 @@ public sealed class DiscoveryCommandTests
         operationsExit.ShouldBe(0);
         operationsError.ShouldContain("empty_module");
         operations.ShouldBe(string.Join(Environment.NewLine,
-            "NAME\tKIND\tDESCRIPTION",
-            "sample.create-item\twrite\tCreate a synthetic item in the sample module.",
-            "sample.rename-item\twrite\tRename a synthetic item in the sample module.", string.Empty));
+            "NAME\tKIND\tEXECUTABLE\tREASON\tDESCRIPTION",
+            "sample.create-item\twrite\tfalse\toffline\tCreate a synthetic item in the sample module.",
+            "sample.rename-item\twrite\tfalse\toffline\tRename a synthetic item in the sample module.", string.Empty));
 
         (int emptyExit, string empty, string emptyError) = await InvokeAsync(manifest,
             "operations", "marked-empty", "--format", "table");
         emptyExit.ShouldBe(0);
         emptyError.ShouldContain("empty_module");
-        empty.ShouldBe("NAME\tKIND\tDESCRIPTION" + Environment.NewLine);
+        empty.ShouldBe("NAME\tKIND\tEXECUTABLE\tREASON\tDESCRIPTION" + Environment.NewLine);
 
         (int unknownExit, string unknown, string unknownError) = await InvokeAsync(SampleManifest,
             "operations", "Missing", "--format", "table");
@@ -503,8 +500,8 @@ public sealed class DiscoveryCommandTests
             "operations", "table-fixture", "--format", "table");
         operationsExit.ShouldBe(0);
         operationsError.ShouldBeEmpty();
-        operations.ShouldBe("NAME\tKIND\tDESCRIPTION" + Environment.NewLine
-            + "table-fixture.inspect\tread\ttab\\tand\\nline\\r\\\\path" + Environment.NewLine);
+        operations.ShouldBe("NAME\tKIND\tEXECUTABLE\tREASON\tDESCRIPTION" + Environment.NewLine
+            + "table-fixture.inspect\tread\tfalse\toffline\ttab\\tand\\nline\\r\\\\path" + Environment.NewLine);
     }
 
     /// <summary>Warnings and errors remain on stderr, ordinary mode keeps valid operations, and strict rejects diagnostics.</summary>
@@ -576,9 +573,9 @@ public sealed class DiscoveryCommandTests
         }
     }
 
-    /// <summary>Configured URL discovery opens zero connections to a bounded local listener.</summary>
+    /// <summary>Connected discovery contacts GET /api/v1/routing/catalog and fails closed on unreachable gateways without offline fallback.</summary>
     [Fact]
-    public async Task ConfiguredUrlDiscoveryDoesNotContactGatewayAsync()
+    public async Task ConnectedDiscoveryFailsClosedWhenGatewayIsUnreachableAsync()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -590,11 +587,8 @@ public sealed class DiscoveryCommandTests
             {
                 while (!timeout.IsCancellationRequested)
                 {
-                    // Count the connection itself, so contact that never sends a request line is still caught.
                     using TcpClient client = await listener.AcceptTcpClientAsync(timeout.Token);
                     Interlocked.Increment(ref connections);
-
-                    // Close the connection so an accidental call fails promptly instead of hanging the test.
                 }
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested)
@@ -612,16 +606,12 @@ public sealed class DiscoveryCommandTests
                 new[] { "describe", "sample.create-item" }, new[] { "describe", "sample.get-item" },
             })
             {
-                (int exit, string output, string error) = await InvokeAsync(SampleManifest, [.. verb, "--url", url]);
-                exit.ShouldBe(0);
-                error.ShouldBeEmpty();
-                if (verb[0] == "describe")
-                {
-                    Parse(output).GetProperty("submittable").GetBoolean().ShouldBeTrue();
-                }
+                (int exit, string output, _) = await InvokeAsync(SampleManifest,
+                    [.. verb, "--gateway", url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                        "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "local-tok"]);
+                exit.ShouldBe(2);
+                Parse(output).GetProperty("error").GetProperty("code").GetString().ShouldBe("gateway_unavailable");
             }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(100), timeout.Token);
         }
         finally
         {
@@ -636,7 +626,7 @@ public sealed class DiscoveryCommandTests
             }
         }
 
-        Volatile.Read(ref connections).ShouldBe(0);
+        Volatile.Read(ref connections).ShouldBeGreaterThan(0);
     }
 
     private static string ExpectedRetainedDocument(bool warning, string verb)
@@ -650,24 +640,24 @@ public sealed class DiscoveryCommandTests
                 """,
             (true, "operations") => """
                 {"module":"routing-fixture","operations":[
-                    {"name":"routing-fixture.colon-wire","kind":"write","description":"Command with a colon in its wire type."},
-                    {"name":"routing-fixture.competing-route","kind":"write","description":"Command with competing route values."},
-                    {"name":"routing-fixture.computed-envelope","kind":"write","description":"Command with a computed aggregate identifier and envelope members."},
-                    {"name":"routing-fixture.computed-status","kind":"read","description":"Read computed status."},
-                    {"name":"routing-fixture.envelope-item","kind":"write","description":"Change an item using mapped envelope values."},
-                    {"name":"routing-fixture.get-http2-status","kind":"read","description":"Read HTTP2 status."},
-                    {"name":"routing-fixture.interface-item","kind":"read","description":"Read an item through the query interface."},
-                    {"name":"routing-fixture.items-list","kind":"read","description":"List all synthetic items."},
-                    {"name":"routing-fixture.nullable-idempotency","kind":"write","description":"Command with an optional idempotency key."},
-                    {"name":"routing-fixture.redundant-convention","kind":"read","description":"Query whose attribute repeats its convention wire type."},
-                    {"name":"routing-fixture.redundant-interface","kind":"write","description":"Command whose attribute repeats its interface domain."},
-                    {"name":"routing-fixture.renamed-aggregate","kind":"write","description":"Read a renamed aggregate property."},
-                    {"name":"routing-fixture.required-nullable-idempotency","kind":"write","description":"Command with a required nullable idempotency member."}
+                    {"name":"routing-fixture.colon-wire","kind":"write","description":"Command with a colon in its wire type.","executable":false,"nonExecutableReason":"offline"},
+                    {"name":"routing-fixture.competing-route","kind":"write","description":"Command with competing route values.","executable":false,"nonExecutableReason":"offline"},
+                    {"name":"routing-fixture.computed-envelope","kind":"write","description":"Command with a computed aggregate identifier and envelope members.","executable":false,"nonExecutableReason":"offline"},
+                    {"name":"routing-fixture.computed-status","kind":"read","description":"Read computed status.","executable":false,"nonExecutableReason":"offline"},
+                    {"name":"routing-fixture.envelope-item","kind":"write","description":"Change an item using mapped envelope values.","executable":false,"nonExecutableReason":"offline"},
+                    {"name":"routing-fixture.get-http2-status","kind":"read","description":"Read HTTP2 status.","executable":false,"nonExecutableReason":"offline"},
+                    {"name":"routing-fixture.interface-item","kind":"read","description":"Read an item through the query interface.","executable":false,"nonExecutableReason":"offline"},
+                    {"name":"routing-fixture.items-list","kind":"read","description":"List all synthetic items.","executable":false,"nonExecutableReason":"offline"},
+                    {"name":"routing-fixture.nullable-idempotency","kind":"write","description":"Command with an optional idempotency key.","executable":false,"nonExecutableReason":"offline"},
+                    {"name":"routing-fixture.redundant-convention","kind":"read","description":"Query whose attribute repeats its convention wire type.","executable":false,"nonExecutableReason":"offline"},
+                    {"name":"routing-fixture.redundant-interface","kind":"write","description":"Command whose attribute repeats its interface domain.","executable":false,"nonExecutableReason":"offline"},
+                    {"name":"routing-fixture.renamed-aggregate","kind":"write","description":"Read a renamed aggregate property.","executable":false,"nonExecutableReason":"offline"},
+                    {"name":"routing-fixture.required-nullable-idempotency","kind":"write","description":"Command with a required nullable idempotency member.","executable":false,"nonExecutableReason":"offline"}
                 ]}
                 """,
             (false, "operations") => """
                 {"module":"explicit-fixture","operations":[
-                    {"name":"explicit-fixture.valid","kind":"read","description":"Valid explicit-route query."}
+                    {"name":"explicit-fixture.valid","kind":"read","description":"Valid explicit-route query.","executable":false,"nonExecutableReason":"offline"}
                 ]}
                 """,
             (true, "describe") => """
@@ -676,14 +666,14 @@ public sealed class DiscoveryCommandTests
                  "envelope":{"identifierKind":"ulid","aggregateIdRequired":false,"idempotencyKeyRequired":false,
                     "arguments":["aggregateId","entityId","pageSize","offset","cursor"],
                     "platformScope":"platform:routing"},
-                 "lintFindings":[],"submittable":false,"reason":"configuration_invalid"}
+                 "lintFindings":[],"executable":false,"nonExecutableReason":"offline"}
                 """,
             (false, "describe") => """
                 {"name":"explicit-fixture.valid","kind":"read","description":"Valid explicit-route query.",
                  "schema":{"type":["object","null"],"additionalProperties":false},
                  "envelope":{"identifierKind":"string","aggregateIdRequired":true,"idempotencyKeyRequired":false,
                     "arguments":["tenant","aggregateId","entityId","pageSize","offset","cursor"]},
-                 "lintFindings":[],"submittable":false,"reason":"configuration_invalid"}
+                 "lintFindings":[],"executable":false,"nonExecutableReason":"offline"}
                 """,
             _ => throw new ArgumentOutOfRangeException(nameof(verb)),
         };
@@ -704,12 +694,12 @@ public sealed class DiscoveryCommandTests
             : """["aggregateId","entityId","pageSize","offset","cursor"]""";
         string name = write ? "sample.create-item" : "sample.get-item";
         string description = write ? "Create a synthetic item in the sample module." : "Read one synthetic item from the sample projection.";
-        string optionalReason = reason is null ? string.Empty : ",\"reason\":" + JsonSerializer.Serialize(reason);
+        string optionalReason = reason is null ? string.Empty : ",\"nonExecutableReason\":" + JsonSerializer.Serialize(reason);
         AssertJson(output, $$"""
             {"name":"{{name}}","kind":"{{(write ? "write" : "read")}}","description":"{{description}}",
              "schema":{{schema}},"envelope":{"fixedTenant":"sample-tenant","identifierKind":"ulid","aggregateIdRequired":false,
                 "idempotencyKeyRequired":false,"arguments":{{arguments}}},
-             "lintFindings":[],"submittable":{{(reason is null ? "true" : "false")}}{{optionalReason}}}
+             "lintFindings":[],"executable":{{(reason is null ? "true" : "false")}}{{optionalReason}}}
             """);
     }
 

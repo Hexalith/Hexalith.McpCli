@@ -200,8 +200,8 @@ public sealed class QueryValidationCommandTests
             document.RootElement.TryGetProperty("error", out _).ShouldBeFalse();
             if (arguments[0] == "describe")
             {
-                document.RootElement.GetProperty("submittable").GetBoolean().ShouldBeFalse();
-                document.RootElement.GetProperty("reason").GetString().ShouldBe("configuration_invalid");
+                document.RootElement.GetProperty("executable").GetBoolean().ShouldBeFalse();
+                document.RootElement.GetProperty("nonExecutableReason").GetString().ShouldBe("offline");
             }
         }
 

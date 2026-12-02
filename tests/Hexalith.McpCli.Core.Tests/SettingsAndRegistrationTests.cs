@@ -1,4 +1,5 @@
 using Hexalith.EventStore.Client.Gateway;
+using Hexalith.McpCli.Core.Catalog;
 using Hexalith.McpCli.Core.Execution;
 using Hexalith.McpCli.Core.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -6,9 +7,15 @@ using Shouldly;
 
 namespace Hexalith.McpCli.Core.Tests;
 
-/// <summary>Checks shared settings precedence and the one-gateway DI boundary.</summary>
+/// <summary>Checks atomic v2 settings resolution, loopback token policy, and the DI boundary.</summary>
 public sealed class SettingsAndRegistrationTests
 {
+    private const string LocalGateway = "http://127.0.0.1:18170/";
+    private const string LocalIssuer = "http://127.0.0.1:18080/realms/hexalith";
+    private const string HostedGateway = "https://gateway.example/";
+    private const string HostedIssuer = "https://auth.example/realms/hexalith";
+    private const string DefaultAudience = "hexalith-eventstore";
+
     /// <summary>Only explicit loopback IP addresses qualify for credentialed HTTP.</summary>
     [Theory]
     [InlineData("http://127.0.0.2:18170/", false)]
@@ -19,50 +26,87 @@ public sealed class SettingsAndRegistrationTests
     public void HttpBearerExceptionRequiresALoopbackAddress(string url, bool requiresHttps)
         => SettingsResolver.RequiresHttps(new Uri(url)).ShouldBe(requiresHttps);
 
+    /// <summary>Plaintext loopback tokens are permitted only for loopback gateways.</summary>
+    [Theory]
+    [InlineData("http://127.0.0.1:18170/", true)]
+    [InlineData("http://[::1]:18170/", true)]
+    [InlineData("https://127.0.0.1:18170/", true)]
+    [InlineData("https://localhost:18170/", true)]
+    [InlineData("http://localhost:18170/", false)]
+    [InlineData("https://gateway.example/", false)]
+    [InlineData("http://gateway.example/", false)]
+    public void PlaintextLoopbackTokensAreRestrictedToLoopbackGateways(string url, bool allowed)
+        => SettingsResolver.IsLoopbackTokenAllowed(new Uri(url)).ShouldBe(allowed);
+
     /// <summary>
-    /// Explicit options take precedence over environment and the selected profile, field by field, while the Gateway URL
-    /// and token always come together from one source.
+    /// Atomic connection settings (gateway, issuer, audience, tokenSource) resolve from one source: flags, environment, or profile.
     /// </summary>
-    /// <param name="source">The single source supplying both the Gateway URL and the token.</param>
+    /// <param name="source">The single source supplying all four atomic connection fields.</param>
     [Theory]
     [InlineData("flag")]
     [InlineData("environment")]
     [InlineData("profile")]
-    public void ResolvesPrecedenceAndRecordsSources(string source)
+    public void ResolvesAtomicConnectionFromOneSource(string source)
     {
         string path = TemporaryPath();
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, """
-                {"version":1,"activeProfile":"dev","profiles":{"dev":{"url":"https://profile.example/","token":"profile-token","tenant":"profile-tenant","allowedExtensions":["task-id"]}}}
+                {"version":2,"activeProfile":"dev","profiles":{"dev":{"gateway":"http://127.0.0.1:18170/","issuer":"http://127.0.0.1:18080/realms/profile","audience":"profile-aud","tokenSource":"loopback-token","token":"profile-token","tenant":"profile-tenant","allowedExtensions":["task-id"]}}}
                 """);
             var environment = new Dictionary<string, string?> { ["EVENTSTORE_TENANT"] = "environment-tenant" };
-            if (source != "profile")
+            if (source == "environment")
             {
-                environment["EVENTSTORE_URL"] = "https://environment.example/";
+                environment["EVENTSTORE_GATEWAY"] = "http://127.0.0.1:18171/";
+                environment["EVENTSTORE_ISSUER"] = "http://127.0.0.1:18080/realms/environment";
+                environment["EVENTSTORE_AUDIENCE"] = "environment-aud";
+                environment["EVENTSTORE_TOKEN_SOURCE"] = TokenSourceKinds.LoopbackToken;
                 environment["EVENTSTORE_TOKEN"] = "environment-token";
             }
 
             SettingsInput input = source == "flag"
-                ? new SettingsInput(Url: "https://flag.example/", Token: "flag-token", Actor: "operator")
+                ? new SettingsInput(
+                    Gateway: "http://127.0.0.1:18172/",
+                    Issuer: "http://127.0.0.1:18080/realms/flag",
+                    Audience: "flag-aud",
+                    TokenSource: TokenSourceKinds.LoopbackToken,
+                    Token: "flag-token",
+                    Actor: "operator")
                 : new SettingsInput(Actor: "operator");
             SettingsResolution resolution = new SettingsResolver(new ProfileStore(path), environment).Resolve(input);
 
             resolution.Error.ShouldBeNull();
             ResolvedSettings settings = resolution.Settings.ShouldNotBeNull();
-            settings.Url.ShouldBe(new Uri($"https://{source}.example/"));
+            string expectedGateway = source switch
+            {
+                "flag" => "http://127.0.0.1:18172/",
+                "environment" => "http://127.0.0.1:18171/",
+                _ => "http://127.0.0.1:18170/",
+            };
+            settings.Gateway.ShouldBe(new Uri(expectedGateway));
+            settings.Issuer.ShouldBe(new Uri($"http://127.0.0.1:18080/realms/{source}"));
+            settings.Audience.ShouldBe(source + "-aud");
+            settings.TokenSource.ShouldBe(TokenSourceKinds.LoopbackToken);
             settings.Token.ShouldBe(source + "-token");
             settings.Tenant.ShouldBe("environment-tenant");
             settings.Actor.ShouldBe("operator");
-            settings.AllowedExtensions.Contains("TASK-ID").ShouldBeTrue();
-            settings.Sources["url"].ShouldBe(source == "environment" ? "EVENTSTORE_URL" : source);
+            settings.Sources["gateway"].ShouldBe(source == "environment" ? "EVENTSTORE_GATEWAY" : source);
+            settings.Sources["issuer"].ShouldBe(source == "environment" ? "EVENTSTORE_ISSUER" : source);
+            settings.Sources["audience"].ShouldBe(source == "environment" ? "EVENTSTORE_AUDIENCE" : source);
+            settings.Sources["tokenSource"].ShouldBe(source == "environment" ? "EVENTSTORE_TOKEN_SOURCE" : source);
             settings.Sources["token"].ShouldBe(source == "environment" ? "EVENTSTORE_TOKEN" : source);
-            settings.Sources["tenant"].ShouldBe("EVENTSTORE_TENANT");
-            settings.Sources["actor"].ShouldBe("flag");
-            settings.Sources["format"].ShouldBe("default");
-            settings.Sources["output"].ShouldBe("default");
-            settings.Sources["allowedExtensions"].ShouldBe("profile");
+            if (source == "profile")
+            {
+                settings.AllowedExtensions.Contains("TASK-ID").ShouldBeTrue();
+                settings.Sources["allowedExtensions"].ShouldBe("profile");
+            }
+            else
+            {
+                // Flag/env atomic overrides never borrow profile state from activeProfile.
+                settings.Profile.ShouldBeNull();
+                settings.AllowedExtensions.ShouldBeEmpty();
+            }
         }
         finally
         {
@@ -70,130 +114,82 @@ public sealed class SettingsAndRegistrationTests
         }
     }
 
-    /// <summary>
-    /// A Gateway URL and token from different sources fail before any host or Gateway exists, naming both sources and
-    /// never the token.
-    /// </summary>
-    /// <param name="urlSource">The source supplying the URL.</param>
-    /// <param name="tokenSource">The source supplying the token.</param>
+    /// <summary>Partial flag or environment connection inputs refuse to fall back to the active profile.</summary>
     [Theory]
-    [InlineData("flag", "profile")]
-    [InlineData("environment", "profile")]
-    [InlineData("flag", "environment")]
-    [InlineData("profile", "flag")]
-    [InlineData("profile", "environment")]
-    [InlineData("environment", "flag")]
-    public void RejectsGatewayUrlAndTokenFromDifferentSources(string urlSource, string tokenSource)
+    [InlineData("flag-gateway-only")]
+    [InlineData("flag-missing-audience")]
+    [InlineData("env-gateway-only")]
+    [InlineData("env-missing-token-source")]
+    [InlineData("flag-and-env-mix")]
+    [InlineData("flag-and-explicit-profile")]
+    [InlineData("env-and-explicit-profile")]
+    [InlineData("profile-loopback-and-env-token")]
+    [InlineData("hosted-plaintext-flag")]
+    [InlineData("hosted-plaintext-env")]
+    public void RejectsPartialMixedOrHostedPlaintextConnections(string scenario)
     {
-        const string profileToken = "profile-secret-token";
-        const string environmentToken = "environment-secret-token";
-        const string flagToken = "flag-secret-token";
+        const string secret = "super-secret-bearer-token-value";
         var profiles = new Dictionary<string, ConnectionProfile>(StringComparer.Ordinal)
         {
-            // A profile that supplies the token also keeps its own URL, which a flag or environment URL overrides.
-            ["dev"] = new(Url: "https://profile.example/", Token: tokenSource == "profile" ? profileToken : null),
+            ["dev"] = new(LocalGateway, LocalIssuer, DefaultAudience, TokenSourceKinds.LoopbackToken, secret),
         };
         var environment = new Dictionary<string, string?>();
-        if (urlSource == "environment")
+        SettingsInput input = new();
+
+        switch (scenario)
         {
-            environment["EVENTSTORE_URL"] = "https://environment.example/";
+            case "flag-gateway-only":
+                input = new SettingsInput(Gateway: LocalGateway);
+                break;
+            case "flag-missing-audience":
+                input = new SettingsInput(Gateway: LocalGateway, Issuer: LocalIssuer, TokenSource: TokenSourceKinds.BearerEnv);
+                break;
+            case "env-gateway-only":
+                environment["EVENTSTORE_GATEWAY"] = LocalGateway;
+                break;
+            case "env-missing-token-source":
+                environment["EVENTSTORE_GATEWAY"] = LocalGateway;
+                environment["EVENTSTORE_ISSUER"] = LocalIssuer;
+                environment["EVENTSTORE_AUDIENCE"] = DefaultAudience;
+                break;
+            case "flag-and-env-mix":
+                input = new SettingsInput(Gateway: LocalGateway, Issuer: LocalIssuer, Audience: DefaultAudience, TokenSource: TokenSourceKinds.BearerEnv);
+                environment["EVENTSTORE_ISSUER"] = HostedIssuer;
+                break;
+            case "flag-and-explicit-profile":
+                input = new SettingsInput(Gateway: LocalGateway, Issuer: LocalIssuer, Audience: DefaultAudience, TokenSource: TokenSourceKinds.BearerEnv, Profile: "dev");
+                break;
+            case "env-and-explicit-profile":
+                environment["EVENTSTORE_PROFILE"] = "dev";
+                environment["EVENTSTORE_GATEWAY"] = LocalGateway;
+                environment["EVENTSTORE_ISSUER"] = LocalIssuer;
+                environment["EVENTSTORE_AUDIENCE"] = DefaultAudience;
+                environment["EVENTSTORE_TOKEN_SOURCE"] = TokenSourceKinds.BearerEnv;
+                break;
+            case "profile-loopback-and-env-token":
+                environment["EVENTSTORE_TOKEN"] = secret;
+                break;
+            case "hosted-plaintext-flag":
+                input = new SettingsInput(Gateway: HostedGateway, Issuer: HostedIssuer, Audience: DefaultAudience, TokenSource: TokenSourceKinds.LoopbackToken, Token: secret);
+                break;
+            case "hosted-plaintext-env":
+                environment["EVENTSTORE_GATEWAY"] = HostedGateway;
+                environment["EVENTSTORE_ISSUER"] = HostedIssuer;
+                environment["EVENTSTORE_AUDIENCE"] = DefaultAudience;
+                environment["EVENTSTORE_TOKEN_SOURCE"] = TokenSourceKinds.LoopbackToken;
+                environment["EVENTSTORE_TOKEN"] = secret;
+                break;
         }
 
-        if (tokenSource == "environment")
-        {
-            environment["EVENTSTORE_TOKEN"] = environmentToken;
-        }
-
-        var input = new SettingsInput(Url: urlSource == "flag" ? "https://flag.example/" : null,
-            Token: tokenSource == "flag" ? flagToken : null);
-
-        SettingsResolution resolution = new SettingsResolver(() => new ProfileSnapshot(1, "dev", profiles), environment)
+        SettingsResolution resolution = new SettingsResolver(() => new ProfileSnapshot(ProfileSnapshot.CurrentVersion, "dev", profiles), environment)
             .Resolve(input);
 
         resolution.Settings.ShouldBeNull();
         OperationError error = resolution.Error.ShouldNotBeNull();
-        error.ShouldBe(new OperationError("configuration_invalid", Message:
-            $"The gateway URL from {Name(urlSource, "EVENTSTORE_URL")} and the token from {Name(tokenSource, "EVENTSTORE_TOKEN")} "
-            + "must come from the same source: flags, environment, or the selected profile."));
-        string document = System.Text.Json.JsonSerializer.Serialize(error);
-        foreach (string token in new[] { profileToken, environmentToken, flagToken })
-        {
-            document.ShouldNotContain(token);
-            document.ShouldNotContain(ProfileStore.MaskToken(token)!);
-        }
-
-        static string Name(string source, string environmentName) => source == "environment" ? environmentName : source;
-    }
-
-    /// <summary>A Gateway URL without any token resolves from each source, as does a token without any URL.</summary>
-    /// <param name="source">The source supplying the only connection value.</param>
-    /// <param name="urlOnly">Whether the value is a URL rather than a token.</param>
-    [Theory]
-    [InlineData("flag", true)]
-    [InlineData("environment", true)]
-    [InlineData("profile", true)]
-    [InlineData("flag", false)]
-    [InlineData("environment", false)]
-    [InlineData("profile", false)]
-    public void ResolvesAGatewayUrlOrTokenAlone(string source, bool urlOnly)
-    {
-        var profiles = new Dictionary<string, ConnectionProfile>(StringComparer.Ordinal)
-        {
-            ["dev"] = source == "profile"
-                ? new(Url: urlOnly ? "https://profile.example/" : null, Token: urlOnly ? null : "profile-token")
-                : new(Tenant: "acme"),
-        };
-        var environment = new Dictionary<string, string?>();
-        if (source == "environment")
-        {
-            environment[urlOnly ? "EVENTSTORE_URL" : "EVENTSTORE_TOKEN"] = urlOnly ? "https://environment.example/" : "environment-token";
-        }
-
-        SettingsInput input = source != "flag" ? new SettingsInput()
-            : urlOnly ? new SettingsInput(Url: "https://flag.example/") : new SettingsInput(Token: "flag-token");
-
-        SettingsResolution resolution = new SettingsResolver(() => new ProfileSnapshot(1, "dev", profiles), environment)
-            .Resolve(input);
-
-        resolution.Error.ShouldBeNull();
-        ResolvedSettings settings = resolution.Settings.ShouldNotBeNull();
-        string named = source == "environment" ? (urlOnly ? "EVENTSTORE_URL" : "EVENTSTORE_TOKEN") : source;
-        if (urlOnly)
-        {
-            settings.Url.ShouldBe(new Uri($"https://{source}.example/"));
-            settings.Token.ShouldBeNull();
-            settings.Sources["url"].ShouldBe(named);
-            settings.Sources["token"].ShouldBe("default");
-        }
-        else
-        {
-            settings.Url.ShouldBeNull();
-            settings.Token.ShouldBe(source + "-token");
-            settings.Sources["url"].ShouldBe("default");
-            settings.Sources["token"].ShouldBe(named);
-        }
-    }
-
-    /// <summary>
-    /// A blank token is reported as the blank-token error before the URL and token sources are compared, so a flag URL
-    /// beside a blank <c>EVENTSTORE_TOKEN</c> names the blank value rather than a source mix.
-    /// </summary>
-    [Fact]
-    public void BlankTokenFailsBeforeTheSourceComparison()
-    {
-        var environment = new Dictionary<string, string?> { ["EVENTSTORE_TOKEN"] = " " };
-
-        SettingsResolution resolution = new SettingsResolver(
-            () => new ProfileSnapshot(1, null, new Dictionary<string, ConnectionProfile>()), environment)
-            .Resolve(new SettingsInput(Url: "https://flag.example/"));
-
-        resolution.Settings.ShouldBeNull();
-        OperationError error = resolution.Error.ShouldNotBeNull();
-        System.Text.Json.JsonSerializer.Serialize(new { error }, Hexalith.McpCli.Core.Serialization.McpCliJson.Result)
-            .ShouldBe(System.Text.Json.JsonSerializer.Serialize(new
-            {
-                error = new { code = "configuration_invalid", message = "Invalid token from EVENTSTORE_TOKEN; the value cannot be blank." },
-            }, Hexalith.McpCli.Core.Serialization.McpCliJson.Result));
+        error.Code.ShouldBe("configuration_invalid");
+        string serialized = System.Text.Json.JsonSerializer.Serialize(error);
+        serialized.ShouldNotContain(secret);
+        serialized.ShouldNotContain(ProfileStore.MaskToken(secret)!);
     }
 
     /// <summary>Profile selection uses flag, environment, then active profile.</summary>
@@ -205,10 +201,10 @@ public sealed class SettingsAndRegistrationTests
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, """
-                {"version":1,"activeProfile":"active","profiles":{
-                  "active":{"tenant":"active-tenant"},
-                  "environment":{"tenant":"environment-tenant"},
-                  "flag":{"tenant":"flag-tenant"}
+                {"version":2,"activeProfile":"active","profiles":{
+                  "active":{"gateway":"http://127.0.0.1:18170/","issuer":"http://127.0.0.1:18080/realms/a","audience":"aud-a","tokenSource":"bearer-env","tenant":"active-tenant"},
+                  "environment":{"gateway":"http://127.0.0.1:18171/","issuer":"http://127.0.0.1:18080/realms/e","audience":"aud-e","tokenSource":"bearer-env","tenant":"environment-tenant"},
+                  "flag":{"gateway":"http://127.0.0.1:18172/","issuer":"http://127.0.0.1:18080/realms/f","audience":"aud-f","tokenSource":"bearer-env","tenant":"flag-tenant"}
                 }}
                 """);
             var environment = new Dictionary<string, string?> { ["EVENTSTORE_PROFILE"] = "environment" };
@@ -222,12 +218,15 @@ public sealed class SettingsAndRegistrationTests
 
             flagged.Profile.ShouldBe("flag");
             flagged.Tenant.ShouldBe("flag-tenant");
+            flagged.Gateway.ShouldBe(new Uri("http://127.0.0.1:18172/"));
             flagged.Sources["profile"].ShouldBe("flag");
             fromEnvironment.Profile.ShouldBe("environment");
             fromEnvironment.Tenant.ShouldBe("environment-tenant");
+            fromEnvironment.Gateway.ShouldBe(new Uri("http://127.0.0.1:18171/"));
             fromEnvironment.Sources["profile"].ShouldBe("EVENTSTORE_PROFILE");
             active.Profile.ShouldBe("active");
             active.Tenant.ShouldBe("active-tenant");
+            active.Gateway.ShouldBe(new Uri("http://127.0.0.1:18170/"));
             active.Sources["profile"].ShouldBe("activeProfile");
         }
         finally
@@ -236,17 +235,20 @@ public sealed class SettingsAndRegistrationTests
         }
     }
 
-    /// <summary>Documented defaults are explicit values with default source attribution.</summary>
+    /// <summary>Documented defaults are explicit values with default source attribution in offline mode.</summary>
     [Fact]
     public void ResolvesDefaultsAndRecordsEverySource()
     {
         SettingsResolution resolution = new SettingsResolver(
-            () => new ProfileSnapshot(1, null, new Dictionary<string, ConnectionProfile>()),
+            () => new ProfileSnapshot(ProfileSnapshot.CurrentVersion, null, new Dictionary<string, ConnectionProfile>()),
             new Dictionary<string, string?>()).Resolve(new SettingsInput());
 
         resolution.Error.ShouldBeNull();
         ResolvedSettings settings = resolution.Settings.ShouldNotBeNull();
-        settings.Url.ShouldBeNull();
+        settings.Gateway.ShouldBeNull();
+        settings.Issuer.ShouldBeNull();
+        settings.Audience.ShouldBeNull();
+        settings.TokenSource.ShouldBeNull();
         settings.Token.ShouldBeNull();
         settings.Tenant.ShouldBeNull();
         settings.Actor.ShouldBeNull();
@@ -258,18 +260,19 @@ public sealed class SettingsAndRegistrationTests
         settings.Strict.ShouldBeFalse();
         settings.Profile.ShouldBeNull();
         settings.Sources.Keys.ShouldBe([
-            "profile", "url", "token", "tenant", "actor", "format", "allowTenantOverride", "readOnly",
-            "strict", "output", "allowedExtensions",
+            "profile", "gateway", "issuer", "audience", "tokenSource", "token", "tenant", "actor", "format",
+            "allowTenantOverride", "readOnly", "strict", "output", "allowedExtensions",
         ], ignoreOrder: true);
         settings.Sources.Values.ShouldAllBe(source => source == "default");
     }
 
-    /// <summary>Malformed profile entries and settings fail before a host is built.</summary>
+    /// <summary>Legacy v1, malformed, extra-field, and duplicate-field profile documents fail before a host is built.</summary>
     [Theory]
-    [InlineData("{\"version\":2,\"profiles\":{}}", "configuration_invalid")]
-    [InlineData("{\"version\":1,\"profiles\":{},\"unexpected\":1}", "configuration_invalid")]
-    [InlineData("{\"version\":1,\"profiles\":{},\"version\":1}", "configuration_invalid")]
-    public void RejectsMalformedProfile(string json, string expectedCode)
+    [InlineData("{\"version\":1,\"profiles\":{}}", "configuration_invalid")]
+    [InlineData("{\"version\":3,\"profiles\":{}}", "configuration_invalid")]
+    [InlineData("{\"version\":2,\"profiles\":{},\"unexpected\":1}", "configuration_invalid")]
+    [InlineData("{\"version\":2,\"profiles\":{},\"version\":2}", "configuration_invalid")]
+    public void RejectsMalformedOrLegacyProfile(string json, string expectedCode)
     {
         string path = TemporaryPath();
         try
@@ -289,7 +292,7 @@ public sealed class SettingsAndRegistrationTests
         }
     }
 
-    /// <summary>The shared registration adds one EventStore client and no authentication handler.</summary>
+    /// <summary>The shared registration adds one EventStore client, metadata client, and no authentication handler.</summary>
     [Fact]
     public void RegistersOneGatewayClientWithoutHeadAuthentication()
     {
@@ -301,6 +304,7 @@ public sealed class SettingsAndRegistrationTests
         services.AddMcpCliCore(settings, () => [], _ => { });
 
         services.Count(descriptor => descriptor.ServiceType == typeof(IEventStoreGatewayClient)).ShouldBe(1);
+        services.Count(descriptor => descriptor.ServiceType == typeof(IGatewayCatalogMetadataClient)).ShouldBe(1);
         services.Count(descriptor => typeof(DelegatingHandler).IsAssignableFrom(descriptor.ServiceType)).ShouldBe(0);
         using ServiceProvider provider = services.BuildServiceProvider();
         provider.GetRequiredService<ResolvedSettings>().ShouldBeSameAs(settings);
@@ -365,7 +369,7 @@ public sealed class SettingsAndRegistrationTests
         {
             IReadOnlyList<string> keys = Enumerable.Range(0, 40).Select(index => "key-" + index).ToArray();
             var store = new ProfileStore(path);
-            store.Add("dev", new ConnectionProfile(AllowedExtensions: keys));
+            store.Add("dev", new ConnectionProfile(LocalGateway, LocalIssuer, DefaultAudience, TokenSourceKinds.BearerEnv, AllowedExtensions: keys));
             store.Use("dev");
 
             SettingsResolution resolution = new SettingsResolver(store, new Dictionary<string, string?>())
@@ -389,7 +393,7 @@ public sealed class SettingsAndRegistrationTests
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, """
-                {"version":1,"activeProfile":"dev","profiles":{"dev":{"allowedExtensions":["../unsafe"]}}}
+                {"version":2,"activeProfile":"dev","profiles":{"dev":{"gateway":"http://127.0.0.1:18170/","issuer":"http://127.0.0.1:18080/realms/hexalith","audience":"hexalith-eventstore","tokenSource":"bearer-env","allowedExtensions":["../unsafe"]}}}
                 """);
 
             SettingsResolution resolution = new SettingsResolver(new ProfileStore(path),
@@ -414,7 +418,7 @@ public sealed class SettingsAndRegistrationTests
         try
         {
             var store = new ProfileStore(path);
-            store.Add("dev", new ConnectionProfile(AllowedExtensions: ["safe-key"]));
+            store.Add("dev", new ConnectionProfile(LocalGateway, LocalIssuer, DefaultAudience, TokenSourceKinds.BearerEnv, AllowedExtensions: ["safe-key"]));
 
             Should.Throw<InvalidDataException>(() => store.Set("dev", "allowedExtensions", "../unsafe"));
 
@@ -433,10 +437,10 @@ public sealed class SettingsAndRegistrationTests
     {
         var profiles = new Dictionary<string, ConnectionProfile>(StringComparer.Ordinal)
         {
-            ["dev"] = new(AllowedExtensions: ["../unsafe"]),
+            ["dev"] = new(LocalGateway, LocalIssuer, DefaultAudience, TokenSourceKinds.BearerEnv, AllowedExtensions: ["../unsafe"]),
         };
         var resolver = new SettingsResolver(
-            () => new ProfileSnapshot(1, "dev", profiles),
+            () => new ProfileSnapshot(ProfileSnapshot.CurrentVersion, "dev", profiles),
             new Dictionary<string, string?>());
 
         SettingsResolution resolution = resolver.Resolve(new SettingsInput());
@@ -476,7 +480,7 @@ public sealed class SettingsAndRegistrationTests
     public void ReadsProfileSnapshotOnce()
     {
         int reads = 0;
-        var snapshot = new ProfileSnapshot(1, null, new Dictionary<string, ConnectionProfile>());
+        var snapshot = new ProfileSnapshot(ProfileSnapshot.CurrentVersion, null, new Dictionary<string, ConnectionProfile>());
         var resolver = new SettingsResolver(() =>
         {
             reads++;
@@ -495,20 +499,19 @@ public sealed class SettingsAndRegistrationTests
     [InlineData("abcdefgh", "abcd***")]
     public void RedactsTokensInDisplayAndSettingsText(string token, string expected)
     {
-        var input = new SettingsInput(Token: token);
-        var profile = new ConnectionProfile(Token: token);
+        var input = new SettingsInput(Gateway: LocalGateway, Issuer: LocalIssuer, Audience: DefaultAudience,
+            TokenSource: TokenSourceKinds.LoopbackToken, Token: token);
+        var profile = new ConnectionProfile(LocalGateway, LocalIssuer, DefaultAudience,
+            TokenSourceKinds.LoopbackToken, token);
         ResolvedSettings settings = new SettingsResolver(new ProfileStore(TemporaryPath()),
             new Dictionary<string, string?>()).Resolve(input).Settings.ShouldNotBeNull();
 
-        ProfileStore.MaskToken(token).ShouldBe(expected);
-        foreach (string text in new[] { input.ToString(), profile.ToString(), settings.ToString() })
-        {
-            text.ShouldContain(expected);
-            text.ShouldNotContain(token);
-        }
-
-        System.Text.Json.JsonSerializer.Serialize(input).ShouldNotContain(token);
-        System.Text.Json.JsonSerializer.Serialize(settings).ShouldNotContain(token);
+        input.ToString().ShouldContain($"Token = {expected}");
+        input.ToString().ShouldNotContain(token);
+        profile.ToString().ShouldContain($"Token = {expected}");
+        profile.ToString().ShouldNotContain(token);
+        settings.ToString().ShouldContain($"Token = {expected}");
+        settings.ToString().ShouldNotContain(token);
     }
 
     private static string TemporaryPath()

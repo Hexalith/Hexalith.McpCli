@@ -22,6 +22,16 @@ public sealed class CliOutputContractTests
     private static readonly Assembly[] SampleManifest = [typeof(CreateItemCommand).Assembly];
     private const string ScanMessage = "The command contains an unknown or malformed option. Run with --help for usage.";
     private const string ParseMessage = "The command arguments are missing or invalid. Run with --help for usage.";
+    private static readonly string[] AtomicAddFlags =
+    [
+        "--gateway", "https://gateway.example/",
+        "--issuer", "https://auth.example/realms/hexalith",
+        "--audience", "hexalith-eventstore",
+        "--token-source", TokenSourceKinds.BearerEnv,
+    ];
+    private static ConnectionProfile TestProfile(string? actor = null)
+        => new("https://gateway.example/", "https://auth.example/realms/hexalith", "hexalith-eventstore",
+            TokenSourceKinds.BearerEnv, Actor: actor);
     private const string HelpMessage = "Help must be requested without arguments or options.";
 
     /// <summary>A Windows null destination discards a successful result without opening a cwd-relative file.</summary>
@@ -136,7 +146,7 @@ public sealed class CliOutputContractTests
             directiveOutput.ShouldBeEmpty();
             AssertInvalidArguments(directiveError, ScanMessage, "arguments");
 
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", Actor: "original"));
+            store.Add("dev", TestProfile("original"));
             string rootName = RootCommand.ExecutableName;
             string profilePath = Path.Combine(directory, "mcpcli.json");
             byte[] originalProfile = File.ReadAllBytes(profilePath);
@@ -185,7 +195,8 @@ public sealed class CliOutputContractTests
                 })
             {
                 (int tokenExit, string tokenOutput, string tokenError) = await InvokeAsync(store,
-                    [attached, "config", "current"]);
+                    [attached, "--gateway", "http://127.0.0.1:18170/", "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                        "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "config", "current"]);
                 tokenExit.ShouldBe(0, tokenOutput + tokenError);
                 tokenError.ShouldBeEmpty();
                 using JsonDocument tokenDocument = JsonDocument.Parse(tokenOutput);
@@ -210,12 +221,12 @@ public sealed class CliOutputContractTests
             [
                 (["--help"], "Hexalith MCP and CLI gateway tool"),
                 (["config", "--help"], "Inspect and manage mcpcli profile settings"),
-                (["config", "profile", "add", "-h"], "Add or replace a connection profile."),
+                (["config", "profile", "add", "-h"], "Add or replace an atomic v2 connection profile."),
                 (["operations", "-?"], "List a module's operations"),
                 (["operations", "/?"], "List a module's operations"),
                 (["operations", "/h"], "List a module's operations"),
                 (["--help", "-h"], "Hexalith MCP and CLI gateway tool"),
-                (["config", "profile", "add", "-h", "--help", "/?"], "Add or replace a connection profile."),
+                (["config", "profile", "add", "-h", "--help", "/?"], "Add or replace an atomic v2 connection profile."),
             ];
             foreach ((string[] arguments, string description) in helpCases)
             {
@@ -276,7 +287,7 @@ public sealed class CliOutputContractTests
             mcpFormatOut.ShouldBeEmpty();
             AssertInvalidArguments(mcpFormatError, HelpMessage, "arguments");
 
-            store.Add("dev", new ConnectionProfile("https://gateway.example/"));
+            store.Add("dev", TestProfile());
             (int literalExit, string literalOutput, string literalError) = await InvokeAsync(store,
                 ["config", "set", "dev", "actor", "--", "--help"]);
             literalExit.ShouldBe(0, literalOutput + literalError);
@@ -325,7 +336,11 @@ public sealed class CliOutputContractTests
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             (string[] arguments, string[] details)[] cases =
             [
-                (["--help"], ["--url <url> Gateway URL (EVENTSTORE_URL)", "--token <token> Gateway bearer token (EVENTSTORE_TOKEN)",
+                (["--help"], ["--gateway, --url <gateway> Gateway URL (EVENTSTORE_GATEWAY / EVENTSTORE_URL)",
+                    "--issuer <issuer> Identity issuer URL (EVENTSTORE_ISSUER)",
+                    "--audience <audience> Gateway audience (EVENTSTORE_AUDIENCE)",
+                    "--token-source <token-source> Token source: bearer-env, bearer-stdin, loopback-token, or oidc (EVENTSTORE_TOKEN_SOURCE)",
+                    "--token <token> Loopback-only bearer token (EVENTSTORE_TOKEN)",
                     "--tenant <tenant> Session tenant (EVENTSTORE_TENANT)", "--actor <actor> Trusted operator actor (EVENTSTORE_ACTOR)",
                     "--allow-tenant-override Allow MCP per-call tenant overrides (EVENTSTORE_ALLOW_TENANT_OVERRIDE)",
                     "--profile <profile> Connection profile (EVENTSTORE_PROFILE)", "--format <format> Result format, json or table (EVENTSTORE_FORMAT)",
@@ -333,7 +348,8 @@ public sealed class CliOutputContractTests
                     "--output <output> Write the result to a file (flag only)", "--read-only false", "--strict false", "--allow-tenant-override false"]),
                 (["query", "--help"], ["1-256 ASCII", "letter or digit", "dots, underscores and hyphens",
                     "1 to 200", "0 to 2147483647", "4096 UTF-16 code units", "nonblank cursor excludes --offset, even 0"]),
-                (["config", "profile", "add", "--help"], ["Case-sensitive profile name", "1-64 ASCII", "name after --", "Pass --url explicitly"]),
+                (["config", "profile", "add", "--help"], ["Case-sensitive profile name", "1-64 ASCII", "name after --",
+                    "Pass --gateway, --issuer, --audience, and --token-source explicitly"]),
                 (["config", "profile", "remove", "--help"], ["Removing the active profile clears the selection"]),
                 (["config", "use", "--help"], ["Existing case-sensitive profile name to activate", "Omit with --clear"]),
                 (["config", "set", "--help"], ["Existing case-sensitive profile", "Profile management uses its own arguments", "1–64 ASCII letters, digits, or hyphens", "start and end with a letter or digit",
@@ -412,7 +428,7 @@ public sealed class CliOutputContractTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/"));
+            store.Add("dev", TestProfile());
 
             (int exit, string output, string error) = await InvokeAsync(store,
                 ["config", "set", "dev", "actor", "--", "--version"]);
@@ -456,7 +472,7 @@ public sealed class CliOutputContractTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/"));
+            store.Add("dev", TestProfile());
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
             string temporary = store.ProfilePath + ".tmp-0123456789abcdef0123456789abcdef";
             string destination = target switch
@@ -523,7 +539,7 @@ public sealed class CliOutputContractTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/"));
+            store.Add("dev", TestProfile());
             byte[] original = File.ReadAllBytes(store.ProfilePath);
             string destination = Path.Combine(directory, "result");
             string alias = Path.Combine(directory, "alias");
@@ -654,7 +670,7 @@ public sealed class CliOutputContractTests
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             (int exit, string output, string error) = await InvokeAsync(store, ["config", "profile", "add", "dev",
-                "--url", "https://gateway.example/", "--output", store.ProfilePath + "."]);
+                .. AtomicAddFlags, "--output", store.ProfilePath + "."]);
             exit.ShouldBe(2);
             error.ShouldBeEmpty();
             AssertErrorJson(output,
@@ -695,7 +711,7 @@ public sealed class CliOutputContractTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", Actor: "original"));
+            store.Add("dev", TestProfile("original"));
             byte[] before = File.ReadAllBytes(store.ProfilePath);
             string bad = Path.Combine(directory, "occupied-directory");
             Directory.CreateDirectory(bad);
@@ -709,7 +725,7 @@ public sealed class CliOutputContractTests
 
             foreach (string[] arguments in new[]
                 {
-                    new[] { "config", "profile", "add", "new", "--url", "https://gateway.example/" },
+                    (string[])["config", "profile", "add", "new", .. AtomicAddFlags],
                     new[] { "config", "profile", "remove", "dev" },
                     new[] { "config", "use", "dev" },
                     new[] { "config", "set", "dev", "actor", "operator" },
@@ -731,7 +747,7 @@ public sealed class CliOutputContractTests
                 {
                     (new[] { "config", "profile", "remove", "missing" }, "The named mcpcli profile does not exist."),
                     (new[] { "config", "use", "missing" }, "The named mcpcli profile does not exist."),
-                    (new[] { "config", "profile", "add", "bad name", "--url", "https://gateway.example/" },
+                    ((string[])["config", "profile", "add", "bad name", .. AtomicAddFlags],
                         "Profile names must contain 1 to 64 ASCII letters, digits, underscores, or hyphens."),
                     (new[] { "config", "set", "dev", "allowTenantOverride", "bad" },
                         "allowTenantOverride must be true, false, 1, or 0."),
@@ -749,7 +765,7 @@ public sealed class CliOutputContractTests
             File.WriteAllText(store.ProfilePath, "{");
             foreach (string[] arguments in new[]
                 {
-                    new[] { "config", "profile", "add", "new", "--url", "https://gateway.example/" },
+                    (string[])["config", "profile", "add", "new", .. AtomicAddFlags],
                     new[] { "config", "use", "--clear" },
                 })
             {
@@ -822,7 +838,7 @@ public sealed class CliOutputContractTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/"));
+            store.Add("dev", TestProfile());
             File.SetUnixFileMode(target, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             File.SetUnixFileMode(parent, UnixFileMode.UserRead | UnixFileMode.UserExecute);
 
@@ -893,7 +909,7 @@ public sealed class CliOutputContractTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/"));
+            store.Add("dev", TestProfile());
             string[] beforeTemp = Directory.GetFiles(Path.GetTempPath(), ".mcpcli-probe-*");
             string created = Path.Combine(directory, "new-result.json");
             (int newExit, string newOutput, string newError) = await InvokeAsync(store,
@@ -1045,7 +1061,9 @@ public sealed class CliOutputContractTests
                 """{"error":{"code":"unknown_operation","operation":"missing.operation","suggestions":["sample.create-item","sample.get-item","sample.rename-item"]}}""");
 
             (int invalidExit, string invalidOutput, string invalidError) = await InvokeAsync(store,
-                ["send", "sample.create-item", "--payload", "{", "--url", "http://127.0.0.1:1/", "--output", bad]);
+                ["send", "sample.create-item", "--payload", "{", "--gateway", "http://127.0.0.1:1/",
+                    "--issuer", "http://127.0.0.1:18080/realms/hexalith", "--audience", "hexalith-eventstore",
+                    "--token-source", TokenSourceKinds.LoopbackToken, "--token", "contract-token", "--output", bad]);
             invalidExit.ShouldBe(2);
             invalidError.ShouldBeEmpty();
             AssertErrorJson(invalidOutput,
@@ -1088,8 +1106,7 @@ public sealed class CliOutputContractTests
             start.Environment["TEMP"] = Path.Combine(directory, "missing-temp");
             start.Environment["TMP"] = Path.Combine(directory, "missing-temp");
             start.ArgumentList.Add(typeof(CliRunner).Assembly.Location);
-            foreach (string argument in new[]
-                { "config", "profile", "add", "dev", "--url", "https://gateway.example/", "--output", target })
+            foreach (string argument in (string[])["config", "profile", "add", "dev", .. AtomicAddFlags, "--output", target])
             {
                 start.ArgumentList.Add(argument);
             }
@@ -1137,15 +1154,15 @@ public sealed class CliOutputContractTests
 
             output.GetStringBuilder().Clear();
             await CliOutput.WriteAsync(new OperationsDocument("sample", []), null, settings,
-                TestContext.Current.CancellationToken, "NAME\tKIND\tDESCRIPTION");
-            output.ToString().ShouldBe("NAME\tKIND\tDESCRIPTION" + Environment.NewLine);
+                TestContext.Current.CancellationToken, "NAME\tKIND\tEXECUTABLE\tREASON\tDESCRIPTION");
+            output.ToString().ShouldBe("NAME\tKIND\tEXECUTABLE\tREASON\tDESCRIPTION" + Environment.NewLine);
 
             output.GetStringBuilder().Clear();
             await CliOutput.WriteAsync(new OperationsDocument("sample",
-                [new OperationSummary("sample.operation", "read", "tab\tand\nline\r\\path")]), null, settings,
-                TestContext.Current.CancellationToken, "NAME\tKIND\tDESCRIPTION");
-            output.ToString().ShouldBe("NAME\tKIND\tDESCRIPTION" + Environment.NewLine
-                + "sample.operation\tread\ttab\\tand\\nline\\r\\\\path" + Environment.NewLine);
+                [new OperationSummary("sample.operation", "read", "tab\tand\nline\r\\path", false, NonExecutableReasons.Offline)]), null, settings,
+                TestContext.Current.CancellationToken, "NAME\tKIND\tEXECUTABLE\tREASON\tDESCRIPTION");
+            output.ToString().ShouldBe("NAME\tKIND\tEXECUTABLE\tREASON\tDESCRIPTION" + Environment.NewLine
+                + "sample.operation\tread\tfalse\toffline\ttab\\tand\\nline\\r\\\\path" + Environment.NewLine);
 
             output.GetStringBuilder().Clear();
             await CliOutput.WriteAsync(new { value = "a\\b" }, null, settings,
@@ -1181,7 +1198,7 @@ public sealed class CliOutputContractTests
             foreach (string target in targets)
             {
                 (int exit, string output, string error) = await InvokeAsync(store,
-                    ["config", "profile", "add", "dev", "--url", "https://gateway.example/", "--output", target]);
+                    ["config", "profile", "add", "dev", .. AtomicAddFlags, "--output", target]);
                 exit.ShouldBe(2, target + output + error);
                 error.ShouldBeEmpty();
                 AssertPreflightError(output);
@@ -1213,7 +1230,7 @@ public sealed class CliOutputContractTests
             deviceOutput.ShouldBeEmpty();
             deviceError.ShouldBeEmpty();
 
-            store.Add("dev", new ConnectionProfile("https://gateway.example/"));
+            store.Add("dev", TestProfile());
             (int mutationExit, string mutationOutput, string mutationError) = await InvokeAsync(store,
                 ["config", "set", "dev", "actor", "device", "--output", "/dev/null"]);
             mutationExit.ShouldBe(0, mutationOutput + mutationError);
@@ -1282,7 +1299,7 @@ public sealed class CliOutputContractTests
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             File.SetUnixFileMode(fifo, UnixFileMode.OtherWrite);
             (int exit, string output, string error) = await InvokeAsync(store,
-                ["config", "profile", "add", "dev", "--url", "https://gateway.example/", "--output", fifo]);
+                ["config", "profile", "add", "dev", .. AtomicAddFlags, "--output", fifo]);
             exit.ShouldBe(2, output + error);
             error.ShouldBeEmpty();
             AssertPreflightError(output);
@@ -1323,7 +1340,7 @@ public sealed class CliOutputContractTests
             foreach (string target in targets)
             {
                 (int exit, string output, string error) = await InvokeAsync(store,
-                    ["config", "profile", "add", "dev", "--url", "https://gateway.example/", "--output", target]);
+                    ["config", "profile", "add", "dev", .. AtomicAddFlags, "--output", target]);
                 exit.ShouldBe(2, target + output + error);
                 error.ShouldBeEmpty();
                 AssertPreflightError(output);
@@ -1355,7 +1372,7 @@ public sealed class CliOutputContractTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/"));
+            store.Add("dev", TestProfile());
             byte[] before = File.ReadAllBytes(store.ProfilePath);
             File.WriteAllText(target, "old result");
             File.SetAttributes(target, FileAttributes.ReadOnly);
@@ -1392,7 +1409,7 @@ public sealed class CliOutputContractTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/"));
+            store.Add("dev", TestProfile());
             byte[] before = File.ReadAllBytes(store.ProfilePath);
             File.WriteAllText(target, "old result");
 
@@ -1497,7 +1514,7 @@ public sealed class CliOutputContractTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/"));
+            store.Add("dev", TestProfile());
             byte[] profileBefore = File.ReadAllBytes(store.ProfilePath);
             string target = Path.Combine(directory, "locked-result.json");
             File.WriteAllText(target, "old result");

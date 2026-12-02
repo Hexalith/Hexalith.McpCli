@@ -22,17 +22,21 @@ public sealed class ResultDocumentContractTests
         AssertJson(new OperationsDocument("sample", []), """{"module":"sample","operations":[]}""");
         AssertJson(new ModulesDocument([new ModuleSummary("sample", "Sample module.", 2)]),
             """{"modules":[{"name":"sample","description":"Sample module.","operationCount":2}]}""");
-        AssertJson(new OperationsDocument("sample", [new OperationSummary("sample.get", "read", "Get item."),
-            new OperationSummary("sample.create", "write", "Create item.")]),
-            """{"module":"sample","operations":[{"name":"sample.get","kind":"read","description":"Get item."},{"name":"sample.create","kind":"write","description":"Create item."}]}""");
+        AssertJson(new OperationsDocument("sample", [
+            new OperationSummary("sample.get", "read", "Get item.", true, null, ServedEligibilityKinds.AgentEligible, true),
+            new OperationSummary("sample.create", "write", "Create item.", false, NonExecutableReasons.Offline)]),
+            """{"module":"sample","operations":[{"name":"sample.get","kind":"read","description":"Get item.","executable":true,"servedEligibility":"agent-eligible","contractDigestMatch":true},{"name":"sample.create","kind":"write","description":"Create item.","executable":false,"nonExecutableReason":"offline"}]}""");
     }
 
-    /// <summary>Description options, all lint variants, and both unavailability reasons serialize exactly.</summary>
+    /// <summary>Description options, all lint variants, and connected/offline executability serialize exactly.</summary>
     [Theory]
-    [InlineData(null)]
-    [InlineData("read_only")]
-    [InlineData("configuration_invalid")]
-    public void DescriptionIncludesOnlyApplicableOptions(string? reason)
+    [InlineData(null, "agent-eligible", true)]
+    [InlineData("offline", null, null)]
+    [InlineData("not_served", null, null)]
+    [InlineData("digest_mismatch", "agent-eligible", false)]
+    [InlineData("eligibility_denied", "UI-only", false)]
+    [InlineData("unknown_operation", "agent-eligible", false)]
+    public void DescriptionIncludesOnlyApplicableOptions(string? reason, string? eligibility, bool? digestMatch)
     {
         var findings = new[]
         {
@@ -44,8 +48,10 @@ public sealed class ResultDocumentContractTests
         var description = new OperationDescriptionDocument("sample.get", "read", "Get item.",
             JsonNode.Parse("""{"type":"object","properties":{}}""")!, JsonNode.Parse("{}"),
             new OperationEnvelopeDocument("system", false, false, ["aggregateId", "pageSize"], IdentifierKind.String), findings,
-            reason is null, reason);
-        string suffix = reason is null ? "" : ",\"reason\":\"" + reason + "\"";
+            reason is null, reason, eligibility, digestMatch);
+        string suffix = (reason is null ? "" : ",\"nonExecutableReason\":\"" + reason + "\"")
+            + (eligibility is null ? "" : ",\"servedEligibility\":\"" + eligibility + "\"")
+            + (digestMatch is null ? "" : ",\"contractDigestMatch\":" + (digestMatch.Value ? "true" : "false"));
         AssertJson(description, """
             {"name":"sample.get","kind":"read","description":"Get item.","schema":{"type":"object","properties":{}},
              "example":{},"envelope":{"fixedTenant":"system","aggregateIdRequired":false,
@@ -53,13 +59,13 @@ public sealed class ResultDocumentContractTests
              {"code":"missing_property_description","severity":"warning","message":"Describe it.","property":"/properties/key~1~0"},
              {"code":"unmarked_identifier_like_property","severity":"warning","message":"Mark it.","property":"/properties/id"},
              {"code":"payload_paging_member","severity":"warning","message":"Move it.","property":"/properties/pageSize"},
-             {"code":"hollow_description","severity":"warning","message":"Expand it."}],"submittable":
+             {"code":"hollow_description","severity":"warning","message":"Expand it."}],"executable":
             """ + (reason is null ? "true" : "false") + suffix + "}");
         AssertJson(new OperationDescriptionDocument("sample.create", "write", "Create item.",
             JsonNode.Parse("""{"type":"object"}""")!, null,
             new OperationEnvelopeDocument(null, true, true, ["tenant", "aggregateId", "idempotencyKey"], IdentifierKind.Ulid),
-            [], true, null),
-            """{"name":"sample.create","kind":"write","description":"Create item.","schema":{"type":"object"},"envelope":{"aggregateIdRequired":true,"idempotencyKeyRequired":true,"arguments":["tenant","aggregateId","idempotencyKey"],"identifierKind":"ulid"},"lintFindings":[],"submittable":true}""");
+            [], true, null, ServedEligibilityKinds.AgentEligible, true),
+            """{"name":"sample.create","kind":"write","description":"Create item.","schema":{"type":"object"},"envelope":{"aggregateIdRequired":true,"idempotencyKeyRequired":true,"arguments":["tenant","aggregateId","idempotencyKey"],"identifierKind":"ulid"},"lintFindings":[],"executable":true,"servedEligibility":"agent-eligible","contractDigestMatch":true}""");
     }
 
     /// <summary>Command result is optional even for explicit JSON null; absent metadata stays absent.</summary>
@@ -121,8 +127,11 @@ public sealed class ResultDocumentContractTests
             (new("unsupported_transport", Message: "Unsupported transport."), """{"error":{"code":"unsupported_transport","message":"Unsupported transport."}}"""),
             (new("configuration_invalid", Message: "Invalid configuration."), """{"error":{"code":"configuration_invalid","message":"Invalid configuration."}}"""),
             (new("internal_error", Message: "Operation failed."), """{"error":{"code":"internal_error","message":"Operation failed."}}"""),
+            (new("gateway_unavailable", Message: "Gateway unavailable."), """{"error":{"code":"gateway_unavailable","message":"Gateway unavailable."}}"""),
+            (new("unauthorized", Message: "Unauthorized."), """{"error":{"code":"unauthorized","message":"Unauthorized."}}"""),
+            (new("invalid_metadata", Message: "Invalid metadata."), """{"error":{"code":"invalid_metadata","message":"Invalid metadata."}}"""),
         ];
-        cases.Length.ShouldBe(11);
+        cases.Length.ShouldBe(14);
         foreach ((OperationError error, string expected) in cases)
         {
             AssertJson(new { error }, expected);

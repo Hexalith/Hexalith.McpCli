@@ -2,6 +2,9 @@ using System.Text.Json;
 using Hexalith.EventStore.Client.Gateway;
 using Hexalith.EventStore.Contracts.Commands;
 using Hexalith.EventStore.Contracts.Queries;
+using Hexalith.EventStore.Contracts.Routing;
+using Hexalith.McpCli.Core.Catalog;
+using Hexalith.McpCli.Sample.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -26,5 +29,25 @@ internal static class StdioGateway
                     Metadata = new QueryResponseMetadata(Paging: new QueryPagingMetadata(25, 0, null, 0, false)),
                 }));
         services.AddSingleton(gateway);
+
+        IGatewayCatalogMetadataClient metadata = Substitute.For<IGatewayCatalogMetadataClient>();
+        GatewayServedOperation[] served =
+        [
+            .. SampleCatalogDeclarations.Operations.Select(contract => new GatewayServedOperation(
+                contract.RouteId,
+                contract.ContractVersion,
+                contract.Eligibility,
+                RouteCatalogCodec.ComputeOperationContractDigest(contract),
+                JsonSerializer.SerializeToElement(contract.RequestSchema),
+                JsonSerializer.SerializeToElement(contract.ResultSchema),
+                contract.Kind!,
+                contract.Domain!,
+                contract.MessageType!)),
+        ];
+        metadata.FetchAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new GatewayCatalogMetadataResult(
+                new GatewayCatalogMetadataDocument(3, 1, new string('a', 64), served),
+                null)));
+        services.AddSingleton(metadata);
     }
 }

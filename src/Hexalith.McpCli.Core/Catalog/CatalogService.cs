@@ -1,13 +1,22 @@
+using System.Text;
 using System.Text.Json.Nodes;
+using Hexalith.McpCli.Abstractions;
 using Hexalith.McpCli.Core.Execution;
 
 namespace Hexalith.McpCli.Core.Catalog;
 
-/// <summary>Projects the immutable Catalog into the public discovery contract.</summary>
-public sealed class CatalogService(CatalogProvider provider, ExecutionAvailability availability, bool strict) : ICatalog
+/// <summary>Projects the immutable local Catalog and optional connected gateway metadata into the public discovery contract.</summary>
+public sealed class CatalogService(
+    CatalogProvider provider,
+    ExecutionAvailability availability,
+    bool strict,
+    IGatewayCatalogMetadataClient? metadataClient = null) : ICatalog
 {
+    private const string UnknownModuleDescription = "Gateway-served module without loaded local contracts.";
+    private const string UnknownOperationDescription = "Gateway-served operation without loaded local contracts.";
+
     /// <inheritdoc />
-    public CatalogLookupResult<ModulesDocument> ListModules()
+    public async Task<CatalogLookupResult<ModulesDocument>> ListModulesAsync(CancellationToken cancellationToken = default)
     {
         CatalogAccess access = provider.Get(strict);
         if (access.Catalog is null)
@@ -15,13 +24,40 @@ public sealed class CatalogService(CatalogProvider provider, ExecutionAvailabili
             return new(null, AccessError(access));
         }
 
-        IReadOnlyList<ModuleSummary> modules = Array.AsReadOnly(access.Catalog.Modules
-            .Select(module => new ModuleSummary(module.Name, module.Description, module.Operations.Count)).ToArray());
-        return new(new ModulesDocument(modules), null);
+        if (!availability.HasGatewayUrl)
+        {
+            IReadOnlyList<ModuleSummary> offlineModules = Array.AsReadOnly(access.Catalog.Modules
+                .Select(module => new ModuleSummary(module.Name, module.Description, module.Operations.Count)).ToArray());
+            return new(new ModulesDocument(offlineModules), null);
+        }
+
+        (IReadOnlyList<ReconciledOperation>? served, OperationError? error) =
+            await FetchAndReconcileAsync(access.Catalog, cancellationToken).ConfigureAwait(false);
+        if (error is not null)
+        {
+            return new(null, error);
+        }
+
+        Dictionary<string, ModuleDescriptor> localModules = access.Catalog.Modules
+            .ToDictionary(module => module.Name, StringComparer.Ordinal);
+        IReadOnlyList<ModuleSummary> connectedModules = Array.AsReadOnly(served!
+            .GroupBy(item => item.ModuleName, StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => new ModuleSummary(
+                group.Key,
+                localModules.TryGetValue(group.Key, out ModuleDescriptor? local)
+                    ? local.Description
+                    : UnknownModuleDescription,
+                group.Count()))
+            .ToArray());
+        return new(new ModulesDocument(connectedModules), null);
     }
 
     /// <inheritdoc />
-    public CatalogLookupResult<OperationsDocument> ListOperations(string module, string? kind = null)
+    public async Task<CatalogLookupResult<OperationsDocument>> ListOperationsAsync(
+        string module,
+        string? kind = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(module);
         if (kind is not null && kind is not ("read" or "write"))
@@ -35,21 +71,55 @@ public sealed class CatalogService(CatalogProvider provider, ExecutionAvailabili
             return new(null, AccessError(access));
         }
 
-        ModuleDescriptor? selected = access.Catalog.Modules.FirstOrDefault(item => string.Equals(item.Name, module, StringComparison.Ordinal));
-        if (selected is null)
+        if (!availability.HasGatewayUrl)
         {
-            return new(null, new OperationError("unknown_module", Module: module,
-                Suggestions: Suggest(module, access.Catalog.Modules.Select(item => item.Name))));
+            ModuleDescriptor? selected = access.Catalog.Modules
+                .FirstOrDefault(item => string.Equals(item.Name, module, StringComparison.Ordinal));
+            if (selected is null)
+            {
+                return new(null, new OperationError("unknown_module", Module: module,
+                    Suggestions: Suggest(module, access.Catalog.Modules.Select(item => item.Name))));
+            }
+
+            IReadOnlyList<OperationSummary> offlineOperations = Array.AsReadOnly(selected.Operations
+                .Where(item => kind is null || string.Equals(PublicKind(item.Kind), kind, StringComparison.Ordinal))
+                .Select(item => ToSummary(item.Name, PublicKind(item.Kind), item.Description, ExecutionAvailability.Offline))
+                .ToArray());
+            return new(new OperationsDocument(selected.Name, offlineOperations), null);
         }
 
-        IReadOnlyList<OperationSummary> operations = Array.AsReadOnly(selected.Operations
-            .Where(item => kind is null || string.Equals(PublicKind(item.Kind), kind, StringComparison.Ordinal))
-            .Select(item => new OperationSummary(item.Name, PublicKind(item.Kind), item.Description)).ToArray());
-        return new(new OperationsDocument(selected.Name, operations), null);
+        (IReadOnlyList<ReconciledOperation>? served, OperationError? error) =
+            await FetchAndReconcileAsync(access.Catalog, cancellationToken).ConfigureAwait(false);
+        if (error is not null)
+        {
+            return new(null, error);
+        }
+
+        ReconciledOperation[] moduleOperations = served!
+            .Where(item => string.Equals(item.ModuleName, module, StringComparison.Ordinal))
+            .OrderBy(item => item.Name, StringComparer.Ordinal)
+            .ToArray();
+        if (moduleOperations.Length == 0)
+        {
+            string[] servedModuleNames = served!
+                .Select(item => item.ModuleName)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            return new(null, new OperationError("unknown_module", Module: module,
+                Suggestions: Suggest(module, servedModuleNames)));
+        }
+
+        IReadOnlyList<OperationSummary> connectedOperations = Array.AsReadOnly(moduleOperations
+            .Where(item => kind is null || string.Equals(item.Kind, kind, StringComparison.Ordinal))
+            .Select(item => ToSummary(item.Name, item.Kind, item.Description, item.Executability))
+            .ToArray());
+        return new(new OperationsDocument(module, connectedOperations), null);
     }
 
     /// <inheritdoc />
-    public CatalogLookupResult<OperationDescriptionDocument> Describe(string operation)
+    public async Task<CatalogLookupResult<OperationDescriptionDocument>> DescribeAsync(
+        string operation,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(operation);
         CatalogAccess access = provider.Get(strict);
@@ -58,17 +128,218 @@ public sealed class CatalogService(CatalogProvider provider, ExecutionAvailabili
             return new(null, AccessError(access));
         }
 
-        (ModuleDescriptor Module, OperationDescriptor Operation) selected = access.Catalog.Modules
-            .SelectMany(module => module.Operations.Select(item => (Module: module, Operation: item)))
-            .FirstOrDefault(item => string.Equals(item.Operation.Name, operation, StringComparison.Ordinal));
-        if (selected.Operation is null)
+        if (!availability.HasGatewayUrl)
         {
-            return new(null, new OperationError("unknown_operation", Operation: operation,
-                Suggestions: Suggest(operation, access.Catalog.Modules.SelectMany(item => item.Operations).Select(item => item.Name))));
+            (ModuleDescriptor Module, OperationDescriptor Operation) selected = FindLocalOperation(access.Catalog, operation);
+            if (selected.Operation is null)
+            {
+                return new(null, UnknownOperationError(access.Catalog, operation));
+            }
+
+            return new(BuildLocalDescription(selected.Module, selected.Operation, ExecutionAvailability.Offline), null);
         }
 
-        (ModuleDescriptor module, OperationDescriptor descriptor) = selected;
-        string? reason = availability.ReasonFor(descriptor.Kind);
+        (IReadOnlyList<ReconciledOperation>? served, OperationError? error) =
+            await FetchAndReconcileAsync(access.Catalog, cancellationToken).ConfigureAwait(false);
+        if (error is not null)
+        {
+            return new(null, error);
+        }
+
+        ReconciledOperation? matchedServed = served!
+            .FirstOrDefault(item => string.Equals(item.Name, operation, StringComparison.Ordinal));
+        if (matchedServed is not null)
+        {
+            OperationDescriptionDocument document = matchedServed.LocalModule is not null && matchedServed.LocalOperation is not null
+                ? BuildLocalDescription(matchedServed.LocalModule, matchedServed.LocalOperation, matchedServed.Executability)
+                : BuildUnknownServedDescription(matchedServed);
+            return new(document, null);
+        }
+
+        (ModuleDescriptor Module, OperationDescriptor Operation) localFallback = FindLocalOperation(access.Catalog, operation);
+        if (localFallback.Operation is not null)
+        {
+            return new(BuildLocalDescription(localFallback.Module, localFallback.Operation, ExecutionAvailability.NotServed), null);
+        }
+
+        IEnumerable<string> candidateNames = served!.Select(item => item.Name)
+            .Concat(access.Catalog.Modules.SelectMany(item => item.Operations).Select(item => item.Name))
+            .Distinct(StringComparer.Ordinal);
+        return new(null, new OperationError("unknown_operation", Operation: operation,
+            Suggestions: Suggest(operation, candidateNames)));
+    }
+
+    /// <summary>Creates a canonical <c>unknown_operation</c> error with up to three nearest suggestions.</summary>
+    internal static OperationError UnknownOperationError(CatalogSnapshot catalog, string operation)
+        => new("unknown_operation", Operation: operation,
+            Suggestions: Suggest(operation, catalog.Modules.SelectMany(item => item.Operations).Select(item => item.Name)));
+
+    private async Task<(IReadOnlyList<ReconciledOperation>? Operations, OperationError? Error)> FetchAndReconcileAsync(
+        CatalogSnapshot catalog,
+        CancellationToken cancellationToken)
+    {
+        if (metadataClient is null)
+        {
+            return (null, new OperationError("gateway_unavailable",
+                Message: "No gateway catalog metadata client is configured for connected discovery."));
+        }
+
+        GatewayCatalogMetadataResult metadata = await metadataClient.FetchAsync(cancellationToken).ConfigureAwait(false);
+        if (metadata.Error is not null || metadata.Document is null)
+        {
+            return (null, metadata.Error ?? new OperationError("invalid_metadata",
+                Message: "Gateway routing catalog metadata was empty."));
+        }
+
+        var localByRouteKey = new Dictionary<(string Kind, string Domain, string MessageType), (ModuleDescriptor Module, OperationDescriptor Operation)>();
+        var usedNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (ModuleDescriptor module in catalog.Modules)
+        {
+            foreach (OperationDescriptor op in module.Operations)
+            {
+                string routeKind = op.Kind == OperationKind.Command ? "command" : "query";
+                localByRouteKey.TryAdd((routeKind, op.Routing.Domain, op.Routing.WireType), (module, op));
+                usedNames.Add(op.Name);
+            }
+        }
+
+        var reconciled = new List<ReconciledOperation>(metadata.Document.Operations.Count);
+        foreach (GatewayServedOperation served in metadata.Document.Operations)
+        {
+            OperationKind opKind = string.Equals(served.Kind, "command", StringComparison.Ordinal)
+                ? OperationKind.Command
+                : OperationKind.Query;
+            if (localByRouteKey.TryGetValue((served.Kind, served.Domain, served.MessageType), out var local))
+            {
+                OperationExecutability exec = availability.EvaluateConnected(
+                    local.Operation.Kind,
+                    hasLocalContract: true,
+                    local.Operation.ContractDigest,
+                    served);
+                reconciled.Add(new ReconciledOperation(
+                    local.Module.Name,
+                    local.Operation.Name,
+                    PublicKind(local.Operation.Kind),
+                    local.Operation.Description,
+                    exec,
+                    served,
+                    local.Module,
+                    local.Operation));
+            }
+            else
+            {
+                OperationExecutability exec = availability.EvaluateConnected(
+                    opKind,
+                    hasLocalContract: false,
+                    localDigest: null,
+                    served);
+                string canonicalName = DeriveUnknownOperationName(served, usedNames);
+                reconciled.Add(new ReconciledOperation(
+                    served.Domain,
+                    canonicalName,
+                    PublicKind(opKind),
+                    UnknownOperationDescription,
+                    exec,
+                    served,
+                    null,
+                    null));
+            }
+        }
+
+        return (Array.AsReadOnly(reconciled.ToArray()), null);
+    }
+
+    private static string DeriveUnknownOperationName(GatewayServedOperation served, HashSet<string> usedNames)
+    {
+        string part = CanonicalPartFromMessageType(served.MessageType, served.RouteId);
+        string candidate = served.Domain + "." + part;
+        if (usedNames.Add(candidate))
+        {
+            return candidate;
+        }
+
+        for (int suffix = 2; ; suffix++)
+        {
+            string numbered = $"{served.Domain}.{part}-{suffix}";
+            if (usedNames.Add(numbered))
+            {
+                return numbered;
+            }
+        }
+    }
+
+    private static string CanonicalPartFromMessageType(string messageType, string routeId)
+    {
+        if (CatalogBuilder.IsCanonicalPart(messageType))
+        {
+            return messageType;
+        }
+
+        string shortName = messageType.Contains('.', StringComparison.Ordinal)
+            ? messageType[(messageType.LastIndexOf('.') + 1)..]
+            : messageType;
+        try
+        {
+            string kebab = KebabCase.FromTypeName(shortName);
+            if (CatalogBuilder.IsCanonicalPart(kebab))
+            {
+                return kebab;
+            }
+        }
+        catch (ArgumentException)
+        {
+        }
+
+        string sanitized = SanitizeCanonicalPart(shortName);
+        if (CatalogBuilder.IsCanonicalPart(sanitized))
+        {
+            return sanitized;
+        }
+
+        sanitized = SanitizeCanonicalPart(routeId);
+        return CatalogBuilder.IsCanonicalPart(sanitized) ? sanitized : "unknown-operation";
+    }
+
+    private static string SanitizeCanonicalPart(string value)
+    {
+        var builder = new StringBuilder(value.Length);
+        bool previousHyphen = false;
+        foreach (char character in value)
+        {
+            char lower = char.ToLowerInvariant(character);
+            if (lower is (>= 'a' and <= 'z') or (>= '0' and <= '9'))
+            {
+                builder.Append(lower);
+                previousHyphen = false;
+            }
+            else if (builder.Length > 0 && !previousHyphen)
+            {
+                builder.Append('-');
+                previousHyphen = true;
+            }
+        }
+
+        while (builder.Length > 0 && builder[^1] == '-')
+        {
+            builder.Length--;
+        }
+
+        return builder.ToString();
+    }
+
+    private static (ModuleDescriptor Module, OperationDescriptor Operation) FindLocalOperation(CatalogSnapshot catalog, string operation)
+        => catalog.Modules
+            .SelectMany(module => module.Operations.Select(item => (Module: module, Operation: item)))
+            .FirstOrDefault(item => string.Equals(item.Operation.Name, operation, StringComparison.Ordinal));
+
+    private static OperationSummary ToSummary(string name, string kind, string description, OperationExecutability exec)
+        => new(name, kind, description, exec.Executable, exec.NonExecutableReason, exec.ServedEligibility, exec.ContractDigestMatch);
+
+    private static OperationDescriptionDocument BuildLocalDescription(
+        ModuleDescriptor module,
+        OperationDescriptor descriptor,
+        OperationExecutability exec)
+    {
         var arguments = new List<string>();
         if (module.FixedTenant is null && descriptor.PlatformScope is null)
         {
@@ -88,10 +359,46 @@ public sealed class CatalogService(CatalogProvider provider, ExecutionAvailabili
         var envelope = new OperationEnvelopeDocument(module.FixedTenant, descriptor.AggregateIdRequired,
             descriptor.IdempotencyKeyRequired, Array.AsReadOnly(arguments.ToArray()), module.IdentifierKind,
             descriptor.PlatformScope);
-        var document = new OperationDescriptionDocument(descriptor.Name, PublicKind(descriptor.Kind), descriptor.Description,
-            descriptor.SchemaDocument, descriptor.Example is null ? null : JsonNode.Parse(descriptor.Example), envelope,
-            descriptor.LintFindings, reason is null, reason);
-        return new(document, null);
+        return new OperationDescriptionDocument(
+            descriptor.Name,
+            PublicKind(descriptor.Kind),
+            descriptor.Description,
+            descriptor.SchemaDocument,
+            descriptor.Example is null ? null : JsonNode.Parse(descriptor.Example),
+            envelope,
+            descriptor.LintFindings,
+            exec.Executable,
+            exec.NonExecutableReason,
+            exec.ServedEligibility,
+            exec.ContractDigestMatch);
+    }
+
+    private static OperationDescriptionDocument BuildUnknownServedDescription(ReconciledOperation item)
+    {
+        bool isWrite = string.Equals(item.Kind, "write", StringComparison.Ordinal);
+        string[] arguments = isWrite
+            ? ["tenant", "aggregateId", "correlationId", "idempotencyKey", "extensions"]
+            : ["tenant", "aggregateId", "entityId", "pageSize", "offset", "cursor"];
+        var envelope = new OperationEnvelopeDocument(
+            FixedTenant: null,
+            AggregateIdRequired: !isWrite,
+            IdempotencyKeyRequired: false,
+            Arguments: Array.AsReadOnly(arguments),
+            IdentifierKind: IdentifierKind.String,
+            PlatformScope: null);
+        JsonNode schema = JsonNode.Parse(item.Served.RequestSchema.GetRawText()) ?? new JsonObject();
+        return new OperationDescriptionDocument(
+            item.Name,
+            item.Kind,
+            item.Description,
+            schema,
+            Example: null,
+            envelope,
+            LintFindings: Array.AsReadOnly(Array.Empty<LintFinding>()),
+            item.Executability.Executable,
+            item.Executability.NonExecutableReason,
+            item.Executability.ServedEligibility,
+            item.Executability.ContractDigestMatch);
     }
 
     private static OperationError AccessError(CatalogAccess access)
@@ -133,4 +440,14 @@ public sealed class CatalogService(CatalogProvider provider, ExecutionAvailabili
 
         return previous[right.Length];
     }
+
+    private sealed record ReconciledOperation(
+        string ModuleName,
+        string Name,
+        string Kind,
+        string Description,
+        OperationExecutability Executability,
+        GatewayServedOperation Served,
+        ModuleDescriptor? LocalModule,
+        OperationDescriptor? LocalOperation);
 }

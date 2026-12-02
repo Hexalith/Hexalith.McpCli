@@ -21,14 +21,14 @@ public sealed class PlatformScopeTests
 
     /// <summary>Discovery identifies platform operations and keeps ordinary tenant inputs visible.</summary>
     [Fact]
-    public void DiscoveryShowsOnlyDeclaredPlatformScopes()
+    public async Task DiscoveryShowsOnlyDeclaredPlatformScopes()
     {
         var provider = Provider();
-        ICatalog catalog = new CatalogService(provider, new ExecutionAvailability(false, true), strict: false);
+        ICatalog catalog = new CatalogService(provider, new ExecutionAvailability(false, false), strict: false);
 
         foreach (string name in new[] { "routing-fixture.colon-wire", "routing-fixture.items-list" })
         {
-            OperationDescriptionDocument description = catalog.Describe(name).Document.ShouldNotBeNull();
+            OperationDescriptionDocument description = (await catalog.DescribeAsync(name, TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
             OperationEnvelopeDocument envelope = description.Envelope;
             envelope.PlatformScope.ShouldBe("platform:routing");
             envelope.FixedTenant.ShouldBeNull();
@@ -38,7 +38,7 @@ public sealed class PlatformScopeTests
             json.GetProperty("envelope").TryGetProperty("fixedTenant", out _).ShouldBeFalse();
         }
 
-        OperationEnvelopeDocument ordinary = catalog.Describe("routing-fixture.get-http2-status")
+        OperationEnvelopeDocument ordinary = (await catalog.DescribeAsync("routing-fixture.get-http2-status", TestContext.Current.CancellationToken))
             .Document.ShouldNotBeNull().Envelope;
         ordinary.PlatformScope.ShouldBeNull();
         ordinary.Arguments.ShouldContain("tenant");

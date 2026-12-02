@@ -18,7 +18,7 @@ public sealed class InventoryCoverageTests
 
     /// <summary>The copied artifact covers all sample operations, shared references and approved exclusions.</summary>
     [Fact]
-    public void ApprovedSampleMatchesUnfilteredBuiltCatalog()
+    public async Task ApprovedSampleMatchesUnfilteredBuiltCatalog()
     {
         CatalogProvider provider = Provider();
         ICatalog catalog = Service(provider);
@@ -26,25 +26,28 @@ public sealed class InventoryCoverageTests
 
         InventoryCoverageGate.CheckFile(ArtifactPath, catalog, provider, reports).ShouldBeEmpty();
         reports.ShouldBeEmpty();
-        catalog.ListOperations("sample").Document.ShouldNotBeNull().Operations.Count.ShouldBe(3);
-        catalog.Describe("sample.create-item").Document.ShouldNotBeNull().Submittable.ShouldBeFalse();
+        (await catalog.ListOperationsAsync("sample", cancellationToken: TestContext.Current.CancellationToken)).Document.ShouldNotBeNull().Operations.Count.ShouldBe(3);
+        (await catalog.DescribeAsync("sample.create-item", TestContext.Current.CancellationToken)).Document.ShouldNotBeNull().Executable.ShouldBeFalse();
         Path.IsPathFullyQualified(ArtifactPath).ShouldBeTrue();
     }
 
     /// <summary>Real discovery keeps mapped type identities and contract-type properties private at every public surface.</summary>
     [Fact]
-    public void PublicDocumentsDoNotExposeContractTypes()
+    public async Task PublicDocumentsDoNotExposeContractTypes()
     {
         ICatalog catalog = Service(Provider());
         JsonObject inventory = Inventory();
         string[] mappedNames = inventory["targets"]!.AsArray().Select(target => target!["contractType"]!.GetValue<string>()).ToArray();
+        OperationsDocument ops = (await catalog.ListOperationsAsync("sample", cancellationToken: TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
         var documents = new List<object>
         {
-            catalog.ListModules().Document.ShouldNotBeNull(),
-            catalog.ListOperations("sample").Document.ShouldNotBeNull(),
+            (await catalog.ListModulesAsync(TestContext.Current.CancellationToken)).Document.ShouldNotBeNull(),
+            ops,
         };
-        documents.AddRange(catalog.ListOperations("sample").Document!.Operations.Select(operation =>
-            (object)catalog.Describe(operation.Name).Document.ShouldNotBeNull()));
+        foreach (OperationSummary operation in ops.Operations)
+        {
+            documents.Add((await catalog.DescribeAsync(operation.Name, TestContext.Current.CancellationToken)).Document.ShouldNotBeNull());
+        }
 
         foreach (object document in documents)
         {
@@ -106,10 +109,10 @@ public sealed class InventoryCoverageTests
     [InlineData("module")]
     [InlineData("error")]
     [InlineData("no-document")]
-    public void RejectsPublicDiscoveryMismatch(string mutation)
+    public async Task RejectsPublicDiscoveryMismatch(string mutation)
     {
         CatalogProvider provider = Provider();
-        OperationsDocument original = Service(provider).ListOperations("sample").Document.ShouldNotBeNull();
+        OperationsDocument original = (await Service(provider).ListOperationsAsync("sample", cancellationToken: TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
         OperationsDocument document = original;
         string[] expected;
         switch (mutation)
@@ -119,7 +122,7 @@ public sealed class InventoryCoverageTests
                 expected = ["target T01: public name expected 'sample.create-item' once; actual missing."];
                 break;
             case "extra":
-                document = original with { Operations = [.. original.Operations, new("sample.extra", "read", "Extra.")] };
+                document = original with { Operations = [.. original.Operations, new("sample.extra", "read", "Extra.", false, NonExecutableReasons.Offline)] };
                 expected = ["public operation sample.extra: public discovery lists an operation absent from the internal Catalog."];
                 break;
             case "duplicate":
@@ -144,16 +147,16 @@ public sealed class InventoryCoverageTests
         }
 
         ICatalog mutated = Substitute.For<ICatalog>();
-        mutated.ListOperations("sample").Returns(mutation switch
+        mutated.ListOperationsAsync("sample", null, Arg.Any<CancellationToken>()).Returns(Task.FromResult(mutation switch
         {
-            "error" => new(null, new OperationError("catalog_invalid", Message: "Rejected.")),
-            "no-document" => new(null, null),
+            "error" => new CatalogLookupResult<OperationsDocument>(null, new OperationError("catalog_invalid", Message: "Rejected.")),
+            "no-document" => new CatalogLookupResult<OperationsDocument>(null, null),
             _ => new CatalogLookupResult<OperationsDocument>(document, null),
-        });
+        }));
         var reports = new List<string>();
         Check(Inventory(), mutated, provider, reports).ShouldBe(Diagnostics(expected));
         reports.ShouldBeEmpty();
-        mutated.Received(1).ListOperations("sample", null);
+        _ = mutated.Received(1).ListOperationsAsync("sample", null, Arg.Any<CancellationToken>());
     }
 
     /// <summary>A cataloged operation that no inventory row mentions is reported on both surfaces and never fails.</summary>
@@ -173,18 +176,18 @@ public sealed class InventoryCoverageTests
 
     /// <summary>An unmentioned internal descriptor that public discovery omits fails instead of being reported.</summary>
     [Fact]
-    public void RejectsUnmentionedInternalOperationAbsentFromPublicDiscovery()
+    public async Task RejectsUnmentionedInternalOperationAbsentFromPublicDiscovery()
     {
         JsonObject inventory = Inventory();
         inventory["targets"]!.AsArray().RemoveAt(2);
         inventory["legacyRows"]![2]!["targetIds"] = new JsonArray("T02");
         CatalogProvider provider = Provider();
-        OperationsDocument original = Service(provider).ListOperations("sample").Document.ShouldNotBeNull();
+        OperationsDocument original = (await Service(provider).ListOperationsAsync("sample", cancellationToken: TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
         ICatalog mutated = Substitute.For<ICatalog>();
-        mutated.ListOperations("sample").Returns(new CatalogLookupResult<OperationsDocument>(original with
+        mutated.ListOperationsAsync("sample", null, Arg.Any<CancellationToken>()).Returns(Task.FromResult(new CatalogLookupResult<OperationsDocument>(original with
         {
             Operations = original.Operations.Where(operation => operation.Name != "sample.rename-item").ToArray(),
-        }, null));
+        }, null)));
         var reports = new List<string>();
 
         Check(inventory, mutated, provider, reports).ShouldBe(Diagnostics(
@@ -219,17 +222,17 @@ public sealed class InventoryCoverageTests
 
     /// <summary>An internal omission cannot be hidden by a mutated public list with matching names.</summary>
     [Fact]
-    public void ChecksInternalNamesIndependently()
+    public async Task ChecksInternalNamesIndependently()
     {
         JsonObject inventory = Inventory();
         inventory["targets"]![0]!["name"] = "sample.absent";
         CatalogProvider provider = Provider();
-        OperationsDocument original = Service(provider).ListOperations("sample").Document.ShouldNotBeNull();
+        OperationsDocument original = (await Service(provider).ListOperationsAsync("sample", cancellationToken: TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
         ICatalog mutated = Substitute.For<ICatalog>();
-        mutated.ListOperations("sample").Returns(new CatalogLookupResult<OperationsDocument>(original with
+        mutated.ListOperationsAsync("sample", null, Arg.Any<CancellationToken>()).Returns(Task.FromResult(new CatalogLookupResult<OperationsDocument>(original with
         {
             Operations = [original.Operations[0] with { Name = "sample.absent" }, .. original.Operations.Skip(1)],
-        }, null));
+        }, null)));
 
         var reports = new List<string>();
         Check(inventory, mutated, provider, reports).ShouldBe(Diagnostics(
@@ -609,12 +612,12 @@ public sealed class InventoryCoverageTests
 
     /// <summary>A duplicate declaration cannot disappear behind a matching surviving public list.</summary>
     [Fact]
-    public void RejectsCatalogErrorsDespiteMatchingSurvivors()
+    public async Task RejectsCatalogErrorsDespiteMatchingSurvivors()
     {
         var provider = new CatalogProvider(() => [new InventoryCoverageContractsAssembly("future",
             typeof(global::Catalog.Invalid.Contracts.DuplicateFirstQuery), typeof(global::Catalog.Invalid.Contracts.DuplicateSecondQuery))],
             new RecordingLogger<CatalogProvider>());
-        Service(provider).ListOperations("future").Document.ShouldNotBeNull().Operations.Single().Name.ShouldBe("future.duplicate");
+        (await Service(provider).ListOperationsAsync("future", cancellationToken: TestContext.Current.CancellationToken)).Document.ShouldNotBeNull().Operations.Single().Name.ShouldBe("future.duplicate");
         Check(SingleOperationInventory("future"), Service(provider), provider).ShouldBe(Diagnostics(
             "catalog Catalog.Invalid.Contracts.DuplicateSecondQuery: duplicate_operation_name: Operation name future.duplicate is already declared by an earlier type."));
     }
@@ -643,16 +646,16 @@ public sealed class InventoryCoverageTests
 
     /// <summary>A usable public document cannot hide an independently unavailable internal Catalog.</summary>
     [Fact]
-    public void RejectsUnavailableInternalCatalogDespiteUsablePublicDocument()
+    public async Task RejectsUnavailableInternalCatalogDespiteUsablePublicDocument()
     {
-        OperationsDocument document = Service(Provider()).ListOperations("sample").Document.ShouldNotBeNull();
+        OperationsDocument document = (await Service(Provider()).ListOperationsAsync("sample", cancellationToken: TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
         ICatalog catalog = Substitute.For<ICatalog>();
-        catalog.ListOperations("sample").Returns(new CatalogLookupResult<OperationsDocument>(document, null));
+        catalog.ListOperationsAsync("sample", null, Arg.Any<CancellationToken>()).Returns(Task.FromResult(new CatalogLookupResult<OperationsDocument>(document, null)));
         var provider = new CatalogProvider(() => [], new RecordingLogger<CatalogProvider>());
 
         Check(Inventory(), catalog, provider).ShouldBe(Diagnostics(
             "catalog: internal Catalog error 'catalog_empty': The Catalog exposes no valid Operations."));
-        catalog.Received(1).ListOperations("sample", null);
+        _ = catalog.Received(1).ListOperationsAsync("sample", null, Arg.Any<CancellationToken>());
     }
 
     private static JsonObject SingleOperationInventory(string module)

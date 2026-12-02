@@ -18,9 +18,9 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://original.example/", "original-token"));
-            string? url = store.ValidateRotation("dev");
-            store.Add("dev", new ConnectionProfile("https://replacement.example/", "replacement-token"));
+            store.Add("dev", LoopbackProfile("http://127.0.0.1:18170/", "original-token"));
+            string url = store.ValidateRotation("dev");
+            store.Add("dev", LoopbackProfile("http://127.0.0.1:18171/", "replacement-token"));
             byte[] before = File.ReadAllBytes(store.ProfilePath);
             Should.Throw<InvalidDataException>(() => store.RotateToken("dev", url, "pending-token",
                     TestContext.Current.CancellationToken))
@@ -44,11 +44,11 @@ public sealed class ProfileStoreTests
             Directory.CreateDirectory(directory);
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             File.WriteAllText(store.ProfilePath, """
-                {"version":1,"activeProfile":"dev","profiles":{"dev":{"url":"http://gateway.example/","token":"old-token"}}}
+                {"version":2,"activeProfile":"dev","profiles":{"dev":{"gateway":"http://gateway.example/","issuer":"http://127.0.0.1:18080/realms/hexalith","audience":"hexalith-eventstore","tokenSource":"loopback-token","token":"old-token"}}}
                 """);
             byte[] before = File.ReadAllBytes(store.ProfilePath);
 
-            Should.Throw<InvalidDataException>(() => store.Add("new", new ConnectionProfile("http://localhost:18170/", "new-token")))
+            Should.Throw<InvalidDataException>(() => store.Add("new", LoopbackProfile("http://localhost:18170/", "new-token")))
                 .Message.ShouldBe(failure);
             File.ReadAllBytes(store.ProfilePath).ShouldBe(before);
             Should.Throw<InvalidDataException>(() => store.Set("dev", "actor", "new-actor")).Message.ShouldBe(failure);
@@ -70,10 +70,10 @@ public sealed class ProfileStoreTests
         {
             using var cancellation = new CancellationTokenSource();
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"), cancellation.Cancel);
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", "original-token"));
+            store.Add("dev", LoopbackProfile("http://127.0.0.1:18170/", "original-token"));
             byte[] before = File.ReadAllBytes(store.ProfilePath);
             using FileStream mutex = File.Open(store.ProfilePath + ".lock", FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-            Should.Throw<OperationCanceledException>(() => store.RotateToken("dev", "https://gateway.example/", "pending-token", cancellation.Token));
+            Should.Throw<OperationCanceledException>(() => store.RotateToken("dev", "http://127.0.0.1:18170/", "pending-token", cancellation.Token));
             File.ReadAllBytes(store.ProfilePath).ShouldBe(before);
             TemporaryFiles(store).ShouldBeEmpty();
         }
@@ -91,7 +91,7 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", "original-token"));
+            store.Add("dev", LoopbackProfile("http://127.0.0.1:18170/", "original-token"));
             byte[] before = File.ReadAllBytes(store.ProfilePath);
             var profile = new FileInfo(store.ProfilePath);
             string? originalAcl = null;
@@ -210,7 +210,7 @@ public sealed class ProfileStoreTests
             File.WriteAllText(adminPath, "admin-sentinel");
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
 
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", "secret-token", "json"));
+            store.Add("dev", LoopbackProfile(token: "secret-token", format: "json"));
             store.Use("dev");
             store.Set("dev", "tenant", "acme");
             store.Set("dev", "actor", "operator");
@@ -255,12 +255,12 @@ public sealed class ProfileStoreTests
         try
         {
             var sizingStore = new ProfileStore(Path.Combine(sizingDirectory, "sizing.json"));
-            sizingStore.Add("dev", new ConnectionProfile(Actor: Actor));
+            sizingStore.Add("dev", BearerEnvProfile(actor: Actor));
             int padding = Limit - (int)new FileInfo(sizingStore.ProfilePath).Length;
             string exactActor = Actor + new string('x', padding);
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
 
-            Should.Throw<InvalidDataException>(() => store.Add("dev", new ConnectionProfile(Actor: exactActor + "x")))
+            Should.Throw<InvalidDataException>(() => store.Add("dev", BearerEnvProfile(actor: exactActor + "x")))
                 .Message.ShouldBe(OverflowMessage);
             File.Exists(store.ProfilePath).ShouldBeFalse();
             ProfileSnapshot afterRefusal = new ProfileStore(store.ProfilePath).Read();
@@ -268,7 +268,7 @@ public sealed class ProfileStoreTests
             afterRefusal.Profiles.ShouldBeEmpty();
             TemporaryFiles(store).ShouldBeEmpty();
 
-            store.Add("dev", new ConnectionProfile(Actor: exactActor));
+            store.Add("dev", BearerEnvProfile(actor: exactActor));
             new FileInfo(store.ProfilePath).Length.ShouldBe(Limit);
             ProfileSnapshot reopened = new ProfileStore(store.ProfilePath).Read();
             reopened.ActiveProfile.ShouldBeNull();
@@ -301,7 +301,7 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile(Actor: Actor));
+            store.Add("dev", BearerEnvProfile(actor: Actor));
             store.Use("dev");
             int padding = Limit - (int)new FileInfo(store.ProfilePath).Length;
             string exactActor = Actor + new string('x', padding);
@@ -360,7 +360,7 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/"));
+            store.Add("dev", BearerEnvProfile("https://gateway.example/"));
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
             long observedStageLength = -1;
             JsonSerializerOptions options = ConnectionProfileProbeConverter.Options(index =>
@@ -377,8 +377,8 @@ public sealed class ProfileStoreTests
                 {
                     Profiles = new Dictionary<string, ConnectionProfile>(snapshot.Profiles, StringComparer.Ordinal)
                     {
-                        ["oversized"] = new ConnectionProfile(Actor: new string('a', ProfileStore.MaximumFileBytes + 65_536)),
-                        ["tail"] = new ConnectionProfile(Actor: "tail"),
+                        ["oversized"] = BearerEnvProfile(actor: new string('a', ProfileStore.MaximumFileBytes + 65_536)),
+                        ["tail"] = BearerEnvProfile(actor: "tail"),
                     },
                 },
                 options))
@@ -426,7 +426,7 @@ public sealed class ProfileStoreTests
         {
             string path = Path.Combine(directory, "mcpcli.json");
             Task[] writes = Enumerable.Range(0, 12).Select(index => Task.Run(() =>
-                new ProfileStore(path).Add("profile_" + index, new ConnectionProfile("https://gateway.example/")))).ToArray();
+                new ProfileStore(path).Add("profile_" + index, BearerEnvProfile("https://gateway.example/")))).ToArray();
             await Task.WhenAll(writes);
 
             new ProfileStore(path).Read().Profiles.Count.ShouldBe(12);
@@ -445,12 +445,12 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/"));
+            store.Add("dev", BearerEnvProfile("https://gateway.example/"));
             string previous = File.ReadAllText(store.ProfilePath);
 
             Should.Throw<InvalidDataException>(() => store.Set("dev", "allowedExtensions", "task-id,TASK-ID"));
             Should.Throw<InvalidDataException>(() => store.Set("missing", "tenant", "acme"));
-            Should.Throw<InvalidDataException>(() => store.Add("invalid name", new ConnectionProfile("https://gateway.example/")));
+            Should.Throw<InvalidDataException>(() => store.Add("invalid name", BearerEnvProfile("https://gateway.example/")));
             File.ReadAllText(store.ProfilePath).ShouldBe(previous);
         }
         finally
@@ -467,10 +467,10 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/"));
+            store.Add("dev", BearerEnvProfile("https://gateway.example/"));
             File.WriteAllText(store.ProfilePath + ".tmp-stale", "{broken");
 
-            store.Add("test", new ConnectionProfile("https://test.example/"));
+            store.Add("test", BearerEnvProfile("https://test.example/"));
 
             store.Read().Profiles.Count.ShouldBe(2);
         }
@@ -498,10 +498,10 @@ public sealed class ProfileStoreTests
             string target = Path.Combine(directory, "mcpcli.json");
             File.CreateSymbolicLink(target, external);
             var store = new ProfileStore(target);
-            Should.Throw<InvalidDataException>(() => store.Add("dev", new ConnectionProfile("https://gateway.example/")));
+            Should.Throw<InvalidDataException>(() => store.Add("dev", BearerEnvProfile("https://gateway.example/")));
             File.Delete(target);
             File.CreateSymbolicLink(target + ".lock", external);
-            Should.Throw<InvalidDataException>(() => store.Add("dev", new ConnectionProfile("https://gateway.example/")));
+            Should.Throw<InvalidDataException>(() => store.Add("dev", BearerEnvProfile("https://gateway.example/")));
             File.ReadAllText(external).ShouldBe("sentinel");
         }
         finally
@@ -531,7 +531,7 @@ public sealed class ProfileStoreTests
 
             var store = new ProfileStore(Path.Combine(linked, "mcpcli.json"));
             Should.Throw<InvalidDataException>(() => store.Read());
-            Should.Throw<InvalidDataException>(() => store.Add("dev", new ConnectionProfile("https://gateway.example/")));
+            Should.Throw<InvalidDataException>(() => store.Add("dev", BearerEnvProfile("https://gateway.example/")));
             File.Exists(Path.Combine(external, "mcpcli.json")).ShouldBeFalse();
             File.GetUnixFileMode(external).ShouldBe(originalMode);
         }
@@ -561,7 +561,7 @@ public sealed class ProfileStoreTests
 
             InvalidDataException read = Should.Throw<InvalidDataException>(() => store.Read());
             InvalidDataException add = Should.Throw<InvalidDataException>(
-                () => store.Add("dev", new ConnectionProfile("https://gateway.example/", "new-secret")));
+                () => store.Add("dev", LoopbackProfile(token: "new-secret")));
             InvalidDataException use = Should.Throw<InvalidDataException>(() => store.Use("dev"));
             InvalidDataException clear = Should.Throw<InvalidDataException>(() => store.Use(null));
 
@@ -588,15 +588,15 @@ public sealed class ProfileStoreTests
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
 
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", "secret-token"));
+            store.Add("dev", LoopbackProfile(token: "secret-token"));
 
             using JsonDocument written = JsonDocument.Parse(File.ReadAllText(store.ProfilePath));
             JsonElement root = written.RootElement;
             root.EnumerateObject().Select(property => property.Name).ShouldBe(["version", "profiles"]);
-            root.GetProperty("version").GetInt32().ShouldBe(1);
+            root.GetProperty("version").GetInt32().ShouldBe(2);
             JsonElement profile = root.GetProperty("profiles").GetProperty("dev");
-            profile.EnumerateObject().Select(property => property.Name).ShouldBe(["url", "token"]);
-            profile.GetProperty("url").GetString().ShouldBe("https://gateway.example/");
+            profile.EnumerateObject().Select(property => property.Name).ShouldBe(["gateway", "issuer", "audience", "tokenSource", "token"]);
+            profile.GetProperty("gateway").GetString().ShouldBe("http://127.0.0.1:18170/");
 
             store.Use("dev");
             store.Use(null);
@@ -618,8 +618,8 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            var original = new ConnectionProfile("https://gateway.example/", "secret-token", Tenant: "acme");
-            var other = new ConnectionProfile("https://test.example/", Actor: "tester");
+            var original = LoopbackProfile(token: "secret-token", tenant: "acme");
+            var other = BearerEnvProfile("https://test.example/", actor: "tester");
             store.Add("dev", original);
             store.Add("test", other);
             store.Use("test");
@@ -632,7 +632,7 @@ public sealed class ProfileStoreTests
             snapshot.ActiveProfile.ShouldBe("test");
             using JsonDocument written = JsonDocument.Parse(File.ReadAllText(store.ProfilePath));
             written.RootElement.GetProperty("profiles").GetProperty("dev").EnumerateObject()
-                .Select(property => property.Name).ShouldBe(["url", "token", "tenant", "actor"], ignoreOrder: true);
+                .Select(property => property.Name).ShouldBe(["gateway", "issuer", "audience", "tokenSource", "token", "tenant", "actor"], ignoreOrder: true);
         }
         finally
         {
@@ -648,7 +648,7 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/"));
+            store.Add("dev", BearerEnvProfile("https://gateway.example/"));
 
             store.Set("dev", "allowedExtensions", "task-id,trace-id");
             store.Read().Profiles["dev"].AllowedExtensions.ShouldBe(["task-id", "trace-id"]);
@@ -682,12 +682,12 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile(Tenant: "acme"));
+            store.Add("dev", BearerEnvProfile(tenant: "acme"));
             store.Use("dev");
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
 
             const string message = "A lowercased profile tenant must contain 1 to 64 ASCII letters, digits, or hyphens and start and end with a letter or digit.";
-            var invalid = new ConnectionProfile(Tenant: tenant);
+            var invalid = BearerEnvProfile(tenant: tenant);
             Should.Throw<InvalidDataException>(() => store.ValidateAdd("dev", invalid)).Message.ShouldBe(message);
             Should.Throw<InvalidDataException>(() => store.Add("dev", invalid)).Message.ShouldBe(message);
             File.ReadAllBytes(store.ProfilePath).ShouldBe(previous);
@@ -711,7 +711,7 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile(Tenant: "old-tenant"));
+            store.Add("dev", BearerEnvProfile(tenant: "old-tenant"));
             store.Use("dev");
             string profile = File.ReadAllText(store.ProfilePath);
             File.WriteAllText(store.ProfilePath, profile.Replace("old-tenant", legacyTenant, StringComparison.Ordinal));
@@ -771,7 +771,7 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", "secret-token", Tenant: "acme"));
+            store.Add("dev", LoopbackProfile(token: "secret-token", tenant: "acme"));
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
 
             InvalidDataException failure = Should.Throw<InvalidDataException>(() => store.Set(name, field, value));
@@ -793,21 +793,21 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            var other = new ConnectionProfile("https://test.example/", "test-token", Tenant: "other");
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", "secret-token", "table", "acme", "ops", true));
+            var other = LoopbackProfile("http://127.0.0.1:18171/", "test-token", tenant: "other");
+            store.Add("dev", LoopbackProfile(token: "secret-token", format: "table", tenant: "acme", actor: "ops", allowTenantOverride: true));
             store.Set("dev", "allowedExtensions", "task-id");
             store.Add("test", other);
             store.Use("dev");
 
-            store.Add("dev", new ConnectionProfile("https://u2.example/"));
+            store.Add("dev", BearerEnvProfile("https://u2.example/"));
 
             ProfileSnapshot snapshot = store.Read();
-            snapshot.Profiles["dev"].ShouldBe(new ConnectionProfile("https://u2.example/"));
+            snapshot.Profiles["dev"].ShouldBe(BearerEnvProfile("https://u2.example/"));
             snapshot.Profiles["test"].ShouldBe(other);
             snapshot.ActiveProfile.ShouldBe("dev");
             using JsonDocument written = JsonDocument.Parse(File.ReadAllText(store.ProfilePath));
             written.RootElement.GetProperty("profiles").GetProperty("dev").EnumerateObject()
-                .Select(property => property.Name).ShouldBe(["url"]);
+                .Select(property => property.Name).ShouldBe(["gateway", "issuer", "audience", "tokenSource"]);
         }
         finally
         {
@@ -823,9 +823,9 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://dev.example/"));
-            store.Add("test", new ConnectionProfile("https://test.example/"));
-            store.Add("prod", new ConnectionProfile("https://prod.example/"));
+            store.Add("dev", BearerEnvProfile("https://dev.example/"));
+            store.Add("test", BearerEnvProfile("https://test.example/"));
+            store.Add("prod", BearerEnvProfile("https://prod.example/"));
             store.Use("dev");
 
             ProfileSnapshot removedActive = store.Remove("dev");
@@ -864,7 +864,7 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", "secret-token"));
+            store.Add("dev", LoopbackProfile(token: "secret-token"));
             store.Use("dev");
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
 
@@ -899,10 +899,10 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", "secret-token"));
+            store.Add("dev", LoopbackProfile(token: "secret-token"));
             store.Use("dev");
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
-            var profile = new ConnectionProfile("https://other.example/");
+            var profile = BearerEnvProfile("https://other.example/");
             Action action = operation switch
             {
                 "add" => () => store.Add(name, profile),
@@ -937,7 +937,7 @@ public sealed class ProfileStoreTests
             Directory.CreateDirectory(directory);
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             File.WriteAllText(store.ProfilePath, """
-                {"version":1,"profiles":{"dev\n":{"url":"https://gateway.example/","token":"secret-token"}}}
+                {"version":2,"profiles":{"dev\n":{"gateway":"http://127.0.0.1:18170/","issuer":"http://127.0.0.1:18080/realms/hexalith","audience":"hexalith-eventstore","tokenSource":"loopback-token","token":"secret-token"}}}
                 """);
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
 
@@ -965,7 +965,7 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", "secret-token"));
+            store.Add("dev", LoopbackProfile(token: "secret-token"));
             byte[] previous = File.ReadAllBytes(store.ProfilePath);
             long partialLength = 0;
             JsonSerializerOptions options = ConnectionProfileProbeConverter.Options(index =>
@@ -984,8 +984,8 @@ public sealed class ProfileStoreTests
                 {
                     Profiles = new Dictionary<string, ConnectionProfile>(snapshot.Profiles, StringComparer.Ordinal)
                     {
-                        ["large"] = new ConnectionProfile(Tenant: new string('t', 256 * 1024)),
-                        ["tail"] = new ConnectionProfile(Tenant: "tail"),
+                        ["large"] = BearerEnvProfile(tenant: new string('t', 256 * 1024)),
+                        ["tail"] = BearerEnvProfile(tenant: "tail"),
                     },
                 },
                 options));
@@ -1015,7 +1015,7 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", "secret-token"));
+            store.Add("dev", LoopbackProfile(token: "secret-token"));
             var observed = new List<UnixFileMode>();
             JsonSerializerOptions options = ConnectionProfileProbeConverter.Options(
                 _ => observed.Add(File.GetUnixFileMode(TemporaryFiles(store).Single())));
@@ -1046,7 +1046,7 @@ public sealed class ProfileStoreTests
             Directory.CreateDirectory(directory);
             File.SetUnixFileMode(directory, Permissive | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            File.WriteAllText(store.ProfilePath, "{\"version\":1,\"profiles\":{\"dev\":{\"token\":\"secret-token\"}}}");
+            File.WriteAllText(store.ProfilePath, """{"version":2,"profiles":{"dev":{"gateway":"http://127.0.0.1:18170/","issuer":"http://127.0.0.1:18080/realms/hexalith","audience":"hexalith-eventstore","tokenSource":"loopback-token","token":"secret-token"}}}""");
             File.WriteAllText(store.ProfilePath + ".lock", string.Empty);
             File.SetUnixFileMode(store.ProfilePath, Permissive);
             File.SetUnixFileMode(store.ProfilePath + ".lock", Permissive);
@@ -1056,7 +1056,7 @@ public sealed class ProfileStoreTests
             File.GetUnixFileMode(directory).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             File.GetUnixFileMode(store.ProfilePath).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
             File.GetUnixFileMode(store.ProfilePath + ".lock").ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            store.Read().Profiles["dev"].ShouldBe(new ConnectionProfile(Token: "secret-token", Tenant: "acme"));
+            store.Read().Profiles["dev"].ShouldBe(LoopbackProfile(token: "secret-token", tenant: "acme"));
         }
         finally
         {
@@ -1074,7 +1074,7 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", "original-token", Tenant: "acme"));
+            store.Add("dev", LoopbackProfile(token: "original-token", tenant: "acme"));
             store.Use("dev");
             var profile = new FileInfo(store.ProfilePath);
             FileSecurity permissive = profile.GetAccessControl(AccessControlSections.Access);
@@ -1082,11 +1082,11 @@ public sealed class ProfileStoreTests
             permissive.AddAccessRule(new FileSystemAccessRule(everyone, FileSystemRights.Read, AccessControlType.Allow));
             profile.SetAccessControl(permissive);
 
-            store.RotateToken("dev", "https://gateway.example/", "rotated-token", TestContext.Current.CancellationToken);
+            store.RotateToken("dev", LoopbackGateway, "rotated-token", TestContext.Current.CancellationToken);
 
             ProfileSnapshot snapshot = store.Read();
             snapshot.ActiveProfile.ShouldBe("dev");
-            snapshot.Profiles["dev"].ShouldBe(new ConnectionProfile("https://gateway.example/", "rotated-token", Tenant: "acme"));
+            snapshot.Profiles["dev"].ShouldBe(LoopbackProfile(token: "rotated-token", tenant: "acme"));
             AssertPrivateAcl(new DirectoryInfo(directory).GetAccessControl(), InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit);
             AssertPrivateAcl(profile.GetAccessControl());
             AssertPrivateAcl(new FileInfo(store.ProfilePath + ".lock").GetAccessControl());
@@ -1107,9 +1107,9 @@ public sealed class ProfileStoreTests
         string directory = TemporaryDirectory();
         try
         {
-            const string Gateway = "https://gateway.example/";
+            const string Gateway = LoopbackGateway;
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            var original = new ConnectionProfile(Gateway, "original-token", Tenant: "acme");
+            var original = LoopbackProfile(Gateway, "original-token", tenant: "acme");
             store.Add("dev", original);
             store.Use("dev");
             var profile = new FileInfo(store.ProfilePath);
@@ -1174,7 +1174,7 @@ public sealed class ProfileStoreTests
             parent.SetAccessControl(inherited);
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             File.WriteAllText(store.ProfilePath,
-                """{"version":1,"profiles":{"dev":{"url":"https://gateway.example/","token":"secret-token"}}}""");
+                """{"version":2,"profiles":{"dev":{"gateway":"http://127.0.0.1:18170/","issuer":"http://127.0.0.1:18080/realms/hexalith","audience":"hexalith-eventstore","tokenSource":"loopback-token","token":"secret-token"}}}""");
             File.WriteAllText(store.ProfilePath + ".lock", "lock-sentinel");
             string sibling = Path.Combine(directory, "profiles.json");
             File.WriteAllText(sibling, "admin-sentinel");
@@ -1190,7 +1190,7 @@ public sealed class ProfileStoreTests
 
             store.Set("dev", "tenant", "acme");
 
-            store.Read().Profiles["dev"].ShouldBe(new ConnectionProfile("https://gateway.example/", "secret-token", Tenant: "acme"));
+            store.Read().Profiles["dev"].ShouldBe(LoopbackProfile(token: "secret-token", tenant: "acme"));
             File.ReadAllText(store.ProfilePath + ".lock").ShouldBe("lock-sentinel");
             File.ReadAllText(sibling).ShouldBe("admin-sentinel");
             File.ReadAllText(nested).ShouldBe("nested-sentinel");
@@ -1214,7 +1214,7 @@ public sealed class ProfileStoreTests
         try
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
-            store.Add("dev", new ConnectionProfile("https://gateway.example/", "secret-token"));
+            store.Add("dev", LoopbackProfile(token: "secret-token"));
             var observed = new List<FileSecurity>();
             JsonSerializerOptions options = ConnectionProfileProbeConverter.Options(_ =>
             {
@@ -1290,6 +1290,29 @@ public sealed class ProfileStoreTests
 
     private static string[] TemporaryFiles(ProfileStore store)
         => Directory.GetFiles(Path.GetDirectoryName(store.ProfilePath)!, Path.GetFileName(store.ProfilePath) + ".tmp-*");
+
+    private const string LoopbackGateway = "http://127.0.0.1:18170/";
+    private const string LocalIssuer = "http://127.0.0.1:18080/realms/hexalith";
+    private const string DefaultAudience = "hexalith-eventstore";
+
+    private static ConnectionProfile LoopbackProfile(
+        string gateway = LoopbackGateway,
+        string token = "secret-token",
+        string? format = null,
+        string? tenant = null,
+        string? actor = null,
+        bool? allowTenantOverride = null,
+        IReadOnlyList<string>? allowedExtensions = null)
+        => new(gateway, LocalIssuer, DefaultAudience, TokenSourceKinds.LoopbackToken, token, format, tenant, actor, allowTenantOverride, allowedExtensions);
+
+    private static ConnectionProfile BearerEnvProfile(
+        string gateway = "https://gateway.example/",
+        string? format = null,
+        string? tenant = null,
+        string? actor = null,
+        bool? allowTenantOverride = null,
+        IReadOnlyList<string>? allowedExtensions = null)
+        => new(gateway, LocalIssuer, DefaultAudience, TokenSourceKinds.BearerEnv, null, format, tenant, actor, allowTenantOverride, allowedExtensions);
 
     private static string TemporaryDirectory()
         => Path.Combine(Path.GetTempPath(), "mcpcli-profile-" + Guid.NewGuid().ToString("N"));

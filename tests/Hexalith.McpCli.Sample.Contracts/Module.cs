@@ -1,3 +1,4 @@
+using Hexalith.EventStore.Contracts.Routing;
 using Hexalith.McpCli.Abstractions;
 using Hexalith.McpCli.Sample.Contracts;
 
@@ -8,3 +9,5 @@ using Hexalith.McpCli.Sample.Contracts;
     FixedTenant = "sample-tenant",
     WireTypeConvention = WireTypeConvention.KebabCase,
     SerializerOptionsProvider = typeof(SampleSerializerOptions))]
+
+[assembly: RouteCatalogDeclarationSource(typeof(SampleCatalogDeclarations))]

@@ -48,7 +48,8 @@ public sealed class CliMcpCommandParityTests
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             Func<IReadOnlyList<System.Reflection.Assembly>> manifest = () => [typeof(CreateItemCommand).Assembly];
             IReadOnlyDictionary<string, string?> environment = new Dictionary<string, string?>();
-            string[] globals = ["--url", gateway.Url];
+            string[] globals = ["--gateway", gateway.Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "parity-token"];
             string payload = $$"""{"ItemId":"{{ItemId}}","Title":"Hello"}""";
             var arguments = new Dictionary<string, object?>
             {
@@ -148,7 +149,8 @@ public sealed class CliMcpCommandParityTests
         {
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             Func<IReadOnlyList<System.Reflection.Assembly>> manifest = () => [typeof(CreateItemCommand).Assembly];
-            var settings = new ResolvedSettings(new Uri(url), null, "sample-tenant", null, false,
+            var settings = new ResolvedSettings(new Uri(url), new Uri("http://127.0.0.1:18080/realms/hexalith"),
+                "hexalith-eventstore", TokenSourceKinds.LoopbackToken, "parity-token", "sample-tenant", null, false,
                 new HashSet<string>(), "json", null, false, false, null, new Dictionary<string, string>());
             var services = new ServiceCollection();
             services.AddLogging();
@@ -171,7 +173,9 @@ public sealed class CliMcpCommandParityTests
             string payload = $$"""{"ItemId":"{{ItemId}}","Title":"Hello"}""";
             var cliArgs = new List<string>
             {
-                "send", "sample.create-item", "--payload", payload, "--correlation-id", CorrelationId, "--url", url,
+                "send", "sample.create-item", "--payload", payload, "--correlation-id", CorrelationId,
+                "--gateway", url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "parity-token",
             };
             if (withIdempotencyKey)
             {
@@ -284,7 +288,9 @@ public sealed class CliMcpCommandParityTests
                 ],
             };
             string expected = JsonSerializer.Serialize(new { error = new { code = "validation_failed", operation, violations } });
-            string[] globals = ["--url", gateway.Url, "--tenant", "session-tenant", "--actor", "operator-1"];
+            string[] globals = ["--gateway", gateway.Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "parity-token",
+                "--tenant", "session-tenant", "--actor", "operator-1"];
             IReadOnlyDictionary<string, string?> environment = new Dictionary<string, string?>();
 
             HeadResult cli = await BothHeads.InvokeCliAsync(store, manifest, environment,
@@ -417,7 +423,9 @@ public sealed class CliMcpCommandParityTests
                     argument = "-";
                 }
 
-                List<string> arguments = ["send", "sample.create-item", "--payload", argument, "--url", url];
+                List<string> arguments = ["send", "sample.create-item", "--payload", argument, "--gateway", url,
+                    "--issuer", "http://127.0.0.1:18080/realms/hexalith", "--audience", "hexalith-eventstore",
+                    "--token-source", TokenSourceKinds.LoopbackToken, "--token", "parity-token"];
                 if (withIdempotencyKey)
                 {
                     arguments.AddRange(["--correlation-id", CorrelationId, "--idempotency-key", IdempotencyKey]);
