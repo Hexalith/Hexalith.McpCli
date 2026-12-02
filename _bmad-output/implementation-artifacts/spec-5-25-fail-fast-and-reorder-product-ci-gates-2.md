@@ -2,7 +2,7 @@
 title: '5.25 Close the fail-fast CI review findings'
 type: 'bugfix'
 created: '2026-11-27'
-status: 'in-progress'
+status: 'done'
 baseline_commit: '4aa663a9ed7a1c1b8066a7c26c857914a90d033f'
 story_key: '5-25-fail-fast-and-reorder-product-ci-gates'
 route: 'dispatch'
@@ -52,7 +52,7 @@ Close the eight open patches from the second review of Story 5.25. Tie split liv
 - [x] `tests/Hexalith.McpCli.Integration.Tests/IsolatedTopologyLifecycle.cs` — Check latest declared snapshots before rethrowing an operation error. Make startup and cleanup testable with a controlled application.
 - [x] `tools/live-topology/test_ci.py`, `tools/live-topology/test_lane.py`, `scripts/tests/test_product_ci.py` — Exercise each runner failure above and assert the effective 11,280-second vector and 960-second independent case deadlines in the split run.
 - [x] `tests/Hexalith.McpCli.Manifest.Tests/IsolatedTopologyLifecycleTests.cs` — Exercise delayed watcher delivery and the actual initialization and cleanup path, including cancellation of readiness when a declared resource exits.
-- [ ] Close sprint tracking after the full Builds checker runs against a clean commit. The original Story 5.25 review checklist records all eight applied patches.
+- [x] Close sprint tracking after the full Builds checker runs against a clean commit. The original Story 5.25 review checklist records all eight applied patches.
 
 Given one clean checkout and complete passing evidence, when boundary, conformance, and remaining execute in order, then only the final report grants full live acceptance. Given the invalid evidence or startup conditions above, when the corresponding entry point runs, then it reports failure with the expected diagnostic and side effects.
 
@@ -165,7 +165,7 @@ Verification on the clean checkout passed the Builds checker (Release build and 
 - [x] [Review][Defer] **Medium** Require exact ownership receipt types in the standalone vector runner [tools/live-topology/run-vectors.py:246] — deferred: pre-existing coercion lets false compare as zero, a nonempty string count as ready, and arbitrary non-null shutdown statuses satisfy the standalone check. The outer CI runner still applies its stricter validator. (Blind Hunter)
 - [x] [Review][Defer] **Medium** Require a typed activation count and commit identity in the vector bootstrap receipt [tools/live-topology/run-vectors.py:256] — deferred: pre-existing equality accepts true as one and the length check accepts a non-commit value of length 40. (Edge Case Hunter)
 
-The six patches are applied. The product Python suite, vector runner, focused live-CI regressions, vector preflight and 11-case integration discovery passed. The pre-patch clean commit passed the Builds checker. On the patched worktree, `run-with-temp python3 references/Hexalith.Builds/check.py` exited 1 because it requires committed inputs. No native live run was performed. Sprint closure remains pending the clean-commit check.
+The six patches are applied. The product Python suite, vector runner, focused live-CI regressions, vector preflight and 11-case integration discovery passed. On clean product commit `5c5745c8`, `run-with-temp python3 references/Hexalith.Builds/check.py` passed the guard, Release build and all six ordinary test projects (2,607 passed and 28 skipped). No native live run was performed.
 
 #### Rejected
 
