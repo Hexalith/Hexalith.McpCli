@@ -1786,7 +1786,8 @@ failure found during verification adds one open entry, for a total of 53.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Propose the upstream Hexalith.CiCd follow-ups for the central release route. The final `ContinuousIntegrationBuild=true` archives get no post-`build` Windows/macOS run, and no workflow gate requires a passing `verified.json` before `hexalith-release` approval.
   evidence: Story 5.15 pass-2 code review (`blind-hunter`). `README.md:139` records the 3-OS hook as "an upstream `Hexalith.CiCd` follow-up", and the README step 3 approval gate (`README.md:101`) is procedural only. The ledger had no entry for either. McpCli cannot edit `.github/workflows/**`.
-  status: open. Owner: Hexalith.CiCd.
+  status: done 2026-12-03 (proposal prepared)
+  resolution: The [CiCd proposal](../../docs/release/central-release-gates-proposal.md) specifies three-OS verification of the original final archives and a fail-closed verified-receipt and human-acceptance dependency before `hexalith-release`. No workflow, publication setting, or reviewer rule changed. Delivery remains with Hexalith.CiCd.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-15-bind-paired-release-acceptance-to-the-published-candidates.md`
   summary: Confirm who bumps the Builds catalog `HexalithMcpCliVersion`/Abstractions pin after a central McpCli release. Restore the post-release README step if no central automation does it.
