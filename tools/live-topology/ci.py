@@ -158,6 +158,35 @@ def live_report_path(evidence: Path) -> Path:
     return path
 
 
+FINAL_REPORT_FAILURE_NOTE = 'Unable to publish final live report'
+STAGED_REPORT_CLEANUP_NOTE = 'Unable to remove staged live report'
+BOUNDARY_STAGE_CLEANUP_NOTE = 'Unable to remove staged boundary receipt'
+BOUNDARY_ROLLBACK_NOTE = 'Unable to roll back boundary receipt'
+
+
+def render_live_diagnostic(message: Callable[[], str], fallback: str) -> str:
+    try:
+        return sanitized(message())
+    except Exception:
+        return fallback
+
+
+def add_live_publication_note(primary: BaseException, label: str, secondary: Exception) -> None:
+    detail = render_live_diagnostic(lambda: live_error_detail(secondary), '[Details unavailable]')
+    primary.add_note(f'{label}: {detail}')
+
+
+@contextmanager
+def preserve_live_publication_control(active: BaseException | None, label: str) -> Iterator[None]:
+    """Ordinary cleanup failure cannot replace a process-control interruption."""
+    try:
+        yield
+    except Exception as cleanup_error:
+        if active is None or isinstance(active, Exception):
+            raise
+        add_live_publication_note(active, label, cleanup_error)
+
+
 def save_live_report(evidence: Path, report: dict) -> None:
     require_evidence_credentials()
     with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=evidence, delete=False) as stream:
@@ -168,7 +197,8 @@ def save_live_report(evidence: Path, report: dict) -> None:
             # Recheck at publication. Replacement never opens or truncates the target inode.
             staged.replace(live_report_path(evidence))
         finally:
-            staged.unlink(missing_ok=True)
+            with preserve_live_publication_control(sys.exception(), STAGED_REPORT_CLEANUP_NOTE):
+                staged.unlink(missing_ok=True)
 
 
 @contextmanager
@@ -197,20 +227,23 @@ def publish_boundary_receipt(evidence: Path, document: dict) -> Iterator[tuple[P
                 raise ValueError('CI requires a fresh prepared evidence directory without an existing boundary receipt.') from error
         finally:
             if staged is not None:
-                staged.unlink(missing_ok=True)
+                with preserve_live_publication_control(sys.exception(), BOUNDARY_STAGE_CLEANUP_NOTE):
+                    staged.unlink(missing_ok=True)
         yield receipt_path.resolve(), receipt_sha256
-    except BaseException:
+    except BaseException as error:
         if identity is not None:
-            try:
-                if os.path.samestat(identity, receipt_path.lstat()):
-                    receipt_path.unlink()
-            except FileNotFoundError:
-                pass
+            with preserve_live_publication_control(error, BOUNDARY_ROLLBACK_NOTE):
+                try:
+                    if os.path.samestat(identity, receipt_path.lstat()):
+                        receipt_path.unlink()
+                except FileNotFoundError:
+                    pass
         raise
 
 
-def publish_final_live_report(evidence: Path, report: dict, *, boundary_document: dict | None = None) -> None:
-    """If final success publication fails, seal a failed report instead."""
+def publish_final_live_report(evidence: Path, report: dict, *, boundary_document: dict | None = None,
+                              active_failure: BaseException | None = None) -> None:
+    """Preserve an active phase failure, or roll back a failed success publication."""
     passing = report['result'] in ('passed', 'boundary-passed')
     try:
         if boundary_document is None:
@@ -230,6 +263,9 @@ def publish_final_live_report(evidence: Path, report: dict, *, boundary_document
                 save_live_report(evidence, report)
             except Exception as refusal_error:
                 raise error from refusal_error
+        elif report['result'] == 'failed' and active_failure is not None and isinstance(error, Exception):
+            add_live_publication_note(active_failure, FINAL_REPORT_FAILURE_NOTE, error)
+            return
         raise
 
 
@@ -1947,7 +1983,8 @@ def run_boundary(evidence: Path) -> None:
                 raise
         finally:
             publish_final_live_report(
-                evidence, report, boundary_document=boundary_document if report['result'] == 'boundary-passed' else None)
+                evidence, report, boundary_document=boundary_document if report['result'] == 'boundary-passed' else None,
+                active_failure=sys.exception())
 
 
 def run_remaining(evidence: Path) -> None:
@@ -2012,7 +2049,7 @@ def run_remaining(evidence: Path) -> None:
                 report.update(result='failed', fullLiveAccepted=False, error=detail)
                 raise
         finally:
-            publish_final_live_report(evidence, report)
+            publish_final_live_report(evidence, report, active_failure=sys.exception())
 
 
 def run(evidence: Path) -> None:
@@ -2068,7 +2105,15 @@ def run(evidence: Path) -> None:
                 report.update(result='failed', fullLiveAccepted=False, error=detail)
                 raise
         finally:
-            publish_final_live_report(evidence, report)
+            publish_final_live_report(evidence, report, active_failure=sys.exception())
+
+
+def print_live_note(note: str) -> None:
+    try:
+        print(render_live_diagnostic(lambda: note, '[Diagnostic note unavailable]'), file=sys.stderr)
+    except Exception:
+        # A note is best-effort, including when standard error is unavailable.
+        pass
 
 
 def main() -> int:
@@ -2088,8 +2133,20 @@ def main() -> int:
             raise ValueError('Expected prepare, run, run-boundary or run-remaining.')
         return 0
     except Exception as error:
-        print(sanitized(f'Live CI failed: {type(error).__name__}: {error}'), file=sys.stderr)
+        label = f'Live CI failed: {type(error).__name__}'
+        print(render_live_diagnostic(lambda: f'{label}: {error}', f'{label}: [Details unavailable]'), file=sys.stderr)
+        for note in getattr(error, '__notes__', ()):
+            print_live_note(note)
         return 1
+    except SystemExit as error:
+        # Python does not display exception notes for a numeric SystemExit.
+        if isinstance(error.code, int):
+            prefixes = tuple(f'{label}: ' for label in (FINAL_REPORT_FAILURE_NOTE, STAGED_REPORT_CLEANUP_NOTE,
+                                                         BOUNDARY_STAGE_CLEANUP_NOTE, BOUNDARY_ROLLBACK_NOTE))
+            for note in getattr(error, '__notes__', ()):
+                if note.startswith(prefixes):
+                    print_live_note(note)
+        raise
 
 
 if __name__ == '__main__':

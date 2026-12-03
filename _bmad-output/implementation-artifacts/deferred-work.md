@@ -2055,6 +2055,8 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
   summary: Preserve the original live failure when final report publication also fails.
   evidence: Medium, pre-existing. The final save at `tools/live-topology/ci.py:217` can override an active vector or fixture exception with an ordinary publication error when reporting an already-failed phase, as in the parent revision. This is distinct from losing a cancellation between diagnostic copy and redaction.
+  status: done 2026-12-03
+  resolution: All three live phase callers preserve the active exception if ordinary publication of the failed report also fails. The hook retains the publication error as a sanitized secondary note and preserves cancellation and success rollback behavior. [Verification](spec-deferred-live-report-failure.md#implementation-notes).
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
   summary: Classify missing or inaccessible vector XML in the guarded evidence read.
   evidence: Medium, pre-existing. `tools/live-topology/run-vectors.py:188` probes the path outside the parser's error handler. Python 3.12 propagates permission failures from both current predicates and the previous `is_file()` probe, producing a generic lane-interruption reason instead of a fixture-initialization reason.

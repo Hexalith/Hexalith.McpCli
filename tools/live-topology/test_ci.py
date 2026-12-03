@@ -4471,6 +4471,209 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                 else:
                     self.assertEqual(predecessor_receipt, seal_path.read_bytes())
 
+    def test_failed_final_report_publication_preserves_the_active_failure_in_all_modes(self):
+        for phase in ('run-boundary', 'run', 'run-remaining'):
+            with self.subTest(phase=phase):
+                self.fresh_evidence()
+                self.prepare()
+                if phase == 'run-remaining':
+                    boundary = self.invoke_ci('run-boundary')
+                    self.assertEqual(0, boundary.returncode, boundary.stderr)
+                module = self.ci_module()
+                report_path = self.evidence / 'ci-live.json'
+                primary = RuntimeError('fixture phase failure')
+                publication = PermissionError('synthetic final report write failure')
+                real_save = module.save_live_report
+                attempted = []
+
+                def publish(evidence, report):
+                    attempted.append(report['result'])
+                    if report['result'] == 'failed':
+                        raise publication
+                    real_save(evidence, report)
+
+                def execute_failure(*args, **kwargs):
+                    if phase != 'run-boundary':
+                        kwargs['report']['vectors'] = {'result': 'failed', 'error': 'synthetic vector failure'}
+                    raise primary
+
+                entry = {'run': module.run, 'run-boundary': module.run_boundary,
+                         'run-remaining': module.run_remaining}[phase]
+                failure_point = 'execute_independent_cases' if phase == 'run-boundary' else 'execute_vectors_and_post_cases'
+                with patch.dict(os.environ, self.env, clear=True), \
+                        patch.object(module, failure_point, side_effect=execute_failure), \
+                        patch.object(module, 'save_live_report', side_effect=publish), \
+                        self.assertRaises(RuntimeError) as raised:
+                    entry(self.evidence)
+                if phase == 'run-boundary':
+                    self.assertIs(primary, raised.exception)
+                else:
+                    missing = ', '.join(name for name, _, _ in module.POST_VECTOR_CASES)
+                    self.assertEqual(f'synthetic vector failure; independent {missing} failed: {primary}',
+                                     str(raised.exception))
+                    self.assertIs(primary, raised.exception.__cause__)
+                self.assertEqual([f'Unable to publish final live report: PermissionError: {publication}'],
+                                 raised.exception.__notes__)
+                self.assertEqual(['running', 'failed'], attempted)
+                report = json.loads(report_path.read_bytes())
+                self.assertEqual('running', report['result'])
+                self.assertIs(False, report['fullLiveAccepted'])
+
+    def test_failed_final_report_publication_does_not_mask_active_control_exit(self):
+        module = self.ci_module()
+        primary = SystemExit(143)
+        canary = 'fixture-control-publication-secret-token'
+        publication = PermissionError(f'synthetic report failure with {canary}')
+        with patch.dict(os.environ, {**self.env, 'MCPCLI_LIVE_TOKEN': canary}, clear=True), \
+                patch.object(module, 'load_prepared_context', side_effect=primary), \
+                patch.object(module, 'save_live_report', side_effect=[None, publication]), \
+                self.assertRaises(SystemExit) as raised:
+            module.run(self.evidence)
+        self.assertIs(primary, raised.exception)
+        self.assertEqual(143, raised.exception.code)
+        self.assertEqual(['Unable to publish final live report: PermissionError: synthetic report failure with [REDACTED]'],
+                         raised.exception.__notes__)
+
+    def test_final_report_publication_failure_without_a_primary_or_with_cancellation_propagates(self):
+        module = self.ci_module()
+        report = {'result': 'failed', 'fullLiveAccepted': False}
+        for primary, publication in ((None, PermissionError('standalone publication failure')),
+                                      (RuntimeError('fixture phase failure'), SystemExit(143))):
+            with self.subTest(primary=primary, publication=publication):
+                with patch.object(module, 'save_live_report', side_effect=publication), \
+                        self.assertRaises(type(publication)) as raised:
+                    module.publish_final_live_report(self.evidence, report, active_failure=primary)
+                self.assertIs(publication, raised.exception)
+
+    def test_live_cli_prints_the_original_failure_then_a_sanitized_publication_note(self):
+        module = self.ci_module()
+        canary = 'fixture-publication-note-secret-token'
+        primary = RuntimeError('fixture phase failure')
+        publication = PermissionError(f'synthetic report failure with {canary}')
+        stderr = io.StringIO()
+        with patch.dict(os.environ, {**self.env, 'MCPCLI_LIVE_TOKEN': canary}, clear=True), \
+                patch.object(sys, 'argv', [str(module.__file__), 'run']), \
+                patch.object(module.signal, 'signal'), \
+                patch.object(module, 'evidence_directory', return_value=self.evidence), \
+                patch.object(module, 'load_prepared_context', side_effect=primary), \
+                patch.object(module, 'save_live_report', side_effect=[None, publication]), \
+                contextlib.redirect_stderr(stderr):
+            self.assertEqual(1, module.main())
+        self.assertEqual([
+            'Live CI failed: RuntimeError: fixture phase failure',
+            'Unable to publish final live report: PermissionError: synthetic report failure with [REDACTED]',
+        ], stderr.getvalue().splitlines())
+        self.assertNotIn(canary, stderr.getvalue())
+
+    def test_final_report_publication_preserves_primary_when_note_cannot_be_rendered(self):
+        module = self.ci_module()
+        report = {'result': 'failed', 'fullLiveAccepted': False}
+
+        class UnrenderablePublicationFailure(PermissionError):
+            def __str__(self):
+                raise ValueError('synthetic exception formatting failure')
+
+        for publication, redaction_error in ((UnrenderablePublicationFailure(), None),
+                                             (PermissionError('synthetic publication error'), ValueError('redaction'))):
+            with self.subTest(publication_type=type(publication).__name__):
+                primary = RuntimeError('fixture phase failure')
+                with patch.object(module, 'save_live_report', side_effect=publication), \
+                        patch.object(module, 'sanitized', side_effect=redaction_error):
+                    module.publish_final_live_report(self.evidence, report, active_failure=primary)
+                self.assertEqual(['Unable to publish final live report: [Details unavailable]'], primary.__notes__)
+
+        control = SystemExit(143)
+        with patch.object(module, 'save_live_report', side_effect=PermissionError('synthetic publication error')), \
+                patch.object(module, 'sanitized', side_effect=control), \
+                self.assertRaises(SystemExit) as raised:
+            module.publish_final_live_report(self.evidence, report, active_failure=RuntimeError('fixture phase failure'))
+        self.assertIs(control, raised.exception)
+
+    def test_live_cli_redacts_an_unterminated_primary_and_publication_note_separately(self):
+        module = self.ci_module()
+        primary = RuntimeError('fixture phase failure {"PrivateKey": "unterminated-fixture-value')
+        publication = PermissionError('synthetic report write failure')
+        stderr = io.StringIO()
+        with patch.dict(os.environ, self.env, clear=True), \
+                patch.object(sys, 'argv', [str(module.__file__), 'run']), \
+                patch.object(module.signal, 'signal'), \
+                patch.object(module, 'evidence_directory', return_value=self.evidence), \
+                patch.object(module, 'load_prepared_context', side_effect=primary), \
+                patch.object(module, 'save_live_report', side_effect=[None, publication]), \
+                contextlib.redirect_stderr(stderr):
+            self.assertEqual(1, module.main())
+        self.assertEqual([
+            'Live CI failed: RuntimeError: fixture phase failure {"PrivateKey": "[REDACTED]"',
+            'Unable to publish final live report: PermissionError: synthetic report write failure',
+        ], stderr.getvalue().splitlines())
+
+    def test_live_cli_reports_sanitized_publication_note_for_numeric_control_exit(self):
+        module = self.ci_module()
+        canary = 'fixture-control-exit-note-secret-token'
+        publication = PermissionError(f'synthetic report failure with {canary}')
+        for interruption in (SystemExit(143), KeyboardInterrupt()):
+            with self.subTest(interruption=type(interruption).__name__):
+                stderr = io.StringIO()
+                with patch.dict(os.environ, {**self.env, 'MCPCLI_LIVE_TOKEN': canary}, clear=True), \
+                        patch.object(sys, 'argv', [str(module.__file__), 'run']), \
+                        patch.object(module.signal, 'signal'), \
+                        patch.object(module, 'evidence_directory', return_value=self.evidence), \
+                        patch.object(module, 'load_prepared_context', side_effect=interruption), \
+                        patch.object(module, 'save_live_report', side_effect=[None, publication]), \
+                        contextlib.redirect_stderr(stderr), \
+                        self.assertRaises(type(interruption)) as raised:
+                    module.main()
+                self.assertIs(interruption, raised.exception)
+                note = 'Unable to publish final live report: PermissionError: synthetic report failure with [REDACTED]'
+                self.assertEqual([note], interruption.__notes__)
+                if isinstance(interruption, SystemExit):
+                    self.assertEqual(143, raised.exception.code)
+                    self.assertEqual(note + '\n', stderr.getvalue())
+                else:
+                    # The normal Python traceback retains the sanitized note for KeyboardInterrupt.
+                    self.assertEqual('', stderr.getvalue())
+
+    def test_live_cli_preserves_control_when_failed_report_staging_cleanup_also_fails(self):
+        module = self.ci_module()
+        self.evidence.mkdir()
+        primary = RuntimeError('fixture phase failure')
+        interruption = SystemExit(143)
+        cleanup = PermissionError('synthetic deletion failure')
+        report_path = self.evidence / 'ci-live.json'
+        replace, unlink = Path.replace, Path.unlink
+        interrupted_stage = None
+        stderr = io.StringIO()
+
+        def interrupt_during_final_replace(path, target):
+            nonlocal interrupted_stage
+            if target == report_path and json.loads(path.read_bytes())['result'] == 'failed':
+                interrupted_stage = path
+                raise interruption
+            return replace(path, target)
+
+        def refuse_interrupted_stage_cleanup(path, *args, **kwargs):
+            if path == interrupted_stage:
+                raise cleanup
+            return unlink(path, *args, **kwargs)
+
+        with patch.dict(os.environ, self.env, clear=True), \
+                patch.object(sys, 'argv', [str(module.__file__), 'run']), \
+                patch.object(module.signal, 'signal'), \
+                patch.object(module, 'evidence_directory', return_value=self.evidence), \
+                patch.object(module, 'load_prepared_context', side_effect=primary), \
+                patch.object(Path, 'replace', interrupt_during_final_replace), \
+                patch.object(Path, 'unlink', refuse_interrupted_stage_cleanup), \
+                contextlib.redirect_stderr(stderr), \
+                self.assertRaises(SystemExit) as raised:
+            module.main()
+        self.assertIs(interruption, raised.exception)
+        self.assertEqual(143, raised.exception.code)
+        self.assertEqual('Unable to remove staged live report: PermissionError: synthetic deletion failure\n',
+                         stderr.getvalue())
+        report = json.loads(report_path.read_bytes())
+        self.assertEqual('running', report['result'])
+        self.assertIs(False, report['fullLiveAccepted'])
+
     def test_run_boundary_writes_boundary_receipt_without_following_midrun_symlink(self):
         self.prepare()
         module = self.ci_module()
@@ -4793,6 +4996,45 @@ class IndependentCaseTests(unittest.TestCase):
                 self.fail('an interrupted link must not enter the publication body')
             self.assertEqual(143, err.exception.code)
             self.assertEqual([], list(evidence.iterdir()))
+
+    def test_boundary_publication_preserves_control_when_cleanup_also_fails(self):
+        for cleanup_phase, expected_note in (
+                ('stage', 'Unable to remove staged boundary receipt'),
+                ('rollback', 'Unable to roll back boundary receipt')):
+            with self.subTest(cleanup_phase=cleanup_phase), tempfile.TemporaryDirectory() as directory:
+                evidence = Path(directory)
+                receipt = evidence / ci.BOUNDARY_RECEIPT_FILE
+                control = SystemExit(143)
+                link, unlink = os.link, Path.unlink
+                staged = None
+
+                def link_receipt(source, destination):
+                    nonlocal staged
+                    staged = source
+                    link(source, destination)
+                    if cleanup_phase == 'stage':
+                        raise control
+
+                def refuse_one_unlink(path, *args, **kwargs):
+                    refused = staged if cleanup_phase == 'stage' else receipt
+                    if path == refused:
+                        raise PermissionError('synthetic deletion failure')
+                    return unlink(path, *args, **kwargs)
+
+                with patch.object(os, 'link', side_effect=link_receipt), \
+                        patch.object(Path, 'unlink', refuse_one_unlink), \
+                        self.assertRaises(SystemExit) as raised, \
+                        ci.publish_boundary_receipt(evidence, {'result': 'passed'}):
+                    self.assertEqual('rollback', cleanup_phase)
+                    raise control
+                self.assertIs(control, raised.exception)
+                self.assertEqual([f'{expected_note}: PermissionError: synthetic deletion failure'], control.__notes__)
+                if cleanup_phase == 'stage':
+                    self.assertFalse(receipt.exists())
+                    self.assertTrue(staged.is_file())
+                else:
+                    self.assertTrue(receipt.is_file())
+                    self.assertFalse(staged.exists())
 
     def test_require_owned_enforces_unresolved_symlinks_bounded_reads_and_json_validation(self):
         with tempfile.TemporaryDirectory() as directory:
