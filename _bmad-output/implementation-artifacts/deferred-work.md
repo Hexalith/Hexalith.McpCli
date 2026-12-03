@@ -2026,6 +2026,8 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-23-protect-profile-files-from-cli-result-output.md`
   summary: Verify missing-result reservation on a Linux filesystem that folds filename case.
   evidence: Medium if confirmed. `src/Hexalith.McpCli/Cli/CliOutput.cs:132-159` uses ordinal matching on Linux. An isolated case-folding Linux mount and a differently cased missing profile or transaction filename would establish whether filesystem lookup aliases the reserved name despite that comparison.
+  status: done 2026-12-03
+  resolution: A private case-folding WSL 9p mount confirmed ASCII filename aliases. Linux now reserves ordinal case variants of the profile, lock, and temporary leaves under the same store-directory identity before opening the result path. Focused native and 9p regressions passed. [Verification](spec-deferred-casefold.md#implementation-notes).
 
 ## Deferred from: code review of spec-5-23-protect-profile-files-from-cli-result-output.md (2026-12-02)
 

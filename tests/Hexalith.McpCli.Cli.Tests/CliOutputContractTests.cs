@@ -1732,10 +1732,13 @@ public sealed class CliOutputContractTests
     [InlineData("hardlink-profile")]
     [InlineData("hardlink-lock")]
     [InlineData("hardlink-temporary")]
+    [InlineData("missing-temporary-case-variant")]
     public async Task AllResultWritingVerbsProtectProfileStoreAcrossAliasesAsync(string target)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows() && target.Contains("symlink", StringComparison.Ordinal),
             "Symlink fixtures require Unix symlink creation.");
+        Assert.SkipWhen(OperatingSystem.IsFreeBSD() && target == "missing-temporary-case-variant",
+            "The case-variant reservation is supported on Linux, macOS, and Windows.");
         string directory = NewDirectory();
         try
         {
@@ -1776,6 +1779,11 @@ public sealed class CliOutputContractTests
                 AssertProfileStoreConflictError(output);
                 AssertProfileAndTargetIntact(offlineStore.ProfilePath, offlineProfileBytes, offlinePermissions,
                     offlineCheckPath, offlineTargetBytes, secretToken, expectedActiveProfile: null);
+            }
+
+            if (target == "missing-temporary-case-variant")
+            {
+                File.Exists(offlineDestination).ShouldBeFalse();
             }
 
             string storeDirectory = Path.Combine(directory, "store");
@@ -1868,6 +1876,10 @@ public sealed class CliOutputContractTests
             commandHarness.Calls.ShouldBe(0);
             AssertProfileAndTargetIntact(store.ProfilePath, originalProfileBytes, originalPermissions,
                 checkPath, originalTargetBytes, secretToken);
+            if (target == "missing-temporary-case-variant")
+            {
+                File.Exists(destination).ShouldBeFalse();
+            }
         }
         finally
         {
@@ -2650,10 +2662,19 @@ public sealed class CliOutputContractTests
             string storeDirectory = Directory.CreateDirectory(Path.Combine(directory, "store")).FullName;
             string otherDirectory = Directory.CreateDirectory(Path.Combine(directory, "external")).FullName;
             var store = new ProfileStore(Path.Combine(storeDirectory, "mcpcli.json"));
+            (int metadataExit, string expectedModules, string metadataError) = await InvokeAsync(store, ["modules"]);
+            metadataExit.ShouldBe(0, expectedModules + metadataError);
+            metadataError.ShouldBeEmpty();
+            using (JsonDocument document = JsonDocument.Parse(expectedModules))
+            {
+                document.RootElement.GetProperty("modules").GetArrayLength().ShouldBe(1);
+            }
 
             foreach (string name in new[] { "McpCli.JSON", "MCPCLI.json.LoCk", "mcpCLI.JSON.TmP-Candidate" })
             {
                 string candidate = Path.Combine(storeDirectory, name);
+                Should.Throw<ProfileOutputConflictException>(
+                    () => CliOutput.ProtectProfileFiles(candidate, OutputTargetKind.Missing, store.ProfilePath));
                 (int addExit, string addOutput, string addError) = await InvokeAsync(store,
                     ["config", "profile", "add", "dev", .. AtomicAddFlags, "--output", candidate]);
                 addExit.ShouldBe(2, name + addOutput + addError);
@@ -2673,7 +2694,7 @@ public sealed class CliOutputContractTests
                 externalExit.ShouldBe(0, externalStdout + externalError);
                 externalStdout.ShouldBeEmpty();
                 externalError.ShouldBeEmpty();
-                File.Exists(externalOutput).ShouldBeTrue();
+                File.ReadAllText(externalOutput).ShouldBe(expectedModules);
             }
 
             string ordinaryOutput = Path.Combine(storeDirectory, "MCPCLI-DISCOVERY.JSON");
@@ -2682,7 +2703,42 @@ public sealed class CliOutputContractTests
             ordinaryExit.ShouldBe(0, ordinaryStdout + ordinaryError);
             ordinaryStdout.ShouldBeEmpty();
             ordinaryError.ShouldBeEmpty();
+            File.ReadAllText(ordinaryOutput).ShouldBe(expectedModules);
             Directory.GetFileSystemEntries(storeDirectory).ShouldBe([ordinaryOutput]);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Linux reserves a distinct existing case variant in the store even on a case-sensitive filesystem.</summary>
+    [Fact]
+    public async Task LinuxDistinctExistingProfileCaseVariantRemainsReservedAsync()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Linux output reservation is required.");
+        string directory = NewDirectory();
+        try
+        {
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            string variant = Path.Combine(directory, "McPcLi.JSON");
+            const string originalResult = "Existing independent file";
+            File.WriteAllText(variant, originalResult);
+            Assert.SkipWhen(File.Exists(store.ProfilePath), "A case-sensitive fixture directory is required.");
+
+            (int modulesExit, string modulesOutput, string modulesError) = await InvokeAsync(store,
+                ["modules", "--output", variant]);
+            modulesExit.ShouldBe(2, modulesOutput + modulesError);
+            AssertProfileStoreConflictError(modulesOutput);
+            modulesError.ShouldBeEmpty();
+
+            (int addExit, string addOutput, string addError) = await InvokeAsync(store,
+                ["config", "profile", "add", "dev", .. AtomicAddFlags, "--output", variant]);
+            addExit.ShouldBe(2, addOutput + addError);
+            AssertPreflightError(addOutput);
+            addError.ShouldBeEmpty();
+            File.ReadAllText(variant).ShouldBe(originalResult);
+            Directory.GetFileSystemEntries(directory).ShouldBe([variant]);
         }
         finally
         {
@@ -3468,6 +3524,11 @@ public sealed class CliOutputContractTests
         if (target is "temporary" or "missing-temporary")
         {
             return temporary;
+        }
+
+        if (target == "missing-temporary-case-variant")
+        {
+            return Path.Combine(Path.GetDirectoryName(temporary)!, Path.GetFileName(temporary).ToUpperInvariant());
         }
 
         if (target.StartsWith("file-symlink-", StringComparison.Ordinal))
