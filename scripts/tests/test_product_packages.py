@@ -318,6 +318,50 @@ if args[:2] == ["nuget", "push"]:
             product_packages.check_prepared(path.parent, receipt)
         self.assert_no_push()
 
+    def test_product_receipt_accepts_both_schemas_at_size_limit_and_refuses_extra_byte(self):
+        path = self.staged()
+        self.paired_tool()
+        receipt = self.root / 'prepared.json'
+        document = {'source_sha': SHA, 'version': '1.0.0', 'packages': product_packages.packages(path.parent, '1.0.0')}
+        limit = product_packages.OUTPUT_LIMIT
+        for schema in ('mcpcli-product-packages/v1', 'mcpcli-paired-preparation/v1'):
+            with self.subTest(schema=schema):
+                document['schema'] = schema
+                content = json.dumps(document).encode('utf-8').ljust(limit)
+                receipt.write_bytes(content)
+                self.assertEqual(document, product_packages.check_prepared(path.parent, receipt))
+                receipt.write_bytes(content + b' ')
+                with self.assertRaisesRegex(ValueError, rf'^Evidence exceeds the size limit \({limit + 1} bytes\)\.$'):
+                    product_packages.check_prepared(path.parent, receipt)
+
+    def test_product_receipt_refuses_invalid_or_nonobject_json(self):
+        receipt = self.root / 'prepared.json'
+        for case, content, diagnostic in (
+            ('malformed syntax', b'{', 'Evidence must contain valid JSON.'),
+            ('invalid UTF-8', b'{"invalid": "\xff"}', 'Evidence must contain valid JSON.'),
+            ('nonobject', b'[]', 'Evidence must contain a JSON object.'),
+        ):
+            with self.subTest(case=case):
+                receipt.write_bytes(content)
+                with self.assertRaisesRegex(ValueError, f'^{re.escape(diagnostic)}$'):
+                    product_packages.check_prepared(self.root / 'staging', receipt)
+
+    def test_product_receipt_normalizes_parser_recursion_error(self):
+        receipt = self.root / 'prepared.json'
+        receipt.write_bytes(b'{"nested": [[[]]]}')
+        # JSON decoder limits vary by Python version.
+        with patch.object(product_packages.json, 'loads', side_effect=RecursionError('excessive nesting')), \
+                self.assertRaisesRegex(ValueError, r'^Evidence must contain valid JSON\.$'):
+            product_packages.check_prepared(self.root / 'staging', receipt)
+
+    def test_product_receipt_refuses_missing_and_nonregular_paths(self):
+        receipt = self.root / 'prepared.json'
+        with self.assertRaisesRegex(ValueError, r'^Evidence must be a regular file\.$'):
+            product_packages.check_prepared(self.root / 'staging', receipt)
+        receipt.mkdir()
+        with self.assertRaisesRegex(ValueError, r'^Evidence must be a regular file\.$'):
+            product_packages.check_prepared(self.root / 'staging', receipt)
+
     def test_paired_validation_rejects_unsafe_archive_members(self):
         self.staged()
         self.paired_tool()

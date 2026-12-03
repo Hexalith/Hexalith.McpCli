@@ -108,11 +108,8 @@ def packages(staging, version, *, max_archive_bytes=None):
 
 
 def check_prepared(staging, receipt):
-    receipt = Path(receipt)
-    if not receipt.is_file() or receipt.is_symlink():
-        raise ValueError('Preparation receipt must be a regular file.')
-    receipt = json.loads(receipt.read_text(encoding='utf-8'))
-    if (not isinstance(receipt, dict) or receipt.get('schema') not in ('mcpcli-product-packages/v1', 'mcpcli-paired-preparation/v1')
+    receipt, _ = read_json_with_digest(receipt)
+    if (receipt.get('schema') not in ('mcpcli-product-packages/v1', 'mcpcli-paired-preparation/v1')
             or not isinstance(receipt.get('source_sha'), str)
             or re.fullmatch('[0-9a-f]{40}', receipt['source_sha']) is None
             or not isinstance(receipt.get('version'), str)

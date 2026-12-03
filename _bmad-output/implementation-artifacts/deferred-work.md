@@ -2042,6 +2042,8 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
   summary: Adopt `read_json_with_digest` (O_NOFOLLOW, O_NONBLOCK, S_ISREG, size cap, and RecursionError handling) in `scripts/product_packages.py:check_prepared`.
   evidence: Medium, pre-existing. `scripts/product_packages.py:108-119` (`check_prepared`) still performs a TOCTOU `is_file()`/`is_symlink()` pre-check followed by uncapped `receipt.read_text(encoding='utf-8')` and `json.loads(...)` without catching `RecursionError`, `UnicodeDecodeError`, or `ValueError`; untouched by Story 5.25.
+  status: done 2026-12-03
+  resolution: Product package preparation receipts use the shared bounded regular-file JSON reader. Both receipt schemas and the existing package and source binding are preserved. All 59 package and product CI tests passed. [Verification](spec-deferred-prepared-receipt-read.md#implementation-notes).
 
 ## Deferred from: code review of spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md (2026-12-02)
 
@@ -2060,3 +2062,12 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
   summary: Require typed writer activation and a valid commit identity in vector bootstrap evidence.
   evidence: Medium, pre-existing. `tools/live-topology/run-vectors.py:256` treats true as one activation and `tools/live-topology/run-vectors.py:258` checks source commit length without confirming its type or hexadecimal syntax.
+
+## Deferred from: review of spec-deferred-prepared-receipt-read.md (2026-12-03)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-deferred-prepared-receipt-read.md`
+  summary: Bind downstream product preparation receipt reads and digests to the validated bytes.
+  evidence: Medium, pre-existing. `scripts/product_ci.py:97-146` and `scripts/smoke-paired-tool.py:131` reopen the receipt to hash it after validation. The platform suite also reads the path independently at `scripts/run-paired-platform-tests.py:37`. The bounded `check_prepared` read does not bind those separately opened bytes.
+- source_spec: `_bmad-output/implementation-artifacts/spec-deferred-prepared-receipt-read.md`
+  summary: Qualify shared preparation receipt no-follow behavior on Windows.
+  evidence: Medium, pre-existing and unverified on Windows. The fallback in `scripts/product_packages.py:57-65` checks the leaf before open but cannot use `O_NOFOLLOW` where the platform lacks that flag. Check Windows handle behavior when the leaf is replaced between these operations.
