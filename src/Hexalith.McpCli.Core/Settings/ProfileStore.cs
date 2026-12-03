@@ -94,7 +94,8 @@ public sealed partial class ProfileStore
         var information = new FileInfo(ProfilePath);
         if (information.Length > MaximumFileBytes)
         {
-            throw new InvalidDataException("The mcpcli profile file exceeds the size limit.");
+            throw new InvalidDataException(FormattableString.Invariant(
+                $"The mcpcli profile file exceeds the size limit of {MaximumFileBytes:N0} bytes."));
         }
 
         string json = File.ReadAllText(ProfilePath);

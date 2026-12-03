@@ -2007,6 +2007,8 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-19-enforce-the-profile-size-limit-before-replacement.md`
   summary: Add a reader-side 1,048,577-byte boundary test and include `MaximumFileBytes` in the reader size-limit diagnostic.
   evidence: Low; pre-existing gap not caused by Story 5.19. `src/Hexalith.McpCli.Core/Settings/ProfileStore.cs:94-97` checks `information.Length > MaximumFileBytes` and throws `"The mcpcli profile file exceeds the size limit."` without stating `1,048,576 bytes`, and no test in `tests/Hexalith.McpCli.Core.Tests/ProfileStoreTests.cs` exercises `ProfileStore.Read()` rejecting a 1,048,577-byte file.
+  status: done 2026-12-03
+  resolution: The profile reader reports the invariant 1,048,576-byte limit. Core and built CLI checks accepted the exact limit, rejected one more byte, and preserved the profile on disk. [Verification](spec-deferred-profile-read-size.md#implementation-notes).
 
 ## Deferred from: code review of spec-5-20-detect-unsupported-linux-process-supervision.md (2026-12-01)
 

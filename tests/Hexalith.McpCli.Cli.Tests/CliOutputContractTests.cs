@@ -947,6 +947,63 @@ public sealed class CliOutputContractTests
         }
     }
 
+    /// <summary>Profile reads report an oversized file through each head's existing error channel.</summary>
+    [Fact]
+    public async Task ProfileReadsReportTheSizeLimitAsync()
+    {
+        const int Limit = 1_048_576;
+        string directory = NewDirectory();
+        try
+        {
+            var store = new ProfileStore(Path.Combine(directory, "profile.json"));
+            byte[] oversized = new byte[Limit + 1];
+            Array.Fill(oversized, (byte)' ');
+            """{"version":2,"profiles":{}}"""u8.CopyTo(oversized);
+            byte[] exact = oversized[..Limit];
+            File.WriteAllBytes(store.ProfilePath, exact);
+
+            (int exactExit, string exactOutput, string exactError) = await InvokeAsync(store, ["config", "profile", "list"]);
+            exactExit.ShouldBe(0, exactOutput);
+            exactError.ShouldBeEmpty();
+            using (JsonDocument exactDocument = JsonDocument.Parse(exactOutput))
+            using (JsonDocument expectedList = JsonDocument.Parse("""{"activeProfile":null,"profiles":[]}"""))
+            {
+                JsonElement.DeepEquals(exactDocument.RootElement, expectedList.RootElement).ShouldBeTrue(exactOutput);
+            }
+
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(exact);
+
+            File.WriteAllBytes(store.ProfilePath, oversized);
+            (int exit, string output, string error) = await InvokeAsync(store, ["config", "profile", "list"]);
+            exit.ShouldBe(2);
+            AssertErrorJson(output,
+                """{"error":{"code":"configuration_invalid","message":"The mcpcli profile file exceeds the size limit of 1,048,576 bytes."}}""");
+            error.ShouldBeEmpty();
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(oversized);
+
+            const string resolvedError = """
+                {"error":{"code":"configuration_invalid","message":"Invalid mcpcli profile file: The mcpcli profile file exceeds the size limit of 1,048,576 bytes."}}
+                """;
+            (int currentExit, string currentOutput, string currentError) = await InvokeAsync(store, ["config", "current"]);
+            currentExit.ShouldBe(2);
+            AssertErrorJson(currentOutput, resolvedError);
+            currentError.ShouldBeEmpty();
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(oversized);
+
+            (int mcpExit, string mcpOutput, string mcpError) = await InvokeAsync(store, ["mcp", "--transport", "stdio"])
+                .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            mcpExit.ShouldBe(2);
+            mcpOutput.ShouldBeEmpty();
+            AssertErrorJson(mcpError, resolvedError);
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(oversized);
+            Directory.GetFileSystemEntries(directory).ShouldBe([store.ProfilePath]);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     /// <summary>Existing files and links remain valid result destinations.</summary>
     [Fact]
     public async Task ExistingFileAndLinkReceiveConfigResultsAsync()

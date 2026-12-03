@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Text;
 using System.Text.Json;
 using Hexalith.McpCli.Core.Settings;
 using Shouldly;
@@ -285,6 +287,56 @@ public sealed class ProfileStoreTests
             {
                 Directory.Delete(directory, recursive: true);
             }
+        }
+    }
+
+    /// <summary>Reading enforces the inclusive byte limit without changing profile data.</summary>
+    [Fact]
+    public void ProfileReadEnforcesSerializedByteLimit()
+    {
+        const int Limit = 1_048_576;
+        string directory = TemporaryDirectory();
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            byte[] oversized = new byte[Limit + 1];
+            Array.Fill(oversized, (byte)' ');
+            """
+                {"version":2,"activeProfile":"dev","profiles":{"dev":{"gateway":"https://gateway.example/café/","issuer":"http://127.0.0.1:18080/realms/hexalith","audience":"hexalith-eventstore","tokenSource":"bearer-env"}}}
+                """u8.CopyTo(oversized);
+            Encoding.UTF8.GetCharCount(oversized).ShouldBe(Limit);
+            byte[] exact = oversized[..Limit];
+            File.WriteAllBytes(store.ProfilePath, exact);
+            new FileInfo(store.ProfilePath).Length.ShouldBe(Limit);
+
+            ProfileSnapshot snapshot = store.Read();
+            snapshot.ActiveProfile.ShouldBe("dev");
+            snapshot.Profiles["dev"].ShouldBe(BearerEnvProfile(gateway: "https://gateway.example/café/"));
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(exact);
+
+            File.WriteAllBytes(store.ProfilePath, oversized);
+            new FileInfo(store.ProfilePath).Length.ShouldBe(Limit + 1);
+            CultureInfo previousCulture = CultureInfo.CurrentCulture;
+            var otherCulture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+            otherCulture.NumberFormat.NumberGroupSeparator = "_";
+            try
+            {
+                CultureInfo.CurrentCulture = otherCulture;
+                Should.Throw<InvalidDataException>(() => store.Read()).Message
+                    .ShouldBe("The mcpcli profile file exceeds the size limit of 1,048,576 bytes.");
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previousCulture;
+            }
+
+            File.ReadAllBytes(store.ProfilePath).ShouldBe(oversized);
+            Directory.GetFileSystemEntries(directory).ShouldBe([store.ProfilePath]);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
         }
     }
 
