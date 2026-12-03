@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 09-23-2026 07:41
-last_updated: '12-03-2026 00:27'
+last_updated: '12-03-2026 09:03'
 project: mcpcli
 project_key: NOKEY
 tracking_system: file-system
@@ -123,7 +123,7 @@ development_status:
   5-27-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution: review # 2026-11-27 CI/CD optimization proposal; aligns live plans from 22 to 8 and pre-prepares catalog metadata.
   5-28-propose-upstream-hexalith-cicd-job-split-for-parallel-lanes: in-progress # Hexalith/Hexalith.CiCd#12. Four shared submodules and Linux-only Projects init. The delivered 360m ci keeps after-unit-tests; staged custom-linux-packages (20m), custom-linux-conformance (90m), and custom-linux-live (300m) upload mcpcli-linux-{packages,conformance,live}-diagnostics.
   # windows-windows-product and windows-macos-product need [ci, custom-linux-packages]. Merge actions with the hook intact, have CiCd deliver config and workflow together, then verify all six jobs before retiring the hook and reconciling --live-preparation.
-  # Issue #12 updated and verified open. Render and Linux source selection passed. Current baseline and staged candidate both fail the same 18-root census, so acceptance remains open.
+  # Issue #12 updated and verified open. Render and Linux source selection passed. On 2ac2ed19, Builds v6.13.0 check.py and all 173 script tests passed. The 18-root census still exits 1 with the same findings as the pre-split baseline, so acceptance remains open.
   epic-5-retrospective: optional
 
   epic-6: backlog
