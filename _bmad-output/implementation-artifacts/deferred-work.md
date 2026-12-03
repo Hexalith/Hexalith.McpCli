@@ -2018,6 +2018,8 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-20-detect-unsupported-linux-process-supervision.md`
   summary: Verify cleanup completion beyond a single empty procfs scan.
   evidence: Medium, pre-existing. `scripts/product_process.py:280` completes cleanup after the first empty ownership scan, as in the baseline. The Linux procfs documentation explains that a concurrent exit can cause the child-list read to omit a still-running child. [Linux kernel procfs documentation](https://docs.kernel.org/6.14/filesystems/proc.html#proc-pid-task-tid-children-information-about-task-children)
+  status: done 2026-12-03
+  resolution: Linux cleanup retains verified descendants through transient scan omissions and confirms apparent completion with non-reaping kernel wait evidence. Pre-existing children are bound to their process identities. When a pre-existing child prevents confirmation that no children remain, an independent visible-PID census corroborates repeated probes and recovers omitted direct children before the hard deadline without consuming foreign wait status. All 27 focused process tests passed. [Verification](spec-deferred-cleanup.md#implementation-notes).
 
 ## Deferred from: build review of spec-5-23-protect-profile-files-from-cli-result-output.md (2026-12-02)
 

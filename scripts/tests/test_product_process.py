@@ -11,7 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from evidence_redaction import is_credential_variable
@@ -325,6 +325,172 @@ class ProductProcessTests(unittest.TestCase):
         finally:
             _clean_fixture_pid(marker)
             foreign.kill(); foreign.wait(timeout=5)
+
+    def test_cleanup_rescans_if_the_kernel_still_has_children(self):
+        supervisor = product_process.LinuxTree()
+        supervisor.baseline = {}
+        child = Mock(pid=31001, returncode=0)
+        descendant = 31002
+        flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
+        with patch.object(supervisor, 'owned', side_effect=[{}, {descendant: '431'}, {}]) as scans, \
+                patch.object(supervisor, '_descendant_alive', return_value=True), \
+                patch.object(os, 'waitid', side_effect=[None, ChildProcessError()]) as probe, \
+                patch.object(os, 'kill') as send, \
+                patch.object(os, 'waitpid', return_value=(descendant, 0)) as reap, \
+                patch.object(time, 'sleep'):
+            supervisor.close(child, grace=1)
+        self.assertEqual(3, scans.call_count)
+        self.assertEqual([call(os.P_ALL, 0, flags)] * 2, probe.call_args_list)
+        send.assert_called_once_with(descendant, product_process.signal.SIGTERM)
+        reap.assert_called_once_with(descendant, os.WNOHANG)
+        child.wait.assert_called_once_with(timeout=5)
+
+    def test_cleanup_remembers_owned_identity_through_a_scan_omission(self):
+        child = Mock(pid=31001, returncode=0)
+        descendant = 31002
+        for unchanged in (True, False):
+            with self.subTest(unchanged=unchanged):
+                supervisor = product_process.LinuxTree()
+                supervisor.baseline = {}
+                previous = {descendant: '431'}
+                probes = [ChildProcessError()] if unchanged else [None, ChildProcessError()]
+                checks = [True, True, unchanged]
+                if unchanged:
+                    checks.extend((True, True))
+                with patch.object(supervisor, 'owned', side_effect=[previous, {}, {}]), \
+                        patch.object(supervisor, '_descendant_alive', side_effect=checks) as same_process, \
+                        patch.object(os, 'waitid', side_effect=probes) as probe, \
+                        patch.object(os, 'kill') as send, \
+                        patch.object(os, 'waitpid', side_effect=[(0, 0), (descendant, 0)]) as reap, \
+                        patch.object(time, 'sleep'):
+                    supervisor.close(child, grace=1)
+                self.assertEqual([call(descendant, '431')] * len(checks), same_process.call_args_list)
+                expected_actions = 2 if unchanged else 1
+                self.assertEqual([call(descendant, product_process.signal.SIGTERM)] * expected_actions,
+                                 send.call_args_list)
+                self.assertEqual([call(descendant, os.WNOHANG)] * expected_actions, reap.call_args_list)
+                self.assertEqual(len(probes), probe.call_count)
+
+    def test_cleanup_confirms_two_fresh_empty_scans_with_a_live_baseline_child(self):
+        supervisor = product_process.LinuxTree(proc_root=_make_fake_proc(self.root))
+        baseline_pid = 31002
+        supervisor.baseline = {baseline_pid: '431'}
+        child = Mock(pid=31001, returncode=0)
+        flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
+        with patch.object(supervisor, 'owned', return_value={}) as scans, \
+                patch.object(supervisor, '_visible_descendant_identity', return_value='431'), \
+                patch.object(os, 'waitid', return_value=None) as probe, patch.object(os, 'kill') as send, \
+                patch.object(os, 'waitpid') as reap, patch.object(time, 'sleep'):
+            supervisor.close(child, grace=1)
+        self.assertEqual(2, scans.call_count)
+        all_children = call(os.P_ALL, 0, flags)
+        one_baseline_child = call(os.P_PID, baseline_pid, flags)
+        self.assertEqual([all_children, one_baseline_child, one_baseline_child] * 2, probe.call_args_list)
+        send.assert_not_called()
+        reap.assert_not_called()
+        child.wait.assert_called_once_with(timeout=5)
+
+    def test_cleanup_recovers_an_owned_child_whose_pid_was_on_the_baseline(self):
+        supervisor = product_process.LinuxTree(proc_root=_make_fake_proc(self.root))
+        baseline_pid = 31002
+        supervisor.baseline = {baseline_pid: '431'}
+        child = Mock(pid=31001, returncode=0)
+        flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
+        probes = [None, None, None, ChildProcessError()]
+        with patch.object(supervisor, 'owned', return_value={}) as scans, \
+                patch.object(supervisor, '_visible_descendant_identity', return_value='432'), \
+                patch.object(os, 'waitid', side_effect=probes) as probe, patch.object(os, 'kill') as send, \
+                patch.object(os, 'waitpid', return_value=(baseline_pid, 0)) as reap, patch.object(time, 'sleep'):
+            supervisor.close(child, grace=1)
+        self.assertEqual(2, scans.call_count)
+        all_children = call(os.P_ALL, 0, flags)
+        previous_pid = call(os.P_PID, baseline_pid, flags)
+        self.assertEqual([all_children, previous_pid, previous_pid, all_children], probe.call_args_list)
+        send.assert_called_once_with(baseline_pid, product_process.signal.SIGTERM)
+        reap.assert_called_once_with(baseline_pid, os.WNOHANG)
+
+    def test_cleanup_finds_an_omitted_direct_child_without_reaping_the_baseline(self):
+        marker = self.root / 'adopted.pid'
+        spawn_detached = (
+            'import subprocess,sys\nfrom pathlib import Path\n'
+            'child=subprocess.Popen([sys.executable,"-c","import time;time.sleep(60)"], start_new_session=True)\n'
+            'Path(sys.argv[1]).write_text(str(child.pid),encoding="utf-8")\n'
+        )
+        foreign = subprocess.Popen([sys.executable, '-c', 'raise SystemExit(37)'])
+        try:
+            flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
+            ready_by = time.monotonic() + 5
+            while (unreaped := os.waitid(os.P_PID, foreign.pid, flags)) is None and time.monotonic() < ready_by:
+                time.sleep(.01)
+            self.assertIsNotNone(unreaped)
+            self.assertEqual(37, unreaped.si_status)
+            supervisor = _prepared_linux_tree()
+            tracked = None
+            leader = None
+            try:
+                self.assertIn(foreign.pid, supervisor.baseline)
+                leader = subprocess.Popen([sys.executable, '-c', spawn_detached, str(marker)])
+                self.assertEqual(0, leader.wait(timeout=5))
+                adopted = int(marker.read_text(encoding='utf-8'))
+                identity = supervisor._visible_descendant_identity(adopted)
+                self.assertIsNotNone(identity)
+                tracked = adopted, identity
+                with patch.object(supervisor, '_read_self_children', return_value=set()):
+                    supervisor.close(leader, grace=.5)
+                self.assertFalse(supervisor._process_exists(adopted))
+                self.assertEqual(unreaped, os.waitid(os.P_PID, foreign.pid, flags))
+                self.assertEqual(37, foreign.wait(timeout=5))
+            finally:
+                try:
+                    if leader is not None:
+                        if leader.poll() is None:
+                            leader.kill()
+                        leader.wait(timeout=5)
+                    if tracked is not None and supervisor._descendant_alive(*tracked):
+                        pid, identity = tracked
+                        os.waitid(os.P_PID, pid, flags)
+                        if supervisor._descendant_alive(pid, identity):
+                            os.kill(pid, product_process.signal.SIGKILL)
+                        reap_by = time.monotonic() + 5
+                        while os.waitpid(pid, os.WNOHANG)[0] == 0:
+                            self.assertLess(time.monotonic(), reap_by)
+                            time.sleep(.01)
+                finally:
+                    supervisor.restore()
+        finally:
+            if foreign.poll() is None:
+                foreign.kill()
+            foreign.wait(timeout=5)
+
+    def test_cleanup_enforces_deadline_before_accepting_or_acting_on_a_probe(self):
+        for result in ((True, False, {}), (False, False, {31002: '431'})):
+            with self.subTest(result=result):
+                supervisor = product_process.LinuxTree()
+                child = Mock(pid=31001, returncode=0)
+                with patch.object(supervisor, 'owned', return_value={}), \
+                        patch.object(supervisor, '_cleanup_probe', return_value=result) as probe, \
+                        patch.object(supervisor, '_descendant_alive', return_value=True), \
+                        patch.object(os, 'kill') as send, patch.object(os, 'waitpid') as reap, \
+                        patch.object(time, 'sleep') as sleep, patch.object(time, 'monotonic', side_effect=[0, 0, 6, 6]):
+                    with self.assertRaisesRegex(RuntimeError, 'Owned product descendants did not stop within cleanup grace'):
+                        supervisor.close(child, grace=0)
+                probe.assert_called_once_with(5)
+                send.assert_not_called()
+                reap.assert_not_called()
+                sleep.assert_not_called()
+                child.wait.assert_not_called()
+
+    def test_cleanup_probe_error_retains_a_failed_command_receipt(self):
+        output = self.root / 'probe-failure'
+        with patch.object(os, 'waitid', side_effect=PermissionError(errno.EPERM, 'waitid unavailable')), \
+                self.assertRaisesRegex(RuntimeError, 'Product process cleanup failed') as caught:
+            product_process.run([sys.executable, '-c', 'print("completed")'], cwd=self.root, output=output, timeout=5)
+        self.assertIn('Cannot confirm Linux process cleanup through waitid', str(caught.exception.__cause__))
+        receipt = json.loads(output.with_suffix('.command.json').read_text(encoding='utf-8'))
+        self.assertEqual('failed', receipt['cleanup'])
+        self.assertEqual(0, receipt['exitCode'])
+        self.assertEqual('completed\n', output.with_suffix('.stdout.txt').read_text(encoding='utf-8'))
+        self.assertIn('waitid unavailable', receipt['cleanupError'])
 
     def test_unavailable_linux_child_list_refuses_before_launch_without_orphans(self):
         self.assertTrue(sys.platform.startswith('linux'))
@@ -1133,7 +1299,7 @@ class ProductProcessTests(unittest.TestCase):
                     write_process(proc_root, second_nested_pid, '404', '')
 
                 supervisor = product_process.LinuxTree(proc_root=proc_root)
-                supervisor.baseline = set()
+                supervisor.baseline = {}
                 original_read = Path.read_bytes
                 read_lists = []
 
