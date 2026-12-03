@@ -273,26 +273,63 @@ class LinuxTree:
             pending.update(self.children(pid, expected_identity=identity))
         return result
 
+    def _cleanup_probe(self) -> tuple[bool, bool]:
+        """Return whether the kernel sees no children or verifies a baseline child remains."""
+        options = os.WEXITED | os.WNOHANG | os.WNOWAIT
+        try:
+            try:
+                result = os.waitid(os.P_ALL, 0, options)
+            except ChildProcessError:
+                return True, False
+            if result is not None:
+                # Do not consume a baseline exit or dismiss a non-baseline exit as foreign.
+                return False, result.si_pid in self.baseline
+            for pid in self.baseline:
+                try:
+                    os.waitid(os.P_PID, pid, options)
+                except ChildProcessError:
+                    continue
+                return False, True
+        except OSError as exc:
+            raise RuntimeError(f'Cannot confirm Linux process cleanup through waitid ({exc}).') from exc
+        return False, False
+
     def close(self, child, grace):
         deadline = time.monotonic() + grace
+        known: dict[int, str] = {}
+        empty_with_baseline = False
         while True:
             child.poll()
             owned = self.owned(child)
+            # A procfs child list can omit a running descendant during another child's exit.
+            for pid, identity in known.items():
+                if pid not in owned and self._descendant_alive(pid, identity):
+                    owned[pid] = identity
+            known = owned.copy()
             if not owned:
-                break
-            current_signal = signal.SIGTERM if time.monotonic() < deadline else signal.SIGKILL
-            for pid, identity in owned.items():
-                if self._visible_descendant_identity(pid) == identity:
-                    try:
-                        os.kill(pid, current_signal)
-                    except ProcessLookupError:
-                        pass
-            for pid in owned:
-                if pid != child.pid:
-                    try:
-                        os.waitpid(pid, os.WNOHANG)
-                    except ChildProcessError:
-                        pass
+                childless, baseline_present = self._cleanup_probe()
+                if childless or (baseline_present and empty_with_baseline):
+                    break
+                # A known foreign child prevents ECHILD. Require a second fresh observation.
+                empty_with_baseline = baseline_present
+            else:
+                empty_with_baseline = False
+                current_signal = signal.SIGTERM if time.monotonic() < deadline else signal.SIGKILL
+                for pid, identity in owned.items():
+                    if self._descendant_alive(pid, identity):
+                        try:
+                            os.kill(pid, current_signal)
+                        except ProcessLookupError:
+                            pass
+                for pid, identity in owned.items():
+                    if pid != child.pid and self._descendant_alive(pid, identity):
+                        try:
+                            reaped, _ = os.waitpid(pid, os.WNOHANG)
+                        except ChildProcessError:
+                            pass
+                        else:
+                            if reaped:
+                                del known[pid]
             if time.monotonic() > deadline + 5:
                 raise RuntimeError('Owned product descendants did not stop within cleanup grace.')
             time.sleep(.02)
