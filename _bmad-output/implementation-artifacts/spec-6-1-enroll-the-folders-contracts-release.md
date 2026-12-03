@@ -26,15 +26,15 @@ context: ['{project-root}/_bmad-output/implementation-artifacts/epic-6-context.m
 
 ## Open Questions
 
-- **Which qualified Folders release is the handoff?** Provide the published Contracts version and matching owner-approved inventory, closed Folders 5.13/5.14 evidence, and a published helper with a documented no-source launch path. Otherwise keep this draft on hold for the upstream handoff. Current 2.5.0 is not eligible.
-- **Which live scenarios does the Folders owner approve?** Name an eligible keyed second Command and at least one Query, with synthetic fixtures, persisted oracles and any required provider double. Choose these with the eligible handoff or leave the live plans unapproved.
+- **Which qualified release should McpCli enroll?** Provide a published Contracts version with connected AD-23 proof, reviewed dependency graphs, Folders 5.13/5.14 completion evidence against the approved inventory, and a published no-source helper. Without that handoff, keep this draft on hold. Neither published 2.5.0 nor the unpublished probe qualifies.
+- **Can the Folders owner approve the exact enrollment inputs and reconcile the handoff criteria?** Bind the release inventory, shape vectors and live plans to the qualified release, and align `EXT-MCPCLI-FOLDERS-ENROLLMENT` with McpCli's per-shape gate. Until then keep those inputs unapproved. The live scenario selection itself is already approved.
 
 ## Code Map
 
-- `Directory.Build.props`, `src/Hexalith.McpCli/Hexalith.McpCli.csproj`, `src/Hexalith.McpCli/Build/ModuleAssemblyManifest.targets` — version pin, marked versionless reference and generic manifest.
-- `tools/dependency-policy.json`, `tests/Hexalith.McpCli.Manifest.Tests/DependencyPolicyTests.cs` — exact production and AppHost closures. `testPackages` allows IDs. Central package resolution and the AppHost closure assertion pin versions.
-- `tests/Hexalith.McpCli.Core.Tests/EnrolledModuleCoverageTests.cs` and `OperationShape.cs` in the same project — release inventory and shape gates. `tools/conformance-vectors/v1/check_enrolled.py` verifies restored integrity and replays both heads.
-- `tests/Hexalith.McpCli.AppHost/Program.cs`, `tests/Hexalith.McpCli.Integration.Tests/LiveVectorTests.cs` and `tools/live-topology/README.md` — test-only composition, semantic checks and generic plan selection.
+- `Directory.Build.props`, `src/Hexalith.McpCli/Hexalith.McpCli.csproj` and `tools/dependency-policy.json` — central pin, marked versionless reference and AD-15 closure. `DependencyPolicyTests` verifies restored production and AppHost graphs. The test allowlist controls IDs, and the central pins and closure assertions control versions.
+- `tests/Hexalith.McpCli.Core.Tests/EnrolledModuleCoverageTests.cs` and `OperationShape.cs` — release inventory and shape gates. `tools/conformance-vectors/v1/check_enrolled.py` checks restored integrity and replays both heads.
+- `src/Hexalith.McpCli.Core/Catalog/CatalogService.cs` — connected discovery also projects Gateway-only routes. Keep this generic and resolve K12 visibility upstream.
+- `tests/Hexalith.McpCli.AppHost/Program.cs`, `tests/Hexalith.McpCli.Integration.Tests/LiveVectorTests.cs` and `tools/live-topology/plans-current/parties.update-party.json` — test-only composition, persisted checks and a keyed second-Command example. Keep the runner generic.
 
 ## Tasks & Acceptance
 
@@ -43,12 +43,13 @@ context: ['{project-root}/_bmad-output/implementation-artifacts/epic-6-context.m
 - [ ] `Directory.Build.props`, `src/Hexalith.McpCli/Hexalith.McpCli.csproj`, `tools/dependency-policy.json` — add the synchronized pin and module entry only after producer readiness and closure review.
 - [ ] `tools/inventory-coverage/v1/folders-approved.json`, `tools/conformance-vectors/v1/current/modules/Hexalith.Folders.Contracts/` — transcribe the approved inventory, cover each computed shape and bind inventory/vector hashes in `approval.json`.
 - [ ] `tools/live-topology/plans-current/`, `tests/Hexalith.McpCli.AppHost/`, `tests/Hexalith.McpCli.Integration.Tests/`, `README.md` — add hash-bound live plans and checks, document manual single-Gateway profile migration and V04/V07/V09.
-- [ ] `scripts/verify-central-release.py`, `scripts/evidence_redaction.py` — after the Epic 5 release precondition is met, use the existing owner-controlled paired release and evidence checks, then record hashes of the release inputs and accepted evidence.
+- [ ] `scripts/verify-central-release.py`, `scripts/evidence_redaction.py` — after the Epic 5 release precondition and owner dispatch, use the existing paired release and evidence checks. Record hashes for the release inputs and accepted evidence.
 
 **Acceptance Criteria**
 
-- Given the qualified release, when both heads discover Folders, then each included operation appears once with its exact CLR type, excluded contracts remain absent, unmentioned operations are reported, and AD-15 passes.
-- Given approved vectors, when both heads replay them against the reset Gateway, then canonical documents and captured requests agree, with uppercase Envelope ULIDs, explicit Command wire types and declared context placement. Given matching live plans, when the blocking lane runs, then each Command is submitted once per planned step and its persisted effect is checked.
+- Given the qualified release, when both heads discover Folders, then each included operation appears once with its exact CLR type, excluded contracts are absent, K12 is absent with the selected Gateway connected, unmentioned operations are reported, and AD-15 passes.
+- Given approved vectors, when both heads replay them against the reset Gateway, then canonical documents and captured requests agree, with uppercase Envelope ULIDs, explicit Command wire types and declared context placement.
+- Given matching live plans, when the blocking lane runs, then each Command is submitted once per planned step, its persisted effect is checked, and denied attempts produce no durable effects.
 - Given green exact-source gates and owner dispatch, when the paired packages publish, then the release names enrolled operations without claiming retirement and the Folders owner accepts the redacted, secret-scanned evidence bound to version, Catalog, inventory, vectors and live plans.
 
 ## Implementation Notes
@@ -57,8 +58,20 @@ context: ['{project-root}/_bmad-output/implementation-artifacts/epic-6-context.m
 
 ## Review Triage Log
 
+## Design Notes
+
+The [producer handoff](../../references/Hexalith.Folders/docs/operations/mcpcli-folders-upstream-handoff.md) records approval on 2026-12-03 for `CreateFolder` → keyed `GrantFolderAccess` → `ListFolderAclEntries`, with synthetic fixtures, a persisted ACL check and no provider double. This selects the scenario, not the package, exact evidence bytes or release.
+
+Run two go/no-go checks before preparing the full enrollment packet:
+
+1. Folders and EventStore prove that the selected Gateway omits K12 from both heads, denies agent submissions without durable effects, and preserves supported human access. Keep McpCli reconciliation generic.
+2. Folders publishes one server-free helper path that starts digest-pinned images in isolated CI without Folders source. Verify startup and bindings to the selected Gateway and state before running vectors.
+
+Once both pass, qualify the full approved inventory and restore against the current pins first. Get a separate review if the pins must change. Run the selected ACL scenario and bind the exact inventory, vector and plan bytes for owner approval. If an included operation cannot be delivered, obtain an explicit owner disposition before changing the inventory.
+
 ## Verification
 
-- **Readiness, 2026-12-03.** NuGet publishes Contracts and Aspire 2.5.0 from `20bb1e3b31283c36ab4f18c342075fec2df5b231`. Metadata inspection of the Contracts DLL found `HexalithCommandAttribute` on both `ArchiveFolder` and `MutateFiles`, conflicting with AD-23 and inventory 1.1.0 exclusions. The package also declares EventStore.Contracts 5.8.0 and McpCli.Abstractions 5.0.3 against the current policy's 5.7.1 and 3.0.0. The published Aspire helper is server-free but its composition entrypoint expects caller-provided Folders project resources. Folders' pinned sprint tracker lists 5.12 done and 5.13/5.14 in progress. McpCli prerequisites 5.2, 5.8, 5.12 and the release-acceptance retro item are done.
-- **Producer handoff.** The 5.14 spec marks its narrower 17-handler slice done, leaving 11 Queries still included in the approved inventory. Folders' operation declaration handoff also says Q13/Q35 need upstream reserved-actor routing. Reconcile the Folders enrollment manifest's per-operation vector wording with McpCli's adopted shape gate before accepting the evidence.
-- **After unblock.** Restore and build the Release solution with warnings as errors, then run ordinary suites individually. Run the exact enrollment and live discovery checks from AGENTS.md, including `check_enrolled.py` and the isolated plan-backed CI lane. Offline checks do not replace live acceptance.
+- **Source-free launch — no-go.** NuGet still lists Contracts and Aspire 2.5.0 from `20bb1e3b31283c36ab4f18c342075fec2df5b231`. The published-helper probe restored, then `dotnet build --no-restore -c Release -warnaserror` exited 1 with CS1503 because the helper requires Folders project resources, not containers. No service started.
+- **Connected discovery — no-go.** The producer's `probe-exclusions.sh` exited 3 in a disposable reproduction. With the unpublished `2.5.1-ad23.1` candidate and replayed Gateway metadata, both heads still listed `ArchiveFolder` and `MutateFiles` as non-executable. Both refused submission with `unknown_operation`, and the recording Gateway received zero POSTs. This reproduces the visibility failure, not deployed Gateway acceptance or proof of preserved human access.
+- **Restore and producer scope.** The probe's pinned McpCli restore with published 2.5.0 exited 1 with NU1109 (EventStore.Contracts 5.8.0 vs. 5.7.1). Folders 5.13 and enrollment-level 5.14 remain open, including Q13/Q35 public routing and 11 included Queries without qualified handlers. McpCli 5.2, 5.8, 5.12 and the release-acceptance retro item are done.
+- After unblock, restore and build Release with warnings as errors. Run ordinary suites individually, then the enrollment, discovery and isolated plan-backed checks in `AGENTS.md`. Offline checks do not establish live acceptance.
