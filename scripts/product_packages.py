@@ -15,6 +15,63 @@ from retained_output import OUTPUT_LIMIT, read_capped
 ROOT = Path(__file__).resolve().parents[1]
 PAIR = ["Hexalith.McpCli.Abstractions", "Hexalith.McpCli"]
 
+if os.name == 'nt':
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+
+    _windows_files = ctypes.WinDLL('kernel32', use_last_error=True)
+    _windows_files.CreateFileW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+        wintypes.DWORD, wintypes.HANDLE,
+    ]
+    _windows_files.CreateFileW.restype = wintypes.HANDLE
+    _windows_files.GetFileType.argtypes = [wintypes.HANDLE]
+    _windows_files.GetFileType.restype = wintypes.DWORD
+    _windows_files.GetFileInformationByHandleEx.argtypes = [
+        wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+    ]
+    _windows_files.GetFileInformationByHandleEx.restype = wintypes.BOOL
+    _windows_files.CloseHandle.argtypes = [wintypes.HANDLE]
+    _windows_files.CloseHandle.restype = wintypes.BOOL
+
+    _INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+    _GENERIC_READ = 0x80000000
+    _FILE_SHARE_READ_WRITE_DELETE = 0x00000007
+    _OPEN_EXISTING = 3
+    _FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+    _FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+    _FILE_TYPE_DISK = 1
+    _FILE_ATTRIBUTE_TAG_INFO_CLASS = 9  # FileAttributeTagInfo
+
+    class _FileAttributeTagInfo(ctypes.Structure):
+        _fields_ = [('FileAttributes', wintypes.DWORD), ('ReparseTag', wintypes.DWORD)]
+
+    def _open_windows_regular(name, flags):
+        # Open the leaf itself, then check those attributes without reopening its name.
+        handle = _windows_files.CreateFileW(
+            name, _GENERIC_READ, _FILE_SHARE_READ_WRITE_DELETE, None, _OPEN_EXISTING,
+            _FILE_FLAG_OPEN_REPARSE_POINT | _FILE_FLAG_BACKUP_SEMANTICS, None,
+        )
+        if handle == _INVALID_HANDLE_VALUE:
+            raise ctypes.WinError(ctypes.get_last_error())
+        descriptor = None
+        try:
+            if _windows_files.GetFileType(handle) != _FILE_TYPE_DISK:
+                raise ValueError('Evidence must be a regular file.')
+            info = _FileAttributeTagInfo()
+            if not _windows_files.GetFileInformationByHandleEx(
+                    handle, _FILE_ATTRIBUTE_TAG_INFO_CLASS, ctypes.byref(info), ctypes.sizeof(info)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if info.FileAttributes & (stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_DIRECTORY):
+                raise ValueError('Evidence must be a regular file.')
+            descriptor = msvcrt.open_osfhandle(handle, flags | os.O_BINARY | os.O_NOINHERIT)
+            return descriptor
+        finally:
+            # The CRT owns the handle only after open_osfhandle succeeds.
+            if descriptor is None:
+                _windows_files.CloseHandle(handle)
+
 
 def git(*args, cwd=None):
     """Read Git metadata from the original objects, even with local replacement refs."""
@@ -54,10 +111,12 @@ def canonical_digest(payload: dict) -> str:
 def read_json_with_digest(path, *, max_bytes=None):
     path = Path(path)
     limit = OUTPUT_LIMIT if max_bytes is None else max_bytes
-    if path.is_symlink():
+    if os.name != 'nt' and path.is_symlink():
         raise ValueError('Evidence must be a regular file.')
 
     def open_regular(name, flags):
+        if os.name == 'nt':
+            return _open_windows_regular(name, flags)
         return os.open(name, flags | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
 
     try:
@@ -68,7 +127,7 @@ def read_json_with_digest(path, *, max_bytes=None):
     except OSError as error:
         if (error.errno in (errno.ELOOP, errno.EISDIR, errno.ENOENT, errno.ENOTDIR,
                             errno.ENXIO, getattr(errno, 'EOPNOTSUPP', -1))
-                or (error.errno == errno.EACCES and path.is_dir())):
+                or (os.name != 'nt' and error.errno == errno.EACCES and path.is_dir())):
             raise ValueError('Evidence must be a regular file.') from error
         raise
     if content is None:

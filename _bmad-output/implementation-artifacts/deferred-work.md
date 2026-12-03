@@ -2085,6 +2085,8 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-deferred-prepared-receipt-read.md`
   summary: Qualify shared preparation receipt no-follow behavior on Windows.
   evidence: Medium, pre-existing and unverified on Windows. The fallback in `scripts/product_packages.py:57-65` checks the leaf before open but cannot use `O_NOFOLLOW` where the platform lacks that flag. Check Windows handle behavior when the leaf is replaced between these operations.
+  status: done 2026-12-03
+  resolution: The Windows reader opens the leaf without following reparse points, verifies the same handle before reading, and preserves the byte cap. Eight native NTFS tests passed, including a real leaf-to-symlink swap that the previous reader followed. [Verification](spec-deferred-windows-receipt-no-follow.md#implementation-notes).
 
 ## Deferred from: review of spec-deferred-live-output-redaction.md (2026-12-03)
 
