@@ -8,7 +8,7 @@ internal static class LiveVectorProcess
 {
     /// <summary>Executes one bounded runner and requires its new semantic receipt to pass.</summary>
     internal static async Task RunAsync(string root, string operation, string output, string host, string binding,
-        Uri endpoint, string token, CancellationToken cancellationToken)
+        Uri endpoint, string issuer, string audience, string token, CancellationToken cancellationToken)
     {
         var start = new ProcessStartInfo("python3")
         {
@@ -19,6 +19,8 @@ internal static class LiveVectorProcess
         foreach (string argument in new[] { Path.Combine(root, "tools", "live-topology", "run_live.py"), "--operation", operation, "--output", output, "--host", host })
             start.ArgumentList.Add(argument);
         start.Environment["MCPCLI_LIVE_URL"] = endpoint.ToString();
+        start.Environment["MCPCLI_LIVE_ISSUER"] = issuer;
+        start.Environment["MCPCLI_LIVE_AUDIENCE"] = audience;
         start.Environment["MCPCLI_LIVE_TOKEN"] = token;
         start.Environment["MCPCLI_LIVE_BINDING"] = binding;
         string receipt = Path.Combine(output, "live-result.json");

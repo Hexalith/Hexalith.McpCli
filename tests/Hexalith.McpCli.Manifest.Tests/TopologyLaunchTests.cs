@@ -399,7 +399,7 @@ public sealed class TopologyLaunchTests : IDisposable
             }
             JsonElement authentication = resource.GetProperty("authentication");
             Assert.Equal(string.Empty, authentication.GetProperty("authority").GetString());
-            Assert.Equal("mcpcli-live-tests", authentication.GetProperty("issuer").GetString());
+            Assert.Equal("https://mcpcli-live-tests.invalid", authentication.GetProperty("issuer").GetString());
             Assert.Equal("hexalith-eventstore", authentication.GetProperty("audience").GetString());
             Assert.Equal("hexalith-eventstore", authentication.GetProperty("validAudience").GetString());
             Assert.Equal("HS256", authentication.GetProperty("algorithm").GetString());

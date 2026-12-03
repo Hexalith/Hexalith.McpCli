@@ -606,11 +606,15 @@ public sealed class DiscoveryCommandTests
                 new[] { "describe", "sample.create-item" }, new[] { "describe", "sample.get-item" },
             })
             {
-                (int exit, string output, _) = await InvokeAsync(SampleManifest,
+                int connectionsBefore = Volatile.Read(ref connections);
+                (int exit, string output, string error) = await InvokeAsync(SampleManifest,
                     [.. verb, "--gateway", url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
                         "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "local-tok"]);
                 exit.ShouldBe(2);
                 Parse(output).GetProperty("error").GetProperty("code").GetString().ShouldBe("gateway_unavailable");
+                output.ShouldNotContain("local-tok");
+                error.ShouldNotContain("local-tok");
+                Volatile.Read(ref connections).ShouldBeGreaterThan(connectionsBefore, string.Join(' ', verb));
             }
         }
         finally
@@ -625,8 +629,6 @@ public sealed class DiscoveryCommandTests
                 listener.Stop();
             }
         }
-
-        Volatile.Read(ref connections).ShouldBeGreaterThan(0);
     }
 
     private static string ExpectedRetainedDocument(bool warning, string verb)

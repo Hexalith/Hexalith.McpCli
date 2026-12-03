@@ -360,6 +360,12 @@ class HeadProcess:
                     if not key.startswith(("MCPCLI_", "EVENTSTORE_"))}
         self.profile = self.home / "mcpcli.json"
         self.env["MCPCLI_CONFORMANCE_PROFILE_PATH"] = str(self.profile)
+        self._connection: dict[str, Any] = {
+            "issuer": LOOPBACK_ISSUER,
+            "audience": DEFAULT_AUDIENCE,
+            "tokenSource": "loopback-token",
+            "token": LOOPBACK_TOKEN,
+        }
         self._allowed_extensions: list[str] = []
         self._profile_counter = 0
         self._profile_lock = threading.Lock()
@@ -375,39 +381,40 @@ class HeadProcess:
         token: str | None = None,
     ) -> None:
         # Profile allowlists compare valid ASCII keys without regard to case.
-        self._allowed_extensions = sorted({key.lower() for key in keys})
-        if gateway is not None:
-            resolved_source = token_source or ("bearer-env" if token is None else "loopback-token")
-            entry: dict[str, Any] = {
-                "gateway": gateway,
-                "issuer": issuer,
-                "audience": audience,
-                "tokenSource": resolved_source,
-                "allowedExtensions": self._allowed_extensions,
-            }
-            if token is not None:
-                entry["token"] = token
-            document: dict[str, Any] = {
-                "version": 2,
-                "activeProfile": "conformance",
-                "profiles": {"conformance": entry},
-            }
+        allowed_extensions = sorted({key.lower() for key in keys})
+        if gateway is None:
+            if token_source is not None or token is not None:
+                _fail("A token source or token requires a connected profile.")
+            selected_gateway = "http://127.0.0.1:18170/"
+            selected_source, selected_token = "loopback-token", LOOPBACK_TOKEN
         else:
-            # Keep activeProfile unset so offline discovery verbs (url=None) do not attempt a live fetch.
-            document = {
-                "version": 2,
-                "profiles": {
-                    "conformance": {
-                        "gateway": "http://127.0.0.1:18170/",
-                        "issuer": issuer,
-                        "audience": audience,
-                        "tokenSource": "loopback-token",
-                        "token": LOOPBACK_TOKEN,
-                        "allowedExtensions": self._allowed_extensions,
-                    }
-                },
-            }
-        self.profile.write_text(json.dumps(document))
+            selected_gateway = gateway
+            selected_source = token_source if token_source is not None else (
+                "bearer-env" if token is None else "loopback-token")
+            selected_token = token
+            if selected_source == "loopback-token":
+                if selected_token is None or not selected_token.strip():
+                    _fail("A loopback-token profile requires a token.")
+            elif selected_token is not None:
+                _fail("Only a loopback-token profile can store a token.")
+
+        connection: dict[str, Any] = {"issuer": issuer, "audience": audience, "tokenSource": selected_source}
+        if selected_token is not None:
+            connection["token"] = selected_token
+        document: dict[str, Any] = {
+            "version": 2,
+            "profiles": {"conformance": {
+                "gateway": selected_gateway,
+                **connection,
+                "allowedExtensions": allowed_extensions,
+            }},
+        }
+        # Offline discovery (url=None) must not use a gateway when none was supplied.
+        if gateway is not None:
+            document["activeProfile"] = "conformance"
+        self.profile.write_text(json.dumps(document), encoding="utf-8")
+        self._connection = connection
+        self._allowed_extensions = allowed_extensions
 
     def _invocation_env(self, url: str | None, actor: str | None = None) -> tuple[dict[str, str], Path | None]:
         if url is None:
@@ -415,20 +422,16 @@ class HeadProcess:
         with self._profile_lock:
             self._profile_counter += 1
             call_profile = self.home / f"mcpcli-call-{self._profile_counter}.json"
-        entry: dict[str, Any] = {
-            "gateway": url,
-            "issuer": LOOPBACK_ISSUER,
-            "audience": DEFAULT_AUDIENCE,
-            "tokenSource": "loopback-token",
-            "token": _create_loopback_jwt(actor) if actor is not None else LOOPBACK_TOKEN,
-        }
+        entry = {"gateway": url, **self._connection}
+        if actor is not None and entry["tokenSource"] == "loopback-token":
+            entry["token"] = _create_loopback_jwt(actor)
         if self._allowed_extensions:
             entry["allowedExtensions"] = self._allowed_extensions
         call_profile.write_text(json.dumps({
             "version": 2,
             "activeProfile": "conformance",
             "profiles": {"conformance": entry},
-        }))
+        }), encoding="utf-8")
         return self.env | {"MCPCLI_CONFORMANCE_PROFILE_PATH": str(call_profile)}, call_profile
 
     def _base(self) -> list[str]:

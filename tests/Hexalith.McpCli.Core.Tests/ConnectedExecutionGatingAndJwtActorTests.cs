@@ -530,11 +530,14 @@ public sealed class ConnectedExecutionGatingAndJwtActorTests
 
         CatalogLookupResult<OperationsDocument> opsResult = await service.ListOperationsAsync("dual", null, TestContext.Current.CancellationToken);
         opsResult.Error.ShouldBeNull();
-        IReadOnlyList<OperationSummary> ops = opsResult.Document.ShouldNotBeNull().Operations;
-        ops.Count(o => o.Name == "dual.single-action").ShouldBe(1);
-        ops.Single(o => o.Name == "dual.single-action").Executable.ShouldBeTrue();
-        ops.Single(o => o.Name != "dual.single-action").NonExecutableReason.ShouldBe(NonExecutableReasons.UnknownOperation);
-        ops.Select(o => o.Name).Distinct(StringComparer.Ordinal).Count().ShouldBe(ops.Count);
+        OperationSummary matched = opsResult.Document.ShouldNotBeNull().Operations.ShouldHaveSingleItem();
+        matched.Name.ShouldBe("dual.single-action");
+        matched.Executable.ShouldBeTrue();
+
+        var gatewayOnly = await service.ListOperationsAsync("gateway-domain-dual", null, TestContext.Current.CancellationToken);
+        OperationSummary unmatched = gatewayOnly.Document.ShouldNotBeNull().Operations.ShouldHaveSingleItem();
+        unmatched.Name.ShouldStartWith("gateway-domain-dual.");
+        unmatched.NonExecutableReason.ShouldBe(NonExecutableReasons.UnknownOperation);
     }
 
     private static GatewayServedOperation MakeServed(

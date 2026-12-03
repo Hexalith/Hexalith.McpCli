@@ -35,7 +35,7 @@ internal static class OutputFileType
     {
         if (!OperatingSystem.IsWindows())
         {
-            return UnixTarget(UnixStatus(handle));
+            return UnixTarget(UnixStatus(handle)!);
         }
 
         switch (GetFileType(handle))
@@ -49,6 +49,20 @@ internal static class OutputFileType
             default:
                 return new(OutputTargetKind.Unsupported);
         }
+    }
+
+    /// <summary>Checks whether a regular file is the same filesystem object as standard input.</summary>
+    internal static bool IsStandardInput(OutputTarget candidate)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            using var stdin = new SafeFileHandle(0, ownsHandle: false);
+            byte[]? native = UnixStatus(stdin, allowClosed: true);
+            return native is not null && UnixTarget(native) == candidate;
+        }
+
+        using var handle = new SafeFileHandle(GetStdHandle(-10), ownsHandle: false);
+        return !handle.IsInvalid && GetFileType(handle) == 1 && Inspect(handle) == candidate;
     }
 
     private static OutputTarget UnixTarget(byte[] native)
@@ -189,7 +203,7 @@ internal static class OutputFileType
 
     /// <summary>Reads the opened file's identity before any truncation.</summary>
     internal static (ulong Volume, ulong Low, ulong High, ulong Links) FileIdentity(SafeFileHandle handle)
-        => OperatingSystem.IsWindows() ? WindowsIdentity(handle, out _) : UnixIdentity(UnixStatus(handle));
+        => OperatingSystem.IsWindows() ? WindowsIdentity(handle, out _) : UnixIdentity(UnixStatus(handle)!);
 
     private static (ulong Volume, ulong Low, ulong High, ulong Links) WindowsIdentity(SafeFileHandle handle, out bool directory)
     {
@@ -212,7 +226,7 @@ internal static class OutputFileType
         return (BitConverter.ToUInt32(information, 28), index, 0, links);
     }
 
-    private static byte[] UnixStatus(SafeFileHandle handle)
+    private static byte[]? UnixStatus(SafeFileHandle handle, bool allowClosed = false)
     {
         byte[] native = new byte[256];
         int status = OperatingSystem.IsLinux()
@@ -222,6 +236,11 @@ internal static class OutputFileType
                 : Fstat(handle, native);
         if (status != 0)
         {
+            if (allowClosed && Marshal.GetLastPInvokeError() == 9) // EBADF: stdin is closed.
+            {
+                return null;
+            }
+
             throw new IOException("The opened result file cannot be inspected.");
         }
 
@@ -286,7 +305,7 @@ internal static class OutputFileType
         }
 
         int closeOnExec = OperatingSystem.IsLinux() ? 0x80000 : OperatingSystem.IsMacOS() ? 0x1000000 : 0x100000;
-        int accessFlags = access == FileAccess.ReadWrite ? 2 : 1;
+        int accessFlags = access == FileAccess.ReadWrite ? 2 : access == FileAccess.Write ? 1 : 0;
         int descriptor = Open(path, accessFlags | UnixNonBlocking | closeOnExec);
         if (descriptor < 0)
         {
@@ -368,6 +387,9 @@ internal static class OutputFileType
 
     [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
     private static extern uint GetFileType(SafeFileHandle handle);
+
+    [DllImport("kernel32.dll")]
+    private static extern nint GetStdHandle(int standardHandle);
 
     [DllImport("libc", EntryPoint = "open", SetLastError = true, CharSet = CharSet.Ansi)]
     private static extern int Open(string path, int flags);

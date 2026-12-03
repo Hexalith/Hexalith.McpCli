@@ -148,7 +148,7 @@ public sealed class AspireTopologyFixture : IsolatedTopologyLifecycle<Projects.H
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var claims = new Dictionary<string, object>
         {
-            ["iss"] = "mcpcli-live-tests", ["aud"] = "hexalith-eventstore", ["sub"] = subject,
+            ["iss"] = TopologyConfiguration.NativeFixtureIssuer, ["aud"] = TopologyConfiguration.NativeFixtureAudience, ["sub"] = subject,
             ["eventstore:surface"] = surface,
             ["eventstore:tenant"] = tenantId,
             ["eventstore:domain"] = "projects",

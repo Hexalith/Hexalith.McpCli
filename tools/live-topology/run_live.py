@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import copy
 from decimal import Decimal
+from ipaddress import ip_address
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import urlparse, urlsplit
 
 from live_plans import ROOT, preflight, require_phases, resolve, selection_binding, typed, validate_call
 from evidence_redaction import ShortEvidenceCredentialError, known_credentials, require_evidence_credentials, sanitized, sanitized_values
@@ -160,7 +162,7 @@ def observe(head: HeadProcess, call: dict, url: str | None, action: dict, values
             head.timeout = original_timeout
 
 
-def execute(selection: dict, host: Path, url: str, token: str, report: dict, *, checkpoint=lambda: None) -> None:
+def execute(selection: dict, host: Path, url: str, token: str, report: dict, *, issuer: str, audience: str, checkpoint=lambda: None) -> None:
     vector = _load_json(selection['vector'])
     steps = dict(_steps(vector))
     values = {}
@@ -173,6 +175,8 @@ def execute(selection: dict, host: Path, url: str, token: str, report: dict, *, 
         head.allow_extensions(
             {key for step in steps.values() for key in step['envelope'].get('extensions', {})},
             gateway=url,
+            issuer=issuer,
+            audience=audience,
             token_source='bearer-env',
         )
         for index, action in enumerate(selection['plan']['actions']):
@@ -216,6 +220,42 @@ def execute(selection: dict, host: Path, url: str, token: str, report: dict, *, 
     report['captures'] = values
 
 
+def _fixture_issuer(value: str) -> str:
+    def parse():
+        if (not value or any(char.isspace() or ord(char) < 32 or 127 <= ord(char) <= 159 for char in value)
+                or any(delimiter in value for delimiter in ('?', '#', chr(92)))):
+            return None
+        try:
+            parsed = urlsplit(value)
+            if not parsed.hostname or '@' in parsed.netloc:
+                return None
+            port = parsed.port
+            if parsed.scheme == 'https':
+                return value
+            if parsed.scheme == 'http':
+                if parsed.hostname == 'localhost':
+                    address = '127.0.0.1' if port is None else f'127.0.0.1:{port}'
+                    return parsed._replace(netloc=address).geturl()
+                address = ip_address(parsed.hostname)
+                if (getattr(address, 'ipv4_mapped', None) or address).is_loopback:
+                    return value
+        except ValueError:
+            pass
+        return None
+
+    issuer = parse()
+    if issuer is None:
+        raise VectorError('The native fixture issuer must be an absolute HTTPS or loopback HTTP URL without credentials, query, or fragment.')
+    return issuer
+
+
+def _fixture_audience(value: str) -> str:
+    if not (1 <= len(value) <= 256 and value == value.strip()
+            and all(' ' <= char <= '~' for char in value)):
+        raise VectorError('The native fixture audience must contain 1–256 printable ASCII characters without surrounding whitespace.')
+    return value
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--operation', required=True)
@@ -241,7 +281,6 @@ def main(argv=None) -> int:
         if os.environ.get('MCPCLI_ISOLATED_TOPOLOGY') != '1':
             raise VectorError('Live execution requires the isolated topology wrapper.')
         url = os.environ.get('MCPCLI_LIVE_URL', '')
-        from urllib.parse import urlparse
         parsed = urlparse(url)
         if parsed.scheme != 'http' or parsed.hostname not in ('localhost', '127.0.0.1', '::1') \
                 or parsed.username is not None or parsed.password is not None or parsed.query or parsed.fragment or not token.strip():
@@ -252,6 +291,8 @@ def main(argv=None) -> int:
             port = parsed.port
             address = f'127.0.0.1:{port}' if port is not None else '127.0.0.1'
             url = parsed._replace(netloc=address).geturl()
+        issuer = _fixture_issuer(os.environ.get('MCPCLI_LIVE_ISSUER', ''))
+        audience = _fixture_audience(os.environ.get('MCPCLI_LIVE_AUDIENCE', ''))
         try:
             selections = preflight(args.host.resolve(), args.output / 'preflight', operation=args.operation)
         except Exception as error:
@@ -266,7 +307,7 @@ def main(argv=None) -> int:
             raise VectorError('Selected live inputs differ from the parent preflight binding.')
         report['result'] = 'running'
         save()
-        execute(selected[0], args.host.resolve(), url, token, report, checkpoint=save)
+        execute(selected[0], args.host.resolve(), url, token, report, issuer=issuer, audience=audience, checkpoint=save)
         require_phases(selected[0], report['phases'])
         report['result'] = 'passed'
         _require_retained_proof(report)

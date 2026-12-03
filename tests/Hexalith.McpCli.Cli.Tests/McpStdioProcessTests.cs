@@ -15,6 +15,8 @@ namespace Hexalith.McpCli.Cli.Tests;
 /// <summary>Exercises the built MCP host as a child process over its actual standard streams.</summary>
 public sealed class McpStdioProcessTests
 {
+    private const string StdioToken = "stdio-test-token";
+
     /// <summary>Both SDK revisions discover and call the fixed tools with profile or offline environment settings.</summary>
     [Theory]
     [InlineData("2025-06-18", "initialize", true)]
@@ -35,7 +37,7 @@ public sealed class McpStdioProcessTests
                     "hexalith-eventstore", TokenSourceKinds.BearerEnv, Format: "table"));
                 store.Use("dev");
                 environment["MCPCLI_STDIO_GATEWAY"] = "substitute";
-                environment["EVENTSTORE_TOKEN"] = "stdio-test-token";
+                environment["EVENTSTORE_TOKEN"] = StdioToken;
             }
             else
             {
@@ -108,7 +110,9 @@ public sealed class McpStdioProcessTests
             process.ExitCode.ShouldBe(0);
             await standardOutput.CopyToAsync(Stream.Null, timeout.Token);
             AssertProtocolOutput(standardOutput.Transcript);
+            standardOutput.Transcript.ShouldNotContain(StdioToken);
             string diagnostic = await standardError;
+            diagnostic.ShouldNotContain(StdioToken);
             diagnostic.ShouldNotContain("\"error\": {");
             diagnostic.ShouldNotContain("unknown_operation");
             diagnostic.ShouldNotContain("MCP server failed.");
@@ -130,7 +134,7 @@ public sealed class McpStdioProcessTests
     public async Task QueryAggregateDefaultAndOverrideWorkOverStdioAsync(string version, string? explicitId, string expectedId)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        await using var gateway = new QueryCliHarness();
+        await using var gateway = new QueryCliHarness(catalogToken: StdioToken);
         string directory = TemporaryDirectory();
         Process? child = null;
         try
@@ -142,10 +146,11 @@ public sealed class McpStdioProcessTests
                 ["EVENTSTORE_ISSUER"] = "http://127.0.0.1:18080/realms/hexalith",
                 ["EVENTSTORE_AUDIENCE"] = "hexalith-eventstore",
                 ["EVENTSTORE_TOKEN_SOURCE"] = TokenSourceKinds.LoopbackToken,
-                ["EVENTSTORE_TOKEN"] = "stdio-test-token",
+                ["EVENTSTORE_TOKEN"] = StdioToken,
             }, "mcp", "--transport", "stdio");
             Task<string> standardError = process.StandardError.ReadToEndAsync(timeout.Token);
-            var transport = new StreamClientTransport(process.StandardInput.BaseStream, process.StandardOutput.BaseStream);
+            var standardOutput = new RecordingReadStream(process.StandardOutput.BaseStream);
+            var transport = new StreamClientTransport(process.StandardInput.BaseStream, standardOutput);
             await using (McpClient client = await McpClient.CreateAsync(transport,
                 PinnedVersion(version), cancellationToken: timeout.Token))
             {
@@ -208,9 +213,11 @@ public sealed class McpStdioProcessTests
             }
 
             process.StandardInput.Close();
-            await process.WaitForExitAsync(timeout.Token);
+            await Task.WhenAll(process.WaitForExitAsync(timeout.Token), standardOutput.CopyToAsync(Stream.Null, timeout.Token));
+            standardOutput.Transcript.ShouldNotContain(StdioToken);
             string diagnostic = await standardError;
             process.ExitCode.ShouldBe(0, diagnostic);
+            diagnostic.ShouldNotContain(StdioToken);
             diagnostic.ShouldNotContain("Use the exact");
             diagnostic.ShouldNotContain("The aggregate identifier does not match the module and Gateway rules.");
         }
@@ -245,7 +252,7 @@ public sealed class McpStdioProcessTests
                 ["EVENTSTORE_ISSUER"] = "https://auth.invalid/realms/hexalith",
                 ["EVENTSTORE_AUDIENCE"] = "hexalith-eventstore",
                 ["EVENTSTORE_TOKEN_SOURCE"] = TokenSourceKinds.BearerEnv,
-                ["EVENTSTORE_TOKEN"] = "stdio-test-token",
+                ["EVENTSTORE_TOKEN"] = StdioToken,
                 ["EVENTSTORE_READ_ONLY"] = readOnly ? "true" : "false",
             }, "mcp", "--transport", "stdio");
             Task<string> standardError = process.StandardError.ReadToEndAsync(timeout.Token);
@@ -343,7 +350,9 @@ public sealed class McpStdioProcessTests
             process.ExitCode.ShouldBe(0);
             await standardOutput.CopyToAsync(Stream.Null, timeout.Token);
             AssertProtocolOutput(standardOutput.Transcript);
+            standardOutput.Transcript.ShouldNotContain(StdioToken);
             string diagnostic = await standardError;
+            diagnostic.ShouldNotContain(StdioToken);
             diagnostic.ShouldNotContain("\"error\": {");
             diagnostic.ShouldNotContain("Fixture Gateway refusal.");
             diagnostic.ShouldNotContain("gateway_error");
@@ -666,7 +675,11 @@ public sealed class McpStdioProcessTests
         }
     }
 
-    private static async Task StopAsync(Process? process, Func<Process, Task>? stopProcess = null)
+    /// <summary>Terminates a fixture process and waits for exit with an independent cleanup deadline.</summary>
+    /// <param name="process">The fixture process, if started.</param>
+    /// <param name="stopProcess">An optional substitute used to test teardown failures.</param>
+    /// <returns>A task that completes after bounded fixture cleanup.</returns>
+    internal static async Task StopAsync(Process? process, Func<Process, Task>? stopProcess = null)
     {
         if (process is null)
         {
@@ -700,6 +713,45 @@ public sealed class McpStdioProcessTests
 
     /// <summary>Starts the CLI fixture with isolated settings and redirected streams.</summary>
     internal static Process Start(string directory, IReadOnlyDictionary<string, string> environment, params string[] arguments)
+        => Process.Start(CreateStartInfo(directory, environment, arguments)).ShouldNotBeNull();
+
+    /// <summary>Starts the fixture with a regular file as its operating-system stdin descriptor.</summary>
+    internal static Process StartWithInputFile(string directory, IReadOnlyDictionary<string, string> environment,
+        string inputFile, string[] arguments)
+    {
+        ProcessStartInfo start = CreateStartInfo(directory, environment, arguments);
+        string executable = start.FileName;
+        string[] original = start.ArgumentList.ToArray();
+        start.RedirectStandardInput = false;
+        start.ArgumentList.Clear();
+        if (OperatingSystem.IsWindows())
+        {
+            // cmd performs real file redirection, so the child sees a disk handle, not a pipe.
+            // Expand quoted arguments from environment variables to keep cmd metacharacters in paths literal.
+            start.FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+            string[] values = [executable, .. original, inputFile];
+            string[] references = new string[values.Length];
+            for (int index = 0; index < values.Length; index++)
+            {
+                string key = $"MCPCLI_TEST_REDIRECT_ARG_{index}";
+                start.Environment[key] = values[index];
+                references[index] = $"\"%{key}%\"";
+            }
+
+            start.Arguments = $"/d /v:off /s /c \"{string.Join(' ', references[..^1])} < {references[^1]}\"";
+            return Process.Start(start).ShouldNotBeNull();
+        }
+
+        start.FileName = "/bin/sh";
+        foreach (string value in new[] { "-c", "input=$1; shift; exec \"$@\" < \"$input\"", "fixture", inputFile, executable }.Concat(original))
+        {
+            start.ArgumentList.Add(value);
+        }
+
+        return Process.Start(start).ShouldNotBeNull();
+    }
+
+    private static ProcessStartInfo CreateStartInfo(string directory, IReadOnlyDictionary<string, string> environment, string[] arguments)
     {
         string configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
         string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../"));
@@ -737,7 +789,7 @@ public sealed class McpStdioProcessTests
             start.ArgumentList.Add(argument);
         }
 
-        return Process.Start(start).ShouldNotBeNull();
+        return start;
     }
 
     private static string TemporaryDirectory()

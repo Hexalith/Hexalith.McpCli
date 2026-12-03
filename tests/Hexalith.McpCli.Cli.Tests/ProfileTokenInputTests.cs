@@ -9,9 +9,35 @@ public sealed class ProfileTokenInputTests
 {
     /// <summary>The built CLI keeps credentials out of the terminal and preserves profiles on input failure.</summary>
     [Fact]
-    public async Task BuiltCliKeepsPrivateInputOffTheTerminalAsync()
+    public Task BuiltCliKeepsPrivateInputOffTheTerminalAsync()
+        => RunLinuxProbeAsync();
+
+    /// <summary>The built CLI accepts inherited FIFOs and cancels socket input without changing descriptor flags.</summary>
+    [Fact]
+    public Task BuiltCliHandlesInheritedFifosAndStreamSocketsAsync()
+        => RunLinuxProbeAsync("--redirected-descriptors");
+
+    /// <summary>A misspelled probe mode fails before running the default verification.</summary>
+    [Fact]
+    public async Task UnknownProbeArgumentFailsWithoutSuccessOutputAsync()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "The pseudoterminal regression requires Linux.");
+        (int exit, string output, string error) = await InvokeLinuxProbeAsync("--unknown");
+        exit.ShouldBe(1);
+        output.ShouldBeEmpty();
+        error.ShouldBe("Unrecognized arguments. Expected only --redirected-descriptors or no extra arguments.\n");
+    }
+
+    private static async Task RunLinuxProbeAsync(params string[] arguments)
+    {
+        (int exit, string output, string error) = await InvokeLinuxProbeAsync(arguments);
+        exit.ShouldBe(0, error);
+        output.ShouldBe("Private token terminal and stdin checks passed.\n");
+        error.ShouldBeEmpty();
+    }
+
+    private static async Task<(int Exit, string Output, string Error)> InvokeLinuxProbeAsync(params string[] arguments)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "The terminal and descriptor regressions require Linux.");
 
         var start = new ProcessStartInfo("python3")
         {
@@ -20,18 +46,21 @@ public sealed class ProfileTokenInputTests
             RedirectStandardError = true,
             ArgumentList = { "-I", Path.Combine(AppContext.BaseDirectory, "profile-token-terminal.py"), typeof(CliRunner).Assembly.Location },
         };
+        foreach (string argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
         using Process process = Process.Start(start).ShouldNotBeNull();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(45));
+        deadline.CancelAfter(TimeSpan.FromSeconds(75));
         try
         {
             Task<string> output = process.StandardOutput.ReadToEndAsync(deadline.Token);
             Task<string> error = process.StandardError.ReadToEndAsync(deadline.Token);
             await process.WaitForExitAsync(deadline.Token);
 
-            process.ExitCode.ShouldBe(0, await error);
-            (await output).ShouldBe("Private token terminal and stdin checks passed.\n");
-            (await error).ShouldBeEmpty();
+            return (process.ExitCode, await output, await error);
         }
         finally
         {

@@ -448,6 +448,113 @@ class Story411CompatibilityTests(unittest.TestCase):
                 if call_profile is not None:
                     call_profile.unlink(missing_ok=True)
 
+    def test_connected_profile_binds_custom_identity_on_each_invocation(self):
+        from run_loopback import HeadProcess
+
+        with tempfile.TemporaryDirectory() as directory:
+            head = HeadProcess(Path('Host.dll'), directory, 15)
+            gateway = 'https://owner-gateway.invalid'
+            issuer = 'https://owner-identity.invalid/issuer'
+            audience = 'owner audience'
+            for token_source, token in [('bearer-env', None), ('loopback-token', 'synthetic-loopback-token')]:
+                if token is not None:
+                    gateway = 'http://127.0.0.1:19000/'
+                with self.subTest(token_source=token_source):
+                    head.allow_extensions({'Trace-Id', 'trace-id', 'Task-ID'}, gateway=gateway,
+                                          issuer=issuer, audience=audience, token_source=token_source, token=token)
+                    session = json.loads(head.profile.read_text(encoding="utf-8"))
+                    expected = {"gateway": gateway, "issuer": issuer, "audience": audience,
+                                "tokenSource": token_source, "allowedExtensions": ["task-id", "trace-id"]}
+                    if token is not None:
+                        expected["token"] = token
+                    self.assertEqual({"version": 2, "activeProfile": "conformance",
+                                      "profiles": {"conformance": expected}}, session)
+                    self.assertEqual((head.env, None), head._invocation_env(None))
+                    self.assertEqual(str(head.profile), head.env["MCPCLI_CONFORMANCE_PROFILE_PATH"])
+
+                    url = 'http://127.0.0.1:19001/'
+                    expected["gateway"] = url
+                    env, profile = head._invocation_env(url)
+                    try:
+                        self.assertEqual({"version": 2, "activeProfile": "conformance",
+                                          "profiles": {"conformance": expected}},
+                                         json.loads(profile.read_text(encoding="utf-8")))
+                        self.assertEqual(str(profile), env["MCPCLI_CONFORMANCE_PROFILE_PATH"])
+                    finally:
+                        profile.unlink(missing_ok=True)
+
+    def test_extension_profile_rejects_inconsistent_token_arguments_before_writing(self):
+        from run_loopback import HeadProcess
+
+        with tempfile.TemporaryDirectory() as directory:
+            head = HeadProcess(Path('Host.dll'), directory, 15)
+            for gateway, source, token, message in (
+                ('http://127.0.0.1:19000/', 'loopback-token', None, 'requires a token'),
+                ('http://127.0.0.1:19000/', 'loopback-token', '  ', 'requires a token'),
+                ('https://owner-gateway.invalid', 'bearer-env', 'synthetic-loopback-token', 'can store a token'),
+                (None, 'bearer-env', None, 'requires a connected profile'),
+                (None, None, 'synthetic-loopback-token', 'requires a connected profile'),
+            ):
+                with self.subTest(gateway=gateway, source=source, has_token=token is not None), \
+                        self.assertRaisesRegex(VectorError, message):
+                    head.allow_extensions({'TRACE-ID'}, gateway=gateway, token_source=source, token=token)
+                self.assertFalse(head.profile.exists())
+
+    def test_heads_remove_per_call_profiles_on_success_and_failure(self):
+        import subprocess
+        from unittest.mock import Mock
+        from run_loopback import HeadProcess
+
+        with tempfile.TemporaryDirectory() as directory:
+            head = HeadProcess(Path('Host.dll'), directory, 15)
+            head.allow_extensions({'Trace-Id'}, gateway='https://owner-gateway.invalid',
+                                  issuer='https://owner-identity.invalid/issuer', audience='owner audience',
+                                  token_source='bearer-env')
+            original_profile = head.profile.read_bytes()
+            url = 'https://call-gateway.invalid'
+            for transport, fails in [('cli', False), ('cli', True), ('mcp', False), ('mcp', True)]:
+                with self.subTest(transport=transport, fails=fails):
+                    seen = []
+                    process = Mock()
+
+                    def inspect(_command, *, env, **_):
+                        profile = Path(env["MCPCLI_CONFORMANCE_PROFILE_PATH"])
+                        self.assertTrue(profile.name.startswith('mcpcli-call-'))
+                        entry = json.loads(profile.read_text(encoding="utf-8"))["profiles"]["conformance"]
+                        self.assertEqual(url, entry["gateway"])
+                        self.assertEqual('bearer-env', entry["tokenSource"])
+                        self.assertNotIn("token", entry)
+                        seen.append(profile)
+                        if transport == 'mcp':
+                            return process
+                        if fails:
+                            raise subprocess.TimeoutExpired(['dotnet'], 15)
+                        return subprocess.CompletedProcess(['dotnet'], 0, b'{"ok":true}', b'')
+
+                    if transport == 'cli':
+                        with patch('run_loopback.subprocess.run', side_effect=inspect):
+                            if fails:
+                                with self.assertRaises(subprocess.TimeoutExpired):
+                                    head.cli(['modules'], url=url)
+                            else:
+                                self.assertEqual((0, {"ok": True}), head.cli(['modules'], url=url))
+                    else:
+                        with patch('run_loopback.subprocess.Popen', side_effect=inspect), \
+                                patch.object(head, '_mcp_call', return_value=(False, {"ok": True}),
+                                             side_effect=ValueError('invalid reply') if fails else None), \
+                                patch('run_loopback._stop_mcp_process') as stop:
+                            if fails:
+                                with self.assertRaisesRegex(VectorError, 'invalid reply'):
+                                    head.mcp('list_modules', {}, url=url)
+                            else:
+                                self.assertEqual((False, {"ok": True}), head.mcp('list_modules', {}, url=url))
+                            stop.assert_called_once_with(process)
+
+                    self.assertEqual(1, len(seen))
+                    self.assertFalse(seen[0].exists())
+                    self.assertEqual(original_profile, head.profile.read_bytes())
+
+
 class ProductionReplayOrderingTests(unittest.TestCase):
     def test_standalone_cli_validates_the_bytes_for_each_ordered_digest(self):
         from run_loopback import main

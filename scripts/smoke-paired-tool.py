@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Install only the staged tool into a private environment and retain offline checks."""
+"""Install the staged tool privately and smoke-test both discovery modes."""
 
 import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import platform
 import queue
+import re
+import secrets
 import subprocess
 import sys
 import threading
@@ -75,8 +78,9 @@ def smoke(staging, prepared_path, output, *, expected_sha256=None):
         json_lf_checked += 1
         return parsed
 
-    def execute(name, argv, expected=0, override=None, *, stdin=None):
-        return execute_command(output, private, override or env, name, argv, expected, stdin=stdin)
+    def execute(name, argv, expected=0, override=None, *, stdin=None, capture_secrets=()):
+        return execute_command(output, private, override or env, name, argv, expected, stdin=stdin,
+                               capture_secrets=capture_secrets)
 
     execute('install', ['dotnet', 'tool', 'install', 'Hexalith.McpCli', '--tool-path', tools, '--version', prepared['version'],
                         '--configfile', config, '--no-cache'])
@@ -123,6 +127,9 @@ def smoke(staging, prepared_path, output, *, expected_sha256=None):
     record_check('config')
     mcp_smoke(tool, env, private, output, captures, modules)
     record_check('mcp-protocol')
+    # The v1 receipt's checks and discovery inventory are closed. Connected captures
+    # are separate, and the receipt is not written unless these checks pass too.
+    connected_smoke(tool, env, private, output, execute, checked_json)
     if json_lf_checked > 0:
         record_check('json-lf')
     require(packages(staging, prepared['version']) == prepared['packages'], 'Staged bytes changed during installation smoke.')
@@ -136,17 +143,181 @@ def smoke(staging, prepared_path, output, *, expected_sha256=None):
     write_new(output / 'smoke.json', receipt)
 
 
-def execute_command(output, private, env, name, argv, expected=0, *, stdin=None):
+def sanitize_capture(value, environment):
+    return sanitized(value.decode('utf-8', errors='surrogateescape'), environment=environment).encode(
+        'utf-8', errors='surrogateescape')
+
+
+def _fixture_environment(credentials):
+    return {f'FIXTURE_{index}_TOKEN': token.decode('ascii') for index, token in enumerate(credentials)}
+
+
+def guard_retained_capture(value, credentials):
+    # If generic sanitization missed a reversible escape, discard the whole capture.
+    return b'[REDACTED]' if exposes_fixture_credential(value, credentials) else value
+
+
+def redact_capture(value, credentials):
+    if not credentials:
+        return value
+    return guard_retained_capture(sanitize_capture(value, _fixture_environment(credentials)), credentials)
+
+
+# Decode fixture credential spellings before generic redaction can hide them.
+# A run of backslashes also covers JSON nested inside another JSON string.
+_FIXTURE_JSON_ESCAPE = re.compile(rb'(?<!\\)\\+(?:u([0-9a-fA-F]{4})|/)')
+
+
+def exposes_fixture_credential(value, credentials):
+    if not credentials:
+        return False
+
+    def decode(match):
+        if match[1] is None:
+            return b'/'
+        code = int(match[1], 16)
+        return bytes((code,)) if code < 128 else match[0]
+
+    decoded = value
+    for _ in range(41):  # Same nesting budget as retained evidence sanitization.
+        if any(token in decoded for token in credentials):
+            return True
+        next_value = _FIXTURE_JSON_ESCAPE.sub(decode, decoded)
+        if next_value == decoded:
+            break
+        decoded = next_value
+    return (any(token in decoded for token in credentials)
+            or sanitize_capture(value, _fixture_environment(credentials)) != sanitize_capture(value, {}))
+
+
+class ConnectedFixtureServer(ThreadingHTTPServer):
+    # Bound accepted sockets without letting a peer stop the serving loop.
+    request_timeout = 2
+
+    def get_request(self):
+        connection, address = super().get_request()
+        connection.settimeout(self.request_timeout)
+        return connection, address
+
+
+def require_metadata_requests(requests, before, discovery):
+    if discovery:
+        require(requests[before:] == (True,), 'Connected discovery did not make exactly one authenticated metadata request.')
+    else:
+        require(not requests[before:], 'Connected MCP setup unexpectedly requested metadata.')
+
+
+def connected_smoke(tool, env, private, output, execute, checked_json):
+    """Serve a valid synthetic v3 row without depending on an enrolled owner package."""
+    credential = secrets.token_urlsafe(24)
+    capture_secrets = (credential.encode('ascii'),)
+    module = 'gateway-domain-paired-smoke'
+    name = module + '.lookup-route-6fba466404180b13238f3fcd1aa034d3ae6b924f88a52b00f3a0682175672b92'
+    request_schema = {'type': 'object'}
+    catalog = json.dumps({
+        'schemaVersion': 3,
+        'generation': 1,
+        'rootDigest': '0123456789abcdef' * 4,
+        'operations': [{
+            'routeId': 'paired-smoke-lookup', 'contractVersion': 'v1', 'eligibility': 'agent-eligible',
+            # EventStore RouteCatalogCodec.ComputeOperationContractDigest for this public row.
+            'digest': 'e0f6f5de9a2b889d26fe84430005fb3dc73868a58d4934b394b4d754cef5f436',
+            'requestSchema': request_schema, 'resultSchema': {'type': 'object'},
+            'kind': 'query', 'domain': 'paired-smoke', 'messageType': 'lookup',
+        }],
+    }).encode('utf-8')
+    requests = []
+    requests_lock = threading.Lock()
+
+    def record_request(admitted):
+        with requests_lock:
+            requests.append(admitted)
+
+    def metadata_requests():
+        with requests_lock:
+            return tuple(requests)
+
+    class Gateway(BaseHTTPRequestHandler):
+        def __getattr__(self, name):
+            # BaseHTTPRequestHandler dispatches every recognized method via do_<verb>.
+            if name.startswith('do_'):
+                return self.reject_method
+            raise AttributeError(name)
+
+        def reject_method(self):
+            record_request(False)
+            self.send_error(405)
+
+        def do_GET(self):
+            admitted = (self.path == '/api/v1/routing/catalog'
+                        and self.headers.get_all('Authorization') == ['Bearer ' + credential])
+            record_request(admitted)
+            if not admitted:
+                self.send_error(403)
+                return
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(catalog)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(catalog)
+
+        def log_message(self, _format, *args):
+            pass
+
+    connected = output / 'connected'
+    connected.mkdir()
+    with ConnectedFixtureServer(('127.0.0.1', 0), Gateway) as gateway:
+        worker = threading.Thread(target=gateway.serve_forever, daemon=True)
+        worker.start()
+        try:
+            gateway_url = f'http://127.0.0.1:{gateway.server_port}'
+            environment = {
+                **env, 'EVENTSTORE_GATEWAY': gateway_url, 'EVENTSTORE_ISSUER': gateway_url + '/realms/smoke',
+                'EVENTSTORE_AUDIENCE': 'release-smoke-audience', 'EVENTSTORE_TOKEN_SOURCE': 'bearer-env',
+                'EVENTSTORE_TOKEN': credential,
+            }
+            modules_description = 'Gateway routing domain for served operations without a matched local contract.'
+            operation = {'name': name, 'kind': 'read', 'description': 'Gateway-served operation without a matched local contract.',
+                         'executable': False, 'nonExecutableReason': 'unknown_operation',
+                         'servedEligibility': 'agent-eligible', 'contractDigestMatch': False}
+            modules = {'modules': [{'name': module, 'operationCount': 1, 'description': modules_description}]}
+            for label, args, expected in (
+                ('modules', ['modules'], modules),
+                ('operations-' + module, ['operations', module], {'module': module, 'operations': [operation]}),
+                ('describe-' + name, ['describe', name], {**operation, 'schema': request_schema, 'lintFindings': []}),
+            ):
+                before = len(metadata_requests())
+                result = execute('connected-' + label, [tool, *args], override=environment, capture_secrets=capture_secrets)
+                require(not any(exposes_fixture_credential(channel, capture_secrets) for channel in (result.stdout, result.stderr)),
+                        'Connected discovery exposed a token.')
+                require(checked_json(result.stdout) == expected, 'Connected discovery differs from the private v3 fixture.')
+                require_metadata_requests(metadata_requests(), before, discovery=True)
+                (connected / (label + '.json')).write_bytes(redact_capture(result.stdout, capture_secrets))
+
+            mcp_smoke(tool, environment, private, connected, connected, modules, capture_secrets=capture_secrets,
+                      metadata_requests=metadata_requests)
+            require(metadata_requests() == (True,) * 7, 'Connected CLI and MCP discovery did not make seven authenticated metadata requests.')
+        finally:
+            gateway.shutdown()
+            worker.join(timeout=10)
+            require(not worker.is_alive(), 'Connected fixture did not stop in time.')
+
+
+def execute_command(output, private, env, name, argv, expected=0, *, stdin=None, capture_secrets=()):
     argv = [str(item) for item in argv]
+
+    def retained(value):
+        return redact_capture(value, capture_secrets)
     try:
         completed = subprocess.run(argv, env=env, cwd=private, input=stdin, capture_output=True, timeout=120)
     except subprocess.TimeoutExpired as error:
-        (output / (name + '.stdout.txt')).write_bytes(error.stdout or b'')
-        (output / (name + '.stderr.txt')).write_bytes(error.stderr or b'')
+        (output / (name + '.stdout.txt')).write_bytes(retained(error.stdout or b''))
+        (output / (name + '.stderr.txt')).write_bytes(retained(error.stderr or b''))
         write_new(output / (name + '.command.json'), {'argv': argv, 'exit_code': None, 'outcome': 'timeout', 'timeout_seconds': 120})
         raise
-    (output / (name + '.stdout.txt')).write_bytes(completed.stdout)
-    (output / (name + '.stderr.txt')).write_bytes(completed.stderr)
+    (output / (name + '.stdout.txt')).write_bytes(retained(completed.stdout))
+    (output / (name + '.stderr.txt')).write_bytes(retained(completed.stderr))
     write_new(output / (name + '.command.json'), {'argv': argv, 'exit_code': completed.returncode})
     require(completed.returncode == expected, f'{name} returned {completed.returncode}; inspect its retained stdout/stderr.')
     return completed
@@ -192,8 +363,8 @@ def config_smoke(tool, execute, profile_path, checked_json=json_document):
         ('config-clear', ['use', '--clear'], None, {'activeProfile': None}, rotated),
         ('config-remove', ['profile', 'remove', 'staged'], None, {'name': 'staged', 'activeProfile': None}, empty),
     ]:
-        result = execute(name, [tool, 'config', *args], stdin=stdin)
-        require(not result.stderr and all(token not in result.stdout for token in tokens),
+        result = execute(name, [tool, 'config', *args], stdin=stdin, capture_secrets=tokens)
+        require(not result.stderr and not exposes_fixture_credential(result.stdout, tokens),
                 'Config output exposed a token or wrote diagnostics.')
         require(checked_json(result.stdout) == document, f'{name} output document differs from the command contract.')
         require(json.loads(profile_path.read_text(encoding='utf-8')) == state, f'{name} did not persist the expected isolated profile state.')
@@ -232,7 +403,7 @@ def request_mcp(send, messages, identity, method, parameters):
             return document['result'], line
 
 
-def mcp_smoke(tool, env, private, output, captures, modules):
+def mcp_smoke(tool, env, private, output, captures, modules, *, capture_secrets=(), metadata_requests=None):
     require_evidence_credentials()
     child = subprocess.Popen([str(tool), 'mcp', '--transport', 'stdio'], cwd=private, env=env,
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -258,7 +429,12 @@ def mcp_smoke(tool, env, private, output, captures, modules):
         child.stdin.flush()
 
     def request(identity, method, parameters):
-        return request_mcp(send, messages, identity, method, parameters)
+        before = len(metadata_requests()) if metadata_requests is not None else 0
+        result, raw = request_mcp(send, messages, identity, method, parameters)
+        require(not exposes_fixture_credential(raw, capture_secrets), 'MCP output exposed a token.')
+        if metadata_requests is not None:
+            require_metadata_requests(metadata_requests(), before, discovery=method == 'tools/call')
+        return result, redact_capture(raw, capture_secrets)
 
     try:
         initialized, _ = request(1, 'initialize', {'protocolVersion': '2025-06-18', 'capabilities': {},
@@ -303,10 +479,13 @@ def mcp_smoke(tool, env, private, output, captures, modules):
             reader.join(timeout=30)
         for stream in (child.stdin, child.stdout, child.stderr):
             stream.close()
-        (output / 'mcp.stdout.jsonl').write_bytes(transcript)
+        (output / 'mcp.stdout.jsonl').write_bytes(redact_capture(bytes(transcript), capture_secrets))
         require_evidence_credentials()
-        safe_errors = sanitized(errors.decode('utf-8', errors='surrogateescape'))
-        (output / 'mcp.stderr.txt').write_bytes(safe_errors.encode('utf-8', errors='surrogateescape'))
+        safe_errors = sanitized(redact_capture(bytes(errors), capture_secrets).decode('utf-8', errors='surrogateescape'))
+        (output / 'mcp.stderr.txt').write_bytes(
+            guard_retained_capture(safe_errors.encode('utf-8', errors='surrogateescape'), capture_secrets))
+    require(not any(exposes_fixture_credential(bytes(channel), capture_secrets) for channel in (transcript, errors)),
+            'MCP output exposed a token.')
     for line in transcript.splitlines():
         protocol_document(line)
 

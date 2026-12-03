@@ -3,6 +3,7 @@ using System.IdentityModel.Tokens.Jwt;
 using Microsoft.IdentityModel.Tokens;
 using System.Reflection;
 using System.Runtime.Loader;
+using Hexalith.McpCli.AppHost;
 
 namespace Hexalith.McpCli.Manifest.Tests;
 
@@ -102,7 +103,7 @@ public sealed class TopologyFixtureLaunchTests
             var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
             var validation = new TokenValidationParameters
             {
-                ValidIssuer = "mcpcli-live-tests", ValidAudience = "hexalith-eventstore", ValidateLifetime = true,
+                ValidIssuer = TopologyConfiguration.NativeFixtureIssuer, ValidAudience = TopologyConfiguration.NativeFixtureAudience, ValidateLifetime = true,
                 RequireSignedTokens = true, ValidateIssuerSigningKey = true,
                 IssuerSigningKey = new SymmetricSecurityKey(System.Text.Encoding.UTF8.GetBytes(key)),
                 ValidAlgorithms = [SecurityAlgorithms.HmacSha256],

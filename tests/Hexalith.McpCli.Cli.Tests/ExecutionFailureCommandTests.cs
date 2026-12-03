@@ -95,6 +95,55 @@ public sealed class ExecutionFailureCommandTests
         }
     }
 
+    /// <summary>All connected discovery verbs exit 130 when their single metadata request is canceled.</summary>
+    [Theory]
+    [InlineData("modules", null)]
+    [InlineData("operations", "sample")]
+    [InlineData("describe", "sample.get-item")]
+    public async Task DiscoveryCancellationWhileWaitingForGatewayExitsWithoutRetryAsync(string command, string? name)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string directory = NewDirectory();
+        try
+        {
+            await using var gateway = new ScriptedGateway(async _ =>
+            {
+                received.TrySetResult();
+                await release.Task.WaitAsync(deadline.Token);
+                return ScriptedGateway.Response(503, "Service Unavailable", null, "");
+            });
+            string[] verb = name is null ? [command] : [command, name];
+            Task<(int Exit, string Output, string Error)> invocation = InvokeCliAsync(
+                [.. verb, "--gateway", gateway.Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                    "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "exec-token"],
+                directory, caller.Token);
+            try
+            {
+                await received.Task.WaitAsync(deadline.Token);
+                await caller.CancelAsync();
+                (int exit, string output, string error) = await invocation.WaitAsync(deadline.Token);
+                exit.ShouldBe(130);
+                output.ShouldBeEmpty();
+                error.ShouldNotContain("internal_error");
+                gateway.Requests.ShouldHaveSingleItem().Path.ShouldBe("/api/v1/routing/catalog");
+            }
+            finally
+            {
+                release.TrySetResult();
+                await caller.CancelAsync();
+                await invocation;
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     /// <summary>Problem Details status and supplied metadata survive one command submission.</summary>
     [Fact]
     public async Task CompleteProblemDetailsKeepsExceptionStatusAsync()

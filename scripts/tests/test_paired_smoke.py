@@ -2,6 +2,7 @@
 
 import contextlib
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 import importlib
 import io
 import json
@@ -9,15 +10,18 @@ import os
 from pathlib import Path
 import queue
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from evidence_redaction import ShortEvidenceCredentialError, is_credential_variable
 MCP_DIAGNOSTIC_CREDENTIAL = 'synthetic-opaque-mcp-credential'
+CONNECTED_CREDENTIAL = 'synthetic-escaped-connected-credential'
 
 
 class PairedSmokeTests(unittest.TestCase):
@@ -65,15 +69,78 @@ class PairedSmokeTests(unittest.TestCase):
         self.assertEqual(messages.timeouts, [60, 30])
         self.assertEqual(len(sent), 1)
 
+    def test_connected_fixture_teardown_bounds_a_stalled_peer(self):
+        accepted = threading.Event()
+        peer = None
+        original = self.smoke.ConnectedFixtureServer.get_request
+
+        def observe(server):
+            connection = original(server)
+            accepted.set()
+            return connection
+
+        def stall(_name, argv, **kwargs):
+            nonlocal peer
+            from urllib.parse import urlparse
+            url = urlparse(kwargs['override']['EVENTSTORE_GATEWAY'])
+            peer = socket.create_connection((url.hostname, url.port), timeout=1)
+            peer.sendall(b'GET /api/v1/routing/catalog HTTP/1.1\r\n')
+            if not accepted.wait(timeout=2):
+                raise AssertionError('The fixture did not accept the stalled connection.')
+            return subprocess.CompletedProcess(argv, 0, stdout=b'{"modules":[]}\n', stderr=b'')
+
+        with patch.object(self.smoke.ConnectedFixtureServer, 'get_request', observe), \
+                patch.object(self.smoke.ConnectedFixtureServer, 'request_timeout', 0.1), ThreadPoolExecutor(1) as work:
+            pending = work.submit(self.smoke.connected_smoke, 'fake-tool', {}, self.root, self.root,
+                                  stall, self.smoke.json_document)
+            try:
+                with self.assertRaisesRegex(ValueError, 'Connected discovery differs from the private v3 fixture'):
+                    pending.result(timeout=3)
+                self.assertEqual(peer.recv(1), b'')
+            finally:
+                if peer is not None:
+                    peer.close()
+
+    def test_json_escaped_credentials_are_detected_before_generic_redaction(self):
+        for before, after in (
+            (b'{"error":"Authorization: Bearer ', b'"}'),
+            (b'{"error":"eyJheader.', b'.synthetic-signature"}'),
+            (b'{"error":"-----BEGIN PRIVATE KEY-----\n', b'\n-----END PRIVATE KEY-----"}'),
+            (b'{"privateKey":"', b'"}'),
+        ):
+            token = CONNECTED_CREDENTIAL.encode()
+            escaped = rb'\u0073' + token[1:]
+            value = before + escaped + after
+            with self.subTest(value=value):
+                self.assertNotIn(token, value)
+                self.assertTrue(self.smoke.exposes_fixture_credential(value, (token,)))
+                self.assertNotIn(escaped, self.smoke.redact_capture(value, (token,)))
+                self.assertFalse(self.smoke.exposes_fixture_credential(value, (b'unrelated-fixture-credential',)))
+
+    def test_completed_command_redacts_both_retained_channels(self):
+        credential = b'synthetic-completed-credential'
+        argv = ['tool', 'modules']
+        completed = subprocess.CompletedProcess(argv, 0,
+                                               stdout=b'out ' + credential + b'\n',
+                                               stderr=b'err ' + credential + b'\n')
+        with patch.object(self.smoke.subprocess, 'run', return_value=completed):
+            self.smoke.execute_command(self.root, self.root, {}, 'modules', argv, capture_secrets=(credential,))
+        self.assertEqual((self.root / 'modules.stdout.txt').read_bytes(), b'out [REDACTED]\n')
+        self.assertEqual((self.root / 'modules.stderr.txt').read_bytes(), b'err [REDACTED]\n')
+        self.assertNotIn(credential, (self.root / 'modules.command.json').read_bytes())
+
     def test_timeout_retains_partial_channels_and_command_outcome(self):
-        error = subprocess.TimeoutExpired(['tool', 'modules'], 120, output=b'partial stdout\n', stderr=b'partial stderr\n')
+        credential = b'synthetic-timeout-credential'
+        error = subprocess.TimeoutExpired(['tool', 'modules'], 120, output=b'partial stdout ' + credential,
+                                          stderr=b'partial stderr ' + credential)
         with patch.object(self.smoke.subprocess, 'run', side_effect=error) as run:
             with self.assertRaises(subprocess.TimeoutExpired):
-                self.smoke.execute_command(self.root, self.root, {}, 'modules', ['tool', 'modules'])
+                self.smoke.execute_command(self.root, self.root, {}, 'modules', ['tool', 'modules'], capture_secrets=(credential,))
         self.assertEqual(run.call_count, 1)
         self.assertEqual(run.call_args.kwargs['timeout'], 120)
-        self.assertEqual((self.root / 'modules.stdout.txt').read_bytes(), b'partial stdout\n')
-        self.assertEqual((self.root / 'modules.stderr.txt').read_bytes(), b'partial stderr\n')
+        self.assertEqual((self.root / 'modules.stdout.txt').read_bytes(), b'partial stdout [REDACTED]')
+        self.assertEqual((self.root / 'modules.stderr.txt').read_bytes(), b'partial stderr [REDACTED]')
+        self.assertNotIn(credential, (self.root / 'modules.command.json').read_bytes())
         self.assertEqual(json.loads((self.root / 'modules.command.json').read_text()),
                          {'argv': ['tool', 'modules'], 'exit_code': None, 'outcome': 'timeout', 'timeout_seconds': 120})
         self.assertFalse((self.root / 'smoke.json').exists())
@@ -83,7 +150,8 @@ class PairedSmokeTests(unittest.TestCase):
         stored = {'version': 2, 'profiles': {}}
         path.write_text(json.dumps(stored))
         calls = []
-        def execute(name, argv, *, stdin):
+        def execute(name, argv, *, stdin, capture_secrets):
+            self.assertEqual(capture_secrets, (b'staged-private-token', b'rotated-private-token'))
             calls.append(name)
             state = json.loads(json.dumps(stored))
             if name == 'config-add':
@@ -270,6 +338,87 @@ def emit(doc, stream=sys.stdout.buffer, crlf=False, bom=False, no_lf=False):
     stream.write(raw)
     stream.flush()
 
+def escaped_bearer(token):
+    escaped = chr(92) + 'u%04x' % ord(token[0]) + token[1:]
+    return (json.dumps({{'error': 'Authorization: Bearer LEAK_SENTINEL'}})
+            .replace('LEAK_SENTINEL', escaped) + chr(10)).encode()
+
+connected = 'EVENTSTORE_GATEWAY' in os.environ
+if connected:
+    import hashlib
+    import urllib.error
+    import urllib.request
+    gateway = os.environ['EVENTSTORE_GATEWAY']
+    token = os.environ['EVENTSTORE_TOKEN']
+    assert os.environ['EVENTSTORE_ISSUER'] == gateway + '/realms/smoke'
+    assert os.environ['EVENTSTORE_TOKEN_SOURCE'] == 'bearer-env'
+    assert os.environ['EVENTSTORE_AUDIENCE'] == 'release-smoke-audience'
+    group = 'gateway-domain-paired-smoke'
+
+    def fetch():
+        request = urllib.request.Request(gateway + '/api/v1/routing/catalog')
+        if mode != 'connected-no-auth':
+            request.add_header('Authorization', 'Bearer ' + token)
+        with urllib.request.build_opener(urllib.request.ProxyHandler({{}})).open(request, timeout=5) as response:
+            metadata = json.load(response)
+        assert metadata['schemaVersion'] == 3 and metadata['generation'] == 1
+        return metadata['operations'][0]
+
+    def project(tool, params):
+        unbalanced = mode == ('connected-mcp-unbalanced' if args[0] == 'mcp' else 'connected-cli-unbalanced')
+        if unbalanced and tool == 'list_operations':
+            row = {{'routeId': 'paired-smoke-lookup', 'kind': 'query', 'domain': 'paired-smoke',
+                   'messageType': 'lookup', 'eligibility': 'agent-eligible'}}
+        else:
+            row = fetch()
+        if tool == 'list_modules':
+            if unbalanced:
+                fetch()
+            return {{'modules': [{{'name': group, 'operationCount': 1,
+                                 'description': 'Gateway routing domain for served operations without a matched local contract.'}}]}}
+        identity = '\\n'.join(row[field] for field in ('routeId', 'kind', 'domain', 'messageType'))
+        name = group + '.' + row['messageType'] + '-route-' + hashlib.sha256(identity.encode()).hexdigest()
+        operation = {{'name': name, 'kind': 'read', 'description': 'Gateway-served operation without a matched local contract.',
+                      'executable': False, 'nonExecutableReason': 'unknown_operation',
+                      'servedEligibility': row['eligibility'], 'contractDigestMatch': False}}
+        if tool == 'list_operations':
+            assert params['module'] == group
+            return {{'module': group, 'operations': [operation]}}
+        if params['operation'] == '__missing__':
+            return {{'error': {{'code': 'unknown_operation'}}}}
+        assert params['operation'] == name
+        return {{**operation, 'schema': row['requestSchema'], 'lintFindings': []}}
+
+    if args[0] != 'mcp':
+        if mode == 'connected-channel-leaks':
+            os.write(2, token.encode())
+            emit({{'leaked': token}})
+            raise SystemExit(0)
+        if args == ['modules']:
+            if mode == 'connected-offline-result':
+                emit(modules)
+                raise SystemExit(0)
+            info = project('list_modules', {{}})
+            if mode.startswith('connected-extra-method-'):
+                verb = mode.removeprefix('connected-extra-method-').upper()
+                request = urllib.request.Request(gateway + '/api/v1/routing/catalog', method=verb)
+                request.add_header('Authorization', 'Bearer ' + token)
+                try:
+                    urllib.request.build_opener(urllib.request.ProxyHandler({{}})).open(request, timeout=5).close()
+                except urllib.error.HTTPError as error:
+                    error.close()
+            if mode == 'connected-cli-stderr-only':
+                escaped = chr(92) + 'u0073' + token[1:]
+                os.write(2, ('plain diagnostic ' + escaped + chr(10)).encode())
+            emit(info)
+        elif args[0] == 'operations':
+            emit(project('list_operations', {{'module': args[1]}}))
+        elif args[0] == 'describe':
+            emit(project('describe_operation', {{'operation': args[1]}}))
+        else:
+            raise SystemExit(1)
+        raise SystemExit(0)
+
 if args == ['--version']:
     if mode == 'credential-environment':
         if 'GH_TOKEN' in os.environ or 'AZURE_CLIENT_SECRET' in os.environ or os.environ.get('SMOKE_OFFLINE_CONTEXT') != 'kept':
@@ -355,15 +504,21 @@ if args and args[0] == 'config':
     if mode == 'config-stderr':
         sys.stderr.write('config diag\\n')
     if args[1:3] == ['profile', 'add']:
-        if args[4::2] != ['--gateway', '--issuer', '--audience', '--token-source', '--token-input'] or args[-1] != 'stdin' or sys.stdin.isatty():
+        if args[4::2] != ['--gateway', '--issuer', '--audience', '--token-source', '--token-input'] or args[11:] != ['loopback-token', '--token-input', 'stdin'] or sys.stdin.isatty():
             raise SystemExit(2)
         token = sys.stdin.buffer.read().removesuffix(b'\\n').decode('ascii')
-        state['profiles'][args[3]] = {{'gateway': args[5], 'issuer': args[7], 'audience': args[9], 'tokenSource': args[11], 'token': token}}
+        state['profiles'][args[3]] = {{'gateway': args[5], 'issuer': args[7], 'audience': args[9],
+                                      'tokenSource': args[11], 'token': token}}
+        if mode == 'config-wrong-persisted-issuer':
+            state['profiles'][args[3]]['issuer'] = 'https://other.invalid'
         store.write_text(json.dumps(state))
         doc = {{'name': args[3], 'activeProfile': state.get('activeProfile')}}
         if mode == 'config-token-leak':
             doc['leaked'] = token
-        emit(doc, crlf=(mode == 'config-crlf'))
+        if mode == 'config-escaped-token-leak':
+            sys.stdout.buffer.write(escaped_bearer(token))
+        else:
+            emit(doc, crlf=(mode == 'config-crlf'))
     elif args[1:3] == ['profile', 'rotate-token']:
         if args[4:] != ['--token-input', 'stdin'] or sys.stdin.isatty():
             raise SystemExit(2)
@@ -394,12 +549,14 @@ if args and args[0] == 'config':
         emit({{'profile': 'staged', 'field': 'tenant'}})
     elif args[1] == 'current':
         sources = {{k: 'default' for k in ('format', 'allowTenantOverride', 'readOnly', 'strict', 'output', 'allowedExtensions')}}
-        sources.update(profile='activeProfile', gateway='profile', issuer='profile', audience='profile', tokenSource='profile', token='profile', tenant='profile')
+        sources.update(profile='activeProfile', gateway='profile', issuer='profile', audience='profile',
+                       tokenSource='profile', token='profile', tenant='profile')
         if mode == 'config-current-wrong-tenant-source':
             sources['tenant'] = 'default'
-        emit({{'profile': 'staged', 'gateway': 'http://127.0.0.1:1/',
-              'issuer': 'http://127.0.0.1:18080/realms/hexalith', 'audience': 'hexalith-eventstore',
-              'tokenSource': 'loopback-token', 'token': 'rota***', 'tenant': state['profiles']['staged']['tenant'],
+        profile = state['profiles']['staged']
+        emit({{'profile': 'staged', 'gateway': profile['gateway'] + '/', 'issuer': profile['issuer'],
+              'audience': 'wrong' if mode == 'config-current-wrong-audience' else profile['audience'],
+              'tokenSource': profile['tokenSource'], 'token': 'rota***', 'tenant': profile['tenant'],
               'allowTenantOverride': False, 'allowedExtensions': [], 'format': 'json',
               'output': None, 'readOnly': False, 'strict': False, 'sources': sources}})
     elif args[1:3] == ['profile', 'remove']:
@@ -432,7 +589,10 @@ if args == ['mcp', '--transport', 'stdio']:
             pname = req['params']['name']
             pargs = req['params']['arguments']
             err = False
-            if pname == 'list_modules':
+            if connected:
+                doc = project(pname, pargs)
+                err = 'error' in doc
+            elif pname == 'list_modules':
                 doc = {{'modules': []}} if mode == 'mcp-wrong-modules' else modules
             elif pname == 'list_operations':
                 doc = ops
@@ -442,7 +602,16 @@ if args == ['mcp', '--transport', 'stdio']:
             else:
                 doc = desc
             res = {{'isError': err, 'structuredContent': doc, 'content': [{{'type': 'text', 'text': json.dumps(doc)}}]}}
-        print(json.dumps({{'jsonrpc': '2.0', 'id': req['id'], 'result': res}}), flush=True)
+        reply = json.dumps({{'jsonrpc': '2.0', 'id': req['id'], 'result': res}})
+        if connected and mode == 'connected-mcp-stderr-only' and method == 'tools/call':
+            escaped = chr(92) + 'u0073' + token[1:]
+            nested = json.dumps({{'message': json.dumps('nested diagnostic ' + escaped)}})
+            os.write(2, (nested + chr(10)).encode())
+        if connected and mode == 'connected-escaped-mcp-leak' and method == 'tools/call':
+            escaped = chr(92) + 'u%04x' % ord(token[0]) + token[1:]
+            os.write(2, (json.dumps({{'leaked': 'LEAK_SENTINEL'}}).replace('LEAK_SENTINEL', escaped) + chr(10)).encode())
+            reply = reply[:-2] + ', "leaked": "' + escaped + '"}}}}'
+        print(reply, flush=True)
     raise SystemExit(3 if mode == 'mcp-unclean-exit' else 0)
 raise SystemExit(1)
 ''', encoding='utf-8')
@@ -487,6 +656,14 @@ raise SystemExit(1)
             {'version', 'offline-discovery', 'output-file', 'table', 'errors', 'config', 'mcp-protocol', 'json-lf'},
         )
         self.assertEqual(len(receipt['checks']), len(set(receipt['checks'])))
+        self.assertEqual(set(receipt['discovery']), {
+            'modules.json', 'operations-alpha.json', 'describe-alpha.one.json', 'mcp-tools.json',
+            'mcp-modules.json', 'mcp-operations-alpha.json', 'mcp-describe-alpha.one.json',
+        })
+        connected = output / 'connected'
+        self.assertEqual(json.loads((connected / 'modules.json').read_bytes())['modules'][0]['name'],
+                         'gateway-domain-paired-smoke')
+        self.assertTrue((connected / 'mcp-modules.json').is_file())
         for name, token in (('config-add', 'staged-private-token'), ('config-rotate-token', 'rotated-private-token')):
             command_path = output / (name + '.command.json')
             command = json.loads(command_path.read_text(encoding='utf-8'))
@@ -606,6 +783,46 @@ raise SystemExit(1)
             self.assertFalse((mcp_out / 'mcp.stderr.txt').exists())
 
     @unittest.skipIf(os.name == 'nt', 'Fake tool executables use POSIX shebangs.')
+    def test_connected_mcp_redacts_escaped_credentials_before_retaining_either_channel(self):
+        staging, prepared_path, output, path_env = self._smoke_fixture('connected-escaped-mcp-leak')
+        with patch.dict(os.environ, {'PATH': path_env}), \
+                patch.object(self.smoke.secrets, 'token_urlsafe', return_value=CONNECTED_CREDENTIAL):
+            with self.assertRaisesRegex(ValueError, 'MCP output exposed a token'):
+                self.smoke.smoke(staging, prepared_path, output)
+        connected = output / 'connected'
+        escaped = (chr(92) + 'u%04x' % ord(CONNECTED_CREDENTIAL[0]) + CONNECTED_CREDENTIAL[1:]).encode()
+        for name in ('mcp.stdout.jsonl', 'mcp.stderr.txt'):
+            channel = (connected / name).read_bytes()
+            self.assertIn(b'[REDACTED]', channel)
+            self.assertNotIn(escaped, channel)
+            self.assertNotIn(CONNECTED_CREDENTIAL.encode(), channel)
+        self.assertFalse((connected / 'mcp-modules.json').exists())
+        self.assertFalse((output / 'smoke.json').exists())
+
+    @unittest.skipIf(os.name == 'nt', 'Fake tool executables use POSIX shebangs.')
+    def test_connected_stderr_only_credential_leaks_refuse_receipt_with_redacted_captures(self):
+        for head, message, stdout, stderr in (
+            ('cli', 'Connected discovery exposed a token', 'connected-modules.stdout.txt', 'connected-modules.stderr.txt'),
+            ('mcp', 'MCP output exposed a token', 'connected/mcp.stdout.jsonl', 'connected/mcp.stderr.txt'),
+        ):
+            with self.subTest(head=head):
+                staging, prepared_path, output, path_env = self._smoke_fixture(f'connected-{head}-stderr-only')
+                with patch.dict(os.environ, {'PATH': path_env}), \
+                        patch.object(self.smoke.secrets, 'token_urlsafe', return_value=CONNECTED_CREDENTIAL):
+                    with self.assertRaisesRegex(ValueError, message):
+                        self.smoke.smoke(staging, prepared_path, output)
+                escaped = (chr(92) + 'u0073' + CONNECTED_CREDENTIAL[1:]).encode()
+                capture = (output / stderr).read_bytes()
+                self.assertEqual(b'[REDACTED]', capture)
+                self.assertNotIn(escaped, capture)
+                self.assertNotIn(CONNECTED_CREDENTIAL.encode(), capture)
+                replies = [json.loads(line) for line in (output / stdout).read_bytes().splitlines()]
+                projected = (replies[0] if head == 'cli' else replies[2]['result']['structuredContent'])
+                self.assertEqual('gateway-domain-paired-smoke', projected['modules'][0]['name'])
+                self.assertNotIn(b'[REDACTED]', (output / stdout).read_bytes())
+                self.assertFalse((output / 'smoke.json').exists())
+
+    @unittest.skipIf(os.name == 'nt', 'Fake tool executables use POSIX shebangs.')
     def test_smoke_refuses_every_contract_violation_without_writing_receipt(self):
         cases = [
             ('unbound-preparation', 'Preparation receipt does not bind these package bytes and source'),
@@ -639,8 +856,11 @@ raise SystemExit(1)
             ('mcp-invalid-home-body', 'polluted the protocol channel'),
             ('mcp-invalid-home-crlf', 'LF internally'),
             ('config-token-leak', 'Config output exposed a token'),
+            ('config-escaped-token-leak', 'Config output exposed a token'),
             ('config-stderr', 'Config output exposed a token'),
             ('config-crlf', 'LF internally'),
+            ('config-wrong-persisted-issuer', 'config-add did not persist the expected isolated profile state'),
+            ('config-current-wrong-audience', 'config-current output document differs from the command contract'),
             ('config-not-persisted', 'config-use did not persist the expected isolated profile state'),
             ('config-rotate-not-persisted', 'config-rotate-token did not persist the expected isolated profile state'),
             ('config-rotate-drops-tenant', 'config-rotate-token did not persist the expected isolated profile state'),
@@ -651,6 +871,14 @@ raise SystemExit(1)
             ('mcp-missing-not-error', r'MCP error document/channel mismatch\.'),
             ('mcp-unclean-exit', r'MCP did not exit cleanly after stdin closed\.'),
             ('post-smoke-mutation', 'Staged bytes changed'),
+            ('connected-no-auth', 'connected-modules returned'),
+            ('connected-offline-result', 'Connected discovery differs from the private v3 fixture'),
+            ('connected-channel-leaks', 'Connected discovery exposed a token'),
+            ('connected-cli-unbalanced', 'exactly one authenticated metadata request'),
+            ('connected-mcp-unbalanced', 'exactly one authenticated metadata request'),
+            ('connected-extra-method-post', 'exactly one authenticated metadata request'),
+            ('connected-extra-method-head', 'exactly one authenticated metadata request'),
+            ('connected-extra-method-put', 'exactly one authenticated metadata request'),
         ]
         for mode, pattern in cases:
             staging, prepared_path, output, path_env = self._smoke_fixture(mode)
@@ -659,6 +887,15 @@ raise SystemExit(1)
                     with self.assertRaisesRegex(ValueError, pattern):
                         self.smoke.smoke(staging, prepared_path, output)
                 self.assertFalse((output / 'smoke.json').exists())
+                if mode in ('config-token-leak', 'config-escaped-token-leak', 'config-rotated-token-leak'):
+                    command = 'config-rotate-token' if mode == 'config-rotated-token-leak' else 'config-add'
+                    capture = (output / (command + '.stdout.txt')).read_bytes()
+                    self.assertIn(b'[REDACTED]', capture)
+                    self.assertNotIn(b'staged-private-token', capture)
+                    self.assertNotIn(b'rotated-private-token', capture)
+                if mode == 'connected-channel-leaks':
+                    self.assertEqual((output / 'connected-modules.stderr.txt').read_bytes(), b'[REDACTED]')
+                    self.assertEqual(json.loads((output / 'connected-modules.stdout.txt').read_bytes()), {'leaked': '[REDACTED]'})
                 if mode == 'unbound-preparation':
                     self.assertFalse(output.exists())
                 if mode == 'install-failure':

@@ -58,8 +58,10 @@ public sealed class PartiesRetirementSafetyTests
             {
                 foreach (HeadResult result in new[] { cli, mcp })
                 {
-                    JsonDocument.Parse(result.Tool?.StructuredContent?.GetRawText() ?? result.Output)
-                        .RootElement.GetProperty("error").GetProperty("code").GetString().ShouldBe("unauthorized");
+                    BothHeads.AssertDocument(result,
+                        """{"error":{"code":"unauthorized","message":"Token source bearer-env requires a non-empty EVENTSTORE_TOKEN environment variable."}}""",
+                        isError: true);
+                    HeadDiagnostics.AssertNoGateway(result);
                 }
 
                 gateway.Requests.ShouldBeEmpty();

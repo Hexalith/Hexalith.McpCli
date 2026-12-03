@@ -8,6 +8,7 @@ using Hexalith.EventStore.Testing.Integration;
 using Hexalith.EventStore.Client.Gateway;
 using Hexalith.EventStore.Contracts.Queries;
 using Hexalith.McpCli.Cli.Tests;
+using Hexalith.McpCli.AppHost;
 using Microsoft.Extensions.Options;
 using Shouldly;
 
@@ -49,7 +50,7 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
             {
                 foreach (var scenario in new[]
                 {
-                    (Name: "missing-token", Token: (string?)null, Status: 401, Reason: (string?)"authentication_required"),
+                    (Name: "missing-token", Token: (string?)null, Status: (int?)null, Reason: (string?)null),
                     (Name: "forged-token", Token: (string?)fixture.CreateBoundaryIdentity(invalidSignature: true), Status: 401, Reason: (string?)"authentication_required"),
                     (Name: "tenant-a-grant", Token: (string?)fixture.CreateBoundaryIdentity(), Status: 403, Reason: (string?)"tenant_mismatch"),
                     (Name: "nonmember", Token: (string?)fixture.CreateBoundaryIdentity(nonmember: true), Status: 403, Reason: (string?)"principal_not_member"),
@@ -63,12 +64,14 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
                     HeadResult refused = await InvokeAsync(mcp, command, operation, Payload(Party), "tenant-b", scenario.Token);
                     JsonElement publicError = JsonSerializer.Deserialize<JsonElement>(refused.Document);
                     int expectedRequests;
+                    int? observedStatus = null;
                     string responseFormat;
                     if (scenario.Token is null)
                     {
                         // bearer-env without EVENTSTORE_TOKEN fails closed before contacting the gateway.
                         forwarder.Requests.Count.ShouldBe(requests);
-                        publicError.GetProperty("error").GetProperty("code").GetString().ShouldBe("unauthorized");
+                        BoundaryHeads.AssertDocument(refused, """{"error":{"code":"unauthorized","message":"Token source bearer-env requires a non-empty EVENTSTORE_TOKEN environment variable."}}""", isError: true);
+                        HeadDiagnostics.AssertNoGateway(refused, process: true);
                         if (mcp) JsonElement.DeepEquals(missingTokenDocuments[command], publicError).ShouldBeTrue();
                         else missingTokenDocuments[command] = publicError;
                         expectedRequests = 0;
@@ -76,15 +79,17 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
                     }
                     else
                     {
-                        AssertGatewayRefusal(refused, forwarder, postRequests, scenario.Status, scenario.Reason, operation);
+                        AssertGatewayRefusal(refused, forwarder, postRequests, scenario.Status.ShouldNotBeNull(), scenario.Reason, operation);
                         expectedRequests = 1;
-                        responseFormat = forwarder.PostResponses[^1].Body.Length == 0 ? "empty" : "problem+json";
+                        var response = forwarder.PostResponses[^1];
+                        observedStatus = response.Status;
+                        responseFormat = response.Body.Length == 0 ? "empty" : "problem+json";
                     }
                     JsonElement after = await ReadAsync(Party, active: true);
                     JsonElement.DeepEquals(before, after).ShouldBeTrue("A rejected call changed the authorized persisted read.");
                     long durableAfter = await PersistedPartyEvents.RequireUnchangedSequenceAsync(persistedState, "tenant-b", Party, durableBefore, cancellation);
                     receipts.Add(new { scenario = scenario.Name, head = mcp ? "mcp" : "cli", kind = command ? "command" : "query",
-                        status = scenario.Status, gatewayRequests = expectedRequests, responseFormat,
+                        status = observedStatus, gatewayRequests = expectedRequests, responseFormat,
                         publicError, durableSequenceBefore = durableBefore, durableSequenceAfter = durableAfter,
                         persistedBeforeSha256 = Hash(before), persistedAfterSha256 = Hash(after) });
                 }
@@ -194,8 +199,8 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
                 var environment = new Dictionary<string, string?>
                 {
                     ["EVENTSTORE_GATEWAY"] = forwarder.Url,
-                    ["EVENTSTORE_ISSUER"] = "http://127.0.0.1:18080/realms/hexalith",
-                    ["EVENTSTORE_AUDIENCE"] = "hexalith-eventstore",
+                    ["EVENTSTORE_ISSUER"] = TopologyConfiguration.NativeFixtureIssuer,
+                    ["EVENTSTORE_AUDIENCE"] = TopologyConfiguration.NativeFixtureAudience,
                     ["EVENTSTORE_TOKEN_SOURCE"] = "bearer-env",
                     ["EVENTSTORE_TOKEN"] = token,
                 };
@@ -225,8 +230,8 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
                     new Dictionary<string, string?>
                     {
                         ["EVENTSTORE_GATEWAY"] = forwarder.Url,
-                        ["EVENTSTORE_ISSUER"] = "http://127.0.0.1:18080/realms/hexalith",
-                        ["EVENTSTORE_AUDIENCE"] = "hexalith-eventstore",
+                        ["EVENTSTORE_ISSUER"] = TopologyConfiguration.NativeFixtureIssuer,
+                        ["EVENTSTORE_AUDIENCE"] = TopologyConfiguration.NativeFixtureAudience,
                         ["EVENTSTORE_TOKEN_SOURCE"] = "bearer-env",
                         ["EVENTSTORE_TOKEN"] = authorizedToken,
                     },

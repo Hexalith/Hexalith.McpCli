@@ -5,6 +5,7 @@ using Hexalith.EventStore.Contracts.Queries;
 using Hexalith.McpCli.Core.Catalog;
 using Hexalith.McpCli.Core.Execution;
 using Hexalith.McpCli.Core.Serialization;
+using Hexalith.McpCli.Core.Settings;
 using Hexalith.McpCli.Sample.Contracts;
 using NSubstitute;
 using Shouldly;
@@ -39,6 +40,36 @@ public sealed class ExecutionFailureTests
         outcome.Document.ShouldBeNull();
         AssertJson(outcome.Error.ShouldNotBeNull(), """{"code":"gateway_error","status":202,"detail":"Invalid response","retryable":false}""");
         gateway.ReceivedCalls().Count().ShouldBe(1);
+    }
+
+    /// <summary>Execution preserves a token source's exact safe error for either Gateway call.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task TokenAcquisitionFailuresKeepTheirClosedDocumentAsync(bool command, bool oidc)
+    {
+        const string unauthorized = "Token source bearer-env requires a non-empty EVENTSTORE_TOKEN environment variable.";
+        string code = oidc ? "configuration_invalid" : "unauthorized";
+        string message = oidc ? OidcNotImplementedTokenSource.NotImplementedMessage : unauthorized;
+        var failure = new TokenAcquisitionException(new OperationError(code, Message: message));
+        IEventStoreGatewayClient gateway = Substitute.For<IEventStoreGatewayClient>();
+        gateway.SubmitCommandAsync(Arg.Any<SubmitCommandRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<SubmitCommandResponse>(failure));
+        gateway.SubmitQueryAsync(Arg.Any<SubmitQueryRequest>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<EventStoreQueryResult>(failure));
+        OperationCall call = command
+            ? new SendCommandArguments("sample.create-item", $$"""{"ItemId":"{{ItemId}}","Title":"Hello"}""")
+            : new RunQueryArguments("string-fixture.list-items", "{}");
+
+        OperationOutcome outcome = await Executor(gateway).ExecuteAsync(call, Context(), TestContext.Current.CancellationToken);
+
+        outcome.Document.ShouldBeNull();
+        AssertJson(outcome.Error.ShouldNotBeNull(), $$"""{"code":"{{code}}","message":"{{message}}"}""");
+        gateway.ReceivedCalls().ShouldHaveSingleItem().GetMethodInfo().Name.ShouldBe(command
+            ? nameof(IEventStoreGatewayClient.SubmitCommandAsync)
+            : nameof(IEventStoreGatewayClient.SubmitQueryAsync));
     }
 
     /// <summary>Unexpected exception content is never copied into a public failure.</summary>

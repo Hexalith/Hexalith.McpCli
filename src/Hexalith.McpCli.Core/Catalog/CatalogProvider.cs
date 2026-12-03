@@ -25,7 +25,15 @@ public sealed partial class CatalogProvider
     /// <summary>Gets the Catalog for a Catalog-dependent caller, building it on the first call.</summary>
     /// <param name="strict">Whether any diagnostic, warnings included, makes the Catalog unusable.</param>
     /// <returns>The Catalog, or <c>catalog_invalid</c> (checked first) or <c>catalog_empty</c>.</returns>
-    public CatalogAccess Get(bool strict)
+    public CatalogAccess Get(bool strict) => Get(strict, allowEmpty: false);
+
+    /// <summary>Gets local contracts for discovery, allowing an empty local catalog only when connected.</summary>
+    /// <param name="strict">Whether any diagnostic makes the Catalog unusable.</param>
+    /// <param name="connected">Whether discovery will use gateway metadata.</param>
+    /// <returns>The local Catalog or a structured error.</returns>
+    public CatalogAccess GetForDiscovery(bool strict, bool connected) => Get(strict, allowEmpty: connected);
+
+    private CatalogAccess Get(bool strict, bool allowEmpty)
     {
         CatalogSnapshot catalog = _catalog.Value;
         if (strict && catalog.Diagnostics.Count > 0)
@@ -34,7 +42,7 @@ public sealed partial class CatalogProvider
                 $"Strict mode rejects the Catalog because it has {catalog.Diagnostics.Count} diagnostic(s)."));
         }
 
-        if (!catalog.Modules.Any(module => module.Operations.Count > 0))
+        if (!allowEmpty && !catalog.Modules.Any(module => module.Operations.Count > 0))
         {
             return new CatalogAccess(null, "catalog_empty", "The Catalog exposes no valid Operations.");
         }

@@ -271,13 +271,24 @@ public sealed class McpOutputSchemaTests(ITestOutputHelper output)
         description.GetProperty("envelope").GetProperty("identifierKind").GetString().ShouldBe("ulid");
         AssertClosedObjects(descriptionSchema, JsonNode.Parse(description.GetRawText())!, "describe_operation");
 
-        await using McpTestSession readOnly = await CreateAsync(version, Settings(hasUrl: false, readOnly: true));
+        await using McpTestSession readOnly = await CreateAsync(version, Settings(hasUrl: true, readOnly: true));
         foreach (string name in new[] { "sample.create-item", "sample.get-item" })
         {
             OperationDescriptionDocument expected = (await readOnly.Provider.GetRequiredService<ICatalog>().DescribeAsync(name, readOnly.Token)).Document!;
             JsonElement actual = AssertDocument(await readOnly.CallAsync("describe_operation", new { operation = name }), expected);
-            actual.GetProperty("executable").GetBoolean().ShouldBeFalse();
-            actual.GetProperty("nonExecutableReason").GetString().ShouldBe(NonExecutableReasons.Offline);
+            bool command = name == "sample.create-item";
+            actual.GetProperty("executable").GetBoolean().ShouldBe(!command);
+            if (command)
+            {
+                actual.GetProperty("nonExecutableReason").GetString().ShouldBe(NonExecutableReasons.ReadOnly);
+            }
+            else
+            {
+                actual.TryGetProperty("nonExecutableReason", out _).ShouldBeFalse();
+            }
+
+            actual.GetProperty("servedEligibility").GetString().ShouldBe(ServedEligibilityKinds.AgentEligible);
+            actual.GetProperty("contractDigestMatch").GetBoolean().ShouldBeTrue();
             AssertValid(descriptionSchema, actual, "describe_operation");
         }
     }
@@ -286,7 +297,7 @@ public sealed class McpOutputSchemaTests(ITestOutputHelper output)
     {
         "list_modules" => ["modules"],
         "list_operations" => ["module", "operations"],
-        "describe_operation" => ["name", "kind", "description", "schema", "envelope", "lintFindings", "executable"],
+        "describe_operation" => ["name", "kind", "description", "schema", "lintFindings", "executable"],
         "send_command" => ["operation", "messageId", "correlationId", "tenant", "aggregateId", "status"],
         "run_query" => ["operation", "tenant", "document"],
         _ => throw new InvalidOperationException(tool),
@@ -350,6 +361,9 @@ public sealed class McpOutputSchemaTests(ITestOutputHelper output)
                 (new("unknown_module", Module: "unknown", Suggestions: ["sample"]), "unknown_operation"),
                 (new("invalid_arguments", Argument: "kind", Message: "Invalid kind."), "internal_error"),
                 (new("internal_error", Message: "Failed."), "gateway_error"),
+                (new("gateway_unavailable", Message: "The gateway is unavailable."), "gateway_error"),
+                (new("unauthorized", Message: "Authentication failed."), "unknown_operation"),
+                (new("invalid_metadata", Message: "Invalid gateway metadata."), "validation_failed"),
             })
             {
                 JsonNode actual = JsonSerializer.SerializeToNode(new { error }, McpCliJson.Result)!;
@@ -457,6 +471,17 @@ public sealed class McpOutputSchemaTests(ITestOutputHelper output)
             })!, true);
         }
 
+        JsonNode gatewayOnly = JsonNode.Parse("""
+            {"module":"gateway-domain-sample","operations":[{
+                "name":"gateway-domain-sample.get-item","kind":"read","description":"No local match.",
+                "executable":false,"nonExecutableReason":"unknown_operation",
+                "servedEligibility":"agent-eligible","contractDigestMatch":false
+            }]}
+            """)!;
+        Check("list_operations", gatewayOnly, true);
+        gatewayOnly["operations"]![0]!["contractDigestMatch"] = true;
+        Check("list_operations", gatewayOnly, false);
+
         JsonNode description = JsonNode.Parse("""
             {"name":"sample.get-item","kind":"read","description":"Reads an item.",
              "schema":{"type":"object","properties":{"a/b":{"properties":{"~key":false}}},"examples":[{"messageId":"bad","paging":{"pageSize":-1}}]},
@@ -476,7 +501,17 @@ public sealed class McpOutputSchemaTests(ITestOutputHelper output)
         Description(node => { node["executable"] = false; node["nonExecutableReason"] = "not_served"; node.AsObject().Remove("servedEligibility"); node.AsObject().Remove("contractDigestMatch"); }, true);
         Description(node => { node["executable"] = false; node["nonExecutableReason"] = "digest_mismatch"; node["contractDigestMatch"] = false; }, true);
         Description(node => { node["executable"] = false; node["nonExecutableReason"] = "eligibility_denied"; node["servedEligibility"] = "UI-only"; node["contractDigestMatch"] = false; }, true);
-        Description(node => { node["executable"] = false; node["nonExecutableReason"] = "unknown_operation"; node["contractDigestMatch"] = false; }, true);
+        Description(node => { node["executable"] = false; node["nonExecutableReason"] = "unknown_operation"; node["contractDigestMatch"] = false; }, false);
+        JsonNode gatewayDescription = JsonNode.Parse("""
+            {"name":"gateway-domain-sample.get-item","kind":"read","description":"No local match.",
+             "schema":{"type":"object"},"lintFindings":[],"executable":false,"nonExecutableReason":"unknown_operation",
+             "servedEligibility":"agent-eligible","contractDigestMatch":false}
+            """)!;
+        Check("describe_operation", gatewayDescription, true);
+        gatewayDescription["contractDigestMatch"] = true;
+        Check("describe_operation", gatewayDescription, false);
+        Description(node => { node["executable"] = false; node["nonExecutableReason"] = "unknown_operation"; node["contractDigestMatch"] = false; node["envelope"] = null; }, false);
+        Description(node => node.AsObject().Remove("envelope"), false);
         Description(node => node["envelope"]!["arguments"]!.AsArray().Add("tenant"), false);
         Description(node => node["envelope"]!["arguments"]!.AsArray().Add("correlationId"), false);
         Description(node => node["envelope"]!["arguments"]!.AsArray().Add("unknown"), false);

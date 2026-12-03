@@ -13,7 +13,7 @@ internal static class NativeFixtureIdentity
     {
         var claims = new Dictionary<string, object>
         {
-            ["iss"] = "mcpcli-live-tests", ["aud"] = "hexalith-eventstore", ["sub"] = nonmember ? NonmemberId : TopologyConfiguration.BootstrapAdministratorId,
+            ["iss"] = TopologyConfiguration.NativeFixtureIssuer, ["aud"] = TopologyConfiguration.NativeFixtureAudience, ["sub"] = nonmember ? NonmemberId : TopologyConfiguration.BootstrapAdministratorId,
             ["eventstore:surface"] = "agent",
             ["eventstore:tenant"] = live ? new[] { "tenant-a", "vector-audit", "vector-read", "vector-update",
                 "vector-list-a", "vector-list-b", "vector-list-c", NativeAdministratorBoundary.TargetTenant } : Array.Empty<string>(),

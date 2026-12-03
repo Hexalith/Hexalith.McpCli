@@ -30,7 +30,7 @@ public sealed class PlatformScopeTests
         foreach (string name in new[] { "routing-fixture.colon-wire", "routing-fixture.items-list" })
         {
             OperationDescriptionDocument description = (await catalog.DescribeAsync(name, TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
-            OperationEnvelopeDocument envelope = description.Envelope;
+            OperationEnvelopeDocument envelope = description.Envelope.ShouldNotBeNull();
             envelope.PlatformScope.ShouldBe("platform:routing");
             envelope.FixedTenant.ShouldBeNull();
             envelope.Arguments.ShouldNotContain("tenant");
@@ -40,7 +40,7 @@ public sealed class PlatformScopeTests
         }
 
         OperationEnvelopeDocument ordinary = (await catalog.DescribeAsync("routing-fixture.get-http2-status", TestContext.Current.CancellationToken))
-            .Document.ShouldNotBeNull().Envelope;
+            .Document.ShouldNotBeNull().Envelope.ShouldNotBeNull();
         ordinary.PlatformScope.ShouldBeNull();
         ordinary.Arguments.ShouldContain("tenant");
     }

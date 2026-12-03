@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Hexalith.EventStore.Client.Gateway;
 using Hexalith.McpCli.Core.Catalog;
 using Hexalith.McpCli.Core.Execution;
@@ -185,9 +186,130 @@ public sealed class SettingsAndRegistrationTests
         resolution.Settings.ShouldBeNull();
         OperationError error = resolution.Error.ShouldNotBeNull();
         error.Code.ShouldBe("configuration_invalid");
-        string serialized = System.Text.Json.JsonSerializer.Serialize(error);
+        error.Message.ShouldBe(scenario switch
+        {
+            "flag-gateway-only" => "Connection settings from flag must supply gateway, issuer, audience, and tokenSource atomically; missing: issuer, audience, tokenSource.",
+            "flag-missing-audience" => "Connection settings from flag must supply gateway, issuer, audience, and tokenSource atomically; missing: audience.",
+            "env-gateway-only" => "Connection settings from environment must supply gateway, issuer, audience, and tokenSource atomically; missing: issuer, audience, tokenSource.",
+            "env-missing-token-source" => "Connection settings from environment must supply gateway, issuer, audience, and tokenSource atomically; missing: tokenSource.",
+            "flag-and-env-mix" => "Connection settings (gateway, issuer, audience, tokenSource) cannot mix flags and environment variables.",
+            "flag-and-explicit-profile" or "env-and-explicit-profile" => "Connection settings (gateway, issuer, audience, tokenSource) cannot combine a profile selection with flag or environment overrides.",
+            "profile-loopback-and-env-token" => "A loopback-token profile cannot mix EVENTSTORE_TOKEN from environment.",
+            _ => "Plaintext bearer tokens are forbidden for non-loopback gateways; use a non-plaintext tokenSource (bearer-env, bearer-stdin, or oidc).",
+        });
+        string serialized = JsonSerializer.Serialize(error);
         serialized.ShouldNotContain(secret);
         serialized.ShouldNotContain(ProfileStore.MaskToken(secret)!);
+    }
+
+    /// <summary>Self-contained connection flags or environment variables never try to read on-disk profiles.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AtomicConnectionDoesNotReadProfile(bool useFlags)
+    {
+        const string token = "captured-environment-token";
+        var environment = new Dictionary<string, string?> { ["EVENTSTORE_TOKEN"] = token };
+        if (!useFlags)
+        {
+            environment["EVENTSTORE_URL"] = HostedGateway;
+            environment["EVENTSTORE_ISSUER"] = HostedIssuer;
+            environment["EVENTSTORE_AUDIENCE"] = DefaultAudience;
+            environment["EVENTSTORE_TOKEN_SOURCE"] = TokenSourceKinds.BearerEnv;
+        }
+
+        SettingsInput input = useFlags
+            ? new(Gateway: HostedGateway, Issuer: HostedIssuer, Audience: DefaultAudience, TokenSource: TokenSourceKinds.BearerEnv)
+            : new();
+        var resolver = new SettingsResolver(
+            () => throw new InvalidDataException("A legacy or corrupt profile should not be read."), environment);
+
+        SettingsResolution resolution = resolver.Resolve(input);
+
+        resolution.Error.ShouldBeNull();
+        ResolvedSettings settings = resolution.Settings.ShouldNotBeNull();
+        settings.Gateway.ShouldBe(new Uri(HostedGateway));
+        settings.Issuer.ShouldBe(new Uri(HostedIssuer));
+        settings.Audience.ShouldBe(DefaultAudience);
+        settings.TokenSource.ShouldBe(TokenSourceKinds.BearerEnv);
+        settings.Token.ShouldBe(token);
+        settings.Profile.ShouldBeNull();
+        settings.Sources["gateway"].ShouldBe(useFlags ? "flag" : "EVENTSTORE_URL");
+        settings.Sources["token"].ShouldBe("EVENTSTORE_TOKEN");
+    }
+
+    /// <summary>Raw URI whitespace, controls, and empty userinfo are refused without rejecting '@' in a path.</summary>
+    [Theory]
+    [InlineData(" https://gateway.example/", false)]
+    [InlineData("https://gateway.example/ ", false)]
+    [InlineData("https://gateway.example/realms/a b", false)]
+    [InlineData("https://gateway.example/realms/a\t", false)]
+    [InlineData("https://gateway.example/realms/a\r\n", false)]
+    [InlineData("https://gateway.example/realms/a\u007f", false)]
+    [InlineData("https://@gateway.example/", false)]
+    [InlineData("https://@127.0.0.1:18170/", false)]
+    [InlineData("https://user@gateway.example/", false)]
+    [InlineData("https://gateway.example/realms/test@local", true)]
+    [InlineData("https://gateway.example/realms/test%20local", true)]
+    public void GatewayAndIssuerValidateOriginalUriText(string url, bool accepted)
+    {
+        const string expectedCode = "configuration_invalid";
+        var baseline = new SettingsInput(Gateway: HostedGateway, Issuer: HostedIssuer, Audience: DefaultAudience,
+            TokenSource: TokenSourceKinds.BearerEnv);
+        var resolver = new SettingsResolver(new ProfileStore(TemporaryPath()), new Dictionary<string, string?>());
+        SettingsResolution gatewayResolution = resolver.Resolve(baseline with { Gateway = url });
+        SettingsResolution issuerResolution = resolver.Resolve(baseline with { Issuer = url });
+
+        if (accepted)
+        {
+            gatewayResolution.Error.ShouldBeNull();
+            issuerResolution.Error.ShouldBeNull();
+            gatewayResolution.Settings.ShouldNotBeNull().Gateway.ShouldBe(new Uri(url));
+            issuerResolution.Settings.ShouldNotBeNull().Issuer.ShouldBe(new Uri(url));
+        }
+        else
+        {
+            gatewayResolution.Settings.ShouldBeNull();
+            issuerResolution.Settings.ShouldBeNull();
+            gatewayResolution.Error.ShouldBe(new OperationError(expectedCode, Message: "Invalid gateway URL from flag."));
+            issuerResolution.Error.ShouldBe(new OperationError(expectedCode, Message: "Invalid issuer URL from flag."));
+        }
+    }
+
+    /// <summary>Audience text is printable ASCII, bounded to 256 characters, and never silently trimmed.</summary>
+    [Theory]
+    [InlineData(" audience", false)]
+    [InlineData("audience ", false)]
+    [InlineData("audience\t", false)]
+    [InlineData("audience\u00e9", false)]
+    [InlineData("dev audience", true)]
+    [InlineData("limit", true)]
+    [InlineData("over-limit", false)]
+    public void AudienceRejectsPaddingAndEnforcesItsInclusiveLimit(string value, bool accepted)
+    {
+        string audience = value switch
+        {
+            "limit" => new string('a', 256),
+            "over-limit" => new string('a', 257),
+            _ => value,
+        };
+        var resolver = new SettingsResolver(new ProfileStore(TemporaryPath()), new Dictionary<string, string?>());
+        var input = new SettingsInput(Gateway: HostedGateway, Issuer: HostedIssuer, Audience: audience,
+            TokenSource: TokenSourceKinds.BearerEnv);
+
+        SettingsResolution resolution = resolver.Resolve(input);
+
+        if (accepted)
+        {
+            resolution.Error.ShouldBeNull();
+            resolution.Settings.ShouldNotBeNull().Audience.ShouldBe(audience);
+        }
+        else
+        {
+            resolution.Settings.ShouldBeNull();
+            resolution.Error.ShouldBe(new OperationError("configuration_invalid",
+                Message: "Invalid audience from flag; the value must contain 1 to 256 printable ASCII characters without leading or trailing whitespace."));
+        }
     }
 
     /// <summary>Profile selection uses flag, environment, then active profile.</summary>
@@ -509,6 +631,12 @@ public sealed class SettingsAndRegistrationTests
         profile.ToString().ShouldNotContain(token);
         settings.ToString().ShouldContain($"Token = {expected}");
         settings.ToString().ShouldNotContain(token);
+        foreach (string json in new[] { JsonSerializer.Serialize(input), JsonSerializer.Serialize(settings) })
+        {
+            using JsonDocument document = JsonDocument.Parse(json);
+            document.RootElement.TryGetProperty("Token", out _).ShouldBeFalse();
+            json.ShouldNotContain(token);
+        }
     }
 
     /// <summary>Remote cleartext HTTP issuers are refused while HTTPS and loopback IP issuers are accepted.</summary>

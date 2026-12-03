@@ -25,10 +25,10 @@ public static class SampleCatalogDeclarations
     public static IReadOnlyList<RouteContractDeclaration> Routes { get; } =
     [
         new("sample-create-item", "command", "sample", "create-item", null, "v1", 1,
-            "workload", EventStoreOperationIdentifiers.DomainServiceProcess, new("sample", "sample:create"), [],
+            "workload", EventStoreOperationIdentifiers.DomainServiceProcess, new("platform:sample", "sample:create"), [],
             new(typeof(CreateItemCommand).FullName!, "exact", ["create-item"], "domain-service", null, [])),
         new("sample-rename-item-wire", "command", "sample", "rename-item-wire", null, "v1", 1,
-            "workload", EventStoreOperationIdentifiers.DomainServiceProcess, new("sample", "sample:rename"), [],
+            "workload", EventStoreOperationIdentifiers.DomainServiceProcess, new("platform:sample", "sample:rename"), [],
             new(typeof(RenameItemCommand).FullName!, "exact", ["rename-item-wire"], "domain-service", null, [])),
         new("sample-get-item", "query", "sample", "get-item", "sample-items", "v1", null,
             "workload", EventStoreOperationIdentifiers.DomainServiceQuery, null, [],
@@ -38,11 +38,15 @@ public static class SampleCatalogDeclarations
     /// <summary>Gets the sample module's verified operation contracts with canonical SHA-256 digests.</summary>
     public static IReadOnlyList<RouteOperationContract> Operations { get; } =
     [
-        RouteOperationSchema.Create(Routes[0], typeof(CreateItemCommand), typeof(SubmitCommandResponse),
-            "public", "agent-eligible", SampleSerializerOptions.Options, SchemaOptions),
-        RouteOperationSchema.Create(Routes[1], typeof(RenameItemCommand), typeof(SubmitCommandResponse),
-            "public", "agent-eligible", SampleSerializerOptions.Options, SchemaOptions),
-        RouteOperationSchema.Create(Routes[2], typeof(GetItemQuery), typeof(SampleItemResult),
-            "public", "agent-eligible", SampleSerializerOptions.Options, SchemaOptions),
+        CreateVerifiedOperation(Routes[0], typeof(CreateItemCommand), typeof(SubmitCommandResponse)),
+        CreateVerifiedOperation(Routes[1], typeof(RenameItemCommand), typeof(SubmitCommandResponse)),
+        CreateVerifiedOperation(Routes[2], typeof(GetItemQuery), typeof(SampleItemResult)),
     ];
+
+    private static RouteOperationContract CreateVerifiedOperation(RouteContractDeclaration route, Type request, Type result)
+    {
+        RouteCatalogValidator.ValidateDeclaration(route);
+        return RouteOperationSchema.Create(route, request, result,
+            "public", "agent-eligible", SampleSerializerOptions.Options, SchemaOptions);
+    }
 }
