@@ -14,13 +14,65 @@ jobs:
     uses: "Hexalith/Hexalith.Builds/.github/workflows/ci.yml@v6.13.0"
     permissions: {"actions": "write", "contents": "write"}
     with:
-      job-timeout-minutes: 360
+      job-timeout-minutes: 30
     secrets:
       registry-pull-username: ${{ secrets.HEXALITH_REGISTRY_PULL_USERNAME }}
       registry-pull-password: ${{ secrets.HEXALITH_REGISTRY_PULL_PASSWORD }}
+  "custom-linux-conformance":
+    needs:
+    - ci
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+    - uses: Hexalith/Hexalith.Builds/Github/prepare@v6.13.0
+      with:
+        job-name: linux-conformance
+    - env:
+        HEXALITH_JOB_NAME: linux-conformance
+        HEXALITH_JOB_NEEDS: ${{ toJSON(needs) }}
+        HEXALITH_JOB_PARAMETERS: '{}'
+        HEXALITH_QUALIFICATION_PARAMETERS: '{}'
+      uses: ./.github/actions/linux-conformance
+    timeout-minutes: 90
+  "custom-linux-live":
+    needs:
+    - ci
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+    - uses: Hexalith/Hexalith.Builds/Github/prepare@v6.13.0
+      with:
+        job-name: linux-live
+    - env:
+        HEXALITH_JOB_NAME: linux-live
+        HEXALITH_JOB_NEEDS: ${{ toJSON(needs) }}
+        HEXALITH_JOB_PARAMETERS: '{}'
+        HEXALITH_QUALIFICATION_PARAMETERS: '{}'
+      uses: ./.github/actions/linux-live
+    timeout-minutes: 300
+  "custom-linux-packages":
+    needs:
+    - ci
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+    - uses: Hexalith/Hexalith.Builds/Github/prepare@v6.13.0
+      with:
+        job-name: linux-packages
+    - env:
+        HEXALITH_JOB_NAME: linux-packages
+        HEXALITH_JOB_NEEDS: ${{ toJSON(needs) }}
+        HEXALITH_JOB_PARAMETERS: '{}'
+        HEXALITH_QUALIFICATION_PARAMETERS: '{}'
+      uses: ./.github/actions/linux-packages
+    timeout-minutes: 20
   "windows-macos-product":
     needs:
     - ci
+    - custom-linux-packages
     permissions:
       contents: read
     runs-on: macos-latest
@@ -44,6 +96,7 @@ jobs:
   "windows-windows-product":
     needs:
     - ci
+    - custom-linux-packages
     permissions:
       contents: read
     runs-on: windows-latest

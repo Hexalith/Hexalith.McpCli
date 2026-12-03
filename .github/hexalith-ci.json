@@ -1,5 +1,5 @@
 {
-  "aspire": true,
+  "aspire": false,
   "browsers": false,
   "buildProjects": [],
   "buildsTag": "v6.13.0",
@@ -7,18 +7,47 @@
   "codeql": [
     "csharp"
   ],
-  "dapr": true,
+  "dapr": false,
   "docs": "warn",
   "dotnetTools": false,
-  "hooks": [
-    "after-unit-tests"
-  ],
+  "hooks": [],
+  "job-timeout-minutes": 30,
   "jobs": {
+    "linux-conformance": {
+      "runner": "ubuntu-latest",
+      "setup": {
+        "aspire": true,
+        "dapr": true
+      },
+      "timeoutMinutes": 90
+    },
+    "linux-live": {
+      "runner": "ubuntu-latest",
+      "setup": {
+        "aspire": true,
+        "dapr": true
+      },
+      "timeoutMinutes": 300
+    },
+    "linux-packages": {
+      "runner": "ubuntu-latest",
+      "setup": {
+        "aspire": true,
+        "dapr": true
+      },
+      "timeoutMinutes": 20
+    },
     "macos-product": {
+      "needs": [
+        "linux-packages"
+      ],
       "runner": "macos-latest",
       "timeoutMinutes": 60
     },
     "windows-product": {
+      "needs": [
+        "linux-packages"
+      ],
       "runner": "windows-latest",
       "timeoutMinutes": 60
     }
@@ -38,7 +67,7 @@
   ],
   "tests": {
     "exclude": {
-      "tests/Hexalith.McpCli.Integration.Tests/Hexalith.McpCli.Integration.Tests.csproj": "after-unit-tests"
+      "tests/Hexalith.McpCli.Integration.Tests/Hexalith.McpCli.Integration.Tests.csproj": "linux-live"
     },
     "failSkips": false,
     "integration": [],
