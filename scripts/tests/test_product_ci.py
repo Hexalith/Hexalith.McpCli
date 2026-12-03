@@ -236,6 +236,103 @@ else:
                 finally:
                     changed.write_bytes(original); (platform / 'extra.json').unlink(missing_ok=True)
 
+    def test_linux_discovery_uses_the_receipt_snapshot_already_validated(self):
+        original_hash = product_packages.digest(self.prepared)
+        captures = self.captures(self.root / 'captures')
+
+        def capture_digest(path):
+            self.assertNotEqual(self.prepared, path, 'Never hash the preparation receipt with an unbounded reopen.')
+            return product_packages.digest(path)
+
+        with patch.object(product_ci, 'digest', side_effect=capture_digest):
+            product_ci.bind_linux_discovery(self.prepared, captures)
+            manifest = json.loads((self.staged / 'linux-discovery.json').read_text())
+            self.assertEqual(original_hash, manifest['preparation_sha256'])
+            product_ci.compare_linux_discovery(self.prepared, captures)
+
+    def test_linux_discovery_refuses_drift_after_capture_io(self):
+        original = self.prepared.read_bytes()
+        manifest_path = self.staged / 'linux-discovery.json'
+        captures = self.captures(self.root / 'captures')
+        product_ci.bind_linux_discovery(self.prepared, captures)
+        read_captures = product_ci.discovery_bytes
+
+        def mutate_after_platform_capture_read(path):
+            snapshots = read_captures(path)
+            if path == captures:
+                self.prepared.write_bytes(original + b' ')
+            return snapshots
+
+        with patch.object(product_ci, 'discovery_bytes', side_effect=mutate_after_platform_capture_read):
+            with self.assertRaisesRegex(ValueError, 'The immutable preparation receipt changed'):
+                product_ci.compare_linux_discovery(self.prepared, captures)
+        self.prepared.write_bytes(original)
+        manifest_path.unlink()
+        shutil.rmtree(self.staged / 'discovery')
+
+        def mutate_after_hashing_capture(path):
+            capture_hash = product_packages.digest(path)
+            self.prepared.write_bytes(original + b' ')
+            return capture_hash
+
+        with patch.object(product_ci, 'digest', side_effect=mutate_after_hashing_capture):
+            with self.assertRaisesRegex(ValueError, 'The immutable preparation receipt changed'):
+                product_ci.bind_linux_discovery(self.prepared, captures)
+        self.assertFalse(manifest_path.exists())
+
+    def test_controller_passes_validated_preparation_digest_to_both_children(self):
+        preparation_hash = product_packages.digest(self.prepared)
+        self.captures(self.root / 'linux-captures')
+        product_ci.bind_linux_discovery(self.prepared, self.root / 'linux-captures')
+        reached = []
+
+        def execute(command, **_kwargs):
+            script = Path(command[1]).name
+            if script not in ('smoke-paired-tool.py', 'run-paired-platform-tests.py'):
+                return
+            reached.append(script)
+            self.assertEqual(preparation_hash, command[command.index('--preparation-sha256') + 1])
+            if script == 'smoke-paired-tool.py':
+                self.captures(Path(command[command.index('--output') + 1]) / 'discovery')
+            else:
+                self.prepared.write_bytes(self.prepared.read_bytes() + b' ')
+                result = subprocess.run(list(map(str, command)), cwd=self.fixture.root, env=self.fixture.env,
+                                        capture_output=True, text=True, timeout=15)
+                self.assertEqual(1, result.returncode)
+                self.assertEqual('', result.stdout)
+                self.assertEqual('Platform validation failed: The immutable preparation receipt changed.\n', result.stderr)
+                self.assertFalse(Path(command[command.index('--output') + 1]).exists())
+                raise subprocess.CalledProcessError(result.returncode, command, output=result.stdout, stderr=result.stderr)
+
+        with patch.object(product_ci.platform, 'system', return_value='Windows'), \
+                patch.object(product_ci, 'execute', side_effect=execute):
+            with self.assertRaises(subprocess.CalledProcessError):
+                product_ci.package_checks(platform_checks=True, expected_os='Windows')
+        self.assertEqual(['smoke-paired-tool.py', 'run-paired-platform-tests.py'], reached)
+
+    def test_controller_refuses_missing_preparation_after_the_last_child_succeeds(self):
+        finished_children = []
+        require_source = product_ci.require_source
+
+        def execute(command, **_kwargs):
+            script = Path(command[1]).name
+            finished_children.append(script)
+            if script == 'smoke-paired-tool.py':
+                self.captures(Path(command[command.index('--output') + 1]) / 'discovery')
+            return subprocess.CompletedProcess(command, 0, stdout='', stderr='')
+
+        def require_source_then_remove_receipt(receipt):
+            require_source(receipt)
+            if finished_children and finished_children[-1] == 'smoke_bootstrap_consumer.py':
+                self.prepared.unlink()
+
+        with patch.object(product_ci, 'execute', side_effect=execute), \
+                patch.object(product_ci, 'require_source', side_effect=require_source_then_remove_receipt):
+            with self.assertRaisesRegex(ValueError, 'The immutable preparation receipt changed'):
+                product_ci.package_checks()
+        self.assertEqual(['validate-release-packages.py', 'smoke-paired-tool.py', 'smoke_bootstrap_consumer.py'], finished_children)
+        self.assertFalse(self.prepared.exists())
+
     def test_controller_smoke_call_reaches_the_real_cli_parser_and_propagates_failure(self):
         calls = []
         def execute(command, **kwargs):
@@ -807,11 +904,20 @@ class ProductPlatformTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.runner = importlib.import_module('run-paired-platform-tests')
         self.prepared_path = self.root / 'prepared.json'
-        self.prepared_path.write_text(json.dumps({'source_sha': SHA, 'version': '1.0.0', 'packages': {}}))
+        staging = self.root / 'packages'
+        staging.mkdir()
+        for package in product_packages.PAIR:
+            (staging / (package + '.1.0.0.nupkg')).write_bytes(package.encode('ascii'))
+        product_packages.write_new(self.prepared_path, {'schema': 'mcpcli-product-packages/v1',
+            'source_sha': SHA, 'version': '1.0.0', 'packages': product_packages.packages(staging, '1.0.0')})
+        self.preparation_hash = product_packages.digest(self.prepared_path)
 
     def test_platform_runner_collects_both_suites_before_acceptance(self):
-        for mode in ('core-exit-failure', 'core-xml-failure', 'core-launch-failure', 'required-skip', 'passed'):
+        for mode in ('core-exit-failure', 'core-xml-failure', 'core-launch-failure', 'required-skip', 'passed', 'xml-unreadable',
+                     'prepared-mutated', 'prepared-malformed', 'prepared-deleted', 'prepared-directory', 'prepared-inaccessible'):
             output = self.root / ('runner-' + mode); calls = []
+            original = self.prepared_path.read_bytes()
+            hashed_xml = False
             def execute(argv, **kwargs):
                 self.assertIn('-xml', argv, 'Platform checks must reuse already built suites without restore/build.')
                 self.assertEqual({'MCPCLI_HOME': str(output.resolve() / 'home')},
@@ -831,21 +937,56 @@ class ProductPlatformTests(unittest.TestCase):
                     ElementTree.ElementTree(root).write(xml)
                 return subprocess.CompletedProcess(argv, 1 if suite == 'Core' and mode == 'core-exit-failure' else 0,
                                                    stdout=(suite + ' diagnostic').encode(), stderr=b'fixture stderr')
+
+            def digest_xml(path):
+                nonlocal hashed_xml
+                if mode == 'xml-unreadable':
+                    raise PermissionError('synthetic XML permission failure')
+                result = product_packages.digest(path)
+                if mode == 'prepared-mutated':
+                    self.prepared_path.write_bytes(original + b' ')
+                elif mode == 'prepared-malformed':
+                    self.prepared_path.write_bytes(b'{')
+                elif mode == 'prepared-deleted':
+                    self.prepared_path.unlink(missing_ok=True)
+                elif mode == 'prepared-directory' and self.prepared_path.is_file():
+                    self.prepared_path.unlink()
+                    self.prepared_path.mkdir()
+                hashed_xml = True
+                return result
+
+            read_json = product_packages.read_json_with_digest
+
+            def read_receipt(path):
+                if hashed_xml and mode == 'prepared-inaccessible':
+                    raise PermissionError('synthetic receipt permission failure')
+                return read_json(path)
+
             with self.subTest(mode=mode), patch.object(self.runner, 'source_sha', return_value=SHA), \
                     patch.object(self.runner.platform, 'system', return_value='Windows'), \
+                    patch.object(self.runner, 'digest', side_effect=digest_xml), \
+                    patch.object(product_packages, 'read_json_with_digest', side_effect=read_receipt), \
                     patch.dict(os.environ, {'MCPCLI_FIXTURE_TOKEN': 'removed', 'EVENTSTORE_FIXTURE_URL': 'removed',
                                             'PLATFORM_FIXTURE_KEPT': 'kept'}), \
                     patch.object(self.runner.subprocess, 'run', side_effect=execute):
                 if mode == 'passed':
-                    self.runner.run_tests(self.prepared_path, output)
+                    self.runner.run_tests(self.prepared_path, output, expected_sha256=self.preparation_hash)
                     self.assertEqual('passed', json.loads((output / 'tests.json').read_text())['status'])
                 else:
-                    with self.assertRaisesRegex(ValueError, 'after collecting all required suites'): self.runner.run_tests(self.prepared_path, output)
+                    with self.assertRaisesRegex(ValueError, 'after collecting all required suites'):
+                        self.runner.run_tests(self.prepared_path, output, expected_sha256=self.preparation_hash)
                     self.assertFalse((output / 'tests.json').exists())
                 self.assertEqual(['Core', 'Cli'], calls)
                 report = json.loads((output / 'suite-outcomes.json').read_text())
                 self.assertEqual(['Core', 'Cli'], [item['suite'] for item in report['suites']])
                 self.assertEqual('passed' if mode == 'passed' else 'failed', report['status'])
+                if mode == 'xml-unreadable':
+                    self.assertEqual(['Platform suite XML could not be hashed.'], report['failures'])
+                elif mode.startswith('prepared-'):
+                    self.assertEqual(['The immutable preparation receipt changed during platform tests.'], report['failures'])
+                    if self.prepared_path.is_dir():
+                        self.prepared_path.rmdir()
+                    self.prepared_path.write_bytes(original)
                 for suite in ('Core', 'Cli'):
                     for suffix in ('.command.json', '.stdout.txt', '.stderr.txt'):
                         self.assertTrue((output / ('Hexalith.McpCli.' + suite + '.Tests' + suffix)).is_file())

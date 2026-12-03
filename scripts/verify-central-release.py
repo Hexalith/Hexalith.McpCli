@@ -28,7 +28,9 @@ from evidence_redaction import (
     sanitized,
     sanitized_values,
 )
-from product_packages import PAIR, ROOT, digest, digest_stream, failure_detail, git, packages, source_changes, source_sha as git_source_sha, validate_version, write_new
+from product_packages import (PAIR, ROOT, digest, digest_stream, failure_detail, git, packages, read_json_with_digest,
+                              require_unchanged_preparation, source_changes, source_sha as git_source_sha, validate_version,
+                              write_new)
 from product_process import run as run_owned
 
 MANIFEST_PATH = Path('tools/release-packages.json')
@@ -1022,11 +1024,14 @@ def check_archives(
     child_env = {key: value for key, value in os.environ.items() if not is_credential_variable(key)}
     output.mkdir(parents=True)
     prepared = output / 'final-prepared.json'
-    write_new(prepared, {
+    prepared_document = {
         'schema': 'mcpcli-paired-preparation/v1', 'source_sha': source_sha, 'version': version,
         'tool_version': f'{version}+{source_sha}', 'packages': final_packages,
-    })
-    prepared_sha = digest(prepared)
+    }
+    write_new(prepared, prepared_document)
+    observed_prepared, prepared_sha = read_json_with_digest(prepared)
+    if observed_prepared != prepared_document:
+        raise ValueError('final-prepared.json changed before archive checks.')
     scripts = root / 'scripts'
     validation_path = output / 'validation.json'
     smoke_output = output / 'smoke'
@@ -1038,7 +1043,7 @@ def check_archives(
     )
     run_owned(
         [sys.executable, scripts / 'smoke-paired-tool.py', '--staging', packages_dir,
-         '--prepared', prepared, '--output', smoke_output],
+         '--prepared', prepared, '--preparation-sha256', prepared_sha, '--output', smoke_output],
         cwd=root, output=output / 'tool-check', timeout=900,
         environment=child_env, redaction_environment=os.environ,
     )
@@ -1052,8 +1057,8 @@ def check_archives(
     _recheck_release_inputs(
         packages_dir, version, final_packages, release_manifest_path, manifest_summary['sha256'], 'archive checks',
     )
-    if prepared.is_symlink() or not prepared.is_file() or digest(prepared) != prepared_sha:
-        raise ValueError('final-prepared.json changed during archive checks.')
+    evidence_changed = 'final-prepared.json changed during archive checks.'
+    require_unchanged_preparation(prepared, prepared_sha, evidence_changed)
     validate_validation_receipt(validation_path, source_sha, version, final_packages)
     smoke_doc, _ = validate_smoke_receipt(smoke_output / 'smoke.json', source_sha, version, final_packages)
     if smoke_doc['preparation_sha256'] != prepared_sha:
@@ -1071,6 +1076,7 @@ def check_archives(
     cmd_doc, consumer_cmd_sha = read_strict_json(consumer_cmd, 'consumer command receipt')
     if type(cmd_doc.get('exitCode')) is not int or cmd_doc['exitCode'] != 0:
         raise ValueError('Consumer command receipt did not record exitCode=0.')
+    require_unchanged_preparation(prepared, prepared_sha, evidence_changed)
     write_new(output / 'consumer.json', {
         'schema': 'mcpcli-central-consumer/v1', 'status': 'passed', 'source_sha': source_sha,
         'version': version, 'packages': final_packages, 'exit_code': 0, 'warning_code': 'MCPCLI001',

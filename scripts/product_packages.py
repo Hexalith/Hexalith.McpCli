@@ -108,14 +108,31 @@ def packages(staging, version, *, max_archive_bytes=None):
 
 
 def check_prepared(staging, receipt):
-    receipt, _ = read_json_with_digest(receipt)
+    return check_prepared_with_digest(staging, receipt)[0]
+
+
+def check_prepared_with_digest(staging, receipt, *, expected_sha256=None):
+    """Validate the package binding and return the digest of the same receipt snapshot."""
+    receipt, receipt_sha256 = read_json_with_digest(receipt)
+    if expected_sha256 is not None and receipt_sha256 != expected_sha256:
+        raise ValueError('The immutable preparation receipt changed.')
     if (receipt.get('schema') not in ('mcpcli-product-packages/v1', 'mcpcli-paired-preparation/v1')
             or not isinstance(receipt.get('source_sha'), str)
             or re.fullmatch('[0-9a-f]{40}', receipt['source_sha']) is None
             or not isinstance(receipt.get('version'), str)
             or receipt.get('packages') != packages(staging, receipt['version'])):
         raise ValueError('Preparation receipt does not bind these package bytes and source.')
-    return receipt
+    return receipt, receipt_sha256
+
+
+def require_unchanged_preparation(receipt, expected_sha256, message='The immutable preparation receipt changed.'):
+    """Recheck an accepted receipt at the point where a consumer seals its evidence."""
+    try:
+        _, observed_sha256 = read_json_with_digest(receipt)
+    except (OSError, ValueError) as error:
+        raise ValueError(message) from error
+    if observed_sha256 != expected_sha256:
+        raise ValueError(message)
 
 
 def validate_version(version: str) -> None:

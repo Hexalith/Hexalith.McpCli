@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 from evidence_redaction import ShortEvidenceCredentialError, is_credential_variable, require_evidence_credentials, sanitized
-from product_packages import failure_detail, check_prepared, digest, packages, write_new
+from product_packages import check_prepared_with_digest, digest, failure_detail, packages, require_unchanged_preparation, write_new
 
 
 def require(condition, message):
@@ -39,10 +39,10 @@ def table_cell(value):
     return value.replace('\\', '\\\\').replace('\t', '\\t').replace('\r', '\\r').replace('\n', '\\n')
 
 
-def smoke(staging, prepared_path, output):
+def smoke(staging, prepared_path, output, *, expected_sha256=None):
     require_evidence_credentials()
     staging = Path(staging).absolute()
-    prepared = check_prepared(staging, prepared_path)
+    prepared, preparation_hash = check_prepared_with_digest(staging, prepared_path, expected_sha256=expected_sha256)
     output = Path(output).absolute()
     require(not output.exists() and not output.is_symlink(), 'Smoke output already exists; prior evidence will not be overwritten.')
     output.mkdir(parents=True)
@@ -128,9 +128,11 @@ def smoke(staging, prepared_path, output):
     require(packages(staging, prepared['version']) == prepared['packages'], 'Staged bytes changed during installation smoke.')
     receipt = {'schema': 'mcpcli-paired-smoke/v1', 'status': 'passed', 'os': platform.system(),
                'source_sha': prepared['source_sha'], 'version': prepared['version'], 'packages': prepared['packages'],
-               'preparation_sha256': digest(prepared_path),
+               'preparation_sha256': preparation_hash,
                'discovery': {path.name: digest(path) for path in sorted(captures.iterdir())},
                'checks': list(checks)}
+    require_unchanged_preparation(prepared_path, preparation_hash,
+                                  'The immutable preparation receipt changed during installation smoke.')
     write_new(output / 'smoke.json', receipt)
 
 
@@ -313,10 +315,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--staging', type=Path, required=True)
     parser.add_argument('--prepared', type=Path, required=True)
+    parser.add_argument('--preparation-sha256', help='Require this exact SHA-256 of the prepared receipt bytes.')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     try:
-        smoke(args.staging, args.prepared, args.output)
+        smoke(args.staging, args.prepared, args.output, expected_sha256=args.preparation_sha256)
         return 0
     except ShortEvidenceCredentialError as error:
         print(f'Paired tool smoke failed: {error}', file=sys.stderr)

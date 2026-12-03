@@ -1,6 +1,7 @@
 """Exercise installed-smoke assertions and retained failure diagnostics without hosted services."""
 
 import contextlib
+import hashlib
 import importlib
 import io
 import json
@@ -480,6 +481,7 @@ raise SystemExit(1)
         receipt = json.loads((output / 'smoke.json').read_text(encoding='utf-8'))
         self.assertEqual(receipt['schema'], 'mcpcli-paired-smoke/v1')
         self.assertEqual(receipt['status'], 'passed')
+        self.assertEqual(hashlib.sha256(prepared_path.read_bytes()).hexdigest(), receipt['preparation_sha256'])
         self.assertEqual(
             set(receipt['checks']),
             {'version', 'offline-discovery', 'output-file', 'table', 'errors', 'config', 'mcp-protocol', 'json-lf'},
@@ -495,6 +497,37 @@ raise SystemExit(1)
         with patch.dict(os.environ, {'PATH': path_env}):
             with self.assertRaisesRegex(ValueError, 'already exists'):
                 self.smoke.smoke(staging, prepared_path, output)
+
+    @unittest.skipIf(os.name == 'nt', 'Fake tool executables use POSIX shebangs.')
+    def test_smoke_refuses_preparation_byte_drift_before_install_or_receipt_seal(self):
+        staging, prepared_path, output, path_env = self._smoke_fixture('passed')
+        original = prepared_path.read_bytes()
+        expected = hashlib.sha256(original).hexdigest()
+
+        def reformat_receipt():
+            prepared_path.write_bytes(original + b' ')
+
+        reformat_receipt()
+        with patch.object(self.smoke, 'execute_command') as execute:
+            with self.assertRaisesRegex(ValueError, 'The immutable preparation receipt changed'):
+                self.smoke.smoke(staging, prepared_path, output, expected_sha256=expected)
+            execute.assert_not_called()
+        self.assertFalse(output.exists())
+        prepared_path.write_bytes(original)
+        digest = self.smoke.digest
+
+        def reformat_after_capture_hash(path):
+            capture_hash = digest(path)
+            self.assertEqual(output / 'discovery', path.parent)
+            reformat_receipt()
+            return capture_hash
+
+        with patch.dict(os.environ, {'PATH': path_env}), \
+                patch.object(self.smoke, 'digest', side_effect=reformat_after_capture_hash):
+            with self.assertRaisesRegex(ValueError, 'The immutable preparation receipt changed during installation smoke'):
+                self.smoke.smoke(staging, prepared_path, output, expected_sha256=expected)
+        self.assertTrue((output / 'mcp.stdout.jsonl').is_file())
+        self.assertFalse((output / 'smoke.json').exists())
 
     @unittest.skipIf(os.name == 'nt', 'Fake tool executables use POSIX shebangs.')
     def test_smoke_refuses_mcp_protocol_and_fixed_tool_list_mismatches(self):

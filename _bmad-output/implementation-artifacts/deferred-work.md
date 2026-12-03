@@ -2080,6 +2080,8 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-deferred-prepared-receipt-read.md`
   summary: Bind downstream product preparation receipt reads and digests to the validated bytes.
   evidence: Medium, pre-existing. `scripts/product_ci.py:97-146` and `scripts/smoke-paired-tool.py:131` reopen the receipt to hash it after validation. The platform suite also reads the path independently at `scripts/run-paired-platform-tests.py:37`. The bounded `check_prepared` read does not bind those separately opened bytes.
+  status: done 2026-12-03
+  resolution: Product and central release checks use the SHA-256 of the validated receipt, bind both child readers to it, and reject receipt drift before sealing discovery, smoke, platform, or consumer evidence. All 191 script tests passed. [Verification](spec-deferred-preparation-receipt-binding.md#implementation-notes).
 - source_spec: `_bmad-output/implementation-artifacts/spec-deferred-prepared-receipt-read.md`
   summary: Qualify shared preparation receipt no-follow behavior on Windows.
   evidence: Medium, pre-existing and unverified on Windows. The fallback in `scripts/product_packages.py:57-65` checks the leaf before open but cannot use `O_NOFOLLOW` where the platform lacks that flag. Check Windows handle behavior when the leaf is replaced between these operations.

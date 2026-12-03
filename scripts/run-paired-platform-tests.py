@@ -2,14 +2,13 @@
 """Run the required platform suites and retain actual xUnit XML, including skips."""
 
 import argparse
-import json
 import os
 from pathlib import Path
 import platform
 import subprocess
 import sys
 from xml.etree import ElementTree
-from product_packages import failure_detail, digest, source_sha, write_new
+from product_packages import check_prepared_with_digest, digest, failure_detail, require_unchanged_preparation, source_sha, write_new
 
 WINDOWS_REQUIRED = [
     'Hexalith.McpCli.Core.Tests.ProfileStoreTests.WindowsProfileFilesHavePrivateAcls',
@@ -33,8 +32,10 @@ def inspect_xml(path):
     return {test.get('name'): test.get('result') for test in tests}
 
 
-def run_tests(prepared_path, output):
-    prepared = json.loads(Path(prepared_path).read_text())
+def run_tests(prepared_path, output, *, expected_sha256):
+    prepared_path = Path(prepared_path)
+    prepared, preparation_hash = check_prepared_with_digest(
+        prepared_path.parent / 'packages', prepared_path, expected_sha256=expected_sha256)
     if source_sha() != prepared['source_sha']:
         raise ValueError('Platform tests do not use the preparation source SHA.')
     output = Path(output).resolve()
@@ -89,6 +90,15 @@ def run_tests(prepared_path, output):
         missing = [name for name in WINDOWS_REQUIRED if outcomes.get(name) != 'Pass']
         if missing:
             failures.append('Required Windows tests did not pass: ' + ', '.join(missing))
+    if not failures:
+        try:
+            xml_hashes = {path.name: digest(path) for path in sorted(output.glob('*.xml'))}
+            require_unchanged_preparation(prepared_path, preparation_hash,
+                                          'The immutable preparation receipt changed during platform tests.')
+        except ValueError as error:
+            failures.append(str(error))
+        except OSError:
+            failures.append('Platform suite XML could not be hashed.')
     write_new(output / 'suite-outcomes.json', {'schema': 'mcpcli-paired-suite-outcomes/v1', 'os': system,
               'status': 'failed' if failures else 'passed', 'source_sha': prepared['source_sha'],
               'version': prepared['version'], 'packages': prepared['packages'], 'suites': reports, 'failures': failures})
@@ -97,16 +107,17 @@ def run_tests(prepared_path, output):
     write_new(output / 'tests.json', {'schema': 'mcpcli-paired-platform-tests/v1', 'os': system, 'status': 'passed',
                                      'source_sha': prepared['source_sha'], 'version': prepared['version'],
                                      'packages': prepared['packages'], 'suites': suites,
-                                     'xml': {path.name: digest(path) for path in sorted(output.glob('*.xml'))}})
+                                     'xml': xml_hashes})
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prepared', type=Path, required=True)
+    parser.add_argument('--preparation-sha256', required=True, help='Require this exact SHA-256 of the prepared receipt bytes.')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     try:
-        run_tests(args.prepared, args.output)
+        run_tests(args.prepared, args.output, expected_sha256=args.preparation_sha256)
         return 0
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
         print(f'Platform validation failed: {failure_detail(error)}', file=sys.stderr)

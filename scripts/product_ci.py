@@ -16,8 +16,9 @@ import tempfile
 
 from product_process import run as run_owned
 from evidence_redaction import require_evidence_credentials
-from product_packages import (canonical_digest, check_prepared, digest, failure_detail, git, packages, read_json,
-                              read_json_with_digest, source_changes, source_sha, validate_version, write_new)
+from product_packages import (canonical_digest, check_prepared_with_digest, digest, failure_detail, git, packages, read_json,
+                              read_json_with_digest, require_unchanged_preparation, source_changes, source_sha,
+                              validate_version, write_new)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -93,31 +94,36 @@ def discovery_bytes(directory: Path) -> dict[str, bytes]:
     return {path.name: path.read_bytes() for path in entries}
 
 
-def bind_linux_discovery(receipt_path: Path, captures: Path) -> None:
-    receipt = check_prepared(receipt_path.parent / 'packages', receipt_path)
+def bind_linux_discovery(receipt_path: Path, captures: Path, *, expected_sha256=None) -> None:
+    receipt, preparation_hash = check_prepared_with_digest(
+        receipt_path.parent / 'packages', receipt_path, expected_sha256=expected_sha256)
     require_source(receipt)
     source = discovery_bytes(captures)
     destination = receipt_path.parent / 'discovery'
     destination.mkdir()
     for name, data in source.items(): (destination / name).write_bytes(data)
-    write_new(receipt_path.parent / 'linux-discovery.json', {'schema': 'mcpcli-product-discovery/v1',
+    manifest = {'schema': 'mcpcli-product-discovery/v1',
         'source_sha': receipt['source_sha'], 'version': receipt['version'], 'packages': receipt['packages'],
-        'preparation_sha256': digest(receipt_path), 'captures': {name: digest(destination / name) for name in source}})
+        'preparation_sha256': preparation_hash, 'captures': {name: digest(destination / name) for name in source}}
+    require_unchanged_preparation(receipt_path, preparation_hash)
+    write_new(receipt_path.parent / 'linux-discovery.json', manifest)
 
 
-def compare_linux_discovery(receipt_path: Path, captures: Path) -> None:
-    receipt = check_prepared(receipt_path.parent / 'packages', receipt_path)
+def compare_linux_discovery(receipt_path: Path, captures: Path, *, expected_sha256=None) -> None:
+    receipt, preparation_hash = check_prepared_with_digest(
+        receipt_path.parent / 'packages', receipt_path, expected_sha256=expected_sha256)
     require_source(receipt)
     reference = receipt_path.parent / 'discovery'
     source = discovery_bytes(reference)
     manifest = read_json(receipt_path.parent / 'linux-discovery.json')
     expected = {'schema': 'mcpcli-product-discovery/v1', 'source_sha': receipt['source_sha'],
-                'version': receipt['version'], 'packages': receipt['packages'], 'preparation_sha256': digest(receipt_path),
+                'version': receipt['version'], 'packages': receipt['packages'], 'preparation_sha256': preparation_hash,
                 'captures': {name: digest(reference / name) for name in source}}
     if manifest != expected:
         raise ValueError('The staged Linux discovery manifest, preparation binding or capture bytes changed.')
     if discovery_bytes(captures) != source:
         raise ValueError('Platform discovery filenames or raw capture bytes differ from Linux.')
+    require_unchanged_preparation(receipt_path, preparation_hash)
 
 
 def package_checks(*, platform_checks=False, expected_os=None) -> None:
@@ -125,27 +131,26 @@ def package_checks(*, platform_checks=False, expected_os=None) -> None:
         raise ValueError('Platform product checks require the explicitly registered actual OS: ' + str(expected_os))
     directory = staging_root()
     staging, receipt_path = directory / 'staged/packages', directory / 'staged/prepared.json'
-    receipt = check_prepared(staging, receipt_path)
-    preparation_hash = digest(receipt_path)
+    receipt, preparation_hash = check_prepared_with_digest(staging, receipt_path)
     require_source(receipt)
     evidence = directory / ('platform' if platform_checks else 'linux')
     evidence.mkdir(parents=True, exist_ok=False)
     execute([sys.executable, ROOT / 'scripts/validate-release-packages.py', staging, receipt['version'], 'paired',
              '--source-sha', receipt['source_sha']])
-    execute([sys.executable, ROOT / 'scripts/smoke-paired-tool.py', '--staging', staging, '--prepared', receipt_path, '--output', evidence / 'installed-tool'])
-    if digest(receipt_path) != preparation_hash:
-        raise ValueError('The immutable preparation receipt changed during installed-tool checks.')
+    preparation_args = ['--prepared', receipt_path, '--preparation-sha256', preparation_hash]
+    execute([sys.executable, ROOT / 'scripts/smoke-paired-tool.py', '--staging', staging, *preparation_args,
+             '--output', evidence / 'installed-tool'])
     if platform_checks:
-        compare_linux_discovery(receipt_path, evidence / 'installed-tool/discovery')
+        compare_linux_discovery(receipt_path, evidence / 'installed-tool/discovery', expected_sha256=preparation_hash)
     else:
-        bind_linux_discovery(receipt_path, evidence / 'installed-tool/discovery')
+        bind_linux_discovery(receipt_path, evidence / 'installed-tool/discovery', expected_sha256=preparation_hash)
     execute([sys.executable, ROOT / 'scripts/smoke_bootstrap_consumer.py', receipt['version'], staging, evidence / 'consumer'])
     if platform_checks:
-        execute([sys.executable, ROOT / 'scripts/run-paired-platform-tests.py', '--prepared', receipt_path, '--output', evidence / 'suites'], timeout=1800)
-    check_prepared(staging, receipt_path)
-    if digest(receipt_path) != preparation_hash:
-        raise ValueError('The immutable preparation receipt changed during product checks.')
+        execute([sys.executable, ROOT / 'scripts/run-paired-platform-tests.py', *preparation_args,
+                 '--output', evidence / 'suites'], timeout=1800)
+    check_prepared_with_digest(staging, receipt_path, expected_sha256=preparation_hash)
     require_source(receipt)
+    require_unchanged_preparation(receipt_path, preparation_hash)
 
 
 def linux_packages() -> None:

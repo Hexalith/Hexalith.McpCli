@@ -2463,7 +2463,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             ),
             call(
                 [sys.executable, repo / 'scripts/smoke-paired-tool.py', '--staging', staging,
-                 '--prepared', prepared_path, '--output', output / 'smoke'],
+                 '--prepared', prepared_path, '--preparation-sha256', digest(prepared_path), '--output', output / 'smoke'],
                 cwd=repo, output=output / 'tool-check', timeout=900,
                 environment=expected_env, redaction_environment=os.environ,
             ),
@@ -2494,15 +2494,16 @@ class CentralReleaseVerifierTests(unittest.TestCase):
             'source_sha': SHA,
             'output': output / 'validation.json',
         })
-        for check, smoke_module, parsed_args in (
-            (run.call_args_list[1], TOOL_SMOKE, (staging, prepared_path, output / 'smoke')),
-            (run.call_args_list[2], CONSUMER_SMOKE, (VERSION, str(staging), output / 'consumer')),
+        for check, smoke_module, parsed_args, parsed_kwargs in (
+            (run.call_args_list[1], TOOL_SMOKE, (staging, prepared_path, output / 'smoke'),
+             {'expected_sha256': digest(prepared_path)}),
+            (run.call_args_list[2], CONSUMER_SMOKE, (VERSION, str(staging), output / 'consumer'), {}),
         ):
             with self.subTest(parser=smoke_module.__name__), \
                     patch.object(sys, 'argv', list(map(str, check.args[0][1:]))), \
                     patch.object(smoke_module, 'smoke', return_value=0) as smoke:
                 self.assertEqual(smoke_module.main(), 0)
-                smoke.assert_called_once_with(*parsed_args)
+                smoke.assert_called_once_with(*parsed_args, **parsed_kwargs)
         consumer, _ = VERIFIER.validate_consumer_receipt(output / 'consumer.json', SHA, VERSION, fx['final_packages'])
         prepared = product_packages.check_prepared(staging, prepared_path)
         self.assertEqual(consumer['packages'], fx['final_packages'])
@@ -2718,7 +2719,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
         self.enterContext(patch.object(VERIFIER, 'require_clean_builds'))
         self.enterContext(patch.object(VERIFIER, '_require_committed_readme'))
 
-        for mode in ('modified-in-place', 'symlink-replaced'):
+        for mode in ('modified-in-place', 'symlink-replaced', 'modified-before-seal'):
             with self.subTest(mode=mode):
                 fx = self.build_valid_fixture(f'prepared-{mode}')
                 repo = self._prepare_fake_repo(fx['base'], fx['readme'].read_bytes())
@@ -2735,7 +2736,7 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                             doc = json.loads(prepared_arg.read_text(encoding='utf-8'))
                             doc['tool_version'] = VERSION
                             prepared_arg.write_text(json.dumps(doc), encoding='utf-8')
-                        else:
+                        elif mode == 'symlink-replaced':
                             external_copy.write_bytes(prepared_arg.read_bytes())
                             prepared_arg.unlink()
                             prepared_arg.symlink_to(external_copy)
@@ -2750,13 +2751,44 @@ class CentralReleaseVerifierTests(unittest.TestCase):
                         (cdir / 'build.log').write_text('warning MCPCLI001\n', encoding='utf-8')
                         Path(output).with_suffix('.command.json').write_text('{"exitCode": 0}\n', encoding='utf-8')
 
-                with patch.object(VERIFIER, 'run_owned', side_effect=tamper_prepared):
+                read_strict_json = VERIFIER.read_strict_json
+
+                def tamper_after_consumer_receipt(path, label):
+                    snapshot = read_strict_json(path, label)
+                    if mode == 'modified-before-seal' and label == 'consumer command receipt':
+                        prepared_arg = output / 'final-prepared.json'
+                        prepared_arg.write_bytes(prepared_arg.read_bytes() + b' ')
+                    return snapshot
+
+                with patch.object(VERIFIER, 'run_owned', side_effect=tamper_prepared), \
+                        patch.object(VERIFIER, 'read_strict_json', side_effect=tamper_after_consumer_receipt):
                     with self.assertRaisesRegex(ValueError, r'final-prepared\.json changed during archive checks\.'):
                         VERIFIER.check_archives(
                             packages_dir=fx['packages_dir'], version=VERSION, source_sha=SHA,
                             release_manifest_path=fx['manifest'], output=output, root=repo,
                         )
                 self.assertFalse((output / 'consumer.json').exists())
+
+    def test_check_archives_refuses_changed_preparation_before_starting_children(self):
+        fx = self.build_valid_fixture('prepared-changed-on-create')
+        repo = self._prepare_fake_repo(fx['base'], fx['readme'].read_bytes())
+        output = fx['base'] / 'archive-checks'
+
+        def write_changed_preparation(path, payload):
+            self.assertEqual('final-prepared.json', path.name)
+            product_packages.write_new(path, {**payload, 'tool_version': VERSION})
+
+        with patch.object(VERIFIER, 'require_clean_source'), patch.object(VERIFIER, 'require_clean_builds'), \
+                patch.object(VERIFIER, '_require_committed_readme'), \
+                patch.object(VERIFIER, 'write_new', side_effect=write_changed_preparation), \
+                patch.object(VERIFIER, 'run_owned') as run:
+            with self.assertRaisesRegex(ValueError, r'final-prepared\.json changed before archive checks\.'):
+                VERIFIER.check_archives(
+                    packages_dir=fx['packages_dir'], version=VERSION, source_sha=SHA,
+                    release_manifest_path=fx['manifest'], output=output, root=repo,
+                )
+            run.assert_not_called()
+        self.assertFalse((output / 'consumer.json').exists())
 
     def test_check_archives_refuses_source_dirtied_by_smoke(self):
         self.enterContext(patch.object(VERIFIER, 'require_clean_builds'))
