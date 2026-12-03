@@ -221,7 +221,9 @@ sidecar. Content metadata alone cannot authorize changed signed archive bytes.
 
 Artifact, vector, inventory and lint input bytes are captured into retained
 snapshots before host checks. Standalone candidate restore and build also use
-the frozen feed. Receipts retain original paths, filenames and hashes.
+the frozen feed. Receipts retain original paths, filenames and hashes. The
+standalone verifier binds its host checks and replay to the captured vector
+digests and rechecks the retained vectors before sealing its receipt.
 Enrollment checks the captured vector and inventory bytes against their approved
 digests before using them. Core preflight and replay use the same verified vector
 bytes. Enrollment rechecks the retained inputs before sealing the child receipts.
@@ -283,7 +285,11 @@ string. The runner drains stderr and uses an omission marker for streams over 64
 It rejects duplicate object members at any depth in a captured Gateway request
 before the request can consume a scripted response.
 Standalone `run_loopback.py --evidence-dir <directory>` produces the same observations
-in a new or empty directory.
+in a new or empty directory. To bind a direct replay to known hashes, repeat
+`--expected-vector-sha256 <digest>` once per distinct vector path in the same order
+as the paths. Each digest must contain 64 lowercase hexadecimal characters.
+Malformed or incomplete digest arguments are usage errors. If the bytes do not
+match, verification fails before validation.
 Standalone artifact verification records its observation directory as
 `replayObservations` in `verification.json`. The root `enrolled.json` retains
 completed package checks and shapes if a later package fails. Enrollment writes

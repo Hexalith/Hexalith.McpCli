@@ -1021,12 +1021,14 @@ def _routing_catalog_bytes(head: HeadProcess) -> bytes | None:
 
 
 def run(host: Path, artifact: Path, package: tuple[str, str], vectors: list[Path], timeout: float = 15,
-        assets_path: Path | None = None, *, evidence_dir: Path | None = None) -> None:
+        assets_path: Path | None = None, *, evidence_dir: Path | None = None,
+        expected_vector_hashes: dict[Path, str] | None = None) -> None:
     if evidence_dir is not None:
         evidence_dir.mkdir(parents=True, exist_ok=True)
         if any(evidence_dir.iterdir()):
             _fail("Standalone replay requires an empty evidence directory.")
-    run_catalog(host, [(artifact, package, vectors)], timeout, assets_path, complete=False, evidence_dir=evidence_dir)
+    run_catalog(host, [(artifact, package, vectors)], timeout, assets_path, complete=False,
+                evidence_dir=evidence_dir, expected_vector_hashes=expected_vector_hashes)
 
 
 def run_catalog(host: Path, selections: list[tuple[Path, tuple[str, str], list[Path]]], timeout: float = 15,
@@ -1250,12 +1252,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--expected-package-version", required=True)
     parser.add_argument("--timeout", type=float, default=15)
     parser.add_argument("--evidence-dir", type=Path, help="directory for per-head replay observations")
+    parser.add_argument("--expected-vector-sha256", action="append", metavar="DIGEST",
+                        help="bind a vector to its lowercase SHA-256 digest; repeat in vector order")
     parser.add_argument("vectors", nargs="+", type=Path)
     args = parser.parse_args(argv)
+    expected_vector_hashes = None
+    if args.expected_vector_sha256 is not None:
+        if (len(args.expected_vector_sha256) != len(args.vectors)
+                or len(set(args.vectors)) != len(args.vectors)
+                or any(re.fullmatch(r"[0-9a-f]{64}", digest) is None for digest in args.expected_vector_sha256)):
+            parser.error("--expected-vector-sha256 requires one lowercase SHA-256 digest per distinct vector path")
+        expected_vector_hashes = dict(zip(args.vectors, args.expected_vector_sha256, strict=True))
     try:
         run(args.host.resolve(), args.artifact.resolve(),
             (args.expected_package_id, args.expected_package_version), args.vectors, args.timeout, args.assets,
-            evidence_dir=args.evidence_dir)
+            evidence_dir=args.evidence_dir, expected_vector_hashes=expected_vector_hashes)
     except (VectorError, OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
         print(exc, file=sys.stderr)
         return 1

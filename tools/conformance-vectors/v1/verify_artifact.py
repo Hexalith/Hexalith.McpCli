@@ -358,6 +358,13 @@ def read_hashed(path: Path, expected: str, kind: str) -> bytes:
     return data
 
 
+def retained_vector_hashes(record: Verification) -> dict[Path, str]:
+    """Map retained vector paths to digests taken at input capture."""
+    receipt = record.receipt
+    return {record.output / path: receipt['vectors'][source]
+            for source, path in receipt['retainedInputs']['vectors'].items()}
+
+
 def check_host(record: Verification, host: Path, cwd: Path, env: dict, artifact: Path,
                package: tuple[str, str], vectors: list[Path], inputs: dict[str, Path],
                accepted_lint: Path | None, *, bind_inputs: bool = False) -> None:
@@ -391,15 +398,12 @@ def check_host(record: Verification, host: Path, cwd: Path, env: dict, artifact:
     check_lint(findings, accepted)
     receipt['acceptedLint'] = str(accepted_lint) if accepted_lint is not None else None
     reports = []
-    snapshots = {}
-    if bind_inputs:
-        snapshots = {record.output / path: read_hashed(record.output / path, receipt['vectors'][source], 'vector')
-                     for source, path in receipt['retainedInputs']['vectors'].items()}
-    findings = validate_vectors(vectors, artifact, package, shapes, reports, **({'snapshots': snapshots} if bind_inputs else {}))
+    snapshots = {path: read_hashed(path, digest, 'vector') for path, digest in retained_vector_hashes(record).items()}
+    findings = validate_vectors(vectors, artifact, package, shapes, reports, snapshots=snapshots)
     record.report(reports)
     if findings:
         raise RuntimeError('\n'.join(findings))
-    receipt['shapes'] = shape_coverage({_load_json(path, data=snapshots.get(path))['operation'] for path in vectors}, shapes)
+    receipt['shapes'] = shape_coverage({_load_json(path, data=snapshots[path])['operation'] for path in vectors}, shapes)
     record.save()
     if 'inventory' in inputs:
         inventory = inputs['inventory']
@@ -507,10 +511,14 @@ def _verify(repo, artifact, vectors, output, inventory, accepted_lint, expected_
             check_host(record, binary, scratch, env, artifact, (package_id, version), vectors, frozen_inputs, accepted_lint)
             observations = artifact.parent.parent / 'replay-observations'
             receipt['replayObservations'] = observations.relative_to(output).as_posix()
+            vector_hashes = retained_vector_hashes(record)
+            digest_args = [arg for path in vectors for arg in ('--expected-vector-sha256', vector_hashes[path])]
             record.run([sys.executable, repo / 'tools/conformance-vectors/v1/run_loopback.py', '--host', binary,
                         '--assets', assets_path, '--artifact', artifact,
                         '--expected-package-id', package_id, '--expected-package-version', version,
-                        '--evidence-dir', observations, *vectors], repo, env, 'replay')
+                        '--evidence-dir', observations, *digest_args, *vectors], repo, env, 'replay')
+        for path, digest in vector_hashes.items():
+            read_hashed(path, digest, 'vector')
         record.seal()
         print(f'Verified {package_id}@{version}: {len(receipt["operations"])} operations; complete vector replay passed.')
         return receipt

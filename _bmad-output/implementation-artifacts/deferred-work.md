@@ -1915,6 +1915,8 @@ failure found during verification adds one open entry, for a total of 53.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md`
   summary: Bind standalone replay reads to the retained vector digests.
   evidence: Medium, pre-existing. The standalone child launched by `tools/conformance-vectors/v1/verify_artifact.py:510` does not receive the digests captured at snapshot time, and `tools/conformance-vectors/v1/run_loopback.py:1080` parses the paths directly when no expected digests are supplied. Standalone replay already reopened vectors in the baseline.
+  status: done 2026-12-03
+  resolution: Standalone host validation and replay share the captured vector digests. The replay child reads digest-checked snapshots and the verifier rechecks the retained vectors before sealing. [Verification](spec-deferred-standalone-replay-vector-digests.md#implementation-notes).
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md`
   summary: Recheck the standalone supporting-package closure after the build.
   evidence: Medium, pre-existing. `tools/conformance-vectors/v1/verify_artifact.py:498` records the restored closure before building. Replay rechecks the exact flagged artifact at `tools/conformance-vectors/v1/run_loopback.py:936`, not every supporting archive listed in the receipt. The baseline also recorded the closure before build.

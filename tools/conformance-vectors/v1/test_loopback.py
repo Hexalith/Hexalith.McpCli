@@ -449,6 +449,61 @@ class Story411CompatibilityTests(unittest.TestCase):
                     call_profile.unlink(missing_ok=True)
 
 class ProductionReplayOrderingTests(unittest.TestCase):
+    def test_standalone_cli_validates_the_bytes_for_each_ordered_digest(self):
+        from run_loopback import main
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first, second = root / 'first.json', root / 'second.json'
+            first.write_bytes(b'{}')
+            second.write_bytes(b'[]')
+            options = ['--host', 'Host.dll', '--artifact', 'module.nupkg',
+                       '--expected-package-id', 'Sample.Contracts', '--expected-package-version', '1.0.0',
+                       '--expected-vector-sha256', hashlib.sha256(first.read_bytes()).hexdigest(),
+                       '--expected-vector-sha256', hashlib.sha256(second.read_bytes()).hexdigest()]
+            with patch('run_loopback._verify_artifact_in_host'), \
+                    patch('run_loopback.validate_vectors', return_value=['reached validation']) as validate, \
+                    redirect_stderr(io.StringIO()) as stderr:
+                self.assertEqual(1, main([*options, str(first), str(second)]))
+            self.assertEqual('reached validation\n', stderr.getvalue())
+            self.assertEqual({first: b'{}', second: b'[]'}, validate.call_args.kwargs['snapshots'])
+
+            second.write_bytes(b'[]\n')
+            with patch('run_loopback._verify_artifact_in_host') as package_check, redirect_stderr(io.StringIO()) as stderr:
+                self.assertEqual(1, main([*options, str(first), str(second)]))
+            package_check.assert_not_called()
+            self.assertEqual(f'{second}: retained vector bytes differ from the recorded verification hash before validation\n',
+                             stderr.getvalue())
+
+    def test_standalone_cli_requires_exact_digest_coverage_when_binding_is_requested(self):
+        from run_loopback import main
+
+        options = ['--host', 'Host.dll', '--artifact', 'module.nupkg',
+                   '--expected-package-id', 'Sample.Contracts', '--expected-package-version', '1.0.0']
+        digest = ['--expected-vector-sha256', 'a' * 64]
+        for digests, vectors in [(digest, ['one.json', 'two.json']),
+                                 ([*digest, *digest], ['one.json']),
+                                 ([*digest, *digest], ['one.json', 'one.json']),
+                                 (['--expected-vector-sha256', 'b' * 63], ['one.json']),
+                                 (['--expected-vector-sha256', 'g' * 64], ['one.json']),
+                                 (['--expected-vector-sha256', 'A' * 64], ['one.json'])]:
+            with self.subTest(digests=digests, vectors=vectors), patch('run_loopback.run') as run, \
+                    redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as failure:
+                main([*options, *digests, *vectors])
+            self.assertEqual(2, failure.exception.code)
+            self.assertIn('--expected-vector-sha256 requires one lowercase SHA-256 digest per distinct vector path',
+                          stderr.getvalue())
+            run.assert_not_called()
+
+    def test_standalone_cli_without_digests_still_runs(self):
+        from run_loopback import main
+
+        with patch('run_loopback.run') as run:
+            self.assertEqual(0, main(['--host', 'Host.dll', '--artifact', 'module.nupkg',
+                                      '--expected-package-id', 'Sample.Contracts', '--expected-package-version', '1.0.0',
+                                      'one.json']))
+        self.assertIsNone(run.call_args.kwargs['expected_vector_hashes'])
+
     def test_digest_bound_replay_preflights_vectors_from_every_selected_package(self):
         import hashlib
         import subprocess

@@ -512,6 +512,61 @@ class CandidateHostPreparationTests(unittest.TestCase):
                          (receipt['result'], receipt['packageId'], receipt['version']))
         self.assertEqual(archive_hash(expected), receipt['resolvedPackages'][0]['artifactHash'])
 
+    def test_candidate_checks_and_seals_only_the_vector_bytes_captured_before_restore(self):
+        vectors = [self.root / name for name in ('z-read.vector.json', 'a-read.vector.json')]
+        originals = [b'{"operation":"module.read"}', b'{"operation": "module.read"}']
+        for path, payload in zip(vectors, originals, strict=True):
+            path.write_bytes(payload)
+        digests = [hashlib.sha256(payload).hexdigest() for payload in originals]
+
+        def retained_paths(receipt):
+            return [self.output / receipt['retainedInputs']['vectors'][str(path)] for path in vectors]
+
+        for changed_when in (None, 'build', 'replay'):
+            with self.subTest(changed_when=changed_when):
+                def execute(command, cwd, **kwargs):
+                    pending = json.loads((self.output / 'verification.json').read_text())
+                    retained = retained_paths(pending)
+                    if command[1] == 'restore':
+                        scratch = Path(cwd)
+                        write_restore_assets(scratch / 'host', scratch / 'packages', self.artifact.read_bytes())
+                    if command[1] == changed_when == 'build':
+                        retained[1].write_bytes(originals[1] + b'\n')
+                    if command[2:] == ['--full-catalog']:
+                        return subprocess.CompletedProcess(command, 0,
+                            '{"diagnostics":[],"modules":[{"name":"module","operations":[{"name":"module.read"}]}]}', '')
+                    if command[2:] == ['--manifest-catalog']:
+                        return subprocess.CompletedProcess(command, 0, MANIFEST, '')
+                    if command[2:4] == ['describe', 'module.read']:
+                        return subprocess.CompletedProcess(command, 0, '{"lintFindings":[]}', '')
+                    if command[1].endswith('run_loopback.py'):
+                        self.assertEqual(['--expected-vector-sha256', digests[0], '--expected-vector-sha256', digests[1],
+                                          *map(str, retained)], command[-6:])
+                        if changed_when == 'replay':
+                            retained[1].write_bytes(originals[1] + b'\n')
+                    return subprocess.CompletedProcess(command, 0, '', '')
+
+                with patch('verify_artifact.subprocess.run', side_effect=execute), \
+                        patch('verify_artifact.validate_vectors', return_value=[]) as validate, \
+                        redirect_stdout(io.StringIO()):
+                    if changed_when is None:
+                        receipt = verify(self.repo, self.artifact, vectors, self.output)
+                        self.assertEqual('passed', receipt['result'])
+                        self.assertTrue((self.output / 'artifact.sha512').is_file())
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'retained vector bytes differ from recorded verification hash'):
+                            verify(self.repo, self.artifact, vectors, self.output)
+                        receipt = json.loads((self.output / 'verification.json').read_text())
+                        self.assertEqual('failed', receipt['result'])
+                        self.assertFalse((self.output / 'artifact.sha512').exists())
+                    if changed_when == 'build':
+                        validate.assert_not_called()
+                        self.assertNotIn('replay', [entry['label'] for entry in receipt['checks']])
+                    else:
+                        self.assertEqual(dict(zip(retained_paths(receipt), originals, strict=True)),
+                                         validate.call_args.kwargs['snapshots'])
+                        self.assertEqual('replay', receipt['checks'][-1]['label'])
+
 
 class EnrolledPreflightTests(unittest.TestCase):
     def setUp(self):
@@ -1314,9 +1369,9 @@ class FrozenArtifactInputTests(unittest.TestCase):
                 self.assertNotEqual(vector, Path(command[-1]))
                 self.assertEqual(vector_bytes, Path(command[-1]).read_bytes())
             return subprocess.CompletedProcess(command, 0, stdout, '')
-        def validate(vectors, artifact, package, shapes, reports):
+        def validate(vectors, artifact, package, shapes, reports, *, snapshots):
             self.assertEqual(artifact_bytes, artifact.read_bytes())
-            self.assertEqual([vector_bytes], [path.read_bytes() for path in vectors])
+            self.assertEqual({vectors[0]: vector_bytes}, snapshots)
             self.assertEqual(('Module.Contracts', '1.0.0'), package)
             self.assertEqual({'module.read': 'opaque-shape'}, shapes)
             self.assertEqual([], reports)
@@ -1411,7 +1466,7 @@ class VerificationReportTests(unittest.TestCase):
         vector.write_text('{"operation":"module.read"}')
         inventory = self.root / 'inventory.json'
         inventory.write_text('{"purpose":"fixture"}')
-        def validate(vectors, artifact, package, shapes, reports):
+        def validate(vectors, artifact, package, shapes, reports, *, snapshots):
             reports.append('vector version report')
             return []
         inventory_stderr = ('reported: inventory public report\nunrelated diagnostic\n'
@@ -1434,7 +1489,7 @@ class VerificationReportTests(unittest.TestCase):
         manifest = json.dumps([{'packageId': 'Module.Contracts', 'operations': [
             {'name': 'module.read', 'kind': 'query', 'shape': 'covered'},
             {'name': 'module.write', 'kind': 'command', 'shape': 'uncovered'}]}])
-        def validate(vectors, artifact, package, shapes, reports):
+        def validate(vectors, artifact, package, shapes, reports, *, snapshots):
             self.assertEqual({'module.read': 'covered', 'module.write': 'uncovered'}, shapes)
             return ["module: Operation Shape 'uncovered' has no approved vector (operations: module.write)."]
         run = self.execute('')
