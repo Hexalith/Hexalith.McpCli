@@ -221,9 +221,12 @@ sidecar. Content metadata alone cannot authorize changed signed archive bytes.
 
 Artifact, vector, inventory and lint input bytes are captured into retained
 snapshots before host checks. Standalone candidate restore and build also use
-the frozen feed. Receipts retain original paths, filenames and hashes. The
-standalone verifier binds its host checks and replay to the captured vector
-digests and rechecks the retained vectors before sealing its receipt.
+the frozen feed. Before host checks and replay, standalone verification rechecks
+the recorded NuGet package identities, archive hashes, and restore content
+hashes against the pre-build receipt. This check does not inspect the built
+assemblies. Receipts retain original paths, filenames and hashes. The standalone
+verifier binds its host checks and replay to the captured vector digests and
+rechecks the retained vectors before sealing its receipt.
 Enrollment checks the captured vector and inventory bytes against their approved
 digests before using them. Core preflight and replay use the same verified vector
 bytes. Enrollment rechecks the retained inputs before sealing the child receipts.

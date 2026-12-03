@@ -485,6 +485,79 @@ class CandidateHostPreparationTests(unittest.TestCase):
         self.assertEqual(['restore', 'build'], [check['label'] for check in receipt['checks']])
         self.assertFalse((self.output / 'artifact.sha512').exists())
 
+    def test_candidate_rechecks_supporting_package_closure_after_build_before_host_checks(self):
+        support_id = 'Support.Dependency'
+        support_bytes = b'original signed supporting package'
+        content_hash = archive_hash(b'canonical supporting package content')
+        support_hash = archive_hash(support_bytes)
+        closure_error = 'Restored package closure changed after the standalone host build'
+        for scenario, expected_error in [
+                ('unchanged', None),
+                ('archive-only change', f'{support_id}/1.0.0: restored bytes differ from the cached archive hash.'),
+                ('rehashed archive', f'{closure_error} (changed: {support_id}/1.0.0).'),
+                ('added to assets', f'{closure_error} (added: Alpha.Dependency/1.0.0, Zulu.Dependency/1.0.0).'),
+                ('removed from assets', f'{closure_error} (removed: {support_id}/1.0.0).'),
+                ('invalid assets', 'Post-build project.assets.json has invalid package closure metadata.')]:
+            with self.subTest(scenario=scenario):
+                def execute(command, cwd, **kwargs):
+                    scratch = Path(cwd)
+                    project, packages = scratch / 'host', scratch / 'packages'
+                    assets = project / 'obj/project.assets.json'
+                    support = packages / 'support.dependency/1.0.0/support.dependency.1.0.0.nupkg'
+                    sidecar = support.with_suffix('.nupkg.sha512')
+                    if command[1] == 'restore':
+                        write_restore_assets(project, packages, self.artifact.read_bytes())
+                        self.assertEqual(support, write_restore_assets(project, packages, support_bytes, support_id))
+                        document = json.loads(assets.read_text())
+                        document['libraries'][f'{support_id}/1.0.0']['sha512'] = content_hash
+                        assets.write_text(json.dumps(document))
+                        support.with_name('.nupkg.metadata').write_text(json.dumps({'contentHash': content_hash}))
+                        sidecar.write_text(support_hash.removeprefix('sha512-'))
+                    elif command[1] == 'build':
+                        if scenario in ('archive-only change', 'rehashed archive'):
+                            new_bytes = b'different supporting package archive'
+                            support.write_bytes(new_bytes)
+                            if scenario == 'rehashed archive':
+                                sidecar.write_text(archive_hash(new_bytes).removeprefix('sha512-'))
+                        if scenario == 'added to assets':
+                            for package_id in ('Zulu.Dependency', 'Alpha.Dependency'):
+                                write_restore_assets(project, packages, b'new package archive', package_id)
+                        elif scenario in ('removed from assets', 'invalid assets'):
+                            document = json.loads(assets.read_text())
+                            if scenario == 'removed from assets':
+                                del document['libraries'][f'{support_id}/1.0.0']
+                            else:
+                                del document['packageFolders']
+                            assets.write_text(json.dumps(document))
+                    return subprocess.CompletedProcess(command, 0, '', '')
+
+                def check_host(record, *_):
+                    record.receipt['operations'] = []
+
+                with patch('verify_artifact.subprocess.run', side_effect=execute), \
+                        patch('verify_artifact.check_host', side_effect=check_host) as host, \
+                        redirect_stdout(io.StringIO()):
+                    if expected_error is None:
+                        verification = verify(self.repo, self.artifact, [], self.output)
+                        self.assertEqual('passed', verification['result'])
+                        self.assertEqual(['restore', 'build', 'replay'], [check['label'] for check in verification['checks']])
+                        self.assertTrue((self.output / 'artifact.sha512').is_file())
+                        host.assert_called_once()
+                    else:
+                        with self.assertRaises(RuntimeError) as failure:
+                            verify(self.repo, self.artifact, [], self.output)
+                        self.assertEqual(expected_error, str(failure.exception))
+                        verification = json.loads((self.output / 'verification.json').read_text())
+                        self.assertEqual('failed', verification['result'])
+                        self.assertEqual(f'RuntimeError: {expected_error}', verification['error'])
+                        self.assertFalse((self.output / 'artifact.sha512').exists())
+                        self.assertEqual(['restore', 'build'], [check['label'] for check in verification['checks']])
+                        host.assert_not_called()
+                    support_record = next(item for item in verification['resolvedPackages'] if item['id'] == support_id)
+                    self.assertEqual(support_hash, support_record['artifactHash'])
+                    self.assertEqual(content_hash, support_record['assetsHash'])
+                    self.assertEqual(content_hash, support_record['cacheContentHash'])
+
     def test_unclassifiable_adjacent_archive_uses_private_fallback_and_verifies_selected_candidate(self):
         (self.root / 'unclassifiable.nupkg').write_bytes(b'not a NuGet archive')
         warm = self.root / 'warm'

@@ -141,6 +141,39 @@ def resolved_packages(assets: dict) -> list[dict]:
             for identity, library in sorted(assets['libraries'].items()) if library['type'] == 'package']
 
 
+def check_post_build_packages(assets_path: Path, restored: list[dict]) -> None:
+    """Recheck the recorded NuGet archives before the standalone host runs."""
+    assets = _load_json(assets_path)
+    invalid_metadata = 'Post-build project.assets.json has invalid package closure metadata.'
+    if not isinstance(assets, dict) or any(not isinstance(assets.get(key), dict) for key in ('libraries', 'packageFolders')):
+        raise RuntimeError(invalid_metadata)
+    for identity, library in assets['libraries'].items():
+        if not isinstance(library, dict) or not isinstance(library.get('type'), str):
+            raise RuntimeError(invalid_metadata)
+        if library['type'] == 'package' and (
+                not isinstance(library.get('path'), str) or identity.count('/') != 1 or not all(identity.split('/'))):
+            raise RuntimeError(invalid_metadata)
+    before = {(item['id'], item['version']): item for item in restored}
+    after = {(item['id'], item['version']): item for item in resolved_packages(assets)}
+    if before == after:
+        return
+
+    def format_identity(identity: tuple[str, str]) -> str:
+        label = '/'.join(identity)
+        if re.fullmatch(r'[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.+-]{1,128}', label):
+            return label
+        return '<invalid identity>'
+
+    groups = []
+    for label, identities in [
+            ('changed', {key for key in before.keys() & after.keys() if before[key] != after[key]}),
+            ('added', after.keys() - before.keys()),
+            ('removed', before.keys() - after.keys())]:
+        if identities:
+            groups.append(f"{label}: {', '.join(format_identity(identity) for identity in sorted(identities))}")
+    raise RuntimeError(f"Restored package closure changed after the standalone host build ({'; '.join(groups)}).")
+
+
 def warm_nuget_overlay(repo: Path, overlay: Path, feed: Path, env: dict) -> Path:
     """Offer the warm package cache only as a fallback, excluding IDs that could shadow the feed."""
     overlay.mkdir()
@@ -498,8 +531,7 @@ def _verify(repo, artifact, vectors, output, inventory, accepted_lint, expected_
             record.run(['dotnet', 'restore', 'host/ArtifactHost.csproj', *common, f'-p:RestoreAdditionalProjectSources={artifact.parent}'],
                        scratch, env, 'restore')
             assets_path = host / 'obj/project.assets.json'
-            assets = _load_json(assets_path)
-            receipt['resolvedPackages'] = resolved_packages(assets)
+            receipt['resolvedPackages'] = resolved_packages(_load_json(assets_path))
             record.save()
             record.run(['dotnet', 'build', 'host/ArtifactHost.csproj', '--no-restore', '-c', 'Release', '-warnaserror', *common],
                        scratch, env, 'build')
@@ -507,6 +539,7 @@ def _verify(repo, artifact, vectors, output, inventory, accepted_lint, expected_
                         if item['id'].casefold() == package_id.casefold() and item['version'] == version]
             if len(restored) != 1 or restored[0]['artifactHash'] != receipt['artifactHash']:
                 raise RuntimeError('Restored package bytes do not match the supplied artifact.')
+            check_post_build_packages(assets_path, receipt['resolvedPackages'])
             binary = host / 'bin/Release/net11.0/ArtifactHost.dll'
             check_host(record, binary, scratch, env, artifact, (package_id, version), vectors, frozen_inputs, accepted_lint)
             observations = artifact.parent.parent / 'replay-observations'

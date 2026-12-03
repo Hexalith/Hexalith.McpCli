@@ -1920,6 +1920,8 @@ failure found during verification adds one open entry, for a total of 53.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md`
   summary: Recheck the standalone supporting-package closure after the build.
   evidence: Medium, pre-existing. `tools/conformance-vectors/v1/verify_artifact.py:498` records the restored closure before building. Replay rechecks the exact flagged artifact at `tools/conformance-vectors/v1/run_loopback.py:936`, not every supporting archive listed in the receipt. The baseline also recorded the closure before build.
+  status: done 2026-12-03
+  resolution: Standalone verification rereads the post-build assets and package archives, and refuses a changed closure before host checks or replay without sealing success. [Verification](spec-deferred-closure.md#implementation-notes).
 
 ## Epic 5 deferred-work batch (2026-11-30)
 
