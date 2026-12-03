@@ -2,7 +2,7 @@
 title: "PRD Addendum: Hexalith.McpCli"
 status: final
 created: 2026-09-21
-updated: 2026-12-02
+updated: 2026-12-03
 changeProposals:
   - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-06.md
   - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-08.md
@@ -282,16 +282,31 @@ session. A matching write Operation in Read-only Mode still returns `read_only`.
 
 Connection settings `(gateway, issuer, audience, tokenSource)` bind atomically
 from a single source: flags (`--gateway`/`--url`, `--issuer`, `--audience`,
-`--token-source`), environment (`EVENTSTORE_GATEWAY`/`EVENTSTORE_URL`,
-`EVENTSTORE_ISSUER`, `EVENTSTORE_AUDIENCE`, `EVENTSTORE_TOKEN_SOURCE`), or the
-selected v2 Profile (`--profile`, `EVENTSTORE_PROFILE`, or `activeProfile`).
-Partial overrides, cross-source mixing, and cross-environment fallback are
-refused as `configuration_invalid`. Plaintext bearer tokens (`token` /
-`tokenSource: loopback-token`) are permitted only for loopback gateways and are
-refused for hosted (non-loopback) gateways. Supported `tokenSource` values are
-`bearer-env`, `bearer-stdin`, `loopback-token`, and `oidc` (reserved for Slice 2
-interactive PKCE login and OS keyring storage; fails cleanly when token
-acquisition runs before Slice 2).
+`--token-source`), environment (`EVENTSTORE_GATEWAY` or the legacy
+`EVENTSTORE_URL`, `EVENTSTORE_ISSUER`, `EVENTSTORE_AUDIENCE`,
+`EVENTSTORE_TOKEN_SOURCE`), or the selected v2 Profile. Supplying both
+`EVENTSTORE_GATEWAY` and `EVENTSTORE_URL` is an error. Supplying `--token` also
+selects flag connection mode. Partial overrides, cross-source mixing, and
+cross-environment fallback are refused as `configuration_invalid`. Explicit
+profile selectors cannot combine with a flag or environment tuple. Those tuples
+do not read the profile file or inherit profile settings.
+
+Where profile loading applies, selection is `--profile`, then
+`EVENTSTORE_PROFILE`, then the file's `activeProfile`, then none. Tenant, actor,
+format, and `allowTenantOverride` take the flag, then environment, then the
+selected profile, then the default. `allowedExtensions` takes the selected
+profile or defaults to empty. Output is a flag only. Read-only and strict take
+the flag, then environment, then `false`. Only the MCP `tenant` argument is a
+per-call source, gated by PRD FR-16.
+
+Plaintext `--token` or profile `token` values are only for `loopback-token`, which
+can target loopback Gateways only. A complete `bearer-env` connection, including
+a hosted HTTPS profile, obtains its credential from `EVENTSTORE_TOKEN`. An
+entirely environment-supplied `loopback-token` connection also uses that
+variable, but flag- and profile-supplied `loopback-token` connections reject it.
+`bearer-stdin` and `oidc` reject flag, environment and stored token values.
+`oidc` is reserved for Slice 2 interactive PKCE login and OS keyring storage
+and returns `configuration_invalid` at token acquisition until then.
 
 | Setting | Flag | Environment variable | Profile field | Default |
 |---|---|---|---|---|
@@ -299,7 +314,7 @@ acquisition runs before Slice 2).
 | issuer | `--issuer` | `EVENTSTORE_ISSUER` | `issuer` | none; atomic with gateway/audience/tokenSource |
 | audience | `--audience` | `EVENTSTORE_AUDIENCE` | `audience` | none; atomic with gateway/issuer/tokenSource |
 | tokenSource | `--token-source` | `EVENTSTORE_TOKEN_SOURCE` | `tokenSource` | none (`bearer-env`, `bearer-stdin`, `loopback-token`, `oidc`) |
-| token | `--token` | `EVENTSTORE_TOKEN` | `token` | none; plaintext permitted only on loopback gateways |
+| token | `--token` (loopback only) | `EVENTSTORE_TOKEN` (`bearer-env` or a complete `loopback-token` environment tuple) | `token` (loopback only) | none; required source depends on `tokenSource` |
 | tenant | `--tenant` | `EVENTSTORE_TENANT` | `tenant` | none |
 | allowTenantOverride | `--allow-tenant-override` | `EVENTSTORE_ALLOW_TENANT_OVERRIDE` | `allowTenantOverride` | `false` |
 | allowedExtensions | none | none | `allowedExtensions` | empty |
@@ -357,7 +372,7 @@ bounded visible-ASCII line. Add refuses simultaneous `--token` and
 diagnostics on these paths. Ordinary commands (`--payload -`) and MCP stdio
 forbid `tokenSource: bearer-stdin` so their input streams never collide. Use
 the locked private-file transaction so cancellation, connection-setting drift
-(gateway, issuer, or audience), or invalid input preserves the original
+(gateway, issuer, audience, or tokenSource), or invalid input preserves the original
 settings and permissions. Both Heads require HTTPS for gateway and issuer URLs
 unless using a loopback IP address, and forbid plaintext stored tokens for
 non-loopback gateways. Operators may use HTTPS or the documented private
@@ -446,7 +461,7 @@ for ownership checks, and validates the complete rebuilt Payload after filling
 |---|---|---|
 | `list_modules` | `modules`; each item has `name`, `description`, `operationCount` | none |
 | `list_operations` | `module`, `operations`; each item has `name`, `kind`, `description`, `executable` | `nonExecutableReason` (required when `executable` is `false`), `servedEligibility` (required when connected and served), `contractDigestMatch` (required when connected and served) |
-| `describe_operation` | `name`, `kind`, `description`, `schema`, `envelope`, `lintFindings`, `executable`; `envelope` has `aggregateIdRequired`, `idempotencyKeyRequired`, `arguments`, `identifierKind`; each lint finding has `code`, `severity`, `message` | `example`, `envelope.fixedTenant`, `envelope.platformScope`, lint finding `property` (required for property-level findings), `nonExecutableReason` (required when `executable` is `false`), `servedEligibility` (required when connected and served), `contractDigestMatch` (required when connected and served) |
+| `describe_operation` | `name`, `kind`, `description`, `schema`, `lintFindings`, `executable`; each lint finding has `code`, `severity`, `message` | `example`, `envelope` (required unless `nonExecutableReason` is `unknown_operation`, when it is forbidden), `envelope.fixedTenant`, `envelope.platformScope`, lint finding `property` (required for property-level findings), `nonExecutableReason` (required when `executable` is `false`), `servedEligibility` (required when connected and served), `contractDigestMatch` (required when connected and served) |
 | `send_command` | `operation`, `messageId`, `correlationId`, `tenant`, `aggregateId`, `status` | `idempotencyKey` (echoed only when caller-supplied), `result` (present only when the Gateway returns a result payload) |
 | `run_query` | `operation`, `tenant`, `document` | `paging`; when present it requires `pageSize` and may independently include `offset`, `nextCursor`, `totalCount`, `hasMore` |
 
@@ -454,16 +469,16 @@ Public member types and constraints:
 
 | Member | JSON contract |
 |---|---|
-| Success Module `name` / `module` | non-empty string equal to a declared canonical Module Name; the `unknown_module` error's `module` member follows the error rule below |
+| Success Module `name` / `module` | non-empty string in canonical Module Name form, declared locally or derived for a gateway-only module; the `unknown_module` error's `module` member follows the error rule below |
 | `operation` / Operation `name` | non-empty string in the FR-8 canonical form |
 | `description`, `message`, `detail` | non-empty string |
 | `operationCount`, `paging.offset`, `paging.totalCount` | integer greater than or equal to zero |
 | `paging.pageSize` | integer greater than zero |
 | `kind` | string enum: `read`, `write` |
 | `envelope.identifierKind` | Module’s declared Identifier Kind as `ulid` or `string`. An explicit aggregate identifier must also satisfy the Gateway aggregate-identifier pattern. |
-| `schema` | JSON object produced by FR-7; contents remain open, including nested boolean schemas (owner clarification, 2026-11-08) |
+| `schema` | JSON object produced by FR-7, or the served request schema for a gateway-only operation; contents remain open, including nested boolean schemas (owner clarification, 2026-11-08) |
 | `example` | JSON object that validates against `schema` |
-| `envelope` | JSON object; `fixedTenant` is an exact Gateway-valid ordinary Tenant string; `platformScope` is an exact declared `platform:` scope under PRD §5.1; the two optional members are mutually exclusive; `aggregateIdRequired` and `idempotencyKeyRequired` are booleans; `idempotencyKeyRequired` is true exactly when the Operation names a non-nullable or serializer-required `idempotencyKeyProperty` (effective `JsonPropertyInfo.IsRequired` under its Payload options); `arguments` is a duplicate-free array of applicable §E argument-name strings |
+| `envelope` | JSON object with required `aggregateIdRequired`, `idempotencyKeyRequired`, `arguments`, and `identifierKind`; `fixedTenant` is an exact Gateway-valid ordinary Tenant string; `platformScope` is an exact declared `platform:` scope under PRD §5.1; the two optional members are mutually exclusive; `aggregateIdRequired` and `idempotencyKeyRequired` are booleans; `idempotencyKeyRequired` is true exactly when the Operation names a non-nullable or serializer-required `idempotencyKeyProperty` (effective `JsonPropertyInfo.IsRequired` under its Payload options); `arguments` is a duplicate-free array of applicable §E argument-name strings |
 | `lintFindings` | array of objects defined below; empty when no finding exists |
 | `executable` | boolean (amended 2026-12-02, replacing `submittable`); `true` only when connected `GET /api/v1/routing/catalog` serves the operation as public with `servedEligibility: "agent-eligible"`, verified local `RouteOperationContract.Digest` matches (`contractDigestMatch: true`), and Read-only Mode does not block a write |
 | `nonExecutableReason` | string enum (amended 2026-12-02, replacing `reason`), omitted when `executable` is `true` and required when `false`: `offline`, `not_served`, `digest_mismatch`, `eligibility_denied`, `unknown_operation`, `read_only` |
@@ -580,8 +595,9 @@ Error member types and constraints:
   including noncanonical spelling (owner decision, 2026-11-08). For
   `unknown_operation`, `suggestions` is an array of at most three canonical
   Operation Name strings. For `unknown_module`, `module` is the exact non-empty
-  requested Module Name and `suggestions` is an array of at most three declared
-  canonical Module Name strings. Both suggestion lists are ordered by
+  requested Module Name and `suggestions` is an array of at most three canonical
+  Module Name strings from the discovery view. Connected suggestions can include
+  derived gateway-only groups (`gateway-domain-*`). Both suggestion lists are ordered by
   case-insensitive edit distance, with ordinal name order breaking ties.
 - `invalid_arguments` can arise during CLI input binding or during semantic
   checks on a bound tool call. For example, `list_operations` with
@@ -654,14 +670,15 @@ CLI input binding (`invalid_arguments`):
 { "error": { "code": "invalid_arguments", "argument": "module", "message": "module is required and must be non-empty" } }
 ```
 
-### Connected and offline discovery (amended 2026-12-02)
+### Connected and offline discovery (amended 2026-12-03)
 
 When an atomic connection `(gateway, issuer, audience, tokenSource)` is bound,
 `modules`/`list_modules`, `operations`/`list_operations`, and
 `describe`/`describe_operation` fetch fresh public routing catalog metadata from
 `GET /api/v1/routing/catalog` (4 MiB cap, closed 4-field schemaVersion 3 root
-and 9-field operation inventory, zero cross-invocation caching). Metadata
-failures (`401`/`403` → `unauthorized`, `503`/unreachable → `gateway_unavailable`,
+and 9-field operation inventory, zero cross-invocation caching). The Gateway
+must resolve an authorized metadata surface for the bearer identity. Metadata
+failures (`401`/`403` → `unauthorized`, `503`/unreachable/deadline expiry → `gateway_unavailable`,
 malformed/extra fields/wrong version/>4 MiB → `invalid_metadata`) fail closed
 with zero offline fallback and zero token leakage. Connected `modules` and
 `operations` list only gateway-served public operations (omitting disabled
@@ -669,7 +686,22 @@ modules); `describe` on a bundled disabled-module operation returns
 `executable: false`, `nonExecutableReason: "not_served"`. Unknown gateway-served
 operations absent from loaded Contracts appear in connected `modules`,
 `operations`, and `describe` with `executable: false`,
-`nonExecutableReason: "unknown_operation"`, and `contractDigestMatch: false`.
+`nonExecutableReason: "unknown_operation"`, and `contractDigestMatch: false`. A gateway-only description uses the served
+request schema and omits the envelope because the metadata does not declare
+envelope requirements. All other successful descriptions require an envelope.
+Gateway-only routing-domain groups are separate from bundled modules, and operation
+names include a route-specific suffix independent of other served operations.
+Discovery retains the connected execution matcher’s exact wire-key preference
+and command-only full-to-short CLR compatibility fallback. Connected discovery can describe gateway-only operations when the
+local catalog is empty, without relaxing strict diagnostics or allowing
+execution. If bundled operations claim the same served route or share an
+ambiguous outbound wire identity, `describe`/`describe_operation` on an affected
+bundled name returns the existing closed `catalog_invalid` error with the fixed
+message “The bundled operation has an ambiguous gateway route binding.” Each affected served route remains visible and non-executable under its
+gateway-only name. A bundled route with
+no served claim still reports `not_served`. Before execution, describe each
+intended operation in the connected session and stop if a description fails
+or does not report `executable: true`. Discovery does not change the execution path.
 
 When no gateway connection is bound (offline mode), Catalog-only discovery makes
 zero network calls. Every bundled operation in `operations` and `describe`

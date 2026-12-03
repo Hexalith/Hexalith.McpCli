@@ -329,6 +329,7 @@ internal sealed class CliRunner
         command.SetAction((parsed, cancellationToken) => RunAsync(parsed,
             async (services, settings, token) =>
             {
+                PreflightConnectedDiscovery(settings);
                 CatalogLookupResult<ModulesDocument> result = await services.GetRequiredService<ICatalog>()
                     .ListModulesAsync(token).ConfigureAwait(false);
                 return await WriteResultAsync(result.Document, result.Error, settings, token,
@@ -361,6 +362,7 @@ internal sealed class CliRunner
                         .ConfigureAwait(false);
                 }
 
+                PreflightConnectedDiscovery(settings);
                 CatalogLookupResult<OperationsDocument> result = await services.GetRequiredService<ICatalog>()
                     .ListOperationsAsync(name, filter, token).ConfigureAwait(false);
                 return await WriteResultAsync(result.Document, result.Error, settings, token,
@@ -386,6 +388,7 @@ internal sealed class CliRunner
                         .ConfigureAwait(false);
                 }
 
+                PreflightConnectedDiscovery(settings);
                 CatalogLookupResult<OperationDescriptionDocument> result = await services.GetRequiredService<ICatalog>()
                     .DescribeAsync(name, token).ConfigureAwait(false);
                 int exit = await WriteResultAsync(result.Document, result.Error, settings, token).ConfigureAwait(false);
@@ -437,7 +440,7 @@ internal sealed class CliRunner
                         token).ConfigureAwait(false);
                 }
 
-                (string? content, bool fileReadFailed) = await ReadPayloadAsync(rawPayload, token).ConfigureAwait(false);
+                (string? content, bool fileReadFailed) = await ReadPayloadAsync(rawPayload, settings.TokenSource == TokenSourceKinds.BearerStdin, token).ConfigureAwait(false);
                 if (fileReadFailed)
                 {
                     return await CliOutput.WriteErrorAsync(Invalid("payload", "Unable to read the payload file."), token)
@@ -517,7 +520,7 @@ internal sealed class CliRunner
                         token).ConfigureAwait(false);
                 }
 
-                (string? content, bool fileReadFailed) = await ReadPayloadAsync(rawPayload, token).ConfigureAwait(false);
+                (string? content, bool fileReadFailed) = await ReadPayloadAsync(rawPayload, settings.TokenSource == TokenSourceKinds.BearerStdin, token).ConfigureAwait(false);
                 if (fileReadFailed)
                 {
                     return await CliOutput.WriteErrorAsync(Invalid("payload", "Unable to read the payload file."), token)
@@ -674,7 +677,7 @@ internal sealed class CliRunner
                 : RunManagementAsync(parsed, async (_, settings, cancellationToken) =>
                 {
                     (string gatewayUrl, string issuerUrl, string audience) = _profileStore.ValidateRotation(name);
-                    CliOutput.Preflight(settings.Output, _profileStore.ProfilePath);
+                    PreflightOutput(settings.Output);
                     string credential = await ProfileTokenInput.ReadAsync(mode, cancellationToken).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                     ProfileSnapshot snapshot = _profileStore.RotateToken(name, gatewayUrl, issuerUrl, audience, credential, cancellationToken);
@@ -706,7 +709,7 @@ internal sealed class CliRunner
                 }
 
                 _profileStore.ValidateRemove(name);
-                CliOutput.Preflight(settings.Output, _profileStore.ProfilePath);
+                PreflightOutput(settings.Output);
                 ProfileSnapshot snapshot = _profileStore.Remove(name);
                 return WriteResultAsync(new { name, activeProfile = snapshot.ActiveProfile }, null, settings, cancellationToken, tableHeader: "FIELD\tVALUE");
             }, token, readEnv);
@@ -737,22 +740,22 @@ internal sealed class CliRunner
 
         if (input.Gateway is null)
         {
-            return await CliOutput.WriteErrorAsync(Invalid("gateway", "--gateway is required for profile add"), cancellationToken).ConfigureAwait(false);
+            return await CliOutput.WriteErrorAsync(new OperationError("configuration_invalid", Message: "--gateway is required for profile add"), cancellationToken).ConfigureAwait(false);
         }
 
         if (input.Issuer is null)
         {
-            return await CliOutput.WriteErrorAsync(Invalid("issuer", "--issuer is required for profile add"), cancellationToken).ConfigureAwait(false);
+            return await CliOutput.WriteErrorAsync(new OperationError("configuration_invalid", Message: "--issuer is required for profile add"), cancellationToken).ConfigureAwait(false);
         }
 
         if (input.Audience is null)
         {
-            return await CliOutput.WriteErrorAsync(Invalid("audience", "--audience is required for profile add"), cancellationToken).ConfigureAwait(false);
+            return await CliOutput.WriteErrorAsync(new OperationError("configuration_invalid", Message: "--audience is required for profile add"), cancellationToken).ConfigureAwait(false);
         }
 
         if (input.TokenSource is null)
         {
-            return await CliOutput.WriteErrorAsync(Invalid("tokenSource", "--token-source is required for profile add"), cancellationToken).ConfigureAwait(false);
+            return await CliOutput.WriteErrorAsync(new OperationError("configuration_invalid", Message: "--token-source is required for profile add"), cancellationToken).ConfigureAwait(false);
         }
 
         if (mode is not null && input.Token is not null)
@@ -765,7 +768,7 @@ internal sealed class CliRunner
         // supplied-but-invalid name or value as configuration_invalid.
         var profile = new ConnectionProfile(input.Gateway, input.Issuer, input.Audience, input.TokenSource, input.Token, input.Format);
         _profileStore.ValidateAdd(name, profile, tokenInput: mode is not null);
-        CliOutput.Preflight(settings.Output, _profileStore.ProfilePath);
+        PreflightOutput(settings.Output);
         if (mode is not null)
         {
             profile = profile with { Token = await ProfileTokenInput.ReadAsync(mode, cancellationToken).ConfigureAwait(false) };
@@ -852,7 +855,7 @@ internal sealed class CliRunner
                 }
 
                 _profileStore.ValidateUse(shouldClear ? null : selected);
-                CliOutput.Preflight(settings.Output, _profileStore.ProfilePath);
+                PreflightOutput(settings.Output);
                 ProfileSnapshot snapshot = _profileStore.Use(shouldClear ? null : selected);
                 return WriteResultAsync(new { activeProfile = snapshot.ActiveProfile }, null, settings, cancellationToken, tableHeader: "FIELD\tVALUE");
             }, token, readEnv);
@@ -899,7 +902,7 @@ internal sealed class CliRunner
 
                 // Supplied names, fields, and values are validated by the store and fail as configuration_invalid.
                 _profileStore.ValidateSetField(selected, key, content);
-                CliOutput.Preflight(settings.Output, _profileStore.ProfilePath);
+                PreflightOutput(settings.Output);
                 _profileStore.SetField(selected, key, content);
                 return WriteResultAsync(new { profile = selected, field = key }, null, settings, cancellationToken, tableHeader: "FIELD\tVALUE");
             }, token, readEnv);
@@ -958,7 +961,8 @@ internal sealed class CliRunner
                     cancellationToken).ConfigureAwait(false);
             }
 
-            CatalogAccess catalog = invocationHost.Services.GetRequiredService<CatalogProvider>().Get(settings.Strict);
+            CatalogAccess catalog = invocationHost.Services.GetRequiredService<CatalogProvider>()
+                .GetForDiscovery(settings.Strict, connected: settings.Gateway is not null);
             if (catalog.Catalog is null)
             {
                 host?.Dispose();
@@ -1084,6 +1088,10 @@ internal sealed class CliRunner
         {
             return 130;
         }
+        catch (OutputProfilePathException exception)
+        {
+            return await CliOutput.WriteErrorAsync(exception.Error, cancellationToken).ConfigureAwait(false);
+        }
         catch (OutputPreflightException)
         {
             return await CliOutput.WriteErrorAsync(new OperationError("internal_error",
@@ -1106,7 +1114,8 @@ internal sealed class CliRunner
         }
     }
 
-    private static async Task<(string? Content, bool FileReadFailed)> ReadPayloadAsync(string? input, CancellationToken cancellationToken)
+    private static async Task<(string? Content, bool FileReadFailed)> ReadPayloadAsync(
+        string? input, bool separateFromStdin, CancellationToken cancellationToken)
     {
         if (input is null)
         {
@@ -1125,7 +1134,24 @@ internal sealed class CliRunner
 
         try
         {
-            return (await File.ReadAllTextAsync(input[1..], cancellationToken).ConfigureAwait(false), false);
+            string path = input[1..];
+            if (!separateFromStdin)
+            {
+                return (await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false), false);
+            }
+
+            // Inspect first so a FIFO or device is never opened for payload input. Open without
+            // blocking on Unix if the entry changes, then verify the exact file before reading.
+            OutputTarget target = OutputFileType.Inspect(path);
+            if (target.Kind != OutputTargetKind.Regular || OutputFileType.IsStandardInput(target))
+            {
+                return (null, true);
+            }
+
+            using var handle = OutputFileType.OpenExisting(path, FileAccess.Read, FileShare.Read);
+            target.RequireMatch(OutputFileType.Inspect(handle));
+            using var reader = new StreamReader(new FileStream(handle, FileAccess.Read));
+            return (await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false), false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -1136,19 +1162,61 @@ internal sealed class CliRunner
     private Task<int> WriteResultAsync(object? document, OperationError? error, ResolvedSettings settings,
         CancellationToken cancellationToken, string? tableHeader = null)
         => CliOutput.WriteAsync(document, error, settings, cancellationToken, tableHeader,
-            profilePath: error is null && settings.Output is not null ? _profileStore.ProfilePath : null);
+            profilePath: error is null && settings.Output is not null ? ResolveOutputProfilePath() : null);
+
+    private void PreflightConnectedDiscovery(ResolvedSettings settings)
+    {
+        if (settings.Gateway is not null)
+        {
+            PreflightOutput(settings.Output);
+        }
+    }
 
     private OperationError? PreflightError(string? output)
     {
         try
         {
-            CliOutput.Preflight(output, _profileStore.ProfilePath);
+            PreflightOutput(output);
             return null;
+        }
+        catch (OutputProfilePathException exception)
+        {
+            return exception.Error;
         }
         catch (OutputPreflightException)
         {
             return new OperationError("internal_error", Message: CliOutput.PreflightFailureMessage);
         }
+    }
+
+    private void PreflightOutput(string? output)
+    {
+        if (output is not null)
+        {
+            CliOutput.Preflight(output, ResolveOutputProfilePath());
+        }
+    }
+
+    private string ResolveOutputProfilePath()
+    {
+        try
+        {
+            return _profileStore.ProfilePath;
+        }
+        catch (InvalidDataException exception)
+        {
+            // ProfileStore path validation uses fixed messages, not the supplied home value.
+            throw new OutputProfilePathException("Invalid mcpcli profile file: " + exception.Message);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            throw new OutputProfilePathException("Unable to resolve the mcpcli profile location.");
+        }
+    }
+
+    private sealed class OutputProfilePathException(string message) : Exception(message)
+    {
+        internal OperationError Error => new("configuration_invalid", Message: Message);
     }
 
     private static OperationError Invalid(string argument, string message)

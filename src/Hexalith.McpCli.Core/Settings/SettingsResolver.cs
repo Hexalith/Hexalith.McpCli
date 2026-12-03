@@ -13,6 +13,12 @@ public sealed class SettingsResolver
     internal const string HostedPlaintextTokenMessage =
         "Plaintext bearer tokens are forbidden for non-loopback gateways; use a non-plaintext tokenSource (bearer-env, bearer-stdin, or oidc).";
 
+    private const int MaximumAudienceLength = 256;
+
+    /// <summary>The safe validation requirements for an audience.</summary>
+    internal static readonly string AudienceRequirements =
+        $"must contain 1 to {MaximumAudienceLength} printable ASCII characters without leading or trailing whitespace.";
+
     private readonly IReadOnlyDictionary<string, string?> _environment;
     private readonly Func<ProfileSnapshot> _readProfile;
 
@@ -88,21 +94,6 @@ public sealed class SettingsResolver
         if (overrideError is not null)
         {
             return new SettingsResolution(null, overrideError);
-        }
-
-        ProfileSnapshot snapshot;
-        try
-        {
-            snapshot = _readProfile();
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return Failure("Unable to read the mcpcli profile file.");
-        }
-        catch (Exception exception) when (exception is InvalidDataException
-            or System.Text.Json.JsonException or FormatException)
-        {
-            return Failure("Invalid mcpcli profile file: " + exception.Message);
         }
 
         try
@@ -187,6 +178,21 @@ public sealed class SettingsResolver
             }
             else
             {
+                ProfileSnapshot snapshot;
+                try
+                {
+                    snapshot = _readProfile();
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    return Failure("Unable to read the mcpcli profile file.");
+                }
+                catch (Exception exception) when (exception is InvalidDataException
+                    or System.Text.Json.JsonException or FormatException)
+                {
+                    return Failure("Invalid mcpcli profile file: " + exception.Message);
+                }
+
                 profileName = Select(input.Profile, "EVENTSTORE_PROFILE", null, null, "profile", sources);
                 if (profileName is null)
                 {
@@ -342,7 +348,7 @@ public sealed class SettingsResolver
 
         if (!IsValidAudience(rawAudience))
         {
-            return Failure($"Invalid audience from {audienceSource}; the value must be non-empty printable ASCII.");
+            return Failure($"Invalid audience from {audienceSource}; the value {AudienceRequirements}");
         }
 
         if (!TokenSourceKinds.IsValid(rawTokenSource))
@@ -352,7 +358,7 @@ public sealed class SettingsResolver
 
         if (RequiresHttps(gateway))
         {
-            return Failure("A gateway URL with a token must use HTTPS or a loopback IP address.");
+            return Failure("A gateway URL must use HTTPS or a loopback IP address.");
         }
 
         if (RequiresHttps(issuer))
@@ -471,11 +477,12 @@ public sealed class SettingsResolver
         return null;
     }
 
-    /// <summary>Validates that a string is an absolute HTTP(S) URI without userinfo, query, or fragment.</summary>
+    /// <summary>Validates an absolute HTTP(S) URI without whitespace, controls, userinfo, query, or fragment.</summary>
     internal static bool IsAbsoluteHttpUri(string? value, out Uri? uri)
     {
         uri = null;
-        if (string.IsNullOrWhiteSpace(value)
+        if (string.IsNullOrEmpty(value)
+            || value.Any(character => char.IsWhiteSpace(character) || char.IsControl(character))
             || !Uri.TryCreate(value, UriKind.Absolute, out Uri? parsed)
             || parsed.Scheme is not ("http" or "https")
             || parsed.UserInfo.Length > 0
@@ -485,14 +492,29 @@ public sealed class SettingsResolver
             return false;
         }
 
+        ReadOnlySpan<char> afterScheme = value.AsSpan(parsed.Scheme.Length);
+        if (!afterScheme.StartsWith(Uri.SchemeDelimiter, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        // Uri.UserInfo cannot distinguish no userinfo from an empty userinfo followed by '@'.
+        ReadOnlySpan<char> authority = afterScheme[Uri.SchemeDelimiter.Length..];
+        int pathStart = authority.IndexOfAny('/', '\\');
+        if ((pathStart < 0 ? authority : authority[..pathStart]).Contains('@'))
+        {
+            return false;
+        }
+
         uri = parsed;
         return true;
     }
 
-    /// <summary>Validates that an audience string is non-empty printable ASCII.</summary>
+    /// <summary>Validates that an audience is bounded printable ASCII with no surrounding whitespace.</summary>
     internal static bool IsValidAudience(string? value)
-        => !string.IsNullOrWhiteSpace(value)
-            && value.Length <= 256
+        => value is { Length: > 0 and <= MaximumAudienceLength }
+            && !char.IsWhiteSpace(value[0])
+            && !char.IsWhiteSpace(value[^1])
             && value.All(character => character is >= ' ' and <= '~');
 
     /// <summary>Determines whether a bearer token would use unencrypted remote HTTP.</summary>

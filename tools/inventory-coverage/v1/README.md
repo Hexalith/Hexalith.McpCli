@@ -59,7 +59,7 @@ approval or release claim is delivered or altered by this fixture.
 ## Comparison and diagnostics
 
 `InventoryCoverageGate.CheckFile(path, catalog, provider, reports)` loads strict JSON,
-validates scope, calls unfiltered public `ICatalog.ListOperations(module)`, and
+validates scope, calls unfiltered public `ICatalog.ListOperationsAsync(module)`, and
 independently reads `provider.Get(false)` for internal descriptors. Every included
 name must appear once publicly and once internally with exactly the recorded
 `OperationDescriptor.ContractType.FullName`. Excluded (`withdraw` or `defer`)
@@ -74,9 +74,10 @@ even if the surviving operations match, and the check is global: a declaration
 error in any enrolled module fails every module's gate. Internal comparison uses
 `CatalogProvider.Get(false)` and rejects only error diagnostics. A warnings-only
 Catalog can pass when the caller supplies usable non-strict public discovery.
-A strict `CatalogService` uses `CatalogProvider.Get(true)` and rejects any
-diagnostic, including warnings, so its public discovery failure also fails the
-gate. `EnrolledModuleCoverageTests` retains this strict public discovery policy
+A strict `CatalogService` uses
+`CatalogProvider.GetForDiscovery(true, availability.HasGatewayUrl)` and rejects
+any diagnostic, including warnings, so its public discovery failure also fails
+the gate. `EnrolledModuleCoverageTests` retains this strict public discovery policy
 for the production manifest.
 The test also checks that public module, list and describe JSON expose neither
 contract-type fields nor mapped full CLR names.
@@ -93,7 +94,7 @@ file path/label followed by `:` and one of these location prefixes:
 | `target <ID> ($.targets[<index>].id):` | A duplicate target ID, with the first source location in the message. |
 | `catalog:` | An unavailable internal Catalog, including its access error code and message. |
 | `catalog <TypeName>:` | A Catalog declaration error, including its diagnostic category and message. |
-| `public:` | A `ListOperations` error, missing public document, or mismatched document module. |
+| `public:` | A `ListOperationsAsync` error, missing public document, or mismatched document module. |
 | `public operation <name>:` | A duplicate public entry, or an unmentioned public name absent from the internal Catalog. |
 | `internal operation <name>:` | An unmentioned internal descriptor absent from public discovery, including its CLR identity. |
 

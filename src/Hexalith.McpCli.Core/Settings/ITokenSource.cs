@@ -128,10 +128,11 @@ public sealed class BearerStdinTokenSource(Func<CancellationToken, Task<string>>
 {
     private const string InvalidStdinTokenMessage =
         "Token source bearer-stdin requires one nonempty line of visible ASCII characters on stdin.";
+    private const string UnreadableStdinTokenMessage = "Unable to read a bearer token from standard input.";
 
     private readonly Func<CancellationToken, Task<string>> _readLineAsync = readLineAsync ?? ReadDefaultStdinAsync;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private string? _acquired;
+    private volatile TokenAcquisitionResult? _acquisition;
 
     /// <inheritdoc />
     public string Kind => TokenSourceKinds.BearerStdin;
@@ -140,46 +141,16 @@ public sealed class BearerStdinTokenSource(Func<CancellationToken, Task<string>>
     public async ValueTask<TokenAcquisitionResult> AcquireTokenAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_acquired is not null)
+        if (_acquisition is { } cached)
         {
-            return new TokenAcquisitionResult(_acquired);
+            return cached;
         }
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_acquired is not null)
-            {
-                return new TokenAcquisitionResult(_acquired);
-            }
-
-            string token = await _readLineAsync(cancellationToken).ConfigureAwait(false);
-            if (!TokenSourceKinds.IsValidBearerToken(token))
-            {
-                return new TokenAcquisitionResult(null,
-                    new OperationError("unauthorized", Message: InvalidStdinTokenMessage));
-            }
-
-            _acquired = token;
-            return new TokenAcquisitionResult(_acquired);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (DecoderFallbackException)
-        {
-            return new TokenAcquisitionResult(null,
-                new OperationError("unauthorized", Message: "Stdin token input must use UTF-8."));
-        }
-        catch (InvalidDataException exception)
-        {
-            return new TokenAcquisitionResult(null, new OperationError("unauthorized", Message: exception.Message));
-        }
-        catch (IOException)
-        {
-            return new TokenAcquisitionResult(null,
-                new OperationError("unauthorized", Message: "Unable to read a bearer token from standard input."));
+            cancellationToken.ThrowIfCancellationRequested();
+            return _acquisition ??= await ReadOnceAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -187,14 +158,49 @@ public sealed class BearerStdinTokenSource(Func<CancellationToken, Task<string>>
         }
     }
 
+    private async Task<TokenAcquisitionResult> ReadOnceAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            string token = await _readLineAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return TokenSourceKinds.IsValidBearerToken(token)
+                ? new TokenAcquisitionResult(token)
+                : Unauthorized(InvalidStdinTokenMessage);
+        }
+        catch (DecoderFallbackException)
+        {
+            return Unauthorized("Stdin token input must use UTF-8.");
+        }
+        catch (StdinTokenInputException exception)
+        {
+            return Unauthorized(exception.Message);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException)
+        {
+            return Unauthorized(UnreadableStdinTokenMessage);
+        }
+        catch
+        {
+            // Cancellation and unexpected failures propagate, but either may have left an unread tail.
+            _acquisition = Unauthorized(UnreadableStdinTokenMessage);
+            throw;
+        }
+    }
+
+    private static TokenAcquisitionResult Unauthorized(string message)
+        => new(null, new OperationError("unauthorized", Message: message));
+
     private static async Task<string> ReadDefaultStdinAsync(CancellationToken cancellationToken)
     {
         if (!Console.IsInputRedirected)
         {
-            throw new InvalidDataException("Token source bearer-stdin requires redirected standard input.");
+            throw new StdinTokenInputException("Token source bearer-stdin requires redirected standard input.");
         }
 
-        using var reader = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false, true),
+        cancellationToken.ThrowIfCancellationRequested();
+        using Stream input = StdinTokenInput.Open();
+        using var reader = new StreamReader(input, new UTF8Encoding(false, true),
             detectEncodingFromByteOrderMarks: false, leaveOpen: true);
         return await ReadBoundedStdinAsync(reader, cancellationToken).ConfigureAwait(false);
     }
@@ -213,7 +219,7 @@ public sealed class BearerStdinTokenSource(Func<CancellationToken, Task<string>>
                     if (await reader.ReadAsync(character.AsMemory(), cancellationToken).ConfigureAwait(false) == 0
                         || character[0] != '\n')
                     {
-                        throw new InvalidDataException(InvalidStdinTokenMessage);
+                        throw new StdinTokenInputException(InvalidStdinTokenMessage);
                     }
                 }
 
@@ -221,7 +227,7 @@ public sealed class BearerStdinTokenSource(Func<CancellationToken, Task<string>>
                 {
                     if (await reader.ReadAsync(character.AsMemory(), cancellationToken).ConfigureAwait(false) != 0)
                     {
-                        throw new InvalidDataException(InvalidStdinTokenMessage);
+                        throw new StdinTokenInputException(InvalidStdinTokenMessage);
                     }
 
                     break;
@@ -229,12 +235,12 @@ public sealed class BearerStdinTokenSource(Func<CancellationToken, Task<string>>
 
                 if (character[0] is < '!' or > '~')
                 {
-                    throw new InvalidDataException(InvalidStdinTokenMessage);
+                    throw new StdinTokenInputException(InvalidStdinTokenMessage);
                 }
 
                 if (value.Length >= TokenSourceKinds.MaximumTokenLength)
                 {
-                    throw new InvalidDataException($"Token input exceeds {TokenSourceKinds.MaximumTokenLength} characters.");
+                    throw new StdinTokenInputException($"Token input exceeds {TokenSourceKinds.MaximumTokenLength} characters.");
                 }
 
                 value.Append(character[0]);
@@ -242,11 +248,13 @@ public sealed class BearerStdinTokenSource(Func<CancellationToken, Task<string>>
         }
         catch (DecoderFallbackException)
         {
-            throw new InvalidDataException("Stdin token input must use UTF-8.");
+            throw new StdinTokenInputException("Stdin token input must use UTF-8.");
         }
 
-        return value.Length > 0 ? value.ToString() : throw new InvalidDataException(InvalidStdinTokenMessage);
+        return value.Length > 0 ? value.ToString() : throw new StdinTokenInputException(InvalidStdinTokenMessage);
     }
+    // Only the built-in reader can attach these fixed diagnostics.
+    private sealed class StdinTokenInputException(string message) : Exception(message);
 }
 
 /// <summary>Fails cleanly when interactive OIDC login is requested before Slice 2 implementation.</summary>

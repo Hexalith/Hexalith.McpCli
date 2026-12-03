@@ -6,10 +6,13 @@ import json
 import os
 import pty
 import select
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 
@@ -168,6 +171,18 @@ def verify(tool, home):
             f"Unexpected result from {verb[4]} with terminal stdin")
         check_profile()
 
+    discover = [*command[:2], "modules", "--gateway", "http://127.0.0.1:18170/",
+                "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                "--audience", "hexalith-eventstore", "--token-source", "bearer-stdin"]
+    exit_code, output, error = run_terminal(discover, env)
+    check((exit_code, output) == (2, result({"error": {
+        "code": "unauthorized",
+        "message": "Token source bearer-stdin requires redirected standard input.",
+    }})), "Discovery with unredirected bearer-stdin did not fail closed")
+    check(PROMPT not in error and b"Sending HTTP request" not in error,
+          "Discovery prompted or sent an HTTP request with unredirected bearer-stdin")
+    check_profile()
+
     with subprocess.Popen([*rotate, "stdin"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE) as process:
         try:
@@ -184,7 +199,102 @@ def verify(tool, home):
     check_profile()
 
 
+def verify_redirected_descriptors(tool, home):
+    token = b"synthetic-inherited-stdin-credential"
+    catalog = json.dumps({"schemaVersion": 3, "generation": 1, "rootDigest": "0" * 64, "operations": []}).encode()
+    admitted = []
+
+    class Gateway(BaseHTTPRequestHandler):
+        def do_GET(self):
+            allowed = (self.path == "/api/v1/routing/catalog"
+                       and self.headers.get("Authorization") == "Bearer " + token.decode())
+            admitted.append(allowed)
+            self.send_response(200 if allowed else 403)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(catalog)))
+            self.end_headers()
+            self.wfile.write(catalog)
+
+        def log_message(self, _format, *args):
+            pass
+
+    env = {name: value for name, value in os.environ.items() if not name.startswith("EVENTSTORE_")}
+    env["MCPCLI_HOME"] = str(home)
+    with HTTPServer(("127.0.0.1", 0), Gateway) as gateway:
+        worker = threading.Thread(target=gateway.serve_forever)
+        worker.start()
+        try:
+            url = f"http://127.0.0.1:{gateway.server_port}/"
+            command = [os.environ.get("DOTNET_HOST_PATH") or "dotnet", str(tool), "modules", "--gateway", url,
+                       "--issuer", url + "realms/synthetic", "--audience", "hexalith-eventstore",
+                       "--token-source", "bearer-stdin"]
+
+            def invoke(stdin, timeout, *, expect_no_request=False):
+                flags = fcntl.fcntl(stdin, fcntl.F_GETFL)
+                with subprocess.Popen(command, env=env, stdin=stdin, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE) as process:
+                    try:
+                        stdout, stderr = process.communicate(timeout=timeout)
+                    finally:
+                        if process.poll() is None:
+                            process.kill()
+                            process.communicate()
+                    check(token not in stdout and token not in stderr, "Discovery exposed the inherited credential")
+                    check(fcntl.fcntl(stdin, fcntl.F_GETFL) == flags, "Discovery changed inherited descriptor flags")
+                    if expect_no_request:
+                        check(b"Sending HTTP request" not in stderr, "Discovery logged an HTTP request while waiting for EOF")
+                    try:
+                        return process.returncode, json.loads(stdout)
+                    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+                        raise AssertionError(
+                            f"Discovery did not return JSON (returncode={process.returncode}, stderr={stderr!r})"
+                        ) from error
+
+            fifo = home / "redirected-stdin"
+            os.mkfifo(fifo, 0o600)
+            read_fd = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+            try:
+                write_fd = os.open(fifo, os.O_WRONLY)
+                try:
+                    os.set_blocking(read_fd, True)
+                    fifo.chmod(0)
+                    # Inherit the already-open descriptor. Reopening its path now fails for the owner.
+                    check(os.write(write_fd, token + b"\n") == len(token) + 1, "Could not write FIFO token")
+                finally:
+                    os.close(write_fd)
+                check(invoke(read_fd, TIMEOUT) == (0, {"modules": []}), "Discovery refused the inherited read-only FIFO")
+                check(admitted == [True], "The FIFO did not produce exactly one authenticated request")
+            finally:
+                os.close(read_fd)
+
+            child, peer = socket.socketpair()
+            with child, peer:
+                peer.sendall(token + b"\n")
+                peer.shutdown(socket.SHUT_WR)
+                check(invoke(child.fileno(), TIMEOUT) == (0, {"modules": []}), "Discovery refused stream socket EOF")
+                check(admitted == [True, True], "Socket EOF did not produce exactly one authenticated request")
+
+            child, peer = socket.socketpair()
+            with child, peer:
+                peer.sendall(token + b"\n")
+                # Keep the sending side open through child exit to prove EOF is required.
+                check(invoke(child.fileno(), 42, expect_no_request=True) == (2, {"error": {
+                    "code": "gateway_unavailable",
+                    "message": "The gateway routing catalog metadata endpoint could not be reached.",
+                }}), "Discovery did not honor the request deadline while waiting for socket EOF")
+                check(admitted == [True, True], "Discovery dispatched a request before socket EOF")
+        finally:
+            gateway.shutdown()
+            worker.join()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="mcpcli-terminal-") as home:
-        verify(Path(sys.argv[1]).resolve(strict=True), Path(home))
+        tool = Path(sys.argv[1]).resolve(strict=True)
+        if sys.argv[2:] == ["--redirected-descriptors"]:
+            verify_redirected_descriptors(tool, Path(home))
+        elif not sys.argv[2:]:
+            verify(tool, Path(home))
+        else:
+            raise SystemExit("Unrecognized arguments. Expected only --redirected-descriptors or no extra arguments.")
     print("Private token terminal and stdin checks passed.")

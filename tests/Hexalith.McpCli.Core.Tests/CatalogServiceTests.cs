@@ -78,16 +78,16 @@ public sealed class CatalogServiceTests
         write.NonExecutableReason.ShouldBe(NonExecutableReasons.Offline);
         write.ServedEligibility.ShouldBeNull();
         write.ContractDigestMatch.ShouldBeNull();
-        write.Envelope.FixedTenant.ShouldBe("sample-tenant");
-        write.Envelope.Arguments.ShouldNotContain("tenant");
-        write.Envelope.Arguments.ShouldContain("idempotencyKey");
+        write.Envelope.ShouldNotBeNull().FixedTenant.ShouldBe("sample-tenant");
+        write.Envelope.ShouldNotBeNull().Arguments.ShouldNotContain("tenant");
+        write.Envelope.ShouldNotBeNull().Arguments.ShouldContain("idempotencyKey");
 
         OperationDescriptionDocument read = (await catalog.DescribeAsync("sample.get-item", TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
         read.Kind.ShouldBe("read");
         read.Executable.ShouldBeFalse();
         read.NonExecutableReason.ShouldBe(NonExecutableReasons.Offline);
-        read.Envelope.Arguments.ShouldContain("pageSize");
-        read.Envelope.Arguments.ShouldNotContain("idempotencyKey");
+        read.Envelope.ShouldNotBeNull().Arguments.ShouldContain("pageSize");
+        read.Envelope.ShouldNotBeNull().Arguments.ShouldNotContain("idempotencyKey");
     }
 
     /// <summary>A nullable mapped key remains required when serializer metadata requires it.</summary>
@@ -100,7 +100,7 @@ public sealed class CatalogServiceTests
 
         OperationDescriptionDocument description = (await catalog.DescribeAsync("routing-fixture.required-nullable-idempotency", TestContext.Current.CancellationToken))
             .Document.ShouldNotBeNull();
-        description.Envelope.IdempotencyKeyRequired.ShouldBeTrue();
+        description.Envelope.ShouldNotBeNull().IdempotencyKeyRequired.ShouldBeTrue();
         description.Schema["properties"]!["Idempotency"]!["readOnly"]!.GetValue<bool>().ShouldBeTrue();
     }
 

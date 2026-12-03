@@ -50,7 +50,7 @@ public sealed class ProjectsFixtureGuardTests
             var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
             var validation = new TokenValidationParameters
             {
-                ValidIssuer = "mcpcli-live-tests",
+                ValidIssuer = "https://mcpcli-live-tests.invalid",
                 ValidAudience = "hexalith-eventstore",
                 ValidateLifetime = true,
                 RequireSignedTokens = true,

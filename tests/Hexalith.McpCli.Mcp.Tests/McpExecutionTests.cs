@@ -52,6 +52,51 @@ public sealed class McpExecutionTests
         await session.Gateway.Received(1).SubmitCommandAsync(Arg.Any<SubmitCommandRequest>(), caller.Token);
     }
 
+    /// <summary>Every advertised discovery tool forwards the caller token to the catalog and leaves cancellation unwrapped.</summary>
+    [Theory]
+    [InlineData("list_modules", null, null, nameof(ICatalog.ListModulesAsync))]
+    [InlineData("list_operations", "module", "sample", nameof(ICatalog.ListOperationsAsync))]
+    [InlineData("describe_operation", "operation", "sample.get-item", nameof(ICatalog.DescribeAsync))]
+    public async Task DiscoveryCancellationReachesTheCatalogAsync(string toolName, string? argument, string? value, string catalogMethod)
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        ICatalog catalog = Substitute.For<ICatalog>();
+        catalog.ListModulesAsync(Arg.Any<CancellationToken>())
+            .Returns(call => Cancel<ModulesDocument>(call.Arg<CancellationToken>()));
+        catalog.ListOperationsAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(call => Cancel<OperationsDocument>(call.Arg<CancellationToken>()));
+        catalog.DescribeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => Cancel<OperationDescriptionDocument>(call.Arg<CancellationToken>()));
+        await using McpTestSession session = await CreateAsync("2026-07-28", configure: (services, _) => services.AddSingleton(catalog));
+        McpServerTool tool = session.Provider.GetRequiredService<IOptions<McpServerOptions>>().Value.ToolCollection!
+            .Single(candidate => candidate.ProtocolTool.Name == toolName);
+        var request = new RequestContext<CallToolRequestParams>(session.Server,
+            new JsonRpcRequest { Method = "tools/call", Id = new RequestId(1) },
+            new CallToolRequestParams
+            {
+                Name = toolName,
+                Arguments = argument is null ? [] : new Dictionary<string, JsonElement>
+                {
+                    [argument] = JsonSerializer.SerializeToElement(value),
+                },
+            });
+
+        OperationCanceledException canceled = await Should.ThrowAsync<OperationCanceledException>(
+            () => tool.InvokeAsync(request, caller.Token).AsTask());
+
+        canceled.CancellationToken.ShouldBe(caller.Token);
+        var catalogCall = catalog.ReceivedCalls().ShouldHaveSingleItem();
+        catalogCall.GetMethodInfo().Name.ShouldBe(catalogMethod);
+        catalogCall.GetArguments()[^1].ShouldBe(caller.Token);
+
+        Task<CatalogLookupResult<T>> Cancel<T>(CancellationToken token) where T : class
+        {
+            token.ShouldBe(caller.Token);
+            caller.Cancel();
+            return Task.FromCanceled<CatalogLookupResult<T>>(token);
+        }
+    }
+
     [Theory]
     [InlineData("2025-06-18")]
     [InlineData("2026-07-28")]

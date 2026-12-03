@@ -193,7 +193,8 @@ public sealed class BoundaryProcessHarnessTests
                 {
                     // bearer-env with missing EVENTSTORE_TOKEN fails closed before calling the gateway.
                     gateway.Requests.Count.ShouldBe(0);
-                    JsonDocument.Parse(result.Document).RootElement.GetProperty("error").GetProperty("code").GetString().ShouldBe("unauthorized");
+                    BoundaryHeads.AssertDocument(result, """{"error":{"code":"unauthorized","message":"Token source bearer-env requires a non-empty EVENTSTORE_TOKEN environment variable."}}""", isError: true);
+                    HeadDiagnostics.AssertNoGateway(result, process: true);
                     continue;
                 }
 

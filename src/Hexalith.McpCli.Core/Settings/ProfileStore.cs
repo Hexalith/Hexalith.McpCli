@@ -371,6 +371,17 @@ public sealed partial class ProfileStore
         try
         {
             using JsonDocument parsed = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            if (parsed.RootElement.ValueKind == JsonValueKind.Object
+                && parsed.RootElement.TryGetProperty("version", out JsonElement version)
+                && version.ValueKind == JsonValueKind.Number
+                && version.TryGetInt32(out int versionNumber)
+                && versionNumber == 1)
+            {
+                throw new InvalidDataException(
+                    "The mcpcli v1 profile format is retired. Move the old file aside privately or choose a fresh absolute MCPCLI_HOME, "
+                    + "then run config profile add NAME --gateway URL --issuer URL --audience AUDIENCE --token-source SOURCE.");
+            }
+
             RejectDisallowedProfileFields(parsed.RootElement);
             return JsonSerializer.Deserialize<ProfileSnapshot>(json, JsonOptions);
         }
@@ -514,7 +525,7 @@ public sealed partial class ProfileStore
 
         if (!SettingsResolver.IsValidAudience(profile.Audience))
         {
-            throw new InvalidDataException("A profile audience must be a non-empty printable ASCII string.");
+            throw new InvalidDataException($"A profile audience {SettingsResolver.AudienceRequirements}");
         }
 
         if (!TokenSourceKinds.IsValid(profile.TokenSource))
@@ -524,7 +535,7 @@ public sealed partial class ProfileStore
 
         if (SettingsResolver.RequiresHttps(gateway))
         {
-            throw new InvalidDataException("A gateway URL with a token must use HTTPS or a loopback IP address.");
+            throw new InvalidDataException("A gateway URL must use HTTPS or a loopback IP address.");
         }
 
         if (SettingsResolver.RequiresHttps(issuer))
@@ -537,6 +548,11 @@ public sealed partial class ProfileStore
             if (!SettingsResolver.IsLoopbackTokenAllowed(gateway))
             {
                 throw new InvalidDataException(SettingsResolver.HostedPlaintextTokenMessage);
+            }
+
+            if (tokenInputPending && profile.Token is not null)
+            {
+                throw new InvalidDataException("A profile cannot supply a bearer token when private token input is pending.");
             }
 
             if (!tokenInputPending)

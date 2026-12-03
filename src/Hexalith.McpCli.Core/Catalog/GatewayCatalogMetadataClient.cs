@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using Hexalith.EventStore.Contracts.Routing;
 using Hexalith.McpCli.Core.Execution;
@@ -111,6 +112,12 @@ public sealed class GatewayCatalogMetadataClient : IGatewayCatalogMetadataClient
     /// <summary>The inclusive byte cap for metadata responses (4 MiB).</summary>
     public const int MaximumByteLength = RouteCatalogCodec.MaximumByteLength;
 
+    // These are the committed v3 producer bounds in EventStore's RouteCatalogValidator.
+    private const long MaximumGeneration = 9_007_199_254_740_991;
+    private const int MaximumOperationCount = 4096;
+    private static readonly TimeSpan MaximumRequestDuration = TimeSpan.FromSeconds(30);
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
     private static readonly string[] ExpectedRootFields = ["generation", "operations", "rootDigest", "schemaVersion"];
 
     private static readonly string[] ExpectedOperationFields =
@@ -153,13 +160,23 @@ public sealed class GatewayCatalogMetadataClient : IGatewayCatalogMetadataClient
             using HttpClient? ephemeralClient = _httpClientFactory?.CreateClient(HttpClientName);
             HttpClient client = ephemeralClient ?? _httpClient!;
 
+            // ResponseHeadersRead ends HttpClient's own timeout when headers arrive.
+            // Use one linked deadline across the request, body reads, and validation.
+            TimeSpan timeout = client.Timeout == Timeout.InfiniteTimeSpan || client.Timeout > MaximumRequestDuration
+                ? MaximumRequestDuration
+                : client.Timeout;
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(timeout);
+            CancellationToken requestToken = deadline.Token;
+
             using var request = new HttpRequestMessage(HttpMethod.Get, EndpointPath);
             request.Headers.CacheControl = new CacheControlHeaderValue { NoStore = true };
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
             using HttpResponseMessage response = await client
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestToken)
                 .ConfigureAwait(false);
+            requestToken.ThrowIfCancellationRequested();
 
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
@@ -176,9 +193,10 @@ public sealed class GatewayCatalogMetadataClient : IGatewayCatalogMetadataClient
                 return Error("invalid_metadata", "Gateway routing catalog metadata exceeds the 4 MiB limit.");
             }
 
-            Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            Stream stream = await response.Content.ReadAsStreamAsync(requestToken).ConfigureAwait(false);
             await using var streamLifetime = stream.ConfigureAwait(false);
-            byte[]? bytes = await ReadBoundedAsync(stream, cancellationToken).ConfigureAwait(false);
+            byte[]? bytes = await ReadBoundedAsync(stream, requestToken).ConfigureAwait(false);
+            requestToken.ThrowIfCancellationRequested();
             if (bytes is null)
             {
                 return Error("invalid_metadata", "Gateway routing catalog metadata exceeds the 4 MiB limit.");
@@ -189,7 +207,9 @@ public sealed class GatewayCatalogMetadataClient : IGatewayCatalogMetadataClient
                 return Error("invalid_metadata", "Gateway routing catalog metadata response was empty.");
             }
 
-            return ParseAndValidate(bytes);
+            GatewayCatalogMetadataResult parsed = ParseAndValidate(bytes, requestToken);
+            requestToken.ThrowIfCancellationRequested();
+            return parsed;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -199,7 +219,7 @@ public sealed class GatewayCatalogMetadataClient : IGatewayCatalogMetadataClient
         {
             return new GatewayCatalogMetadataResult(null, exception.Error);
         }
-        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or IOException)
+        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or IOException)
         {
             return Error("gateway_unavailable", "The gateway routing catalog metadata endpoint could not be reached.");
         }
@@ -209,7 +229,11 @@ public sealed class GatewayCatalogMetadataClient : IGatewayCatalogMetadataClient
     /// <param name="bytes">The raw UTF-8 JSON bytes.</param>
     /// <returns>The validated metadata document or an <c>invalid_metadata</c> error.</returns>
     public static GatewayCatalogMetadataResult ParseAndValidate(ReadOnlyMemory<byte> bytes)
+        => ParseAndValidate(bytes, CancellationToken.None);
+
+    private static GatewayCatalogMetadataResult ParseAndValidate(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (bytes.Length is 0 or > MaximumByteLength)
         {
             return Error("invalid_metadata", "Gateway routing catalog metadata exceeds the bounded size contract.");
@@ -217,7 +241,11 @@ public sealed class GatewayCatalogMetadataClient : IGatewayCatalogMetadataClient
 
         try
         {
+            // JsonDocument defers decoding strings and property names, including those in owner schemas.
+            _ = StrictUtf8.GetCharCount(bytes.Span);
+            cancellationToken.ThrowIfCancellationRequested();
             using JsonDocument document = JsonDocument.Parse(bytes, ParseOptions);
+            cancellationToken.ThrowIfCancellationRequested();
             JsonElement root = document.RootElement;
             if (!HasExactFields(root, ExpectedRootFields))
             {
@@ -231,9 +259,9 @@ public sealed class GatewayCatalogMetadataClient : IGatewayCatalogMetadataClient
             }
 
             JsonElement generationElement = root.GetProperty("generation");
-            if (!TryGetExactInt64(generationElement, out long generation) || generation <= 0)
+            if (!TryGetExactInt64(generationElement, out long generation) || generation is <= 0 or > MaximumGeneration)
             {
-                return Error("invalid_metadata", "Gateway routing catalog metadata requires a positive integer generation.");
+                return Error("invalid_metadata", "Gateway routing catalog metadata requires a generation within the supported positive integer range.");
             }
 
             if (!TryGetDigest(root.GetProperty("rootDigest"), out string rootDigest))
@@ -247,11 +275,19 @@ public sealed class GatewayCatalogMetadataClient : IGatewayCatalogMetadataClient
                 return Error("invalid_metadata", "Gateway routing catalog metadata requires an operations array.");
             }
 
-            var operations = new List<GatewayServedOperation>();
+            int operationCount = operationsElement.GetArrayLength();
+            if (operationCount > MaximumOperationCount)
+            {
+                return Error("invalid_metadata", "Gateway routing catalog metadata exceeds the maximum operation count.");
+            }
+
+            var operations = new List<GatewayServedOperation>(operationCount);
             var seenRouteIds = new HashSet<string>(StringComparer.Ordinal);
-            var seenKeys = new HashSet<(string Kind, string Domain, string MessageType)>();
+            // Commands and queries share EventStore's public message identity namespace.
+            var seenKeys = new HashSet<(string Domain, string MessageType)>();
             foreach (JsonElement item in operationsElement.EnumerateArray())
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!HasExactFields(item, ExpectedOperationFields))
                 {
                     return Error("invalid_metadata", "Gateway routing catalog metadata operation has an unexpected field inventory.");
@@ -265,7 +301,6 @@ public sealed class GatewayCatalogMetadataClient : IGatewayCatalogMetadataClient
                     || !TryGetNonEmptyString(item.GetProperty("kind"), out string kind)
                     || kind is not ("command" or "query")
                     || !TryGetNonEmptyString(item.GetProperty("domain"), out string domain)
-                    || !CatalogBuilder.IsCanonicalPart(domain)
                     || !TryGetNonEmptyString(item.GetProperty("messageType"), out string messageType))
                 {
                     return Error("invalid_metadata", "Gateway routing catalog metadata contains an invalid operation entry.");
@@ -278,16 +313,20 @@ public sealed class GatewayCatalogMetadataClient : IGatewayCatalogMetadataClient
                     return Error("invalid_metadata", "Gateway routing catalog metadata schemas must be JSON objects.");
                 }
 
-                if (!seenRouteIds.Add(routeId) || !seenKeys.Add((kind, domain, messageType)))
+                if (!seenRouteIds.Add(routeId) || !seenKeys.Add((domain, messageType)))
                 {
                     return Error("invalid_metadata", "Gateway routing catalog metadata contains duplicate operation identities.");
                 }
 
+                ValidateSchemaText(requestSchema, cancellationToken);
+                ValidateSchemaText(resultSchema, cancellationToken);
                 JsonElement clonedRequestSchema = requestSchema.Clone();
                 JsonElement clonedResultSchema = resultSchema.Clone();
                 string computedDigest;
                 try
                 {
+                    // The owner codec validates the wire domain and discriminator, independently
+                    // of the stricter kebab-case names used by McpCli's display catalog.
                     computedDigest = RouteCatalogCodec.ComputeOperationContractDigest(
                         new RouteOperationContract(
                             routeId,
@@ -306,6 +345,7 @@ public sealed class GatewayCatalogMetadataClient : IGatewayCatalogMetadataClient
                     return Error("invalid_metadata", "Gateway routing catalog metadata operation failed contract validation.");
                 }
 
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!string.Equals(computedDigest, digest, StringComparison.Ordinal))
                 {
                     return Error("invalid_metadata", "Gateway routing catalog metadata operation digest does not match its served fields.");
@@ -323,11 +363,12 @@ public sealed class GatewayCatalogMetadataClient : IGatewayCatalogMetadataClient
                     messageType));
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             return new GatewayCatalogMetadataResult(
                 new GatewayCatalogMetadataDocument(schemaVersion, generation, rootDigest, Array.AsReadOnly(operations.ToArray())),
                 null);
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or DecoderFallbackException or InvalidOperationException)
         {
             return Error("invalid_metadata", "Gateway routing catalog metadata is malformed JSON.");
         }
@@ -337,18 +378,50 @@ public sealed class GatewayCatalogMetadataClient : IGatewayCatalogMetadataClient
     {
         using var buffer = new MemoryStream();
         byte[] block = new byte[8192];
-        int read;
-        while ((read = await stream.ReadAsync(block, cancellationToken).ConfigureAwait(false)) > 0)
+        while (true)
         {
+            int readSize = Math.Min(block.Length, MaximumByteLength - (int)buffer.Length + 1);
+            int read = await stream.ReadAsync(block.AsMemory(0, readSize), cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+            {
+                break;
+            }
+
             if (buffer.Length + read > MaximumByteLength)
             {
                 return null;
             }
 
-            await buffer.WriteAsync(block.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+            buffer.Write(block.AsSpan(0, read));
         }
 
         return buffer.ToArray();
+    }
+
+    private static void ValidateSchemaText(JsonElement element, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (JsonProperty property in element.EnumerateObject())
+                {
+                    _ = property.Name;
+                    ValidateSchemaText(property.Value, cancellationToken);
+                }
+
+                break;
+            case JsonValueKind.Array:
+                foreach (JsonElement item in element.EnumerateArray())
+                {
+                    ValidateSchemaText(item, cancellationToken);
+                }
+
+                break;
+            case JsonValueKind.String:
+                _ = element.GetString();
+                break;
+        }
     }
 
     private static bool HasExactFields(JsonElement value, IReadOnlyList<string> expectedSorted)

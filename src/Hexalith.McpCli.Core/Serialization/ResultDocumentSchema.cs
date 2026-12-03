@@ -251,7 +251,14 @@ public static class ResultDocumentSchema
             {
                 properties["schema"] = new JsonObject { ["type"] = "object" };
                 properties["example"] = new JsonObject { ["type"] = "object" };
-                rules.Add(Conditional("kind", "read", DescriptionKind(read: true), DescriptionKind(read: false)));
+                rules.Add(Conditional("nonExecutableReason", NonExecutableReasons.UnknownOperation,
+                    new JsonObject { ["not"] = Required("envelope") },
+                    new JsonObject
+                    {
+                        ["allOf"] = new JsonArray(
+                            Required("envelope"),
+                            Conditional("kind", "read", DescriptionKind(read: true), DescriptionKind(read: false))),
+                    }));
             }
 
             schema["allOf"] = rules;

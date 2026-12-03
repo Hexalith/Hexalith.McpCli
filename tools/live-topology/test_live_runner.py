@@ -13,6 +13,9 @@ import run_live
 from validate import VectorError, _decode_json, _encode_json
 
 
+LIVE_IDENTITY = {'MCPCLI_LIVE_ISSUER': 'https://native-fixture.invalid/issuer', 'MCPCLI_LIVE_AUDIENCE': 'native-fixture-audience'}
+
+
 class Head:
     def __init__(self, documents):
         self.timeout = 30
@@ -283,7 +286,7 @@ class RunnerTests(unittest.TestCase):
             output = Path(directory) / 'private-token'
             output.mkdir()
             (output / 'live-result.json').write_text('{"result":"passed"}')
-            with patch.dict('os.environ', {'MCPCLI_ISOLATED_TOPOLOGY': '1', 'MCPCLI_LIVE_TOKEN': 'private-token',
+            with patch.dict('os.environ', {**LIVE_IDENTITY, 'MCPCLI_ISOLATED_TOPOLOGY': '1', 'MCPCLI_LIVE_TOKEN': 'private-token',
                                           'FIXTURE_PASSWORD': 'private-fixture-password',
                                           'MCPCLI_LIVE_URL': 'http://127.0.0.1:1234/'}), \
                     patch.object(run_live, 'preflight', side_effect=VectorError(
@@ -329,13 +332,15 @@ class RunnerTests(unittest.TestCase):
                          'plan': {'actions': [{'step': '/invocation'}]}, **binding}
             phases = [{'head': 'cli', 'phase': '/invocation', 'operation': 'fixture.operation', 'kind': 'command',
                        'result': 'passed', 'attempts': [{'result': 'passed', 'exitCode': 0}]}]
-            def execute(selected, host, url, token, report, *, checkpoint):
+            def execute(selected, host, url, token, report, *, issuer, audience, checkpoint):
                 self.assertEqual(selection, selected)
                 self.assertEqual('http://127.0.0.1:1234/gateway/', url)
                 self.assertEqual('private-token', token)
+                self.assertEqual(LIVE_IDENTITY['MCPCLI_LIVE_ISSUER'], issuer)
+                self.assertEqual(LIVE_IDENTITY['MCPCLI_LIVE_AUDIENCE'], audience)
                 report['phases'].extend(phases)
                 checkpoint()
-            with patch.dict('os.environ', {'MCPCLI_ISOLATED_TOPOLOGY': '1', 'MCPCLI_LIVE_TOKEN': 'private-token',
+            with patch.dict('os.environ', {**LIVE_IDENTITY, 'MCPCLI_ISOLATED_TOPOLOGY': '1', 'MCPCLI_LIVE_TOKEN': 'private-token',
                                           'MCPCLI_LIVE_URL': 'http://localhost:1234/gateway/',
                                           'MCPCLI_LIVE_BINDING': json.dumps(binding)}), \
                     patch.object(run_live, 'preflight', return_value=[selection]), \
@@ -357,7 +362,7 @@ class RunnerTests(unittest.TestCase):
                      'plan': {'actions': [{'step': '/invocation'}], 'deadlineSeconds': 1, 'pollSeconds': 1}, **binding}
         head.env = {}
         head.allow_extensions = lambda *_args, **_kwargs: None
-        with patch.dict('os.environ', {'MCPCLI_ISOLATED_TOPOLOGY': '1', 'MCPCLI_LIVE_TOKEN': 'receipt-live-token',
+        with patch.dict('os.environ', {**LIVE_IDENTITY, 'MCPCLI_ISOLATED_TOPOLOGY': '1', 'MCPCLI_LIVE_TOKEN': 'receipt-live-token',
                                       'MCPCLI_LIVE_URL': 'http://127.0.0.1:1234/',
                                       'MCPCLI_LIVE_BINDING': json.dumps(binding),
                                       'FIXTURE_API_KEY': 'receipt-api-"key"-\\-☃',
@@ -493,10 +498,26 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(1, len(head.mcp_calls))
 
     def test_live_entry_guards_fail_before_preflight_or_execution(self):
-        valid = {'MCPCLI_ISOLATED_TOPOLOGY': '1', 'MCPCLI_LIVE_TOKEN': 'private-token',
+        valid = {**LIVE_IDENTITY, 'MCPCLI_ISOLATED_TOPOLOGY': '1', 'MCPCLI_LIVE_TOKEN': 'private-token',
                  'MCPCLI_LIVE_URL': 'http://127.0.0.1:1234/'}
         refused = [('MCPCLI_ISOLATED_TOPOLOGY', None), ('MCPCLI_ISOLATED_TOPOLOGY', '0'),
                    ('MCPCLI_LIVE_TOKEN', ''), ('MCPCLI_LIVE_TOKEN', None), ('MCPCLI_LIVE_TOKEN', '   \t\n'),
+                   ('MCPCLI_LIVE_ISSUER', None), ('MCPCLI_LIVE_ISSUER', 'http://example.invalid/issuer'),
+                   ('MCPCLI_LIVE_ISSUER', 'ftp://owner.invalid/issuer'), ('MCPCLI_LIVE_ISSUER', '/issuer'),
+                   ('MCPCLI_LIVE_ISSUER', ' https://owner.invalid/issuer'), ('MCPCLI_LIVE_ISSUER', 'https://owner.invalid/is suer'),
+                   ('MCPCLI_LIVE_ISSUER', 'https://owner.invalid/is\tsuer'),
+                   ('MCPCLI_LIVE_ISSUER', 'https://owner.invalid/issuer\x7f'),
+                   ('MCPCLI_LIVE_ISSUER', 'https://user@owner.invalid/issuer'),
+                   ('MCPCLI_LIVE_ISSUER', 'https://@owner.invalid/issuer'),
+                   ('MCPCLI_LIVE_ISSUER', 'https://owner.invalid/issuer?query=1'),
+                   ('MCPCLI_LIVE_ISSUER', 'https://owner.invalid/issuer?'),
+                   ('MCPCLI_LIVE_ISSUER', 'https://owner.invalid/issuer#fragment'),
+                   ('MCPCLI_LIVE_ISSUER', 'https://owner.invalid/issuer#'),
+                   ('MCPCLI_LIVE_ISSUER', 'https://owner.invalid:wrong/issuer'),
+                   ('MCPCLI_LIVE_AUDIENCE', None), ('MCPCLI_LIVE_AUDIENCE', ' '),
+                   ('MCPCLI_LIVE_AUDIENCE', ' leading'), ('MCPCLI_LIVE_AUDIENCE', 'trailing '),
+                   ('MCPCLI_LIVE_AUDIENCE', 'non-ascii-é'), ('MCPCLI_LIVE_AUDIENCE', 'embedded\ttab'),
+                   ('MCPCLI_LIVE_AUDIENCE', 'non-printable\x7f'), ('MCPCLI_LIVE_AUDIENCE', 'a' * 257),
                    ('MCPCLI_LIVE_URL', ''), ('MCPCLI_LIVE_URL', 'https://127.0.0.1/'),
                    ('MCPCLI_LIVE_URL', 'http://example.com/'), ('MCPCLI_LIVE_URL', 'http://127.0.0.2/'),
                    ('MCPCLI_LIVE_URL', 'http://user@127.0.0.1/'), ('MCPCLI_LIVE_URL', 'http://user:secret@localhost/'),
@@ -517,6 +538,22 @@ class RunnerTests(unittest.TestCase):
                 report = json.loads((Path(directory) / 'live-result.json').read_text())
                 self.assertEqual('failed', report['result'])
                 self.assertEqual([], report['phases'])
+                if key in ('MCPCLI_LIVE_ISSUER', 'MCPCLI_LIVE_AUDIENCE'):
+                    name = key.rsplit('_', 1)[-1].lower()
+                    self.assertIn(f'The native fixture {name} must', report['error'])
+
+    def test_native_identity_accepts_https_and_loopback_issuers_and_printable_ascii_audiences(self):
+        for issuer, expected in (
+            ('https://issuer.invalid/realms/native', 'https://issuer.invalid/realms/native'),
+            ('http://localhost:1234/realms/native', 'http://127.0.0.1:1234/realms/native'),
+            ('http://127.0.0.1/realms/native', 'http://127.0.0.1/realms/native'),
+            ('http://[::1]:1234/realms/native', 'http://[::1]:1234/realms/native'),
+        ):
+            with self.subTest(issuer=issuer):
+                self.assertEqual(expected, run_live._fixture_issuer(issuer))
+        for audience in ('a', 'owner audience', 'z' * 256):
+            with self.subTest(audience=audience):
+                self.assertEqual(audience, run_live._fixture_audience(audience))
 
 
 class ExecutionTests(unittest.TestCase):
@@ -598,7 +635,8 @@ class ExecutionTests(unittest.TestCase):
         with patch.object(run_live, 'HeadProcess', return_value=head), \
                 patch.object(run_live, 'validate_call', side_effect=validation) as validate, \
                 patch.object(run_live, 'observe', side_effect=observe):
-            run_live.execute(selection, Path('/selected/host.dll'), 'http://127.0.0.1/', 'private-token', report)
+            run_live.execute(selection, Path('/selected/host.dll'), 'http://127.0.0.1/', 'private-token', report,
+                             issuer=LIVE_IDENTITY['MCPCLI_LIVE_ISSUER'], audience=LIVE_IDENTITY['MCPCLI_LIVE_AUDIENCE'])
         self.assertEqual(len(selection['plan']['actions']), validate.call_count)
         for checked, phase in zip(validate.call_args_list, [item for item in report['phases'] if item['head'] == 'cli']):
             self.assertIs(head, checked.args[0])
@@ -607,7 +645,9 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual('private-token', head.env['EVENTSTORE_TOKEN'])
         self.assertNotIn('EVENTSTORE_URL', head.env)
         self.assertEqual(1, len(allowed_calls))
-        self.assertEqual({'gateway': 'http://127.0.0.1/', 'token_source': 'bearer-env'}, allowed_calls[0][1])
+        self.assertEqual({'gateway': 'http://127.0.0.1/', 'token_source': 'bearer-env',
+                          'issuer': LIVE_IDENTITY['MCPCLI_LIVE_ISSUER'], 'audience': LIVE_IDENTITY['MCPCLI_LIVE_AUDIENCE']},
+                         allowed_calls[0][1])
         self.assertEqual([(None, phase['resolvedCall']['envelope']['tenant'], phase['resolvedCall']['envelope'].get('actor'))
                           for phase in report['phases'] if phase['head'] == 'cli' for _ in phase['attempts']],
                          [tuple(arguments[1:]) for arguments, _ in head.calls])
@@ -753,7 +793,7 @@ class ExecutionTests(unittest.TestCase):
             with self.subTest(changed=changed), tempfile.TemporaryDirectory() as directory:
                 binding = {key: 'parent-' + key for key in BINDING_KEYS}
                 selected = {'operation': 'fixture.operation', **binding, changed: 'valid-new-identity'}
-                with patch.dict('os.environ', {'MCPCLI_ISOLATED_TOPOLOGY': '1', 'MCPCLI_LIVE_TOKEN': 'private-token',
+                with patch.dict('os.environ', {**LIVE_IDENTITY, 'MCPCLI_ISOLATED_TOPOLOGY': '1', 'MCPCLI_LIVE_TOKEN': 'private-token',
                                               'MCPCLI_LIVE_URL': 'http://127.0.0.1:1234/', 'MCPCLI_LIVE_BINDING': json.dumps(binding)}), \
                         patch.object(run_live, 'preflight', return_value=[selected]), patch.object(run_live, 'execute') as execute:
                     self.assertEqual(1, run_live.main(['--operation', 'fixture.operation', '--output', directory]))
@@ -791,7 +831,7 @@ run_live.HeadProcess=Head
 sys.exit(run_live.main(['--operation','parties.deactivate-party','--output',sys.argv[4]]))
 '''
             selection = self.selection('parties.deactivate-party', historical=True)
-            environment = os.environ.copy()
+            environment = {**os.environ, **LIVE_IDENTITY}
             environment.update(MCPCLI_ISOLATED_TOPOLOGY='1', MCPCLI_LIVE_URL='http://127.0.0.1:1234/',
                                MCPCLI_LIVE_TOKEN='private-kill-token', MCPCLI_LIVE_BINDING=json.dumps(binding))
             process = subprocess.Popen([sys.executable, '-c', script, str(ROOT / 'tools/live-topology'),

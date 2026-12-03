@@ -24,22 +24,26 @@ internal sealed class QueryCliHarness : IAsyncDisposable
          "Nested":{"Label":"item","nested/~":"value"},"Entries":[]}
         """;
 
+    private static readonly string HarnessToken = ScriptedGateway.CreateTestJwt("harness-operator");
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "mcpcli-query-acceptance-" + Guid.NewGuid().ToString("N"));
     private readonly CancellationTokenSource _timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
     private readonly HttpListener _gateway = new();
     private readonly ConcurrentQueue<(string Method, string Path, JsonElement Document)> _requests = new();
     private readonly Action? _onRequest;
     private readonly Task _responses;
+    private readonly string _expectedCatalogAuthorization;
 
     /// <summary>Starts a bounded loopback Gateway returning a query document with optional paging or a command acceptance.</summary>
     /// <param name="paging">Optional response paging metadata for queries.</param>
     /// <param name="nullDocument">Whether the query response document is null.</param>
     /// <param name="commandResponse">Whether to return a command acceptance with HTTP 202 instead of a query response with HTTP 200.</param>
     /// <param name="onRequest">Optional callback invoked after capturing a Gateway request and before sending the response.</param>
+    /// <param name="catalogToken">The expected synthetic token for catalog requests.</param>
     internal QueryCliHarness(string? paging = null, bool nullDocument = false, bool commandResponse = false,
-        Action? onRequest = null)
+        Action? onRequest = null, string? catalogToken = null)
     {
         _onRequest = onRequest;
+        _expectedCatalogAuthorization = "Bearer " + (catalogToken ?? HarnessToken);
         _timeout.CancelAfter(TimeSpan.FromSeconds(15));
         try
         {
@@ -102,7 +106,7 @@ internal sealed class QueryCliHarness : IAsyncDisposable
             string[] invocation = withUrl
                 ? [.. arguments, "--gateway", Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
                     "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken,
-                    "--token", ScriptedGateway.CreateTestJwt("harness-operator")]
+                    "--token", HarnessToken]
                 : arguments;
             int exit = await new CliRunner(profileStore, manifest, key => key == "EVENTSTORE_READ_ONLY" ? readOnlyEnvironment : null)
                 .InvokeAsync(invocation, _timeout.Token);
@@ -187,6 +191,14 @@ internal sealed class QueryCliHarness : IAsyncDisposable
             if (string.Equals(context.Request.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase)
                 && string.Equals(context.Request.Url?.AbsolutePath, "/api/v1/routing/catalog", StringComparison.Ordinal))
             {
+                if (!string.Equals(context.Request.Headers["Authorization"], _expectedCatalogAuthorization, StringComparison.Ordinal))
+                {
+                    context.Response.StatusCode = 401;
+                    context.Response.ContentLength64 = 0;
+                    context.Response.Close();
+                    throw new InvalidOperationException("The catalog request did not carry the expected synthetic bearer credential.");
+                }
+
                 byte[] catalog = Encoding.UTF8.GetBytes(ScriptedGateway.DefaultCatalogJson);
                 context.Response.StatusCode = 200;
                 context.Response.ContentType = "application/json";

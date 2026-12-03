@@ -1,5 +1,6 @@
 using System.Net;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -18,7 +19,7 @@ using Shouldly;
 namespace Hexalith.McpCli.Core.Tests;
 
 /// <summary>Covers every row of the Story 3.7 Slice 1 connected discovery and metadata validation matrix.</summary>
-public sealed class ConnectedDiscoveryTests
+public sealed partial class ConnectedDiscoveryTests
 {
     private const string RootDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private const string DifferentDigest = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
@@ -59,7 +60,7 @@ public sealed class ConnectedDiscoveryTests
     [InlineData("step-up")]
     public async Task ServedEligibilityOverridesBundledMetadataAsync(string servedEligibility)
     {
-        RouteOperationContract create = SampleCatalogDeclarations.Operations.Single(o => o.MessageType == "create-item");
+        RouteOperationContract create = SampleCatalogDeclarations.Operations.Single(o => o.RouteId == "sample-create-item");
         RouteOperationContract overridden = create with { Eligibility = servedEligibility };
         overridden = overridden with { Digest = RouteCatalogCodec.ComputeOperationContractDigest(overridden) };
         var handler = new StubHttpHandler(_ => JsonResponse(HttpStatusCode.OK, BuildMetadataJson([overridden])));
@@ -83,7 +84,7 @@ public sealed class ConnectedDiscoveryTests
     [Fact]
     public async Task DigestMismatchReportsNonExecutableAsync()
     {
-        RouteOperationContract create = SampleCatalogDeclarations.Operations.Single(o => o.MessageType == "create-item");
+        RouteOperationContract create = SampleCatalogDeclarations.Operations.Single(o => o.RouteId == "sample-create-item");
         RouteOperationContract drifted = create with { ContractVersion = "v2" };
         drifted = drifted with { Digest = RouteCatalogCodec.ComputeOperationContractDigest(drifted) };
         drifted.Digest.ShouldNotBe(create.Digest);
@@ -128,8 +129,10 @@ public sealed class ConnectedDiscoveryTests
     }
 
     /// <summary>Gateway-served operations absent from loaded Contracts appear with unknown_operation and contractDigestMatch false.</summary>
-    [Fact]
-    public async Task UnknownServedOperationAppearsAcrossDiscoveryWithUnknownOperationReasonAsync()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnknownServedOperationAppearsAcrossDiscoveryWithUnknownOperationReasonAsync(bool localContractsLoaded)
     {
         RouteOperationContract mystery = CreateServedContract(
             "mystery-create-widget",
@@ -139,29 +142,30 @@ public sealed class ConnectedDiscoveryTests
             requestSchemaJson: """{"type":"object","properties":{"WidgetId":{"type":"string"}}}""");
         string json = BuildMetadataJson([mystery]);
         var handler = new StubHttpHandler(_ => JsonResponse(HttpStatusCode.OK, json));
-        ICatalog catalog = CreateCatalog(handler, readOnly: false);
+        ICatalog catalog = CreateCatalog(handler, readOnly: false, manifest: localContractsLoaded ? [typeof(CreateItemCommand).Assembly] : []);
 
         ModulesDocument modules = (await catalog.ListModulesAsync(TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
         AssertMatchesSchema(typeof(ModulesDocument), modules);
-        modules.Modules.ShouldHaveSingleItem().Name.ShouldBe("mystery");
+        modules.Modules.ShouldHaveSingleItem().Name.ShouldBe("gateway-domain-mystery");
         modules.Modules[0].OperationCount.ShouldBe(1);
 
-        OperationsDocument ops = (await catalog.ListOperationsAsync("mystery", cancellationToken: TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
+        OperationsDocument ops = (await catalog.ListOperationsAsync("gateway-domain-mystery", cancellationToken: TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
         AssertMatchesSchema(typeof(OperationsDocument), ops);
         OperationSummary op = ops.Operations.ShouldHaveSingleItem();
-        op.Name.ShouldBe("mystery.create-widget");
+        op.Name.ShouldStartWith("gateway-domain-mystery.create-widget-route-");
         op.Kind.ShouldBe("write");
         op.Executable.ShouldBeFalse();
         op.NonExecutableReason.ShouldBe(NonExecutableReasons.UnknownOperation);
         op.ServedEligibility.ShouldBe(ServedEligibilityKinds.AgentEligible);
         op.ContractDigestMatch.ShouldBe(false);
 
-        OperationDescriptionDocument desc = (await catalog.DescribeAsync("mystery.create-widget", TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
+        OperationDescriptionDocument desc = (await catalog.DescribeAsync(op.Name, TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
         AssertMatchesSchema(typeof(OperationDescriptionDocument), desc);
         desc.Executable.ShouldBeFalse();
         desc.NonExecutableReason.ShouldBe(NonExecutableReasons.UnknownOperation);
         desc.ServedEligibility.ShouldBe(ServedEligibilityKinds.AgentEligible);
         desc.ContractDigestMatch.ShouldBe(false);
+        desc.Envelope.ShouldBeNull();
         desc.Schema["properties"]!["WidgetId"].ShouldNotBeNull();
     }
 
@@ -229,22 +233,6 @@ public sealed class ConnectedDiscoveryTests
         }
     }
 
-    /// <summary>Responses exceeding the 4 MiB byte cap fail closed with invalid_metadata.</summary>
-    [Fact]
-    public async Task MetadataExceedingFourMiBFailsClosedAsync()
-    {
-        byte[] oversized = new byte[GatewayCatalogMetadataClient.MaximumByteLength + 1];
-        Array.Fill(oversized, (byte)' ');
-        var handler = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new ByteArrayContent(oversized),
-        });
-        ICatalog catalog = CreateCatalog(handler, readOnly: false);
-
-        OperationError error = (await catalog.ListModulesAsync(TestContext.Current.CancellationToken)).Error.ShouldNotBeNull();
-        error.Code.ShouldBe("invalid_metadata");
-    }
-
     /// <summary>Connected discovery fetches fresh metadata on every call with Cache-Control: no-store.</summary>
     [Fact]
     public async Task ConnectedDiscoveryDoesNotCacheAcrossCallsAsync()
@@ -298,7 +286,7 @@ public sealed class ConnectedDiscoveryTests
     [InlineData("requestSchema")]
     public async Task TamperedServedFieldsWithReplayedDigestFailClosedAsync(string field)
     {
-        RouteOperationContract create = SampleCatalogDeclarations.Operations.Single(o => o.MessageType == "create-item");
+        RouteOperationContract create = SampleCatalogDeclarations.Operations.Single(o => o.RouteId == "sample-create-item");
         RouteOperationContract tampered = field switch
         {
             "eligibility" => create with { Eligibility = ServedEligibilityKinds.UiOnly },
@@ -315,14 +303,15 @@ public sealed class ConnectedDiscoveryTests
         error.Code.ShouldBe("invalid_metadata");
     }
 
-    /// <summary>Path-prefixed gateway URLs preserve their prefix and normalize trailing slashes through DI.</summary>
+    /// <summary>Discovery and submissions use the same normalized gateway base, including its whole path.</summary>
     [Theory]
     [InlineData("https://gateway.example/edge/v1")]
     [InlineData("https://gateway.example/edge/v1/")]
     public async Task PathPrefixedGatewayUrlPreservesPrefixAndUsesFactoryClientAsync(string gatewayUrl)
     {
-        Uri? capturedUri = null;
+        var requests = new List<(HttpMethod Method, Uri? Uri)>();
         string payload = BuildMetadataJson(SampleCatalogDeclarations.Operations);
+        const string resultId = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
         var services = new ServiceCollection();
         services.AddLogging();
         var settings = new ResolvedSettings(
@@ -337,8 +326,12 @@ public sealed class ConnectedDiscoveryTests
         {
             builder.ConfigurePrimaryHttpMessageHandler(() => new StubHttpHandler(request =>
             {
-                capturedUri = request.RequestUri;
-                return JsonResponse(HttpStatusCode.OK, payload);
+                requests.Add((request.Method, request.RequestUri));
+                return request.Method == HttpMethod.Get
+                    ? JsonResponse(HttpStatusCode.OK, payload)
+                    : request.RequestUri!.AbsolutePath.EndsWith("/commands", StringComparison.Ordinal)
+                        ? JsonResponse(HttpStatusCode.Accepted, $$"""{"correlationId":"{{resultId}}","messageId":"{{resultId}}"}""")
+                        : JsonResponse(HttpStatusCode.OK, $$"""{"correlationId":"{{resultId}}","payload":{},"success":true}""");
             }));
         });
 
@@ -346,7 +339,21 @@ public sealed class ConnectedDiscoveryTests
         ICatalog catalog = provider.GetRequiredService<ICatalog>();
         ModulesDocument modules = (await catalog.ListModulesAsync(TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
         modules.Modules.ShouldHaveSingleItem().Name.ShouldBe("sample");
-        capturedUri.ShouldBe(new Uri("https://gateway.example/edge/v1/api/v1/routing/catalog"));
+        IOperationExecutor executor = provider.GetRequiredService<IOperationExecutor>();
+        EnvelopeContext context = provider.GetRequiredService<EnvelopeContext>();
+        CancellationToken token = TestContext.Current.CancellationToken;
+        (await executor.ExecuteAsync(new SendCommandArguments("sample.create-item",
+            $$"""{"ItemId":"{{resultId}}","Title":"Hello"}"""), context, token)).Error.ShouldBeNull();
+        (await executor.ExecuteAsync(new RunQueryArguments("sample.get-item",
+            $$"""{"ItemId":"{{resultId}}"}"""), context, token)).Error.ShouldBeNull();
+
+        requests.ShouldBe([
+            (HttpMethod.Get, new Uri("https://gateway.example/edge/v1/api/v1/routing/catalog")),
+            (HttpMethod.Get, new Uri("https://gateway.example/edge/v1/api/v1/routing/catalog")),
+            (HttpMethod.Post, new Uri("https://gateway.example/edge/v1/api/v1/commands")),
+            (HttpMethod.Get, new Uri("https://gateway.example/edge/v1/api/v1/routing/catalog")),
+            (HttpMethod.Post, new Uri("https://gateway.example/edge/v1/api/v1/queries")),
+        ]);
     }
 
     /// <summary>Mid-stream IOException during response body reads fails closed with gateway_unavailable.</summary>
@@ -361,20 +368,6 @@ public sealed class ConnectedDiscoveryTests
 
         OperationError error = (await catalog.ListModulesAsync(TestContext.Current.CancellationToken)).Error.ShouldNotBeNull();
         error.Code.ShouldBe("gateway_unavailable");
-    }
-
-    /// <summary>Unknown-ContentLength streaming responses exceeding 4 MiB hit ReadBoundedAsync and fail closed.</summary>
-    [Fact]
-    public async Task UnknownContentLengthStreamingOverFourMiBFailsClosedAsync()
-    {
-        var handler = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new StreamContent(new UnknownLengthStream(GatewayCatalogMetadataClient.MaximumByteLength + 1)),
-        });
-        ICatalog catalog = CreateCatalog(handler, readOnly: false);
-
-        OperationError error = (await catalog.ListModulesAsync(TestContext.Current.CancellationToken)).Error.ShouldNotBeNull();
-        error.Code.ShouldBe("invalid_metadata");
     }
 
     /// <summary>HTTP 3xx redirects are refused as gateway_unavailable rather than followed.</summary>
@@ -393,26 +386,6 @@ public sealed class ConnectedDiscoveryTests
         error.Code.ShouldBe("gateway_unavailable");
     }
 
-    /// <summary>DeriveUnknownOperationName sanitizes non-kebab types, suffixes collisions, and sorts deterministically by RouteId.</summary>
-    [Fact]
-    public async Task DeriveUnknownOperationNameSanitizesCollidesAndSortsDeterministicallyAsync()
-    {
-        RouteOperationContract opA = CreateServedContract("route-a", "command", "mystery", "Hexalith.Mystery.CreateWidgetV2Command");
-        RouteOperationContract opB = CreateServedContract("route-b", "command", "mystery", "create_widget_v2");
-        RouteOperationContract opC = CreateServedContract("route-c", "query", "mystery", "My.Widget__Status_2");
-
-        ICatalog forward = CreateCatalog(new StubHttpHandler(_ => JsonResponse(HttpStatusCode.OK, BuildMetadataJson([opA, opB, opC]))), readOnly: false);
-        ICatalog reversed = CreateCatalog(new StubHttpHandler(_ => JsonResponse(HttpStatusCode.OK, BuildMetadataJson([opC, opB, opA]))), readOnly: false);
-
-        OperationsDocument forwardOps = (await forward.ListOperationsAsync("mystery", cancellationToken: TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
-        OperationsDocument reversedOps = (await reversed.ListOperationsAsync("mystery", cancellationToken: TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
-
-        string[] expectedNames = ["mystery.create-widget-v2", "mystery.create-widget-v2-2", "mystery.widget-status-2"];
-        forwardOps.Operations.Select(o => o.Name).ShouldBe(expectedNames);
-        reversedOps.Operations.Select(o => o.Name).ShouldBe(expectedNames);
-        forwardOps.Operations.ShouldAllBe(o => !o.Executable && o.NonExecutableReason == NonExecutableReasons.UnknownOperation && o.ContractDigestMatch == false);
-    }
-
     /// <summary>Duplicate local (kind, domain, wireType) route keys are treated as ambiguous and non-executable.</summary>
     [Fact]
     public async Task DuplicateLocalRouteKeysAreAmbiguousAndNonExecutableAsync()
@@ -421,29 +394,39 @@ public sealed class ConnectedDiscoveryTests
         var assembly = new SyntheticContractsAssembly(
             [typeof(DupFirstCommand), typeof(DupSecondCommand)],
             declarationSources: []);
+        RouteOperationContract[] inventory = [served];
         var provider = new CatalogProvider(() => [assembly], new RecordingLogger<CatalogProvider>());
         var metadata = new GatewayCatalogMetadataClient(
-            new HttpClient(new StubHttpHandler(_ => JsonResponse(HttpStatusCode.OK, BuildMetadataJson([served]))))
+            new HttpClient(new StubHttpHandler(_ => JsonResponse(HttpStatusCode.OK, BuildMetadataJson(inventory))))
             {
                 BaseAddress = new Uri("http://127.0.0.1:18170/"),
             });
         ICatalog catalog = new CatalogService(provider, new ExecutionAvailability(false, true), strict: false, metadata);
 
-        OperationsDocument ops = (await catalog.ListOperationsAsync("dup-domain", cancellationToken: TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
+        OperationsDocument ops = (await catalog.ListOperationsAsync("gateway-domain-dup-domain", cancellationToken: TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
         OperationSummary summary = ops.Operations.ShouldHaveSingleItem();
         summary.Executable.ShouldBeFalse();
         summary.NonExecutableReason.ShouldBe(NonExecutableReasons.UnknownOperation);
         summary.ContractDigestMatch.ShouldBe(false);
 
+        CancellationToken token = TestContext.Current.CancellationToken;
+        (await catalog.DescribeAsync(summary.Name, token)).Document.ShouldNotBeNull()
+            .NonExecutableReason.ShouldBe(NonExecutableReasons.UnknownOperation);
         foreach (string localName in new[] { "dup-domain.dup-first", "dup-domain.dup-second" })
         {
-            OperationDescriptionDocument desc = (await catalog.DescribeAsync(localName, TestContext.Current.CancellationToken)).Document.ShouldNotBeNull();
+            AssertAmbiguous(await catalog.DescribeAsync(localName, token));
+        }
+
+        inventory = [];
+        foreach (string localName in new[] { "dup-domain.dup-first", "dup-domain.dup-second" })
+        {
+            OperationDescriptionDocument desc = (await catalog.DescribeAsync(localName, token)).Document.ShouldNotBeNull();
             desc.Executable.ShouldBeFalse();
             desc.NonExecutableReason.ShouldBe(NonExecutableReasons.NotServed);
         }
     }
 
-    /// <summary>CatalogBuilder.ReadVerifiedOperationDigests rejects invalid declarations and filters non-public entries.</summary>
+    /// <summary>CatalogBuilder.ReadVerifiedOperations rejects invalid declarations and filters non-public entries.</summary>
     [Theory]
     [InlineData("tampered-digest", true)]
     [InlineData("non-public-ingress", false)]
@@ -454,7 +437,9 @@ public sealed class ConnectedDiscoveryTests
     [InlineData("throwing-getter", true)]
     [InlineData("throwing-enumerator", true)]
     [InlineData("null-source-type", true)]
-    public void ReadVerifiedOperationDigestsValidatesAllDeclarationBranches(string scenario, bool expectDiagnostic)
+    [InlineData("ambiguous-operations", true)]
+    [InlineData("disposed-schema", true)]
+    public void ReadVerifiedOperationsValidatesAllDeclarationBranches(string scenario, bool expectDiagnostic)
     {
         RouteCatalogDeclarationSourceAttribute[] attrs = scenario switch
         {
@@ -466,6 +451,8 @@ public sealed class ConnectedDiscoveryTests
             "non-public-operations" => [new RouteCatalogDeclarationSourceAttribute(typeof(NonPublicOperationsDeclarations))],
             "throwing-getter" => [new RouteCatalogDeclarationSourceAttribute(typeof(ThrowingGetterDeclarations))],
             "throwing-enumerator" => [new RouteCatalogDeclarationSourceAttribute(typeof(ThrowingEnumeratorDeclarations))],
+            "ambiguous-operations" => [new RouteCatalogDeclarationSourceAttribute(AmbiguousOperationsDeclaration())],
+            "disposed-schema" => [new RouteCatalogDeclarationSourceAttribute(typeof(DisposedSchemaDeclarations))],
             _ => [new RouteCatalogDeclarationSourceAttribute(null!)],
         };
         var assembly = new SyntheticContractsAssembly([typeof(DupFirstCommand)], attrs);
@@ -473,7 +460,14 @@ public sealed class ConnectedDiscoveryTests
 
         if (expectDiagnostic)
         {
-            snapshot.Diagnostics.ShouldContain(d => d.Category == "invalid_route_catalog_declaration");
+            CatalogDiagnostic diagnostic = snapshot.Diagnostics.Single(d => d.Category == "invalid_route_catalog_declaration");
+            if (scenario is "throwing-getter" or "throwing-enumerator")
+            {
+                diagnostic.Message.ShouldBe("Failed to read RouteCatalogDeclarationSource.Operations.");
+                var logger = new RecordingLogger<CatalogProvider>();
+                new CatalogProvider(() => [assembly], logger).Get(strict: false).Catalog.ShouldNotBeNull();
+                logger.Entries.ShouldNotContain(entry => entry.Text.Contains("synthetic-owner-secret", StringComparison.Ordinal));
+            }
             snapshot.Modules.Single().Operations.Single().ContractDigest.ShouldBeNull();
         }
         else
@@ -483,11 +477,33 @@ public sealed class ConnectedDiscoveryTests
         }
     }
 
-    private static ICatalog CreateCatalog(HttpMessageHandler handler, bool readOnly)
+    private static ICatalog CreateCatalog(HttpMessageHandler handler, bool readOnly, Assembly[]? manifest = null)
     {
-        var provider = new CatalogProvider(() => [typeof(CreateItemCommand).Assembly], new RecordingLogger<CatalogProvider>());
-        var metadata = new GatewayCatalogMetadataClient(new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:18170/") });
+        var provider = new CatalogProvider(() => manifest ?? [typeof(CreateItemCommand).Assembly], new RecordingLogger<CatalogProvider>());
+        var metadata = new GatewayCatalogMetadataClient(CreateHttpClient(handler));
         return new CatalogService(provider, new ExecutionAvailability(readOnly, HasGatewayUrl: true), strict: true, metadata);
+    }
+
+    private static HttpClient CreateHttpClient(HttpMessageHandler handler)
+        => new(handler) { BaseAddress = new Uri("http://127.0.0.1:18170/") };
+
+    private static Type AmbiguousOperationsDeclaration()
+    {
+        ModuleBuilder module = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("AmbiguousOperations"), AssemblyBuilderAccess.Run)
+            .DefineDynamicModule("AmbiguousOperations");
+        TypeBuilder type = module.DefineType("AmbiguousOperations", TypeAttributes.Public);
+        foreach (Type returnType in new[] { typeof(object), typeof(RouteOperationContract[]) })
+        {
+            PropertyBuilder property = type.DefineProperty("Operations", PropertyAttributes.None, returnType, Type.EmptyTypes);
+            MethodBuilder getter = type.DefineMethod("get_Operations", MethodAttributes.Public | MethodAttributes.Static
+                | MethodAttributes.SpecialName | MethodAttributes.HideBySig, returnType, Type.EmptyTypes);
+            ILGenerator instructions = getter.GetILGenerator();
+            instructions.Emit(OpCodes.Ldnull);
+            instructions.Emit(OpCodes.Ret);
+            property.SetGetMethod(getter);
+        }
+
+        return type.CreateType();
     }
 
     private static RouteOperationContract CreateServedContract(
@@ -528,44 +544,6 @@ public sealed class ConnectedDiscoveryTests
             }
 
             throw new IOException("connection reset mid-stream");
-        }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-    }
-
-    private sealed class UnknownLengthStream(int totalBytes) : Stream
-    {
-        private int _remaining = totalBytes;
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        public override void Flush() { }
-        public override int Read(byte[] buffer, int offset, int count)
-        {
-            int toCopy = Math.Min(count, _remaining);
-            if (toCopy <= 0)
-            {
-                return 0;
-            }
-
-            Array.Fill(buffer, (byte)' ', offset, toCopy);
-            _remaining -= toCopy;
-            return toCopy;
-        }
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            int toCopy = Math.Min(buffer.Length, _remaining);
-            if (toCopy <= 0)
-            {
-                return ValueTask.FromResult(0);
-            }
-
-            buffer.Span[..toCopy].Fill((byte)' ');
-            _remaining -= toCopy;
-            return ValueTask.FromResult(toCopy);
         }
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
@@ -625,7 +603,7 @@ public sealed class ConnectedDiscoveryTests
 
     private static class ThrowingGetterDeclarations
     {
-        public static IReadOnlyList<RouteOperationContract> Operations => throw new InvalidOperationException("boom getter");
+        public static IReadOnlyList<RouteOperationContract> Operations => throw new InvalidOperationException("synthetic-owner-secret getter");
     }
 
     private static class ThrowingEnumeratorDeclarations
@@ -635,17 +613,30 @@ public sealed class ConnectedDiscoveryTests
             get
             {
                 yield return CreateServedContract("r1", "command", "dup-domain", "same-wire");
-                throw new InvalidOperationException("boom enumerator");
+                throw new InvalidOperationException("synthetic-owner-secret enumerator");
+            }
+        }
+    }
+
+    private static class DisposedSchemaDeclarations
+    {
+        public static IReadOnlyList<RouteOperationContract> Operations
+        {
+            get
+            {
+                using JsonDocument document = JsonDocument.Parse("{}");
+                return [CreateServedContract("r1", "command", "dup-domain", "same-wire") with { RequestSchema = document.RootElement }];
             }
         }
     }
 
     private sealed class SyntheticContractsAssembly(
         Type[] operationTypes,
-        RouteCatalogDeclarationSourceAttribute[] declarationSources) : Assembly
+        RouteCatalogDeclarationSourceAttribute[] declarationSources,
+        string moduleName = "dup-domain") : Assembly
     {
-        private static readonly HexalithModuleAttribute ModuleAttr = new(
-            "dup-domain",
+        private readonly HexalithModuleAttribute _moduleAttr = new(
+            moduleName,
             "Synthetic module for route-key and declaration diagnostics.",
             IdentifierKind.String);
 
@@ -657,7 +648,7 @@ public sealed class ConnectedDiscoveryTests
         {
             if (attributeType == typeof(HexalithModuleAttribute))
             {
-                return new Attribute[] { ModuleAttr };
+                return new Attribute[] { _moduleAttr };
             }
 
             if (attributeType == typeof(RouteCatalogDeclarationSourceAttribute))
@@ -669,7 +660,14 @@ public sealed class ConnectedDiscoveryTests
         }
 
         public override object[] GetCustomAttributes(bool inherit)
-            => [ModuleAttr, .. declarationSources.Cast<Attribute>()];
+            => [_moduleAttr, .. declarationSources.Cast<Attribute>()];
+    }
+
+    private static void AssertAmbiguous(CatalogLookupResult<OperationDescriptionDocument> result)
+    {
+        result.Document.ShouldBeNull();
+        result.Error.ShouldBe(new OperationError("catalog_invalid",
+            Message: "The bundled operation has an ambiguous gateway route binding."));
     }
 
     private static string BuildMetadataJson(IEnumerable<RouteOperationContract> operations, long generation = 1)

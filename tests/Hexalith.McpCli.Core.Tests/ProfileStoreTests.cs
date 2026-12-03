@@ -42,7 +42,7 @@ public sealed class ProfileStoreTests
         string directory = TemporaryDirectory();
         try
         {
-            const string failure = "A gateway URL with a token must use HTTPS or a loopback IP address.";
+            const string failure = "A gateway URL must use HTTPS or a loopback IP address.";
             Directory.CreateDirectory(directory);
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             File.WriteAllText(store.ProfilePath, """
@@ -593,13 +593,19 @@ public sealed class ProfileStoreTests
 
     /// <summary>Malformed, unknown-field, duplicate-key, and unsupported-version targets fail without being overwritten.</summary>
     /// <param name="content">The hostile target document.</param>
+    /// <param name="message">The expected fixed refusal message.</param>
     [Theory]
-    [InlineData("{\"version\":1,\"profiles\":{\"dev\":{\"token\":\"hostile-secret\"")]
-    [InlineData("{\"version\":1,\"profiles\":{\"dev\":{\"token\":\"hostile-secret\",\"colour\":\"red\"}}}")]
-    [InlineData("{\"version\":1,\"profiles\":{},\"extra\":true}")]
-    [InlineData("{\"version\":1,\"profiles\":{\"dev\":{\"token\":\"hostile-secret\"},\"dev\":{}}}")]
-    [InlineData("{\"version\":2,\"profiles\":{\"dev\":{\"token\":\"hostile-secret\"}}}")]
-    public void HostileTargetsFailWithoutMutation(string content)
+    [InlineData("""{"version":2,"profiles":{"dev":{"token":"hostile-secret" """,
+        "The mcpcli profile document is malformed or has unknown or duplicate fields.")]
+    [InlineData("""{"version":2,"profiles":{"dev":{"gateway":"https://gateway.example/","issuer":"https://auth.example/","audience":"eventstore","tokenSource":"bearer-env","colour":"red"}}}""",
+        "The mcpcli profile document is malformed or has unknown or duplicate fields.")]
+    [InlineData("""{"version":2,"profiles":{},"extra":true}""",
+        "The mcpcli profile document is malformed or has unknown or duplicate fields.")]
+    [InlineData("""{"version":2,"profiles":{"dev":{"gateway":"https://a.example/","issuer":"https://auth.example/","audience":"eventstore","tokenSource":"bearer-env"},"dev":{"gateway":"https://b.example/","issuer":"https://auth.example/","audience":"eventstore","tokenSource":"bearer-env"}}}""",
+        "The mcpcli profile document is malformed or has unknown or duplicate fields.")]
+    [InlineData("""{"version":3,"profiles":{"dev":{"gateway":"https://gateway.example/","issuer":"https://auth.example/","audience":"eventstore","tokenSource":"bearer-env"}}}""",
+        "The mcpcli profile document has an unsupported version or missing profiles.")]
+    public void HostileTargetsFailWithoutMutation(string content, string message)
     {
         string directory = TemporaryDirectory();
         try
@@ -618,6 +624,7 @@ public sealed class ProfileStoreTests
             File.ReadAllBytes(store.ProfilePath).ShouldBe(previous);
             foreach (InvalidDataException exception in new[] { read, add, use, clear })
             {
+                exception.Message.ShouldBe(message);
                 exception.Message.ShouldNotContain("hostile-secret");
                 exception.Message.ShouldNotContain("new-secret");
                 exception.InnerException.ShouldBeNull();
@@ -687,6 +694,64 @@ public sealed class ProfileStoreTests
         finally
         {
             Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Pending input is refused before reading a profile file unless it is the only loopback token source.</summary>
+    [Theory]
+    [InlineData(TokenSourceKinds.BearerEnv, null)]
+    [InlineData(TokenSourceKinds.BearerStdin, null)]
+    [InlineData(TokenSourceKinds.Oidc, null)]
+    [InlineData(TokenSourceKinds.LoopbackToken, "already-supplied-token")]
+    [InlineData(TokenSourceKinds.LoopbackToken, "")]
+    public void ValidateAddRefusesConflictingPrivateInputBeforeReadingProfile(string tokenSource, string? token)
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            const string corruptProfile = "not-json";
+            File.WriteAllText(store.ProfilePath, corruptProfile);
+            ConnectionProfile profile = LoopbackProfile() with { TokenSource = tokenSource, Token = token };
+            string expected = tokenSource == TokenSourceKinds.LoopbackToken
+                ? "A profile cannot supply a bearer token when private token input is pending."
+                : "Plaintext tokens are only permitted with tokenSource 'loopback-token' on a loopback gateway.";
+
+            Should.Throw<InvalidDataException>(() => store.ValidateAdd("dev", profile, tokenInput: true)).Message.ShouldBe(expected);
+            File.ReadAllText(store.ProfilePath).ShouldBe(corruptProfile);
+            Directory.GetFiles(directory).ShouldBe([store.ProfilePath]);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>Stored audience text must not be padded or longer than 256 characters.</summary>
+    [Theory]
+    [InlineData(" eventstore")]
+    [InlineData("eventstore ")]
+    [InlineData("over-limit")]
+    public void ProfileRejectsInvalidAudienceWithBoundedRequirement(string value)
+    {
+        string directory = TemporaryDirectory();
+        try
+        {
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            string audience = value == "over-limit" ? new string('a', 257) : value;
+            ConnectionProfile profile = BearerEnvProfile() with { Audience = audience };
+
+            Should.Throw<InvalidDataException>(() => store.ValidateAdd("dev", profile)).Message.ShouldBe(
+                "A profile audience must contain 1 to 256 printable ASCII characters without leading or trailing whitespace.");
+            Directory.Exists(directory).ShouldBeFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
         }
     }
 

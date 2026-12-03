@@ -291,27 +291,24 @@ public static class CatalogBuilder
                 return new Dictionary<(string Kind, string Domain, string MessageType), string>();
             }
 
-            PropertyInfo? property = source.SourceType.GetProperty("Operations", BindingFlags.Public | BindingFlags.Static);
-            if (property is null)
-            {
-                diagnostics.Add(Diagnostic(source.SourceType.FullName ?? assemblyName, "invalid_route_catalog_declaration",
-                    $"RouteCatalogDeclarationSource {source.SourceType.Name} must expose a public static Operations property."));
-                return new Dictionary<(string Kind, string Domain, string MessageType), string>();
-            }
-
             RouteOperationContract[]? declared;
             try
             {
+                PropertyInfo? property = source.SourceType.GetProperty("Operations", BindingFlags.Public | BindingFlags.Static);
+                if (property is null)
+                {
+                    diagnostics.Add(Diagnostic(source.SourceType.FullName ?? assemblyName, "invalid_route_catalog_declaration",
+                        $"RouteCatalogDeclarationSource {source.SourceType.Name} must expose a public static Operations property."));
+                    return new Dictionary<(string Kind, string Domain, string MessageType), string>();
+                }
+
                 IEnumerable<RouteOperationContract>? raw = property.GetValue(null) as IEnumerable<RouteOperationContract>;
                 declared = raw?.ToArray();
             }
-            catch (Exception exception)
+            catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
             {
-                string cause = exception is TargetInvocationException invocation && invocation.InnerException is not null
-                    ? invocation.InnerException.Message
-                    : exception.Message;
                 diagnostics.Add(Diagnostic(source.SourceType.FullName ?? assemblyName, "invalid_route_catalog_declaration",
-                    $"Failed to read RouteCatalogDeclarationSource.Operations: {cause}"));
+                    "Failed to read RouteCatalogDeclarationSource.Operations."));
                 return new Dictionary<(string Kind, string Domain, string MessageType), string>();
             }
 
@@ -336,7 +333,7 @@ public static class CatalogBuilder
                 {
                     computed = RouteCatalogCodec.ComputeOperationContractDigest(operation);
                 }
-                catch (RouteCatalogValidationException)
+                catch (Exception exception) when (exception is RouteCatalogValidationException or ObjectDisposedException or InvalidOperationException)
                 {
                     diagnostics.Add(Diagnostic(source.SourceType.FullName ?? assemblyName, "invalid_route_catalog_declaration",
                         $"RouteOperationContract '{operation.RouteId}' failed routing catalog contract validation."));

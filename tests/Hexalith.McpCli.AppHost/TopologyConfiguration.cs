@@ -10,6 +10,12 @@ namespace Hexalith.McpCli.AppHost;
 /// <summary>Validates the source and local runtime boundary before starting the test topology.</summary>
 internal static class TopologyConfiguration
 {
+    /// <summary>The native fixture's JWT issuer, also used in the CLI's atomic connection tuple.</summary>
+    internal const string NativeFixtureIssuer = "https://mcpcli-live-tests.invalid";
+
+    /// <summary>The native fixture's JWT audience shared by claims and the gateway.</summary>
+    internal const string NativeFixtureAudience = "hexalith-eventstore";
+
     /// <summary>The Gateway sidecar HTTP port used by the isolated fixture.</summary>
     internal const int GatewaySidecarHttpPort = 3501;
 

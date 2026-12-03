@@ -61,15 +61,16 @@ internal static class HostFactory
         _ = builder.Services.AddMcpCliCore(settings, manifest ?? ManifestLoader.Load, gateway =>
         {
             // The default client loggers write failure exceptions, which can quote downstream response content, to stderr.
+            // Run both diagnostic handlers after token acquisition so a local refusal has no Gateway diagnostics.
             string category = "System.Net.Http.HttpClient." + gateway.Name;
             _ = gateway.RemoveAllLoggers()
                 .AddLogger(services => new GatewayPipelineHttpLogger(services.GetRequiredService<ILoggerFactory>()
-                    .CreateLogger(category + ".LogicalHandler")), wrapHandlersPipeline: true)
+                    .CreateLogger(category + ".LogicalHandler")))
                 .AddLogger(services => new GatewayHandlerHttpLogger(services.GetRequiredService<ILoggerFactory>()
                     .CreateLogger(category + ".ClientHandler")));
             if (settings.Gateway is not null && settings.TokenSource is not null)
             {
-                bool useProxy = !string.Equals(settings.Gateway.Scheme, "http", StringComparison.OrdinalIgnoreCase);
+                bool useProxy = !SettingsResolver.IsLoopbackTokenAllowed(settings.Gateway);
                 _ = gateway.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
                 {
                     AllowAutoRedirect = false,

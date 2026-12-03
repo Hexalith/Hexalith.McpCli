@@ -1,6 +1,7 @@
 using System.Text.Json;
 
 using Hexalith.EventStore.Aspire;
+using Hexalith.McpCli.AppHost;
 
 namespace Hexalith.McpCli.Integration.Tests;
 
@@ -40,7 +41,7 @@ public sealed class LiveVectorTests(AspireTopologyFixture fixture)
             : fixture.CreateLiveIdentity();
         await LiveVectorProcess.RunAsync(RepositoryProjectPaths.GetRepositoryRoot(), operation,
             RequiredEnvironment("MCPCLI_LIVE_OUTPUT"), RequiredEnvironment("MCPCLI_LIVE_HOST"),
-            RequiredEnvironment("MCPCLI_LIVE_BINDING"), fixture.GatewayEndpoint, identity,
+            RequiredEnvironment("MCPCLI_LIVE_BINDING"), fixture.GatewayEndpoint, TopologyConfiguration.NativeFixtureIssuer, TopologyConfiguration.NativeFixtureAudience, identity,
             TestContext.Current.CancellationToken).ConfigureAwait(true);
     }
     private static string RequiredEnvironment(string name)

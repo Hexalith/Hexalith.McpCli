@@ -35,7 +35,6 @@ public sealed class ResultDocumentContractTests
     [InlineData("not_served", null, null)]
     [InlineData("digest_mismatch", "agent-eligible", false)]
     [InlineData("eligibility_denied", "UI-only", false)]
-    [InlineData("unknown_operation", "agent-eligible", false)]
     public void DescriptionIncludesOnlyApplicableOptions(string? reason, string? eligibility, bool? digestMatch)
     {
         var findings = new[]
@@ -67,6 +66,14 @@ public sealed class ResultDocumentContractTests
             [], true, null, ServedEligibilityKinds.AgentEligible, true),
             """{"name":"sample.create","kind":"write","description":"Create item.","schema":{"type":"object"},"envelope":{"aggregateIdRequired":true,"idempotencyKeyRequired":true,"arguments":["tenant","aggregateId","idempotencyKey"],"identifierKind":"ulid"},"lintFindings":[],"executable":true,"servedEligibility":"agent-eligible","contractDigestMatch":true}""");
     }
+
+    /// <summary>A gateway-only description has no fabricated envelope in the public JSON.</summary>
+    [Fact]
+    public void GatewayOnlyDescriptionOmitsEnvelope()
+        => AssertJson(new OperationDescriptionDocument("sample.gateway-read", "read", "Gateway-served read.",
+            JsonNode.Parse("""{"type":"object"}""")!, null, null, [], false, NonExecutableReasons.UnknownOperation,
+            ServedEligibilityKinds.AgentEligible, false),
+            """{"name":"sample.gateway-read","kind":"read","description":"Gateway-served read.","schema":{"type":"object"},"lintFindings":[],"executable":false,"nonExecutableReason":"unknown_operation","servedEligibility":"agent-eligible","contractDigestMatch":false}""");
 
     /// <summary>Command result is optional even for explicit JSON null; absent metadata stays absent.</summary>
     [Theory]
