@@ -1354,22 +1354,79 @@ def require_owned(path: Path, runtime: Path, *,
     return owned
 
 
+@contextmanager
+def diagnostic_directory(path: Path | str, *, parent: int | None = None,
+                         missing_ok: bool = False, create: bool = False) -> Iterator[int | None]:
+    if create:
+        try:
+            os.mkdir(path, 0o700, dir_fd=parent)
+        except FileExistsError:
+            pass
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    except FileNotFoundError:
+        if not missing_ok:
+            raise
+        yield None
+        return
+    try:
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
+def read_diagnostic(directory: int, name: str, environment=None, *, sanitize=sanitized) -> str:
+    def open_leaf(path, flags):
+        return os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+
+    with open(name, 'rb', opener=open_leaf) as stream:
+        status = os.fstat(stream.fileno())
+        if not stat.S_ISREG(status.st_mode) or status.st_nlink != 1:
+            raise ValueError(f'The {name} diagnostic must be a regular file with one link.')
+        content, _ = read_command_channel(stream, environment, sanitize=sanitize)
+        return content
+
+
+def publish_diagnostic(directory: int, name: str, content: str) -> None:
+    # Stage a private file and replace the leaf, never write through an existing inode.
+    staged = '.mcpcli-redacted-' + uuid.uuid4().hex
+    descriptor = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+    try:
+        with os.fdopen(descriptor, 'w', encoding='utf-8', newline='') as stream:
+            stream.write(content)
+        os.replace(staged, name, src_dir_fd=directory, dst_dir_fd=directory)
+    finally:
+        try:
+            os.unlink(staged, dir_fd=directory)
+        except FileNotFoundError:
+            pass
+
+
 def copy_diagnostics(runtime: Path, output: Path) -> None:
     """Copy an explicit allowlist, excluding state stores, issuer credentials and keys."""
     environment = dict(os.environ)
     require_evidence_credentials(environment)
     names = {'result.json', 'outside.json', 'command.stdout.txt', 'command.stderr.txt',
              'sentry.log', 'redis.log', 'placement.log', 'scheduler.log', 'initial-redis-backup.json', 'native-catalog.json'}
-    for run in sorted((runtime / 'runs').glob('*')):
-        if run.is_dir() and not run.is_symlink():
-            for name in names:
-                path = run / name
-                if path.is_file() and not path.is_symlink():
-                    target = output / run.name / name
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    with path.open('rb') as stream:
-                        content, _ = read_command_channel(stream, environment)
-                    target.write_text(content)
+    with diagnostic_directory(runtime / 'runs', missing_ok=True) as runs:
+        if runs is None:
+            return
+        for run in sorted(os.listdir(runs)):
+            if not stat.S_ISDIR(os.stat(run, dir_fd=runs, follow_symlinks=False).st_mode):
+                continue
+            with diagnostic_directory(run, parent=runs) as directory:
+                for name in sorted(names):
+                    try:
+                        mode = os.stat(name, dir_fd=directory, follow_symlinks=False).st_mode
+                    except FileNotFoundError:
+                        continue
+                    if not stat.S_ISREG(mode):
+                        continue
+                    content = read_diagnostic(directory, name, environment)
+                    with (diagnostic_directory(output.parent) as output_parent,
+                          diagnostic_directory(output.name, parent=output_parent, create=True) as destination,
+                          diagnostic_directory(run, parent=destination, create=True) as copied):
+                        publish_diagnostic(copied, name, content)
 
 
 INDEPENDENT_CASE_TIMEOUT = 960
@@ -1403,13 +1460,22 @@ def require_independent_case(path: Path, class_name: str, method: str, *, xml_by
 
 def redact_generation(generation: Path) -> None:
     """Sanitize retained child stdout/stderr logs and test XML inside one generation directory."""
-    if not generation.is_dir():
-        return
-    for pattern in ('*.stdout.txt', '*.stderr.txt', 'tests.xml'):
-        for path in generation.rglob(pattern):
-            with path.open('rb') as stream:
-                content, _ = read_command_channel(stream, sanitize=sanitized_xml if path.name == 'tests.xml' else sanitized)
-            path.write_text(content)
+    def visit(directory: int) -> None:
+        for name in sorted(os.listdir(directory)):
+            status = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            channel = name == 'tests.xml' or name.endswith(('.stdout.txt', '.stderr.txt'))
+            if not channel and stat.S_ISDIR(status.st_mode):
+                with diagnostic_directory(name, parent=directory) as child:
+                    visit(child)
+            elif not stat.S_ISREG(status.st_mode) or status.st_nlink != 1:
+                raise ValueError(f'The {name} diagnostic must be a regular file with one link.')
+            elif channel:
+                content = read_diagnostic(directory, name, sanitize=sanitized_xml if name == 'tests.xml' else sanitized)
+                publish_diagnostic(directory, name, content)
+
+    with (diagnostic_directory(generation.parent) as parent,
+          diagnostic_directory(generation.name, parent=parent) as directory):
+        visit(directory)
 
 
 def live_error_detail(error: BaseException) -> str:
@@ -1445,15 +1511,39 @@ def collect_live_diagnostics(runtime: Path | None, generation: Path,
 
 def withhold_unredacted_generation(generation: Path) -> None:
     """Remove only this run's diagnostics from the upload tree before deleting them."""
-    if not generation.exists():
-        return
+    with diagnostic_directory(generation.parent, missing_ok=True) as parent:
+        if parent is None:
+            return
+        try:
+            os.stat(generation.name, dir_fd=parent, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        try:
+            with tempfile.TemporaryDirectory(prefix='.mcpcli-withheld-', dir=generation.parent.parent) as withheld:
+                with diagnostic_directory(Path(withheld)) as destination:
+                    os.rename(generation.name, 'diagnostics', src_dir_fd=parent, dst_dir_fd=destination)
+        except OSError:
+            if stat.S_ISDIR(os.stat(generation.name, dir_fd=parent, follow_symlinks=False).st_mode):
+                shutil.rmtree(generation.name, dir_fd=parent)
+            else:
+                os.unlink(generation.name, dir_fd=parent)
+
+
+def withhold_failed_redaction(generation: Path, error: BaseException) -> None:
     try:
-        with tempfile.TemporaryDirectory(prefix='.mcpcli-withheld-', dir=generation.parent.parent) as withheld:
-            generation.rename(Path(withheld) / 'diagnostics')
-    except OSError:
-        if not generation.exists():
-            raise
-        shutil.rmtree(generation)
+        withhold_unredacted_generation(generation)
+    except BaseException as withholding_error:
+        if not isinstance(withholding_error, Exception):
+            raise_diagnostic_failures(error, withholding_error)
+        error.add_note(f'Unable to withhold live diagnostics: {withholding_error}')
+
+
+def redact_full_generation(generation: Path) -> None:
+    try:
+        redact_generation(generation)
+    except BaseException as error:
+        withhold_failed_redaction(generation, error)
+        raise
 
 
 def redact_boundary_generation(generation: Path) -> None:
@@ -1464,10 +1554,10 @@ def redact_boundary_generation(generation: Path) -> None:
             redact_generation(generation)
         except BaseException as retry:
             try:
-                withhold_unredacted_generation(generation)
-            except Exception as withholding_error:
-                retry.add_note(f'Unable to withhold boundary diagnostics: {withholding_error}')
-            raise_diagnostic_failures(first, retry)
+                raise_diagnostic_failures(first, retry)
+            except BaseException as failure:
+                withhold_failed_redaction(generation, failure)
+                raise
         # A retry salvages uploadable diagnostics, not the failed boundary run.
         raise
 
@@ -1844,8 +1934,8 @@ def run_boundary(evidence: Path) -> None:
         raise
     finally:
         try:
-            collect_live_diagnostics(runtime if not diagnostics_attempted else None, generation,
-                                     redact_boundary_generation if not redaction_attempted else None)
+            redact = redact_boundary_generation if not redaction_attempted and 'output' in report else None
+            collect_live_diagnostics(runtime if not diagnostics_attempted else None, generation, redact)
         except BaseException as error:
             detail = live_error_detail(error)
             if report['result'] == 'failed':
@@ -1905,7 +1995,8 @@ def run_remaining(evidence: Path) -> None:
         raise
     finally:
         try:
-            collect_live_diagnostics(runtime, evidence / report['runId'], redact_generation)
+            redact = redact_full_generation if 'output' in report else None
+            collect_live_diagnostics(runtime, evidence / report['runId'], redact)
             if report['result'] == 'running':
                 require_prepared_provenance(prepared, evidence)
                 verify_boundary_receipt(evidence, prepared, preparation_sha256, runtime, ownership_id, prior_report)
@@ -1960,7 +2051,8 @@ def run(evidence: Path) -> None:
         raise
     finally:
         try:
-            collect_live_diagnostics(runtime, evidence / report['runId'], redact_generation)
+            redact = redact_full_generation if 'output' in report else None
+            collect_live_diagnostics(runtime, evidence / report['runId'], redact)
             if report['result'] == 'running':
                 require_prepared_provenance(prepared, evidence)
                 require_preparation_digest(evidence, preparation_sha256)

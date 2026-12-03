@@ -2050,6 +2050,8 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
   summary: Use bounded regular-file operations for retained live-output redaction.
   evidence: Medium, pre-existing. `tools/live-topology/ci.py:1409` traverses retained logs and `tests.xml` using ordinary stream open and path writes. Even after bounded receipt validation rejects the leaf, cleanup can wait on a FIFO or rewrite a symlink target. The always-run diagnostics upload reads that generation.
+  status: done 2026-12-03
+  resolution: Live diagnostic channels use bounded, no-follow regular-file reads and atomic publication inside the generation. Unsafe generations are withheld, and a vanished generation cannot produce a passing final result. [Verification](spec-deferred-live-output-redaction.md#implementation-notes).
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
   summary: Preserve the original live failure when final report publication also fails.
   evidence: Medium, pre-existing. The final save at `tools/live-topology/ci.py:217` can override an active vector or fixture exception with an ordinary publication error when reporting an already-failed phase, as in the parent revision. This is distinct from losing a cancellation between diagnostic copy and redaction.
@@ -2071,3 +2073,9 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-deferred-prepared-receipt-read.md`
   summary: Qualify shared preparation receipt no-follow behavior on Windows.
   evidence: Medium, pre-existing and unverified on Windows. The fallback in `scripts/product_packages.py:57-65` checks the leaf before open but cannot use `O_NOFOLLOW` where the platform lacks that flag. Check Windows handle behavior when the leaf is replaced between these operations.
+
+## Deferred from: review of spec-deferred-live-output-redaction.md (2026-12-03)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-deferred-live-output-redaction.md`
+  summary: Keep raw live generations outside the upload tree until redaction succeeds.
+  evidence: Medium, pre-existing boundary layout limitation. `tools/live-topology/ci.py:1510-1537` quarantines a failed generation, then attempts removal on an ordinary filesystem error. If both operations fail, the generation can remain in the always-uploaded tree. A private staging location would avoid relying on cleanup to exclude it.

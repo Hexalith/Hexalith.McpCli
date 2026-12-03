@@ -2065,6 +2065,195 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertEqual('owned diagnostic', (output / 'local/command.stderr.txt').read_text())
         self.assertEqual('foreign diagnostic', (foreign / 'command.stdout.txt').read_text())
 
+    def test_diagnostic_copy_does_not_write_through_existing_destination_leaves_or_directories(self):
+        module = self.ci_module()
+        runtime = self.root / 'runtime'
+        local = runtime / 'runs' / 'local'
+        local.mkdir(parents=True)
+        name = 'command.stdout.txt'
+        (local / name).write_text('owned diagnostic\n')
+        foreign = self.root / 'foreign'
+        foreign.mkdir()
+        exterior = foreign / name
+        exterior.write_text('foreign diagnostic\n')
+        output = self.root / 'copied'
+        (output / 'local').mkdir(parents=True)
+        destination = output / 'local' / name
+        destination.symlink_to(exterior)
+
+        module.copy_diagnostics(runtime, output)
+        self.assertFalse(destination.is_symlink())
+        self.assertEqual('owned diagnostic\n', destination.read_text())
+        self.assertEqual('foreign diagnostic\n', exterior.read_text())
+
+        destination.unlink()
+        destination.parent.rmdir()
+        destination.parent.symlink_to(foreign, target_is_directory=True)
+        with self.assertRaises(OSError):
+            module.copy_diagnostics(runtime, output)
+        self.assertEqual('foreign diagnostic\n', exterior.read_text())
+
+    def test_retained_redaction_sanitizes_text_and_xml_without_retaining_oversized_content(self):
+        module = self.ci_module()
+        generation = self.root / 'diagnostics' / 'generation'
+        run = generation / 'run'
+        run.mkdir(parents=True)
+        canary = 'private-retained-fixture-canary'
+        (run / 'child.stdout.txt').write_text(f'prefix {canary} suffix\n')
+        (run / 'child.stderr.txt').write_text('x' * 128 + canary)
+        (run / 'tests.xml').write_text(f'<test secret="{canary}">preserved</test>')
+        (run / 'result.json').write_text('{"result": "passed"}\n')
+
+        with patch.dict(os.environ, {'MCPCLI_LIVE_TOKEN': canary}), patch.object(module, 'COMMAND_CHANNEL_LIMIT', 128):
+            module.redact_full_generation(generation)
+
+        self.assertEqual('prefix [REDACTED] suffix\n', (run / 'child.stdout.txt').read_text())
+        self.assertEqual(f'[Output omitted: {128 + len(canary)} bytes exceed the 128-byte limit.]\n',
+                         (run / 'child.stderr.txt').read_text())
+        xml = ET.fromstring((run / 'tests.xml').read_bytes())
+        self.assertEqual('[REDACTED]', xml.get('secret'))
+        self.assertEqual('preserved', xml.text)
+        self.assertEqual('{"result": "passed"}\n', (run / 'result.json').read_text())
+        self.assertEqual({'child.stdout.txt', 'child.stderr.txt', 'tests.xml', 'result.json'},
+                         {path.name for path in run.iterdir()})
+
+    def test_unsafe_retained_diagnostics_withhold_only_the_current_generation(self):
+        module = self.ci_module()
+        evidence = self.root / 'diagnostic-evidence'
+        evidence.mkdir()
+        previous = evidence / 'previous'
+        previous.mkdir()
+        (previous / 'tests.xml').write_text('<previous />')
+        outside = self.root / 'unrelated'
+        outside.mkdir()
+        exterior = outside / 'tests.xml'
+        exterior.write_text('<outside />')
+        for redact in (module.redact_boundary_generation, module.redact_full_generation):
+            for kind in ('leaf-symbolic-link', 'dangling-link', 'directory-symbolic-link', 'hard-link', 'fifo', 'directory',
+                         'root-symbolic-link'):
+                with self.subTest(redact=redact.__name__, kind=kind):
+                    generation = evidence / 'unsafe'
+                    if kind == 'root-symbolic-link':
+                        generation.symlink_to(outside, target_is_directory=True)
+                    else:
+                        run = generation / 'run'
+                        run.mkdir(parents=True)
+                        if kind == 'directory-symbolic-link':
+                            (run / 'directory').symlink_to(outside, target_is_directory=True)
+                        elif kind == 'leaf-symbolic-link':
+                            (run / 'tests.xml').symlink_to(exterior)
+                        elif kind == 'dangling-link':
+                            (run / 'child.stderr.txt').symlink_to(outside / 'missing')
+                        elif kind == 'hard-link':
+                            os.link(exterior, run / 'tests.xml')
+                        elif kind == 'directory':
+                            (run / 'tests.xml').mkdir()
+                        else:
+                            os.mkfifo(run / 'child.stdout.txt')
+                    with self.assertRaises((OSError, ValueError)):
+                        redact(generation)
+                    self.assertFalse(generation.exists() or generation.is_symlink())
+                    self.assertEqual('<previous />', (previous / 'tests.xml').read_text())
+                    self.assertEqual('<outside />', exterior.read_text())
+
+    def test_retained_diagnostic_open_uses_no_follow_nonblocking_and_checks_the_descriptor(self):
+        module = self.ci_module()
+        directory = self.root / 'read-diagnostics'
+        directory.mkdir()
+        name = 'child.stdout.txt'
+        os.mkfifo(directory / name)
+        native_open = os.open
+
+        def verify_flags(leaf, flags, *, dir_fd):
+            self.assertEqual(name, leaf)
+            self.assertEqual(descriptor, dir_fd)
+            self.assertEqual(os.O_NOFOLLOW | os.O_NONBLOCK, flags & (os.O_NOFOLLOW | os.O_NONBLOCK))
+            return native_open(leaf, flags, dir_fd=dir_fd)
+
+        with module.diagnostic_directory(directory) as descriptor, \
+                patch.object(module.os, 'open', side_effect=verify_flags) as opening, \
+                self.assertRaisesRegex(ValueError, 'regular file with one link'):
+            module.read_diagnostic(descriptor, name)
+        opening.assert_called_once()
+
+    def test_retained_diagnostic_read_rejects_regular_file_with_multiple_links(self):
+        module = self.ci_module()
+        directory = self.root / 'read-diagnostics'
+        directory.mkdir()
+        original = self.root / 'unrelated.txt'
+        original.write_text('leave unchanged\n')
+        leaf = directory / 'child.stdout.txt'
+        os.link(original, leaf)
+        with module.diagnostic_directory(directory) as descriptor, \
+                self.assertRaisesRegex(ValueError, 'regular file with one link'):
+            module.read_diagnostic(descriptor, leaf.name)
+        self.assertEqual('leave unchanged\n', original.read_text())
+
+    def test_missing_created_generation_refuses_success_in_both_full_run_modes(self):
+        module = self.ci_module()
+        runtime = self.root / 'runtime'
+        runtime.mkdir()
+        prepared = {'runId': 'prepared', 'source_sha': 'source'}
+        boundary = {'boundaryRunId': 'boundary', 'cases': {'boundary': {'receipt': 'receipt'}}}
+
+        def finish_without_generation(*, generation, **_):
+            generation.rmdir()
+
+        for entry in (module.run, module.run_remaining):
+            with self.subTest(entry=entry.__name__):
+                evidence = self.root / entry.__name__
+                evidence.mkdir()
+                with (patch.object(module, 'load_prepared_context', return_value=(prepared, runtime, Path(sys.executable), {},
+                                                                                 'owner', 'preparation-hash')),
+                      patch.object(module, 'verify_boundary_receipt', return_value=(boundary, 'boundary-hash', [])),
+                      patch.object(module, 'require_fresh_boundary_runtime'),
+                      patch.object(module, 'execute_independent_cases'),
+                      patch.object(module, 'execute_vectors_and_post_cases', side_effect=finish_without_generation),
+                      patch.object(module, 'require_prepared_provenance') as provenance,
+                      patch.object(module, 'require_preparation_digest'),
+                      patch.object(module, 'require_prepared_source'),
+                      self.assertRaises(FileNotFoundError)):
+                    entry(evidence)
+                provenance.assert_not_called()
+                report = json.loads((evidence / 'ci-live.json').read_text())
+                self.assertEqual('failed', report['result'])
+                self.assertIs(False, report['fullLiveAccepted'])
+                self.assertIn('FileNotFoundError', report['error'])
+
+    def test_setup_failure_before_generation_creation_keeps_its_original_diagnostic(self):
+        module = self.ci_module()
+        for entry in (module.run, module.run_boundary, module.run_remaining):
+            with self.subTest(entry=entry.__name__):
+                evidence = self.root / entry.__name__
+                evidence.mkdir()
+                primary = ValueError('synthetic preparation failure')
+                with (patch.object(module, 'load_prepared_context', side_effect=primary),
+                      patch.object(module, 'redact_generation') as redact,
+                      self.assertRaises(ValueError) as raised):
+                    entry(evidence)
+                self.assertIs(primary, raised.exception)
+                redact.assert_not_called()
+                report = json.loads((evidence / 'ci-live.json').read_text())
+                self.assertEqual('failed', report['result'])
+                self.assertEqual(f'ValueError: {primary}', report['error'])
+                self.assertNotIn('diagnosticsError', report)
+                self.assertFalse((evidence / report['runId']).exists())
+
+    def test_withholding_cancellation_respects_redaction_control_exception_order(self):
+        module = self.ci_module()
+        generation = self.root / 'unsafe'
+        for redact in (module.redact_boundary_generation, module.redact_full_generation):
+            for first in (KeyboardInterrupt('first control failure'), PermissionError('first ordinary failure')):
+                with self.subTest(redact=redact.__name__, first=type(first).__name__):
+                    withholding = SystemExit(143)
+                    expected = withholding if isinstance(first, Exception) else first
+                    with (patch.object(module, 'redact_generation', side_effect=[first, ValueError('ordinary retry failure')]),
+                          patch.object(module, 'withhold_unredacted_generation', side_effect=withholding),
+                          self.assertRaises(type(expected)) as raised):
+                        redact(generation)
+                    self.assertIs(expected, raised.exception)
+                    self.assertIn('Additional diagnostics failure:', '\n'.join(raised.exception.__notes__))
+
     def test_hosted_product_probe_requires_prepared_namespaces_without_reconfiguring_host(self):
         self.env.update(GITHUB_ACTIONS='true', RUNNER_ENVIRONMENT='github-hosted')
         result = self.invoke('prepare-ci.sh', 'namespace-needs-setup')
@@ -4236,6 +4425,7 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                 self.assertIn(type(interruption).__name__, report['error'])
                 self.assertIn(str(redact_error), report['error'])
                 redact.assert_called_once_with(self.evidence / report['runId'])
+                self.assertFalse((self.evidence / report['runId']).exists())
 
     def test_interruption_after_final_report_replacement_publishes_refusal_in_all_modes(self):
         for phase in ('run-boundary', 'run', 'run-remaining'):
