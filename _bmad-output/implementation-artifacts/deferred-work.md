@@ -2034,6 +2034,8 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-23-protect-profile-files-from-cli-result-output.md`
   summary: Recognize `/proc/<pid>/task/<tid>/fd/<n>` and `/proc/thread-self/fd/<n>` in Linux `IsProcFdPath`.
   evidence: Medium, pre-existing. `src/Hexalith.McpCli/Cli/CliOutput.cs:657-669` checks only `/proc/<pid>/fd/<n>` (`Path.GetDirectoryName(processDirectory) == "/proc"`), so `/proc/thread-self/fd/<n>` (which resolves to `/proc/<pid>/task/<tid>/fd/<n>`) is dereferenced via `readlink` rather than kept as an fd path, breaking pipes/unlinked fds and skipping fd identity lookup for unlinked external hard links.
+  status: done 2026-12-03
+  resolution: Linux per-thread descriptor paths retain the open target for output and retain the filesystem identity check. Both per-thread forms passed pipe, unlinked-file, and protected-inode regressions. [Verification](spec-deferred-procfd.md#implementation-notes).
 
 ## Deferred from: build review of spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md (2026-12-02)
 

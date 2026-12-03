@@ -1380,8 +1380,11 @@ public sealed class CliOutputContractTests
     }
 
     /// <summary>CLI file output accepts a character device and a live anonymous pipe.</summary>
-    [Fact]
-    public async Task CliAcceptsDeviceAndProcFdPipeAsync()
+    [Theory]
+    [InlineData("/proc/self/fd")]
+    [InlineData("/proc/thread-self/fd")]
+    [InlineData(null)]
+    public async Task CliAcceptsDeviceAndProcFdPipeAsync(string? fdDirectory)
     {
         Assert.SkipWhen(!OperatingSystem.IsLinux(), "The device and proc-fd fixtures require Linux.");
         string directory = NewDirectory();
@@ -1406,7 +1409,8 @@ public sealed class CliOutputContractTests
             {
                 using var server = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.None);
                 using var client = new AnonymousPipeClientStream(PipeDirection.In, server.ClientSafePipeHandle);
-                string path = "/proc/self/fd/" + server.SafePipeHandle.DangerousGetHandle().ToInt64();
+                string directoryPath = fdDirectory ?? $"/proc/{Environment.ProcessId}/task/{Environment.ProcessId}/fd";
+                string path = $"{directoryPath}/{server.SafePipeHandle.DangerousGetHandle().ToInt64()}";
                 string[] arguments = index == 0
                     ? ["config", "current", "--output", path]
                     : ["config", "set", "dev", "tenant", "pipe", "--output", path];
@@ -1983,10 +1987,12 @@ public sealed class CliOutputContractTests
     }
 
     /// <summary>A single-link temporary profile file cannot be overwritten through Linux /proc fd aliases.</summary>
-    [Fact]
-    public async Task SingleLinkTemporaryFileCannotBeOverwrittenViaProcFdAsync()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SingleLinkTemporaryFileCannotBeOverwrittenViaProcFdAsync(bool unlinkAlias)
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "Linux /proc/<pid>/fd/<n> paths are required.");
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Linux /proc descriptor paths are required.");
         string directory = NewDirectory();
         try
         {
@@ -2005,9 +2011,30 @@ public sealed class CliOutputContractTests
             var identity = OutputFileType.FileIdentity(temporary).ShouldNotBeNull();
             identity.Links.ShouldBe(1UL);
 
-            using FileStream openTemporary = new(temporary, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+            string openPath = temporary;
+            if (unlinkAlias)
+            {
+                string outside = Path.Combine(directory, "outside");
+                Directory.CreateDirectory(outside);
+                openPath = Path.Combine(outside, "output-link");
+                await CreateHardLinkAsync(openPath, temporary);
+            }
+
+            using FileStream openTemporary = new(openPath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+            if (unlinkAlias)
+            {
+                File.Delete(openPath);
+                OutputFileType.FileIdentity(temporary).ShouldNotBeNull().Links.ShouldBe(1UL);
+            }
+
             long fd = openTemporary.SafeFileHandle.DangerousGetHandle().ToInt64();
-            string[] fdPaths = [$"/proc/{Environment.ProcessId}/fd/{fd}", $"/proc/self/fd/{fd}"];
+            string[] fdPaths =
+            [
+                $"/proc/{Environment.ProcessId}/fd/{fd}",
+                $"/proc/self/fd/{fd}",
+                $"/proc/{Environment.ProcessId}/task/{Environment.ProcessId}/fd/{fd}",
+                $"/proc/thread-self/fd/{fd}",
+            ];
             foreach (string fdPath in fdPaths)
             {
                 (int currentExit, string currentOutput, string currentError) = await InvokeAsync(store,
@@ -2024,6 +2051,11 @@ public sealed class CliOutputContractTests
 
                 AssertProfileAndTargetIntact(store.ProfilePath, originalProfileBytes, originalPermissions,
                     temporary, originalTemporaryBytes, secretToken);
+                if (unlinkAlias)
+                {
+                    File.Exists(openPath).ShouldBeFalse();
+                    File.Exists(openPath + " (deleted)").ShouldBeFalse();
+                }
             }
         }
         finally

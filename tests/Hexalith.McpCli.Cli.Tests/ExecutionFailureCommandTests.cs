@@ -681,8 +681,11 @@ public sealed class ExecutionFailureCommandTests
     }
 
     /// <summary>An unlinked regular file remains writable through its proc fd without a ghost pathname.</summary>
-    [Fact]
-    public async Task UnlinkedProcFdRegularFileUpdatesOpenHandleAsync()
+    [Theory]
+    [InlineData("/proc/self/fd")]
+    [InlineData("/proc/thread-self/fd")]
+    [InlineData(null)]
+    public async Task UnlinkedProcFdRegularFileUpdatesOpenHandleAsync(string? fdDirectory)
     {
         if (!OperatingSystem.IsLinux())
         {
@@ -692,16 +695,43 @@ public sealed class ExecutionFailureCommandTests
 
         string directory = NewDirectory();
         string original = Path.Combine(directory, "result.json");
+        using var releaseThread = new ManualResetEventSlim();
+        Thread? descriptorThread = null;
         try
         {
+            if (fdDirectory is null)
+            {
+                var ready = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var worker = new Thread(() =>
+                {
+                    try
+                    {
+                        ready.SetResult(Directory.ResolveLinkTarget("/proc/thread-self", returnFinalTarget: false)
+                            .ShouldNotBeNull().FullName);
+                    }
+                    catch (Exception exception)
+                    {
+                        ready.SetException(exception);
+                    }
+
+                    releaseThread.Wait();
+                }) { IsBackground = true };
+                worker.Start();
+                descriptorThread = worker;
+                string workerTask = await ready.Task.WaitAsync(TestContext.Current.CancellationToken);
+                workerTask.ShouldNotBe($"/proc/{Environment.ProcessId}/task/{Environment.ProcessId}");
+                fdDirectory = Path.Join(workerTask, "fd");
+            }
+
             await File.WriteAllTextAsync(original, "old result", TestContext.Current.CancellationToken);
             await using FileStream handle = new(original, FileMode.Open, FileAccess.ReadWrite,
                 FileShare.ReadWrite | FileShare.Delete, bufferSize: 0, useAsync: true);
-            string fdPath = "/proc/self/fd/" + handle.SafeFileHandle.DangerousGetHandle().ToInt64();
+            string fdPath = $"{fdDirectory}/{handle.SafeFileHandle.DangerousGetHandle().ToInt64()}";
             File.Delete(original);
             string ghost = original + " (deleted)";
             File.Exists(ghost).ShouldBeFalse();
 
+            CliOutput.Preflight(fdPath);
             int exit = await CliOutput.WriteAsync(new { updated = true }, null, Settings(fdPath),
                 TestContext.Current.CancellationToken);
 
@@ -711,6 +741,35 @@ public sealed class ExecutionFailureCommandTests
             AssertJson(await reader.ReadToEndAsync(TestContext.Current.CancellationToken), """{"updated":true}""");
             File.Exists(original).ShouldBeFalse();
             File.Exists(ghost).ShouldBeFalse();
+        }
+        finally
+        {
+            releaseThread.Set();
+            descriptorThread?.Join();
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>A task descriptor-shaped path outside procfs follows ordinary symlinks.</summary>
+    [Fact]
+    public void TaskDescriptorShapeOutsideProcStillFollowsSymlink()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            Assert.Skip("Linux procfs path matching is required.");
+            return;
+        }
+
+        string directory = NewDirectory();
+        try
+        {
+            string fakeDescriptorDirectory = Path.Combine(directory, "proc", "1", "task", "2", "fd");
+            Directory.CreateDirectory(fakeDescriptorDirectory);
+            string target = Path.Combine(directory, "result.json");
+            string link = Path.Combine(fakeDescriptorDirectory, "0");
+            File.CreateSymbolicLink(link, target);
+
+            CliOutput.ResolveOutputPath(link, profilePath: null).ShouldBe(target);
         }
         finally
         {

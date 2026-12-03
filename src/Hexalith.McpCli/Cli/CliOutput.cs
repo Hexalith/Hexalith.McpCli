@@ -709,16 +709,34 @@ internal static class CliOutput
 
     private static bool IsProcFdPath(string path)
     {
-        if (!OperatingSystem.IsLinux() || !int.TryParse(Path.GetFileName(path), out _))
+        string? descriptor = Path.GetFileName(path);
+        if (!OperatingSystem.IsLinux() || !int.TryParse(descriptor, out _))
         {
             return false;
         }
 
         string? fdDirectory = Path.GetDirectoryName(path);
-        string? processDirectory = fdDirectory is null ? null : Path.GetDirectoryName(fdDirectory);
-        return Path.GetFileName(fdDirectory) == "fd" && processDirectory is not null
-            && Path.GetDirectoryName(processDirectory) == "/proc"
-            && int.TryParse(Path.GetFileName(processDirectory), out _);
+        string? ownerDirectory = Path.GetDirectoryName(fdDirectory);
+        string? owner = Path.GetFileName(ownerDirectory);
+        if (Path.GetFileName(fdDirectory) != "fd" || !int.TryParse(owner, out int ownerId))
+        {
+            return false;
+        }
+
+        string? ownerParent = Path.GetDirectoryName(ownerDirectory);
+        if (ownerParent == "/proc")
+        {
+            return true;
+        }
+
+        // /proc/thread-self resolves to the current process's task/<tid> directory.
+        string? processDirectory = Path.GetDirectoryName(ownerParent);
+        string? process = Path.GetFileName(processDirectory);
+        return Path.GetFileName(ownerParent) == "task" && Path.GetDirectoryName(processDirectory) == "/proc"
+            && IsAsciiDecimal(descriptor) && IsAsciiDecimal(owner) && ownerId > 0
+            && IsAsciiDecimal(process) && int.TryParse(process, out int processId) && processId > 0;
+
+        static bool IsAsciiDecimal(string? value) => value is { Length: > 0 } && value.All(char.IsAsciiDigit);
     }
 
     private static string[] SplitComponents(string path)
