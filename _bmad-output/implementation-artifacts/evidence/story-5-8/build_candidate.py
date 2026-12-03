@@ -74,6 +74,21 @@ DRIFT_FIELDS = {
  **{key: 'fileId/version' for key in ['M21','M41','M44','M47','R02','L32','L33','L34','L35']},
  **{key: 'lockFence' for key in ['M37','M40','L19','L22']},
 }
+DRIFT_MODELS = {
+ 'ownerFileId': 'FileMutationRequest',
+ 'expectedFileVersion': 'FileMutationRequest',
+ 'expectedLockFence': 'FileMutationRequest',
+ 'fileId': 'FileMetadataItem',
+ 'version': 'FileMetadataItem',
+ 'lockFence': 'LockLeaseMetadata',
+}
+GENERATED_CLIENT = 'src/Hexalith.Folders.Client/Generated/HexalithFoldersClient.g.cs'
+MCPCLI_EXECUTOR = 'src/Hexalith.McpCli.Core/Execution/OperationExecutor.cs'
+CSHARP_EVIDENCE_TOKENS = re.compile(
+    r'(?P<raw_delimiter>"{3,})[\s\S]*?(?P=raw_delimiter)'
+    r'|@"(?:[^"]|"")*"'
+    r"""|"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*'"""
+    r'|(?P<comment>/\*[\s\S]*?(?:\*/|\Z)|//[^\r\n]*)')
 
 
 def sha(data):
@@ -122,12 +137,23 @@ def anchor(path, text, needle):
     return f'{path}:{text.count(chr(10), 0, text.index(needle)) + 1}'
 
 
+def mask_csharp(text, *, literals=False):
+    """Mask non-code tokens in pinned source without moving evidence offsets."""
+    def mask(match):
+        if literals or match['comment'] is not None:
+            return re.sub(r'[^\r\n]', ' ', match[0])
+        return match[0]
+
+    return CSHARP_EVIDENCE_TOKENS.sub(mask, text)
+
+
 def declarations(root):
     result = {}
     for line in source(root, DECLARATIONS).splitlines():
         if re.match(r'^\| [CQ]\d{2} \|', line):
             cells = [c.strip().strip('`') for c in line.split('|')[1:-1]]
             key, eligibility, clr, wire, _, aggregate, _, freshness = cells
+            require(key not in result, f'duplicate pinned declaration {key}')
             kind, name = clr.split('.')[-2:]
             path = f'src/Hexalith.Folders.Contracts/{kind}/{name}.cs'
             if eligibility != 'eligible':
@@ -155,7 +181,9 @@ def surfaces(root, pin=PIN):
         if '/Resources/' in path and path.endswith('.cs') and '.Mcp/' in path:
             text = source(root, path, pin)
             for match in re.finditer(r'\[McpServerResource\(\s*Name = "([^"]+)"\s*,\s*UriTemplate = "([^"]+)"', text):
-                resources[(match[1], match[2])] = anchor(path, text, match[0])
+                key = (match[1], match[2])
+                require(key not in resources, f'duplicate pinned MCP resource {key[0]} {key[1]}')
+                resources[key] = anchor(path, text, match[0])
     root_source = source(root,'src/Hexalith.Folders.Cli/CliApplication.cs',pin)
     registrations = re.findall(r'root\.Subcommands\.Add\(([^\n]+)\);',root_source)
     groups = []
@@ -188,12 +216,17 @@ def surfaces(root, pin=PIN):
                 raise ValueError('duplicate pinned CLI leaf ' + leaf)
             leaves[leaf] = (operation, f'{path}:{text.count(chr(10),0,match.start(3))+1}')
         if group == 'File':
-            require('command.Subcommands.Add(Remove(pipeline, global));' in text,'pinned file CLI remove registration missing')
+            registration_count = len(re.findall(
+                r'\bcommand\s*\.\s*Subcommands\s*\.\s*Add\s*\(\s*Remove\s*\(\s*pipeline\s*,\s*global\s*\)\s*\)\s*;',
+                mask_csharp(text, literals=True)))
+            require(registration_count > 0,'pinned file CLI remove registration missing')
+            require(registration_count == 1,'duplicate pinned file CLI remove registration')
             match = re.search(r'return CommandFactory.Mutation\(\s*"(remove)"', text)
             require(match is not None,'unsupported pinned file CLI remove grammar')
             body = text[match.end():].split('\n    private static ',1)[0]
             calls = re.findall(r'client\s*\.\s*(\w+)Async\(',body)
             require(len(calls) == 1,'unsupported pinned file CLI remove client-call grammar')
+            require('file remove' not in leaves,'duplicate pinned CLI leaf file remove')
             leaves['file remove'] = (calls[0], f'{path}:{text.count(chr(10),0,match.start(1))+1}')
     return tools, resources, leaves
 
@@ -228,7 +261,13 @@ def client_operations(root,pin=PIN):
                 calls = re.findall(r'client\s*\.\s*(\w+)Async\(',body)
                 require(len(calls) == 1,f'unsupported pinned MCP client-call grammar: {match[1] or match[2]}')
                 operation = calls[0]
-            (tools if match[1] else resources)[match[1] or (match[2],match[3])] = operation
+            if match[1]:
+                require(match[1] not in tools, f'duplicate pinned MCP tool client link {match[1]}')
+                tools[match[1]] = operation
+            else:
+                key = (match[2], match[3])
+                require(key not in resources, f'duplicate pinned MCP resource client link {key[0]} {key[1]}')
+                resources[key] = operation
     return tools,resources
 
 
@@ -346,9 +385,46 @@ def evidence(root, key, row, decl, surface):
 def drift_evidence(root, key):
     if key not in DRIFT_FIELDS:
         return ''
-    path = 'src/Hexalith.Folders.Client/Generated/HexalithFoldersClient.g.cs'
-    text = source(root,path)
-    return ''.join('; '+anchor(path,text,'JsonProperty("'+field+'"') for field in DRIFT_FIELDS[key].split('/'))
+    text = source(root, GENERATED_CLIENT)
+    code = mask_csharp(text, literals=True)
+    anchors = []
+    for field in DRIFT_FIELDS[key].split('/'):
+        model = DRIFT_MODELS[field]
+        models = list(re.finditer(
+            rf'^    public partial class {model}(?: : [^\r\n]+)?\r?\n    \{{\r?\n'
+            rf'((?:(?:[ \t]*| {{8}}[ \t]*[^ \t\r\n][^\r\n]*)\r?\n)*)^    \}}[ \t]*\r?$',
+            code, re.MULTILINE))
+        require(len(models) == 1, f'pinned generated client must have one {model} model block')
+        block = models[0]
+        start, end = block.span(1)
+        prefix = '        [Newtonsoft.Json.JsonProperty('
+        pattern = rf'^{re.escape(prefix)}"{re.escape(field)}"(?=[,)])'
+        properties = [prop for prop in re.finditer(pattern, text[start:end], re.MULTILINE)
+                      if code.startswith(prefix, start + prop.start())]
+        require(len(properties) == 1, f'pinned generated client must have one {model}.{field} field in its model block')
+        line = text.count('\n', 0, start + properties[0].start()) + 1
+        anchors.append(f'; {GENERATED_CLIENT}:{line}')
+    return ''.join(anchors)
+
+
+def prose_anchors(root):
+    """Resolve prose against the same immutable owner and McpCli source revisions."""
+    pinned = {
+        'transport': ('src/shared/AdapterCore/BearerTransportPolicy.cs', 'public static bool IsAllowed(Uri? destination)'),
+        'native': ('src/Hexalith.Folders.Server/Content/WorkspaceNativeEndpoints.cs', 'endpoints.MapPost(Route + "operation-evidence",'),
+        'registration': ('src/Hexalith.Folders.Mcp/Program.cs', '.WithStdioServerTransport()'),
+        'declarations': (DECLARATIONS, '# Folders McpCli operation declarations'),
+        'module': ('src/Hexalith.Folders.Contracts/FoldersModule.cs', '[assembly: HexalithModule("folders",'),
+    }
+    anchors = {}
+    for key, (path, needle) in pinned.items():
+        text = source(root, path)
+        if path.endswith('.cs'):
+            text = mask_csharp(text, literals=key in {'transport', 'registration'})
+        anchors[key] = anchor(path, text, needle)
+    executor = mask_csharp(git(root, 'show', f'{BASELINE}:{MCPCLI_EXECUTOR}').decode(), literals=True)
+    anchors['route'] = anchor(MCPCLI_EXECUTOR, executor, 'new SubmitCommandRequest(messageId!, tenant!, operation.Routing.Domain, aggregateId!,')
+    return anchors
 
 
 def candidate(root):
@@ -360,6 +436,7 @@ def candidate(root):
     entries = {r['id']: r['classId'] for r in inv['rows']}
     entries.update({r['id']: r.get('classId', 'governance') for r in inv['records']})
     decl, surface = declarations(root), surfaces(root)
+    prose = prose_anchors(root)
     header = f'''---
 inventory_version: '1.1.0'
 status: pending
@@ -436,10 +513,10 @@ No credentials are copied. Inline input remains bounded at 262144 decoded bytes;
 V05 stays K09 deferred. EXT-MCPCLI-FOLDERS-RETIREMENT-GATE remains closed.
 
 Cross-cutting source drift: `Bearer` credentials now travel only over HTTPS or to
-a loopback host (`src/shared/AdapterCore/BearerTransportPolicy.cs:12`). Native REST
-endpoints (`src/Hexalith.Folders.Server/Content/WorkspaceNativeEndpoints.cs:33`) were added
+a loopback host (`{prose['transport']}`). Native REST
+endpoints (`{prose['native']}`) were added
 outside this MCP/CLI inventory scope and add no surface rows. Registration moved
-to `src/Hexalith.Folders.Mcp/Program.cs:61`. Technical inventory 1.0.3, AD-23,
+to `{prose['registration']}`. Technical inventory 1.0.3, AD-23,
 prior receipts, dependencies, census, gitlinks and the AI.Tools plan are unchanged.
 
 '''
@@ -472,15 +549,15 @@ prior receipts, dependencies, census, gitlinks and the AI.Tools plan are unchang
             chunks += ['\n## ' + title + '\n\n', '| ' + ' | '.join(headers + EXTRA) + ' |\n', '| ' + ' | '.join(['---'] * (len(headers)+len(EXTRA))) + ' |\n']
         chunks.append('| ' + ' | '.join(cells + extra) + ' |\n')
         last = headers
-    chunks += ['''
+    chunks += [f'''
 ## Source evidence and verification limits
 
-The exact pinned owner declaration at `docs/contract/mcpcli-folders-operation-declarations.md:1`
+The exact pinned owner declaration at `{prose['declarations']}`
 is the eligibility, fixed freshness, routing, task, identifier, accepted-loss and
 named-gap authority. Decorated Contracts at this pin declare module `folders`
-(`src/Hexalith.Folders.Contracts/FoldersModule.cs:3`), String identifiers and
+(`{prose['module']}`), String identifiers and
 explicit WireType. The exact McpCli route is formed by SubmitCommandRequest /
-SubmitQueryRequest in McpCli-local `src/Hexalith.McpCli.Core/Execution/OperationExecutor.cs:251`.
+SubmitQueryRequest in McpCli-local `{prose['route']}`.
 The source table's seven diagnostic exclusions have no decorated route.
 All row source anchors were regenerated; no old line number establishes new-pin
 behavior. FileMutationRequest.ownerFileId optionally names an explicit owner

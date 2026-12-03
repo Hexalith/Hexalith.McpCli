@@ -2188,5 +2188,196 @@ class LabelTests(PendingCase):
                 self.assertEqual((0,LABEL_PASS.replace('candidate only; owner approval and delivery pending','integrated delivery verified'),''),self.invoke_register(register,True))
 
 
+class BuilderGrammarTests(unittest.TestCase):
+    CLI = 'src/Hexalith.Folders.Cli/'
+    CLI_FILE = CLI + 'Commands/File/FileCommand.cs'
+    MCP_FILE = 'src/Hexalith.Folders.Mcp/Tools/FileTools.cs'
+    MCP_RESOURCE = 'src/Hexalith.Folders.Mcp/Resources/FolderTreeResource.cs'
+    RESOURCE_KEY = 'folder-tree folders://folder-tree/{folderId}/{workspaceId}/{taskId}'
+
+    @contextlib.contextmanager
+    def replace_source(self,path,transform):
+        source = B.source
+        touched = []
+
+        def changed(root,name,pin=B.PIN):
+            text = source(root,name,pin)
+            if name == path and pin == B.PIN:
+                updated = transform(text)
+                self.assertNotEqual(text,updated,f'fixture requires a change in {path}')
+                touched.append(name)
+                return updated
+            return text
+
+        with patch.object(B,'source',side_effect=changed):
+            yield
+        self.assertTrue(touched,f'expected the builder to read {path}')
+
+    def assert_source_refused(self,call,path,transform,message):
+        with self.replace_source(path,transform), self.assertRaises(ValueError) as error:
+            call(ROOT)
+        self.assertEqual(message,str(error.exception))
+
+    def test_surface_and_client_link_duplicate_identities(self):
+        def duplicate_declaration(text):
+            row = next(line for line in text.splitlines() if line.startswith('| C02 |'))
+            return text + '\n' + row + '\n'
+
+        def duplicate_tool(text):
+            return text.replace('[McpServerTool(Name = "change-file")]','[McpServerTool(Name = "add-file")]',1)
+
+        cases = [
+            (B.declarations,B.DECLARATIONS,duplicate_declaration,'duplicate pinned declaration C02'),
+            (B.surfaces,self.MCP_FILE,duplicate_tool,'duplicate pinned MCP tool add-file'),
+            (B.surfaces,self.MCP_RESOURCE,lambda text:text+'\n'+text,
+             'duplicate pinned MCP resource '+self.RESOURCE_KEY),
+            (B.client_operations,self.MCP_FILE,duplicate_tool,'duplicate pinned MCP tool client link add-file'),
+            (B.client_operations,self.MCP_RESOURCE,lambda text:text+'\n'+text,
+             'duplicate pinned MCP resource client link '+self.RESOURCE_KEY),
+        ]
+        for call,path,transform,message in cases:
+            with self.subTest(message=message):
+                self.assert_source_refused(call,path,transform,message)
+
+    def test_cli_surface_registration_and_client_call_grammar(self):
+        root = self.CLI + 'CliApplication.cs'
+        provider = self.CLI + 'Commands/Provider/ProviderCommand.cs'
+        add_group = 'root.Subcommands.Add(ProviderCommand.Create(pipeline, global));'
+        remove = 'command.Subcommands.Add(Remove(pipeline, global));'
+        cases = [
+            (root,add_group,add_group[:-1],'damaged or duplicate pinned CLI root registrations'),
+            (root,add_group,add_group+'\n        '+add_group,'damaged or duplicate pinned CLI root registrations'),
+            (self.CLI_FILE,'Upload("add",','Other("add",','unsupported pinned file CLI registration'),
+            (self.CLI_FILE,'FileMutationRequestFileOperationKind.Add,','FileMutationRequestFileOperationKind.Other,',
+             'unsupported pinned file CLI upload kind'),
+            (self.CLI_FILE,'Upload("change",','Upload("add",','duplicate pinned CLI leaf file add'),
+            (provider,'client.ConfigureProviderBindingAsync(', 'ConfigureProviderBinding(',
+             'unsupported pinned CLI client-call grammar: provider configure-binding'),
+            (self.CLI_FILE,'FileOperationKind = kind,','FileOperationKind = FileMutationRequestFileOperationKind.Add,',
+             'pinned file CLI upload helper/client link changed'),
+            (self.CLI_FILE,'.UploadFileAsync(descriptor,','.OtherUploadAsync(descriptor,',
+             'pinned file CLI upload helper/client link changed'),
+            (self.CLI_FILE,remove,'','pinned file CLI remove registration missing'),
+            (self.CLI_FILE,remove,'// '+remove,'pinned file CLI remove registration missing'),
+            (self.CLI_FILE,remove,remove+'\n        '+remove,'duplicate pinned file CLI remove registration'),
+            (self.CLI_FILE,remove,remove+' command.Subcommands.Add(Remove(pipeline,global));',
+             'duplicate pinned file CLI remove registration'),
+            (self.CLI_FILE,'            "remove",','            "other",','unsupported pinned file CLI remove grammar'),
+            (self.CLI_FILE,'client.RemoveFileAsync(','RemoveFile(','unsupported pinned file CLI remove client-call grammar'),
+            (self.CLI_FILE,'Upload("change",','Upload("remove",','duplicate pinned CLI leaf file remove'),
+        ]
+        for path,before,after,message in cases:
+            with self.subTest(message=message,before=before,after=after):
+                self.assert_source_refused(B.surfaces,path,lambda text:text.replace(before,after,1),message)
+        with self.replace_source(self.CLI_FILE,lambda text:text.replace(remove,
+            'command.Subcommands.Add(Remove(pipeline ,global)); // '+remove,1)):
+            self.assertEqual('RemoveFile',B.surfaces(ROOT)[2]['file remove'][0])
+
+    def test_mcp_client_and_shared_upload_grammar(self):
+        sdk = 'src/Hexalith.Folders.Client/Convenience/FoldersFileUploadExtensions.cs'
+        cases = [
+            (B.client_operations,self.MCP_FILE,'FileMutationRequestFileOperationKind.Add,',
+             'FileMutationRequestFileOperationKind.Other,','unsupported pinned MCP upload kind'),
+            (B.client_operations,self.MCP_FILE,'FileOperationKind = kind,',
+             'FileOperationKind = FileMutationRequestFileOperationKind.Add,','pinned MCP upload helper/client link changed'),
+            (B.client_operations,self.MCP_FILE,'client.UploadFileAsync(','client.OtherUploadAsync(',
+             'pinned MCP upload helper/client link changed'),
+            (B.client_operations,self.MCP_FILE,'client.RemoveFileAsync(','RemoveFile(',
+             'unsupported pinned MCP client-call grammar: remove-file'),
+            (B.client_operations,self.MCP_RESOURCE,'client.ListFolderFilesAsync(','ListFolderFiles(',
+             'unsupported pinned MCP client-call grammar: folder-tree'),
+            (B.upload_operations,sdk,'FileMutationRequestFileOperationKind.Change => await client',
+             'FileMutationRequestFileOperationKind.Add => await client','unsupported pinned upload-kind/client-call grammar'),
+            (B.upload_operations,sdk,'FileMutationRequestFileOperationKind.Change => await client',
+             'FileMutationRequestFileOperationKind.Change => Other','unsupported pinned upload-kind/client-call grammar'),
+        ]
+        for call,path,before,after,message in cases:
+            with self.subTest(message=message,path=path,before=before,after=after):
+                self.assert_source_refused(call,path,lambda text:text.replace(before,after,1),message)
+
+    def test_prose_anchors_follow_moved_pinned_source_and_refuse_missing_targets(self):
+        expected = B.prose_anchors(ROOT)
+        cases = [
+            ('transport','public static bool IsAllowed(Uri? destination)'),
+            ('native','endpoints.MapPost(Route + "operation-evidence",'),
+            ('registration','.WithStdioServerTransport()'),
+            ('declarations','# Folders McpCli operation declarations'),
+            ('module','[assembly: HexalithModule("folders",'),
+            ('route','new SubmitCommandRequest(messageId!, tenant!, operation.Routing.Domain, aggregateId!,'),
+        ]
+        for key,needle in cases:
+            path,line = expected[key].rsplit(':',1)
+            if key == 'route':
+                git = B.git
+
+                @contextlib.contextmanager
+                def patch_route(transform):
+                    def changed(repo,*args):
+                        data = git(repo,*args)
+                        if repo == ROOT and args == ('show',f'{B.BASELINE}:{path}'):
+                            result = transform(data.decode())
+                            self.assertNotEqual(data,result.encode())
+                            return result.encode()
+                        return data
+                    with patch.object(B,'git',side_effect=changed):
+                        yield
+
+                patch_input = patch_route
+            else:
+                patch_input = lambda transform:self.replace_source(path,transform)
+            with self.subTest(key=key):
+                with patch_input(lambda text:'\n'+text):
+                    self.assertEqual(dict(expected,**{key:f'{path}:{int(line)+1}'}),B.prose_anchors(ROOT))
+                with patch_input(lambda text:text.replace(needle,'moved premise')), self.assertRaises(ValueError) as error:
+                    B.prose_anchors(ROOT)
+                self.assertEqual(f'pinned source missing {needle!r}: {path}',str(error.exception))
+
+    def test_prose_registration_requires_code_rather_than_comment_or_literal(self):
+        path = 'src/Hexalith.Folders.Mcp/Program.cs'
+        needle = '.WithStdioServerTransport()'
+        for replacement in ['// '+needle, '/* '+needle+' */', f'"{needle}"']:
+            with self.subTest(replacement=replacement):
+                self.assert_source_refused(B.prose_anchors,path,lambda text:text.replace(needle,replacement),
+                                           f'pinned source missing {needle!r}: {path}')
+
+    def test_drift_anchors_are_unique_within_the_validated_model(self):
+        field = '        [Newtonsoft.Json.JsonProperty("lockFence")]'
+        model = '    public partial class LockLeaseMetadata\n    {\n' + field + '\n    }\n'
+        other = model.replace('LockLeaseMetadata','OtherModel')
+        guarded = 'pinned generated client must have one LockLeaseMetadata.lockFence field in its model block'
+        cases = [
+            (model+model,'pinned generated client must have one LockLeaseMetadata model block'),
+            (model.replace('    }\n','')+other,'pinned generated client must have one LockLeaseMetadata model block'),
+            (model.replace(field,'')+other,guarded),
+            (model.replace(field,field+'\n'+field),guarded),
+            (model.replace(field,'        /*\n'+field+'\n        */'),guarded),
+            (model.replace(field,'        private const string Marker = """\n'+field+'\n        """;'),guarded),
+        ]
+        for source,message in cases:
+            with self.subTest(source=source):
+                self.assert_source_refused(lambda root:B.drift_evidence(root,'M37'),B.GENERATED_CLIENT,lambda _:source,message)
+        with self.replace_source(B.GENERATED_CLIENT,lambda _:other+model):
+            self.assertEqual(f'; {B.GENERATED_CLIENT}:7',B.drift_evidence(ROOT,'M37'))
+        with self.replace_source(B.GENERATED_CLIENT,lambda _:model.replace(field,'        /*\n'+field+'\n        */\n'+field)):
+            self.assertEqual(f'; {B.GENERATED_CLIENT}:6',B.drift_evidence(ROOT,'M37'))
+        with self.replace_source(B.GENERATED_CLIENT,lambda _:model.replace(field,'        private const string OpenComment = "/*";\n'+field)):
+            self.assertEqual(f'; {B.GENERATED_CLIENT}:4',B.drift_evidence(ROOT,'M37'))
+
+    def test_readme_compatibility_section_and_label_occurrence_checks(self):
+        heading = '## Legacy compatibility surfaces'
+        for text in ['# No compatibility section',heading+'\n'+heading]:
+            with self.subTest(text=text), self.assertRaises(ValueError) as error:
+                B.compatibility_section(text.encode())
+            self.assertEqual('README must have exactly one compatibility section',str(error.exception))
+
+        prior = json.loads((ROOT/B.ART/'evidence/story-5-7/labels.json').read_text(encoding='utf-8'))
+        labels = {row['id']:row['label']['text'] for row in prior['rows'] if row['repository'] == 'folders'}
+        for count in (0,2):
+            readme = '\n'.join([heading,'',*([labels['PS10']]*count),labels['PS11'],''])
+            with self.subTest(count=count), patch.object(B,'git',return_value=readme.encode()), self.assertRaises(ValueError) as error:
+                B.label_candidate(ROOT,'0'*64)
+            self.assertEqual('PS10: prior label missing or duplicated',str(error.exception))
+
+
 if __name__ == '__main__':
     unittest.main()
