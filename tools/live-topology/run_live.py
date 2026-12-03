@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+from decimal import Decimal
 import json
 import os
 from pathlib import Path
@@ -13,9 +14,40 @@ import tempfile
 import time
 
 from live_plans import ROOT, preflight, require_phases, resolve, selection_binding, typed, validate_call
-from evidence_redaction import ShortEvidenceCredentialError, require_evidence_credentials, sanitized
+from evidence_redaction import ShortEvidenceCredentialError, known_credentials, require_evidence_credentials, sanitized, sanitized_values
 from run_loopback import HeadProcess, _assert_result, _call_args, _pointer, _steps
 from validate import VectorError, _encode_json, _load_json
+
+
+def _retained_json(value, *, indent=None, sort_keys=False) -> str:
+    credentials = known_credentials()
+
+    def redact_numbers(item):
+        if isinstance(item, dict):
+            return {key: redact_numbers(child) for key, child in item.items()}
+        if isinstance(item, list):
+            return [redact_numbers(child) for child in item]
+        # A known credential can be echoed as a JSON number rather than a string.
+        return '<redacted>' if type(item) in (int, float, Decimal) and str(item) in credentials else item
+
+    return _encode_json(sanitized_values(redact_numbers(value), marker='<redacted>'), indent=indent, sort_keys=sort_keys)
+
+
+def _retained_observation(document):
+    error = document.get('error') if isinstance(document, dict) else None
+    if isinstance(error, dict) and error.get('code') == 'gateway_error' and 'detail' in error:
+        # An upstream problem detail is opaque free text, not a trusted diagnostic format.
+        return {**document, 'error': {**error, 'detail': '<redacted>'}}
+    return document
+
+
+def _require_retained_proof(report):
+    proof = {key: report[key] for key in ('operation', 'binding', 'result')}
+    proof['phases'] = [{**{key: phase[key] for key in ('phase', 'operation', 'kind', 'head', 'result')},
+                       'attempts': [{key: value for key, value in attempt.items() if key in ('result', 'exitCode')}
+                                    for attempt in phase['attempts']]} for phase in report['phases']]
+    if sanitized_values(proof, marker='<redacted>') != proof:
+        raise VectorError('Credential redaction would change required semantic receipt fields.')
 
 
 def observe(head: HeadProcess, call: dict, url: str | None, action: dict, values: dict, plan: dict,
@@ -26,6 +58,7 @@ def observe(head: HeadProcess, call: dict, url: str | None, action: dict, values
     deadline = clock() + float(plan['deadlineSeconds'])
     last_failure = None
     assertion_paths = json.dumps([assertion['path'] for assertion in call['assertions']])
+    location = f"{record['phase']} {call['operation']}"
     while True:
         remaining = deadline - clock()
         if remaining <= 0:
@@ -44,16 +77,20 @@ def observe(head: HeadProcess, call: dict, url: str | None, action: dict, values
                     code, document = head.cli(arguments, url, call['envelope']['tenant'], call['envelope'].get('actor'))
                 else:
                     is_error, document = head.mcp(tool, mcp_arguments, url, call['envelope']['tenant'], call['envelope'].get('actor'))
-                    if is_error != ('error' in document):
-                        invalid_contract = True
-                        raise VectorError('MCP isError disagrees with its document.')
                     code = 2 if is_error else 0
-            except VectorError as error:
-                raise VectorError(f"{record['phase']} {call['operation']}: {error}") from error
-            attempt.update(exitCode=code, document=document)
+            except VectorError:
+                # The shared adapter can include opaque Python representations of invalid responses.
+                raise VectorError(f'{location}: {transport.upper()} adapter did not return a valid response.') from None
+            except subprocess.TimeoutExpired as error:
+                raise subprocess.TimeoutExpired(f'{transport.upper()} adapter', error.timeout) from None
+            if transport == 'mcp' and is_error != ('error' in document):
+                invalid_contract = True
+                raise VectorError(f'{location}: MCP isError disagrees with its document.')
+            retained = _retained_observation(document)
+            attempt.update(exitCode=code, document=retained)
             checkpoint()
             if code != 0 or 'error' in document:
-                raise VectorError(f"{record['phase']} {call['operation']}: {transport.upper()} exit {code}: {document}")
+                raise VectorError(f'{location}: {transport.upper()} exit {code}: {_retained_json(retained)}')
             if document.get('operation') != call['operation'] or document.get('tenant') != call['envelope']['tenant']:
                 invalid_contract = True
                 raise VectorError(f"{record['phase']} {call['operation']}: /operation or /tenant does not match the submitted call")
@@ -65,12 +102,20 @@ def observe(head: HeadProcess, call: dict, url: str | None, action: dict, values
                 present, value = _pointer(document, capture['path'])
                 if not present:
                     raise VectorError(f"{record['phase']} {call['operation']}: capture missing at {capture['path']}")
-                captured[capture['name']] = typed(value, capture['type'])
+                try:
+                    captured[capture['name']] = typed(value, capture['type'])
+                except ValueError as error:
+                    raise type(error)(f"{location}: invalid {capture['type']} capture at {capture['path']}") from None
             assertions = copy.deepcopy(call['assertions'])
             for binding in action.get('assertionBindings', []):
                 assertions[binding['index']]['value'] = captured[binding['capture']]
             for assertion in assertions:
-                _assert_result(document, assertion, f"{record['phase']} {call['operation']}")
+                try:
+                    _assert_result(document, assertion, location)
+                except VectorError:
+                    # Preserve the assertion and result without echoing unsanitized reprs of actual and expected values.
+                    raise VectorError(f"{location}: assertion {assertion['operator']} at {assertion['path'] or '/'} "
+                                      f"failed; result {_retained_json(document, sort_keys=True)}") from None
             if call['kind'] == 'command':
                 from run_loopback import ULID
                 if document.get('status') != 'accepted':
@@ -142,7 +187,12 @@ def execute(selection: dict, host: Path, url: str, token: str, report: dict, *, 
             active_record = record
             # Validate every resolved dynamic call again before it can reach the live Gateway.
             try:
-                validate_call(head, call)
+                try:
+                    validate_call(head, call)
+                except Exception as error:
+                    # Core adapter failures can embed raw child findings in Python repr form.
+                    raise VectorError(f'{phase} {call["operation"]}: resolved Core compatibility failed '
+                                      f'({type(error).__name__}).') from None
                 document = observe(head, call, None, action, values, selection['plan'], record, checkpoint=checkpoint)
                 if call['kind'] == 'query':
                     # Reuse the resolved call and already captured values; reads add no write submission.
@@ -182,9 +232,9 @@ def main(argv=None) -> int:
     receipt = args.output / 'live-result.json'
     token = os.environ.get('MCPCLI_LIVE_TOKEN', '')
     def save():
-        content = _encode_json(report, indent=2)
+        content = _retained_json(report, indent=2)
         temporary = receipt.with_suffix('.tmp')
-        temporary.write_text((content.replace(token, '<redacted>') if token else content) + '\n')
+        temporary.write_text(content + '\n', encoding='utf-8')
         temporary.replace(receipt)
     save()
     try:
@@ -202,7 +252,11 @@ def main(argv=None) -> int:
             port = parsed.port
             address = f'127.0.0.1:{port}' if port is not None else '127.0.0.1'
             url = parsed._replace(netloc=address).geturl()
-        selections = preflight(args.host.resolve(), args.output / 'preflight', operation=args.operation)
+        try:
+            selections = preflight(args.host.resolve(), args.output / 'preflight', operation=args.operation)
+        except Exception as error:
+            # Do not publish opaque child stdout/stderr representations from preflight.
+            raise VectorError(f'Live case preflight failed ({type(error).__name__}).') from None
         selected = [item for item in selections if item['operation'] == args.operation]
         if len(selected) != 1:
             raise VectorError('Exactly one approved Operation must be selected.')
@@ -215,14 +269,15 @@ def main(argv=None) -> int:
         execute(selected[0], args.host.resolve(), url, token, report, checkpoint=save)
         require_phases(selected[0], report['phases'])
         report['result'] = 'passed'
+        _require_retained_proof(report)
     except Exception as error:
         report.update(result='failed', error=f'{type(error).__name__}: {error}')
     finally:
         # Defensive redaction covers adapter errors as well as ordinary result documents.
         save()
-    print(f"{report['result'].upper()} {args.operation}; receipt: {receipt}")
+    print(sanitized(f"{report['result'].upper()} {args.operation}; receipt: {receipt}", marker='<redacted>'))
     if report['result'] == 'failed':
-        print(report['error'].replace(token, '<redacted>') if token else report['error'])
+        print(sanitized(report['error'], marker='<redacted>'))
     return 0 if report['result'] == 'passed' else 1
 
 

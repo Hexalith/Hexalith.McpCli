@@ -1,5 +1,6 @@
 """Exercise bounded reads and exactly-once write submission without a live service."""
 from contextlib import redirect_stderr, redirect_stdout
+from decimal import Decimal
 import io
 import json
 from pathlib import Path
@@ -9,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import run_live
-from validate import VectorError, _decode_json
+from validate import VectorError, _decode_json, _encode_json
 
 
 class Head:
@@ -143,11 +144,14 @@ class RunnerTests(unittest.TestCase):
         head = Head([])
         document = {'operation': 'fixture.operation', 'tenant': 'test', 'document': {'value': 0}}
         record = {'phase': '/invocation', 'attempts': []}
-        with patch.object(head, 'cli', side_effect=[(0, document), subprocess.TimeoutExpired('dotnet', .5)]):
+        timeout = subprocess.TimeoutExpired(['dotnet', {'SigningKey': 'fixture-private-argument'}], .5)
+        with patch.object(head, 'cli', side_effect=[(0, document), timeout]):
             with self.assertRaisesRegex(VectorError, r'read deadline: .*?/document/value'):
                 self.observe(head, self.call(), record=record)
         self.assertIn('/document/value', record['lastFailure'])
         self.assertIn('timed out', record['lastTimeout'])
+        self.assertIn('CLI adapter', record['lastTimeout'])
+        self.assertNotIn('fixture-private-argument', record['lastTimeout'])
 
     def test_write_failure_is_never_retried(self):
         head = Head([{'document': {'value': 0}}, {'document': {'value': 7}}])
@@ -186,12 +190,13 @@ class RunnerTests(unittest.TestCase):
                 document = {'error': error}
                 head = Head([document])
                 record = {'phase': '/invocation', 'attempts': []}
-                diagnostic = f'/invocation fixture.operation: CLI exit 2: {document}'
+                retained = {'error': {**error, 'detail': '<redacted>'}} if 'detail' in error else document
+                diagnostic = f'/invocation fixture.operation: CLI exit 2: {_encode_json(retained)}'
                 with self.assertRaises(VectorError) as failure:
                     self.observe(head, self.call(), record=record)
                 self.assertEqual(diagnostic, str(failure.exception))
                 self.assertEqual(diagnostic, record['lastFailure'])
-                self.assertEqual([{'result': 'failed', 'exitCode': 2, 'document': document}], record['attempts'])
+                self.assertEqual([{'result': 'failed', 'exitCode': 2, 'document': retained}], record['attempts'])
                 self.assertEqual(1, len(head.calls))
 
     def test_malformed_cli_output_fails_immediately_even_after_a_converging_poll(self):
@@ -205,7 +210,7 @@ class RunnerTests(unittest.TestCase):
                 record = {'phase': '/invocation', 'attempts': []}
                 with patch.object(head, 'cli', side_effect=responses) as cli:
                     with self.assertRaisesRegex(VectorError,
-                            '/invocation fixture.operation: invalid JSON stdout; stderr adapter crashed'):
+                            '/invocation fixture.operation: CLI adapter did not return a valid response'):
                         self.observe(head, self.call(), record=record)
                 self.assertEqual(len(responses), cli.call_count)
                 self.assertEqual('failed', record['result'])
@@ -261,21 +266,57 @@ class RunnerTests(unittest.TestCase):
             self.observe(head, self.call(), {'captures': [{'name': 'cursor', 'path': '/paging/nextCursor', 'type': 'string'}]}, values)
         self.assertEqual({}, values)
 
+    def test_invalid_timestamp_capture_reports_the_path_without_the_value(self):
+        capture = {'name': 'captured', 'path': '/document/timestamp', 'type': 'timestamp'}
+        call = self.call()
+        for value in ('fixture-private-capture', '2026-99-99T99:99:99+00:00'):
+            with self.subTest(value=value):
+                document = {'document': {'value': 7, 'timestamp': value}}
+                head = Head([document] * 3)
+                with self.assertRaisesRegex(VectorError, 'invalid timestamp capture at /document/timestamp') as failure:
+                    self.observe(head, call, {'captures': [capture]})
+                self.assertNotIn(value, str(failure.exception))
+                self.assertEqual(2, len(head.calls))
+
     def test_failing_preflight_invalidates_receipt_and_redacts_identity(self):
         with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory)
+            output = Path(directory) / 'private-token'
+            output.mkdir()
             (output / 'live-result.json').write_text('{"result":"passed"}')
             with patch.dict('os.environ', {'MCPCLI_ISOLATED_TOPOLOGY': '1', 'MCPCLI_LIVE_TOKEN': 'private-token',
+                                          'FIXTURE_PASSWORD': 'private-fixture-password',
                                           'MCPCLI_LIVE_URL': 'http://127.0.0.1:1234/'}), \
                     patch.object(run_live, 'preflight', side_effect=VectorError(
-                        '/invocation fixture.operation: /document/value invalid private-token')), \
+                        'inventory coverage failed; stdout: '
+                        "{'SigningKey': {'value': 'private-fixture-signing'}}; "
+                        'stderr: private-token, Bearer private-fixture-bearer, private-fixture-password')), \
                     redirect_stdout(io.StringIO()) as stdout:
                 self.assertEqual(1, run_live.main(['--operation', 'fixture.operation', '--output', str(output)]))
             content = (output / 'live-result.json').read_text()
-            self.assertNotIn('private-token', content)
             self.assertEqual('failed', json.loads(content)['result'])
-            self.assertNotIn('private-token', stdout.getvalue())
-            self.assertIn('VectorError: /invocation fixture.operation: /document/value invalid <redacted>', stdout.getvalue())
+            for credential in ('private-token', 'private-fixture-bearer', 'private-fixture-password', 'private-fixture-signing'):
+                self.assertNotIn(credential, content)
+                self.assertNotIn(credential, stdout.getvalue())
+            self.assertEqual('VectorError: Live case preflight failed (VectorError).', json.loads(content)['error'])
+            self.assertIn('VectorError: Live case preflight failed (VectorError).', stdout.getvalue())
+
+    def test_bad_endpoint_failure_is_redacted_on_stdout_and_in_receipt(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict('os.environ', {'MCPCLI_ISOLATED_TOPOLOGY': '1', 'MCPCLI_LIVE_TOKEN': 'private-token',
+                                          'FIXTURE_PASSWORD': 'private-fixture-password',
+                                          'MCPCLI_LIVE_URL': 'http://localhost:private-fixture-password/'}, clear=True), \
+                patch.object(run_live, 'preflight') as preflight, \
+                redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr:
+            self.assertEqual(1, run_live.main(['--operation', 'fixture.operation', '--output', directory]))
+            preflight.assert_not_called()
+            receipt = _decode_json((Path(directory) / 'live-result.json').read_bytes())
+            self.assertEqual('failed', receipt['result'])
+            self.assertEqual('', stderr.getvalue())
+            self.assertIn('Port could not be cast to integer value', receipt['error'])
+            self.assertIn('<redacted>', receipt['error'])
+            self.assertNotIn('private-fixture-password', receipt['error'])
+            self.assertIn(receipt['error'], stdout.getvalue())
+            self.assertNotIn('private-fixture-password', stdout.getvalue())
 
     def test_successful_main_retains_bound_inputs_and_passing_phases(self):
         from live_plans import BINDING_KEYS
@@ -306,6 +347,150 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual('passed', report['result'])
             self.assertEqual(binding, report['binding'])
             self.assertEqual(phases, report['phases'])
+
+    def run_checkpoint_case(self, root, call, head, *, validation=None, extra_env=None):
+        from live_plans import BINDING_KEYS
+        vector = root / 'vector.json'
+        vector.write_text(_encode_json({'prerequisites': [], 'invocation': call, 'postconditions': []}), encoding='utf-8')
+        binding = {key: 'bound-' + key for key in BINDING_KEYS}
+        selection = {'operation': 'fixture.operation', 'vector': vector,
+                     'plan': {'actions': [{'step': '/invocation'}], 'deadlineSeconds': 1, 'pollSeconds': 1}, **binding}
+        head.env = {}
+        head.allow_extensions = lambda *_args, **_kwargs: None
+        with patch.dict('os.environ', {'MCPCLI_ISOLATED_TOPOLOGY': '1', 'MCPCLI_LIVE_TOKEN': 'receipt-live-token',
+                                      'MCPCLI_LIVE_URL': 'http://127.0.0.1:1234/',
+                                      'MCPCLI_LIVE_BINDING': json.dumps(binding),
+                                      'FIXTURE_API_KEY': 'receipt-api-"key"-\\-☃',
+                                      'FIXTURE_OTHER_TOKEN': '5135790246', **(extra_env or {})}, clear=True), \
+                patch.object(run_live, 'preflight', return_value=[selection]), \
+                patch.object(run_live, 'HeadProcess', return_value=head), \
+                patch.object(run_live, 'validate_call', side_effect=validation):
+            code = run_live.main(['--operation', 'fixture.operation', '--output', str(root / 'result')])
+        return code, selection, binding
+
+    def test_receipt_is_sanitized_before_checkpoint_replacement_and_on_success(self):
+        from live_plans import require_phases
+        decimal = Decimal('7.001234567890123456789')
+        api_key = 'receipt-api-"key"-\\-☃'
+        raw_document = {'document': {'value': 7, 'precision': decimal, 'note': api_key,
+                        'numeric': 5135790246,
+                        'live': 'receipt-live-token', 'authorization': 'Bearer fixture-opaque-bearer',
+                        'SigningKey': {'value': 'fixture-opaque-signing'}, 'safe': [True, 'unchanged']}}
+        clean_document = {'value': 7, 'precision': decimal, 'note': '<redacted>', 'live': '<redacted>',
+                          'numeric': '<redacted>',
+                          'authorization': 'Bearer <redacted>', 'SigningKey': '<redacted>', 'safe': [True, 'unchanged']}
+        for interrupted in (False, True):
+            with self.subTest(interrupted=interrupted), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                output = root / 'result'
+                head = Head([raw_document])
+                call = self.call()
+                # The real assertion engine must see the original, not the retained/redacted JSON.
+                call['assertions'].append({'path': '/document/note', 'operator': 'equals', 'value': api_key})
+                replace = Path.replace
+                snapshots = []
+
+                def check_before_replacement(temporary, receipt):
+                    self.assertEqual(output / 'live-result.tmp', temporary)
+                    self.assertEqual(output / 'live-result.json', receipt)
+                    raw = temporary.read_bytes()
+                    for canary in (b'receipt-live-token', b'receipt-api-', b'fixture-opaque-bearer', b'fixture-opaque-signing', b'5135790246'):
+                        self.assertNotIn(canary, raw)
+                    snapshot = _decode_json(raw)
+                    observed = [attempt['document']['document'] for phase in snapshot['phases']
+                                for attempt in phase['attempts'] if 'document' in attempt]
+                    self.assertTrue(all(document == clean_document for document in observed))
+                    if observed:
+                        snapshots.append(snapshot)
+                        if interrupted:
+                            # Leave the checkpoint exactly as an interruption before rename would.
+                            raise KeyboardInterrupt
+                    return replace(temporary, receipt)
+
+                with patch.object(Path, 'replace', check_before_replacement), \
+                        redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr:
+                    if interrupted:
+                        with self.assertRaises(KeyboardInterrupt):
+                            self.run_checkpoint_case(root, call, head)
+                    else:
+                        code, selection, binding = self.run_checkpoint_case(root, call, head)
+                        self.assertEqual(0, code)
+                self.assertTrue(snapshots)
+                self.assertEqual('', stderr.getvalue())
+                self.assertEqual(api_key, head.last_cli['document']['note'])
+                if interrupted:
+                    self.assertEqual('', stdout.getvalue())
+                    staged = _decode_json((output / 'live-result.tmp').read_bytes())
+                    self.assertEqual(snapshots[-1], staged)
+                    self.assertEqual('running', staged['result'])
+                    self.assertEqual('running', _decode_json((output / 'live-result.json').read_bytes())['result'])
+                else:
+                    self.assertTrue(stdout.getvalue().startswith('PASSED fixture.operation; receipt: '))
+                    self.assertFalse((output / 'live-result.tmp').exists())
+                    result = _decode_json((output / 'live-result.json').read_bytes())
+                    self.assertEqual(snapshots[-1], result)
+                    self.assertEqual(binding, result['binding'])
+                    require_phases(selection, result['phases'])
+                    self.assertEqual(['cli', 'mcp'], [phase['head'] for phase in result['phases']])
+
+    def test_live_failures_keep_diagnostics_without_unstructured_secret_representations(self):
+        opaque = 'private-structured-fixture'
+        data = {'SigningKey': {'value': opaque}, 'note': 'Bearer fixture-opaque-bearer', 'safe': 'unchanged'}
+        for mode, detail in (('gateway', 'CLI exit 2'), ('assertion', 'assertion equals at /document/value'),
+                             ('adapter', 'MCP adapter did not return a valid response.'),
+                             ('validation', 'resolved Core compatibility failed (VectorError).')):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                call = self.call()
+                if mode == 'gateway':
+                    head = Head([{'error': {'code': 'gateway_error', 'status': 403, 'detail': f'Upstream: {data!r}'}}])
+                else:
+                    head = Head([{'document': {'value': data if mode == 'assertion' else 7}}])
+                def malformed_reply(*_args):
+                    raise VectorError(f'missing structuredContent: {data!r}')
+                if mode == 'adapter':
+                    head.mcp = malformed_reply
+                validation = VectorError(f'resolved Core compatibility failed: {data!r}') if mode == 'validation' else None
+                with redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr:
+                    code, _, _ = self.run_checkpoint_case(root, call, head, validation=validation)
+                receipt = root / 'result' / 'live-result.json'
+                raw = receipt.read_text(encoding='utf-8')
+                failure = _decode_json(raw)
+                self.assertEqual(1, code)
+                self.assertEqual('failed', failure['result'])
+                self.assertEqual('', stderr.getvalue())
+                if mode == 'validation':
+                    self.assertEqual([], head.calls)
+                    self.assertEqual([], failure['phases'][-1]['attempts'])
+                else:
+                    self.assertEqual('failed', failure['phases'][-1]['attempts'][-1]['result'])
+                phase_diagnostic = failure['phases'][-1].get('lastFailure', failure['phases'][-1]['error'])
+                for evidence in (raw, stdout.getvalue(), phase_diagnostic, failure['error']):
+                    self.assertIn(detail, evidence)
+                    self.assertNotIn(opaque, evidence)
+                    self.assertNotIn('fixture-opaque-bearer', evidence)
+                    if mode == 'gateway':
+                        self.assertIn('gateway_error', evidence)
+                        self.assertIn('403', evidence)
+                        self.assertIn('<redacted>', evidence)
+                    if mode == 'assertion':
+                        self.assertIn('<redacted>', evidence)
+                        self.assertIn('unchanged', evidence)
+
+    def test_receipt_refuses_success_if_redaction_conflicts_with_required_proof(self):
+        for credential in ('operation', 'bound-packageId'):
+            with self.subTest(credential=credential), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                head = Head([{'document': {'value': 7}}])
+                with redirect_stdout(io.StringIO()) as stdout:
+                    code, _, _ = self.run_checkpoint_case(root, self.call(), head, extra_env={'FIXTURE_SECRET': credential})
+                receipt = _decode_json((root / 'result' / 'live-result.json').read_bytes())
+                self.assertEqual('failed', receipt['result'])
+                self.assertIn('Credential redaction would change required semantic receipt fields.', receipt['error'])
+                self.assertTrue(stdout.getvalue().startswith('FAILED '))
+                self.assertEqual(1, code)
+                self.assertEqual(1, len(head.calls))
+                self.assertEqual(1, len(head.mcp_calls))
 
     def test_live_entry_guards_fail_before_preflight_or_execution(self):
         valid = {'MCPCLI_ISOLATED_TOPOLOGY': '1', 'MCPCLI_LIVE_TOKEN': 'private-token',

@@ -2101,3 +2101,5 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-deferred-private-live-generations.md`
   summary: Apply shared credential redaction to live case checkpoints before writing their bytes.
   evidence: Medium, pre-existing. `tools/live-topology/run_live.py:185-189` replaces only the current live token before writing `live-result.tmp` and replacing `live-result.json`. The receipt retains CLI and MCP response documents and diagnostics, and an interrupted rewrite can leave the temporary file. The generation redactor deliberately does not rewrite these structured leaves. Use the shared credential redactor before either path can contain the evidence.
+  status: done 2026-12-03
+  resolution: The producer redacts decoded snapshots before writing either receipt path and keeps opaque failure text out of retained observations. Redaction cannot silently change the semantic proof and still yield success. All 34 live runner tests passed, including completed and interrupted writes. [Verification](spec-deferred-live-checkpoint-redaction.md#implementation-notes).
