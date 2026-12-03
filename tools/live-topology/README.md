@@ -446,8 +446,9 @@ the monolithic hook's conformance step require that SHA and a clean root on
 entry and exit. The standalone `run-ci.sh` is the local invocation, not the
 split CI entry point.
 If boundary output redaction fails, the boundary remains failed. Cleanup retries
-redaction for diagnostics only. If that retry also fails, it removes that run's
-diagnostic directory from the upload tree and retains the failed phase report.
+redaction for diagnostics only. If that retry also fails, the raw generation
+stays outside the upload tree even if removing it fails. The failed phase report
+remains available separately.
 Conformance verifies that the successful boundary sealed the supplied preparation
 receipt. The remaining phase verifies the sealed boundary artifacts before
 vectors and again before granting full live acceptance. It also requires a
@@ -511,8 +512,10 @@ match the installed bundle; mismatched installed bytes are refused.
 GitHub-hosted runners first refresh the complete installed bundle with the pinned
 CLI's `setup --force`, including its managed launcher, before this hash comparison.
 
-Each run invalidates
-`ci-live.json` before execution and writes a new generation directory. Acceptance
+Each run invalidates `ci-live.json` before execution and writes its generation
+in a private directory outside the upload tree. The hook atomically moves the
+generation into the evidence directory on the same filesystem only after
+redaction succeeds. Acceptance
 requires every approved live vector outcome to pass, complete coverage, fresh matching
 semantic receipts, successful cleanup and separate one-case, unskipped passing
 authenticated smoke, Projects read qualification, and shared-head boundary XML. Each declared Query observation runs through CLI and MCP; MCP never submits a vector Command. The early boundary already has its own result before vectors;

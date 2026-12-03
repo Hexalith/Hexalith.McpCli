@@ -2093,3 +2093,11 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-deferred-live-output-redaction.md`
   summary: Keep raw live generations outside the upload tree until redaction succeeds.
   evidence: Medium, pre-existing boundary layout limitation. `tools/live-topology/ci.py:1510-1537` quarantines a failed generation, then attempts removal on an ordinary filesystem error. If both operations fail, the generation can remain in the always-uploaded tree. A private staging location would avoid relying on cleanup to exclude it.
+  status: done 2026-12-03
+  resolution: All three live entry points keep raw diagnostics in a private workspace outside upload roots and atomically publish the generation only after redaction succeeds. Focused tests cover retained evidence, sealing, cancellation, and refusal when both redaction and cleanup fail. [Verification](spec-deferred-private-live-generations.md#implementation-notes).
+
+## Deferred from: review of spec-deferred-private-live-generations.md (2026-12-03)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-deferred-private-live-generations.md`
+  summary: Apply shared credential redaction to live case checkpoints before writing their bytes.
+  evidence: Medium, pre-existing. `tools/live-topology/run_live.py:185-189` replaces only the current live token before writing `live-result.tmp` and replacing `live-result.json`. The receipt retains CLI and MCP response documents and diagnostics, and an interrupted rewrite can leave the temporary file. The generation redactor deliberately does not rewrite these structured leaves. Use the shared credential redactor before either path can contain the evidence.

@@ -65,6 +65,8 @@ Generated\ Files/
 [Tt]est[Rr]esult*/
 [Bb]uild[Ll]og.*
 *.trx
+# Private live diagnostics are published only after redaction.
+.mcpcli-live-stage-*/
 
 # NUnit
 *.VisualState.xml

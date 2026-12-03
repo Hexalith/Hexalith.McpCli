@@ -2095,9 +2095,11 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
 
     def test_retained_redaction_sanitizes_text_and_xml_without_retaining_oversized_content(self):
         module = self.ci_module()
-        generation = self.root / 'diagnostics' / 'generation'
-        run = generation / 'run'
-        run.mkdir(parents=True)
+        evidence = self.root / 'diagnostics'
+        evidence.mkdir()
+        generation = module.LiveGeneration(evidence, 'generation')
+        run = generation.staging / 'run'
+        run.mkdir()
         canary = 'private-retained-fixture-canary'
         (run / 'child.stdout.txt').write_text(f'prefix {canary} suffix\n')
         (run / 'child.stderr.txt').write_text('x' * 128 + canary)
@@ -2105,8 +2107,9 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         (run / 'result.json').write_text('{"result": "passed"}\n')
 
         with patch.dict(os.environ, {'MCPCLI_LIVE_TOKEN': canary}), patch.object(module, 'COMMAND_CHANNEL_LIMIT', 128):
-            module.redact_full_generation(generation)
+            module.collect_live_diagnostics(None, generation)
 
+        run = generation.output / 'run'
         self.assertEqual('prefix [REDACTED] suffix\n', (run / 'child.stdout.txt').read_text())
         self.assertEqual(f'[Output omitted: {128 + len(canary)} bytes exceed the 128-byte limit.]\n',
                          (run / 'child.stderr.txt').read_text())
@@ -2128,15 +2131,16 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         outside.mkdir()
         exterior = outside / 'tests.xml'
         exterior.write_text('<outside />')
-        for redact in (module.redact_boundary_generation, module.redact_full_generation):
+        for boundary in (False, True):
             for kind in ('leaf-symbolic-link', 'dangling-link', 'directory-symbolic-link', 'hard-link', 'fifo', 'directory',
                          'root-symbolic-link'):
-                with self.subTest(redact=redact.__name__, kind=kind):
-                    generation = evidence / 'unsafe'
+                with self.subTest(boundary=boundary, kind=kind):
+                    generation = module.LiveGeneration(evidence, 'unsafe')
                     if kind == 'root-symbolic-link':
-                        generation.symlink_to(outside, target_is_directory=True)
+                        generation.staging.rmdir()
+                        generation.staging.symlink_to(outside, target_is_directory=True)
                     else:
-                        run = generation / 'run'
+                        run = generation.staging / 'run'
                         run.mkdir(parents=True)
                         if kind == 'directory-symbolic-link':
                             (run / 'directory').symlink_to(outside, target_is_directory=True)
@@ -2151,8 +2155,8 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                         else:
                             os.mkfifo(run / 'child.stdout.txt')
                     with self.assertRaises((OSError, ValueError)):
-                        redact(generation)
-                    self.assertFalse(generation.exists() or generation.is_symlink())
+                        module.collect_live_diagnostics(None, generation, boundary=boundary)
+                    self.assertFalse(generation.output.exists() or generation.output.is_symlink())
                     self.assertEqual('<previous />', (previous / 'tests.xml').read_text())
                     self.assertEqual('<outside />', exterior.read_text())
 
@@ -2220,6 +2224,207 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                 self.assertIs(False, report['fullLiveAccepted'])
                 self.assertIn('FileNotFoundError', report['error'])
 
+    def test_raw_generation_stays_outside_upload_when_redaction_and_cleanup_fail(self):
+        module = self.ci_module()
+        canary = 'private-live-generation-canary'
+        prepared = {'runId': 'prepared', 'source_sha': 'source'}
+        runtime = self.root / 'runtime'
+        runtime.mkdir()
+        boundary = {'boundaryRunId': 'boundary', 'cases': {'boundary': {'receipt': 'receipt'}}}
+        for entry in (module.run, module.run_boundary, module.run_remaining):
+            with self.subTest(entry=entry.__name__):
+                # Even a custom evidence root nested under the default upload cannot put raw files there.
+                upload = self.root / 'TestResults/live-ci'
+                evidence = upload / entry.__name__
+                evidence.mkdir(parents=True)
+                prior = evidence / 'earlier-generation'
+                prior.mkdir()
+                (prior / 'kept.txt').write_text('previous generation\n')
+                raw_artifacts = []
+
+                def fail_child(*_, generation, **_kwargs):
+                    artifact = generation / 'child.stdout.txt'
+                    artifact.write_text(canary)
+                    raw_artifacts.append(artifact)
+                    self.assertFalse(artifact.is_relative_to(upload))
+                    self.assertEqual(0o700, generation.parent.stat().st_mode & 0o777)
+                    raise RuntimeError('primary live failure')
+
+                with (patch.dict(os.environ, {'MCPCLI_LIVE_TOKEN': canary}),
+                      patch.object(module, 'load_prepared_context', return_value=(prepared, runtime, Path(sys.executable), {},
+                                                                                 'owner', 'preparation-hash')),
+                      patch.object(module, 'verify_boundary_receipt', return_value=(boundary, 'boundary-hash', [])),
+                      patch.object(module, 'require_fresh_boundary_runtime'),
+                      patch.object(module, 'execute_independent_cases', side_effect=fail_child),
+                      patch.object(module, 'execute_vectors_and_post_cases', side_effect=fail_child),
+                      patch.object(module, 'redact_generation', side_effect=PermissionError('redaction failed')) as redact,
+                      patch.object(module.LiveGeneration, 'discard', side_effect=PermissionError('cleanup failed')) as discard,
+                      self.assertRaisesRegex(RuntimeError, 'primary live failure')):
+                    entry(evidence)
+
+                self.assertEqual(2 if entry is module.run_boundary else 1, redact.call_count)
+                discard.assert_called_once()
+                self.assertEqual(1, len(raw_artifacts))
+                self.assertEqual(canary, raw_artifacts[0].read_text())
+                self.assertEqual('previous generation\n', (prior / 'kept.txt').read_text())
+                report = json.loads((evidence / 'ci-live.json').read_text())
+                self.assertEqual('failed', report['result'])
+                self.assertIs(False, report['fullLiveAccepted'])
+                self.assertEqual('RuntimeError: primary live failure', report['error'])
+                self.assertIn('redaction failed', report['diagnosticsError'])
+                self.assertIn('Unable to remove private live diagnostics: PermissionError: cleanup failed', report['diagnosticsError'])
+                self.assertFalse(Path(report['output']).exists())
+                self.assertFalse((evidence / module.BOUNDARY_RECEIPT_FILE).exists())
+                self.assertFalse(any(canary in path.read_text() for path in upload.rglob('*') if path.is_file()))
+
+    def test_live_generation_refuses_replaced_private_or_staging_directory(self):
+        module = self.ci_module()
+        evidence = self.root / 'diagnostic-evidence'
+        evidence.mkdir()
+        for gate in ('redact', 'publish', 'discard'):
+            for replace in ('private', 'staging'):
+                with self.subTest(gate=gate, replace=replace):
+                    generation = module.LiveGeneration(evidence, 'generation')
+                    path = getattr(generation, replace)
+                    path.rename(path.with_suffix('.original'))
+                    path.mkdir()
+                    foreign = path / 'child.stdout.txt'
+                    foreign.write_text('leave replacement untouched\n')
+                    with self.assertRaisesRegex(ValueError, 'staging directory changed'):
+                        getattr(generation, gate)()
+                    self.assertFalse(generation.output.exists())
+                    self.assertEqual('leave replacement untouched\n', foreign.read_text())
+
+    def test_live_generation_publication_never_replaces_or_copies_on_failure(self):
+        module = self.ci_module()
+        evidence = self.root / 'diagnostic-evidence'
+        evidence.mkdir()
+        generation = module.LiveGeneration(evidence, 'generation')
+        (generation.staging / 'child.stdout.txt').write_text('sanitized output\n')
+        generation.output.mkdir()
+        destination = generation.output.stat()
+        with self.assertRaises(FileExistsError):
+            generation.publish()
+        self.assertTrue(os.path.samestat(destination, generation.output.stat()))
+        self.assertEqual([], list(generation.output.iterdir()))
+        generation.output.rmdir()
+        with (patch.object(module.ctypes, 'CDLL') as libc, patch.object(module.ctypes, 'get_errno', return_value=errno.EXDEV),
+              self.assertRaises(OSError) as move):
+            libc.return_value.renameat2.return_value = -1
+            generation.publish()
+        self.assertEqual(errno.EXDEV, move.exception.errno)
+        self.assertFalse(generation.output.exists())
+        self.assertEqual('sanitized output\n', (generation.staging / 'child.stdout.txt').read_text())
+        generation.discard()
+
+    def test_live_generation_refuses_replaced_evidence_and_symlinked_ancestor(self):
+        module = self.ci_module()
+        evidence = self.root / 'diagnostic-evidence'
+        evidence.mkdir()
+        generation = module.LiveGeneration(evidence, 'generation')
+        evidence.rename(evidence.with_suffix('.original'))
+        evidence.mkdir()
+        (evidence / 'previous.txt').write_text('leave unchanged\n')
+        with self.assertRaisesRegex(ValueError, 'evidence directory changed'):
+            generation.publish()
+        self.assertEqual(['previous.txt'], [path.name for path in evidence.iterdir()])
+        self.assertTrue(generation.staging.is_dir())
+        generation.discard()
+
+        upload = self.root / module.DEFAULT_EVIDENCE_PATH
+        nested_evidence = upload / 'custom/evidence'
+        nested_evidence.mkdir(parents=True)
+        alias = self.root / 'alias'
+        alias.symlink_to(upload, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, 'must not traverse symbolic links'):
+            module.LiveGeneration(alias / 'custom/evidence', 'generation')
+        self.assertEqual([nested_evidence], list((upload / 'custom').iterdir()))
+
+    def test_live_generation_init_failure_cleans_private_workspace_and_keeps_cancellation(self):
+        module = self.ci_module()
+        evidence = self.root / 'diagnostic-evidence'
+        evidence.mkdir()
+        native_mkdir = os.mkdir
+        interrupted = KeyboardInterrupt('generation setup canceled')
+
+        def cancel_after_mkdir(path, mode=0o777, *, dir_fd=None):
+            native_mkdir(path, mode, dir_fd=dir_fd)
+            if path == 'generation':
+                raise interrupted
+
+        with (patch.object(module.os, 'mkdir', side_effect=cancel_after_mkdir),
+              self.assertRaises(KeyboardInterrupt) as raised):
+            module.LiveGeneration(evidence, 'generation')
+        self.assertIs(interrupted, raised.exception)
+        self.assertEqual([], list(evidence.parent.glob('.mcpcli-live-stage-*')))
+
+    def test_live_generation_early_destination_collision_does_not_launch_children(self):
+        module = self.ci_module()
+        evidence = self.root / 'diagnostic-evidence'
+        evidence.mkdir()
+        runtime = self.root / 'runtime'
+        runtime.mkdir()
+        run_id = module.uuid.uuid4()
+        destination = evidence / run_id.hex
+        destination.symlink_to(self.root / 'missing', target_is_directory=True)
+        prepared = {'runId': 'prepared', 'source_sha': 'source'}
+        with (patch.object(module.uuid, 'uuid4', return_value=run_id),
+              patch.object(module, 'load_prepared_context', return_value=(prepared, runtime, Path(sys.executable), {},
+                                                                         'owner', 'preparation-hash')),
+              patch.object(module, 'execute_independent_cases') as boundary,
+              patch.object(module, 'execute_vectors_and_post_cases') as vectors,
+              self.assertRaises(FileExistsError)):
+            module.run(evidence)
+        boundary.assert_not_called()
+        vectors.assert_not_called()
+        self.assertTrue(destination.is_symlink())
+        report = json.loads((evidence / 'ci-live.json').read_text())
+        self.assertEqual('failed', report['result'])
+        self.assertNotIn('output', report)
+        self.assertEqual([], list(evidence.parent.glob('.mcpcli-live-stage-*')))
+
+    def test_live_generation_cleanup_reports_secondary_failures_without_replacing_phase_control(self):
+        module = self.ci_module()
+        prepared = {'runId': 'prepared', 'source_sha': 'source'}
+        runtime = self.root / 'runtime'
+        runtime.mkdir()
+        boundary = {'boundaryRunId': 'boundary', 'cases': {'boundary': {'receipt': 'receipt'}}}
+        for entry in (module.run, module.run_boundary, module.run_remaining):
+            for redaction_fails in (False, True):
+                with self.subTest(entry=entry.__name__, redaction_fails=redaction_fails):
+                    evidence = self.root / f'{entry.__name__}-{redaction_fails}'
+                    evidence.mkdir()
+                    primary = KeyboardInterrupt('first phase cancellation') if redaction_fails else SystemExit(143)
+                    cleanup = SystemExit(137) if redaction_fails else PermissionError('private cleanup failed')
+                    redaction = ([PermissionError('private redaction failed'), PermissionError('retry failed')]
+                                 if redaction_fails else None)
+                    with (patch.object(module, 'load_prepared_context', return_value=(prepared, runtime, Path(sys.executable), {},
+                                                                                     'owner', 'preparation-hash')),
+                          patch.object(module, 'verify_boundary_receipt', return_value=(boundary, 'boundary-hash', [])),
+                          patch.object(module, 'require_fresh_boundary_runtime'),
+                          patch.object(module, 'execute_independent_cases', side_effect=primary),
+                          patch.object(module, 'execute_vectors_and_post_cases', side_effect=primary),
+                          patch.object(module, 'redact_generation', wraps=module.redact_generation, side_effect=redaction),
+                          patch.object(module.LiveGeneration, 'discard', side_effect=cleanup),
+                          self.assertRaises(type(primary)) as raised):
+                        entry(evidence)
+                    self.assertIs(primary, raised.exception)
+                    report = json.loads((evidence / 'ci-live.json').read_text())
+                    self.assertEqual('failed', report['result'])
+                    self.assertIn(type(primary).__name__, report['error'])
+                    self.assertIn(str(cleanup), report['diagnosticsError'])
+                    if redaction_fails:
+                        self.assertIn('private redaction failed', report['diagnosticsError'])
+                    self.assertEqual(not redaction_fails, Path(report['output']).is_dir())
+
+    def test_live_generation_secondary_control_note_is_safe_before_exception_rendering(self):
+        module = self.ci_module()
+        canary = 'private-discard-exception-canary'
+        primary = KeyboardInterrupt('first phase cancellation')
+        with patch.dict(os.environ, {'MCPCLI_LIVE_TOKEN': canary}):
+            self.assertFalse(module.report_live_diagnostics_failure({'result': 'failed'}, PermissionError(canary), primary))
+        self.assertEqual(['Additional live diagnostics failure: PermissionError: [REDACTED]'], primary.__notes__)
+
     def test_setup_failure_before_generation_creation_keeps_its_original_diagnostic(self):
         module = self.ci_module()
         for entry in (module.run, module.run_boundary, module.run_remaining):
@@ -2241,16 +2446,18 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
 
     def test_withholding_cancellation_respects_redaction_control_exception_order(self):
         module = self.ci_module()
-        generation = self.root / 'unsafe'
-        for redact in (module.redact_boundary_generation, module.redact_full_generation):
+        evidence = self.root / 'unsafe'
+        evidence.mkdir()
+        for boundary in (False, True):
             for first in (KeyboardInterrupt('first control failure'), PermissionError('first ordinary failure')):
-                with self.subTest(redact=redact.__name__, first=type(first).__name__):
+                with self.subTest(boundary=boundary, first=type(first).__name__):
+                    generation = module.LiveGeneration(evidence, 'test')
                     withholding = SystemExit(143)
                     expected = withholding if isinstance(first, Exception) else first
                     with (patch.object(module, 'redact_generation', side_effect=[first, ValueError('ordinary retry failure')]),
-                          patch.object(module, 'withhold_unredacted_generation', side_effect=withholding),
+                          patch.object(generation, 'discard', side_effect=withholding),
                           self.assertRaises(type(expected)) as raised):
-                        redact(generation)
+                        module.collect_live_diagnostics(None, generation, boundary=boundary)
                     self.assertIs(expected, raised.exception)
                     self.assertIn('Additional diagnostics failure:', '\n'.join(raised.exception.__notes__))
 
@@ -2371,8 +2578,11 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         deadlines = [call[4] for call in self.calls() if call[0] == 'timeout' and any(value.endswith(('run-vectors.py', 'run-isolated.py')) for value in call)]
         self.assertEqual(['960', '10320', '960', '960'], deadlines)
         vector_process = json.loads((Path(receipt['output']) / 'vectors-process.command.json').read_text())
-        self.assertEqual(['--max-workers', '1', '--output', str(Path(receipt['output']) / 'vectors')],
-                         vector_process['command'][-4:])
+        self.assertEqual(['--max-workers', '1', '--output'], vector_process['command'][-4:-1])
+        raw_output = Path(vector_process['command'][-1])
+        self.assertFalse(raw_output.is_relative_to(self.evidence))
+        self.assertFalse(raw_output.parent.parent.exists())
+        self.assertEqual(str(Path(receipt['output']) / 'vectors/live-lane.json'), receipt['vectors']['receipt'])
         self.assertIn(['timeout', str(self.root), '--signal=TERM', '--kill-after=30s', '13800',
                        'python3', 'tools/live-topology/ci.py', 'run'], self.calls())
         self.assertTrue(Path(prepared['runtime']).is_dir())
@@ -2890,10 +3100,12 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertEqual([['run-isolated.py', ['MCPCLI_LIVE_OUTPUT']], ['run-vectors.py', []],
                           ['run-isolated.py', ['MCPCLI_LIVE_OUTPUT']], ['run-isolated.py', ['MCPCLI_LIVE_OUTPUT']]], recorded)
         receipt = json.loads((self.evidence / 'ci-live.json').read_text())
-        self.assertEqual(str(Path(receipt['output']) / 'projects-qualification'),
-                         json.loads((self.root / 'runner-projects-qualification-output.json').read_text()))
-        self.assertEqual(str(Path(receipt['output']) / 'smoke'),
-                         json.loads((self.root / 'runner-smoke-output.json').read_text()))
+        for case in ('boundary', 'projects-qualification', 'smoke'):
+            output = Path(json.loads((self.root / f'runner-{case}-output.json').read_text()))
+            self.assertEqual(case, output.name)
+            self.assertFalse(output.is_relative_to(self.evidence))
+            self.assertFalse(output.exists())
+            self.assertTrue((Path(receipt['output']) / case / 'tests.xml').is_file())
         self.assertFalse(inherited_output.exists())
 
     def test_missing_built_integration_tests_refuses_live(self):
@@ -3654,8 +3866,14 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
         self.assertEqual('passed', final_ci['smoke']['result'])
         self.assertEqual(24, len(list((Path(final_ci['output']) / 'runtime-diagnostics').glob('*/result.json'))))
         vector_process = json.loads((Path(final_ci['output']) / 'vectors-process.command.json').read_text())
-        self.assertEqual(['--max-workers', '1', '--output', str(Path(final_ci['output']) / 'vectors')],
-                         vector_process['command'][-4:])
+        self.assertEqual(['--max-workers', '1', '--output'], vector_process['command'][-4:-1])
+        raw_output = Path(vector_process['command'][-1])
+        self.assertFalse(raw_output.is_relative_to(self.evidence))
+        self.assertFalse(raw_output.parent.parent.exists())
+        self.assertEqual(str(Path(final_ci['output']) / 'vectors/live-lane.json'), final_ci['vectors']['receipt'])
+        boundary_xml = Path(boundary_receipt['cases']['boundary']['testsXml'])
+        self.assertEqual(Path(boundary_ci['output']) / 'boundary/tests.xml', boundary_xml)
+        self.assertEqual(hashlib.sha256(boundary_xml.read_bytes()).hexdigest(), boundary_receipt['cases']['boundary']['testsXmlSha256'])
         for output, expected in ((Path(boundary_ci['output']) / 'boundary/process.command.json', 960),
                                  (Path(final_ci['output']) / 'vectors-process.command.json', 10320),
                                  (Path(final_ci['output']) / 'projects-qualification/process.command.json', 960),
@@ -3887,6 +4105,8 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                 self.assertEqual('failed', report['result'])
                 self.assertIs(False, report['fullLiveAccepted'])
                 self.assertIn('exited 19', report['vectors']['error'])
+                self.assertIn(str(Path(report['output']) / 'vectors-process.stdout.txt'), report['vectors']['error'])
+                self.assertNotIn('.mcpcli-live-stage-', report['vectors']['error'])
                 self.assertNotIn('denied reading', report['error'])
                 self.assertEqual('passed', report['smoke']['result'])
                 report_path.write_bytes(prior_report)
@@ -3946,7 +4166,8 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
         self.assertIs(False, report['fullLiveAccepted'])
         self.assertEqual(f'RuntimeError: {primary}', report['error'])
         self.assertEqual(f'PermissionError: {secondary}', report['diagnosticsError'])
-        redact.assert_called_once_with(self.evidence / report['runId'])
+        redact.assert_called_once()
+        self.assertFalse(redact.call_args.args[0].is_relative_to(self.evidence))
         self.assertFalse((self.evidence / 'boundary-receipt.json').exists())
 
     def test_run_boundary_failure_writes_no_boundary_receipt(self):
@@ -4292,10 +4513,13 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                     report = json.loads((self.evidence / 'ci-live.json').read_bytes())
                     self.assertEqual('failed', report['result'])
                     self.assertIs(False, report['fullLiveAccepted'])
-                    redact.assert_called_once_with(self.evidence / report['runId'])
+                    redact.assert_called_once()
+                    staging = redact.call_args.args[0]
+                    self.assertFalse(staging.is_relative_to(self.evidence))
                     self.assertTrue(injected_xml)
                     for xml_path in injected_xml:
-                        self.assertNotIn(secret, xml_path.read_text())
+                        retained = Path(report['output']) / xml_path.relative_to(staging)
+                        self.assertNotIn(secret, retained.read_text())
                     if scenario == 'success-copy-fails':
                         self.assertEqual(f'PermissionError: {secondary}', report['error'])
                         self.assertNotIn('diagnosticsError', report)
@@ -4327,9 +4551,9 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                     redact = module.redact_generation
                     redacted = False
 
-                    def complete_redaction(generation):
+                    def complete_redaction(generation, **identity):
                         nonlocal redacted
-                        redact(generation)
+                        redact(generation, **identity)
                         redacted = True
 
                     def drift_in_final_provenance(*args):
@@ -4374,12 +4598,13 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                         path.write_text(path.read_text() + f'<!-- {canary} -->')
                     return result
 
-                def fail_redaction(generation):
+                def fail_redaction(generation, **identity):
                     attempts.append(generation)
+                    self.assertFalse(generation.is_relative_to(self.evidence))
                     if len(attempts) == 1 or persistent:
                         self.assertIn(canary, (generation / 'boundary/tests.xml').read_text())
                         raise PermissionError('synthetic redaction failure')
-                    redact(generation)
+                    redact(generation, **identity)
 
                 with patch.dict(os.environ, {**self.env, 'MCPCLI_LIVE_TOKEN': canary}, clear=True), \
                         patch.object(module, 'bounded', side_effect=write_unredacted_child), \
@@ -4388,7 +4613,9 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                     module.run_boundary(self.evidence)
                 report = json.loads((self.evidence / 'ci-live.json').read_bytes())
                 generation = self.evidence / report['runId']
-                self.assertEqual([generation, generation], attempts)
+                self.assertEqual(2, len(attempts))
+                self.assertEqual(attempts[0], attempts[1])
+                self.assertFalse(attempts[0].parent.exists())
                 self.assertEqual('failed', report['result'])
                 self.assertIs(False, report['fullLiveAccepted'])
                 self.assertIn('synthetic redaction failure', report['error'])
@@ -4396,7 +4623,7 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                 if persistent:
                     self.assertFalse(generation.exists())
                     self.assertIn('Additional diagnostics failure: PermissionError', report['error'])
-                    self.assertEqual([], list(self.evidence.parent.glob('.mcpcli-withheld-*')))
+                    self.assertEqual([], list(self.evidence.parent.glob('.mcpcli-live-stage-*')))
                 else:
                     self.assertNotIn(canary, (generation / 'boundary/tests.xml').read_text())
 
@@ -4424,7 +4651,8 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                 self.assertIs(False, report['fullLiveAccepted'])
                 self.assertIn(type(interruption).__name__, report['error'])
                 self.assertIn(str(redact_error), report['error'])
-                redact.assert_called_once_with(self.evidence / report['runId'])
+                redact.assert_called_once()
+                self.assertFalse(redact.call_args.args[0].is_relative_to(self.evidence))
                 self.assertFalse((self.evidence / report['runId']).exists())
 
     def test_interruption_after_final_report_replacement_publishes_refusal_in_all_modes(self):
@@ -4820,8 +5048,8 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                 current_report = self.evidence / 'ci-live.json'
                 target.write_bytes(b'owner data\n')
 
-                def swap_before_finally_save(generation: Path) -> None:
-                    redact(generation)
+                def swap_before_finally_save(generation: Path, **identity) -> None:
+                    redact(generation, **identity)
                     current_report.unlink()
                     current_report.symlink_to(target)
 
@@ -4852,9 +5080,9 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
         sealing_counts: dict[str, int] = {'result.json': 0, 'outside.json': 0, 'tests.xml': 0}
         sealing_digests: dict[str, str] = {}
 
-        def mark_sealing(generation: Path) -> None:
+        def mark_sealing(generation: Path, **identity) -> None:
             nonlocal sealing
-            real_redact(generation)
+            real_redact(generation, **identity)
             sealing = True
 
         def counting_mutating_read(path: Path) -> bytes:
@@ -4883,8 +5111,8 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
         module = self.ci_module()
         real_redact = module.redact_generation
 
-        def tamper_before_sealing(generation: Path) -> None:
-            real_redact(generation)
+        def tamper_before_sealing(generation: Path, **identity) -> None:
+            real_redact(generation, **identity)
             runs = list((Path(json.loads((self.evidence / 'preparation.json').read_bytes())['runtime']) / 'runs').iterdir())
             result_file = runs[0] / 'result.json'
             owned = json.loads(result_file.read_bytes())
@@ -4905,8 +5133,8 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                 module = self.ci_module()
                 real_redact = module.redact_generation
 
-                def swap_to_symlink(generation: Path, *, target_name: str = artifact) -> None:
-                    real_redact(generation)
+                def swap_to_symlink(generation: Path, *, target_name: str = artifact, **identity) -> None:
+                    real_redact(generation, **identity)
                     if target_name == 'tests.xml':
                         path = generation / 'boundary' / 'tests.xml'
                         backing = path.with_name('backing-' + target_name)
@@ -5242,7 +5470,7 @@ class IndependentCaseTests(unittest.TestCase):
                         patch.object(ci, 'execute_independent_cases') as execute_smoke, \
                         contextlib.redirect_stdout(io.StringIO()) as stdout, contextlib.redirect_stderr(io.StringIO()) as stderr, \
                         self.assertRaises(RuntimeError) as error:
-                    ci.execute_vectors_and_post_cases(generation=root, prepared={}, python=Path(sys.executable),
+                    ci.execute_vectors_and_post_cases(evidence=root, generation=root, output=root, prepared={}, python=Path(sys.executable),
                                                      runtime=root, environment={}, report=report,
                                                      independent_receipts=[], independent_errors=[])
 
@@ -5276,7 +5504,8 @@ class IndependentCaseTests(unittest.TestCase):
 
                 with patch.object(ci, 'require_prepared_provenance'), patch.object(ci, 'bounded', side_effect=interrupt), \
                         contextlib.redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as error:
-                    ci.execute_vectors_and_post_cases(generation=generation, prepared={}, python=Path(sys.executable),
+                    ci.execute_vectors_and_post_cases(evidence=generation, generation=generation, output=generation,
+                                                     prepared={}, python=Path(sys.executable),
                                                      runtime=generation, environment={}, report=report,
                                                      independent_receipts=[], independent_errors=[])
                 self.assertEqual(143, error.exception.code)

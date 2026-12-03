@@ -7,6 +7,7 @@ import ctypes.util
 import base64
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+import errno
 import hashlib
 import json
 import os
@@ -51,6 +52,7 @@ MODULE_AUDIT_PROJECTS = (PACKAGE_GATEWAY,
 SERVICES = {'sentry', 'redis', 'placement', 'scheduler'}
 NAMESPACES = {'user', 'pid', 'net', 'mnt'}
 OWNER_FILE = '.mcpcli-ci-owner'
+DEFAULT_EVIDENCE_PATH = 'TestResults/live-ci'
 COMMAND_CHANNEL_LIMIT = OUTPUT_LIMIT
 ASPIRE_CLI_URL = 'https://github.com/microsoft/aspire/releases/download/v17.0.0/aspire-cli-linux-x64-17.0.0.tar.gz'
 ASPIRE_CLI_SHA256 = '74a6d6418fcddb117770ccd235e2de4a96a02e36ebcfd0b0e2a0e69d6e85fc18'
@@ -162,6 +164,8 @@ FINAL_REPORT_FAILURE_NOTE = 'Unable to publish final live report'
 STAGED_REPORT_CLEANUP_NOTE = 'Unable to remove staged live report'
 BOUNDARY_STAGE_CLEANUP_NOTE = 'Unable to remove staged boundary receipt'
 BOUNDARY_ROLLBACK_NOTE = 'Unable to roll back boundary receipt'
+LIVE_STAGE_CLEANUP_NOTE = 'Unable to remove private live diagnostics'
+LIVE_DIAGNOSTICS_FAILURE_NOTE = 'Additional live diagnostics failure'
 
 
 def render_live_diagnostic(message: Callable[[], str], fallback: str) -> str:
@@ -406,7 +410,7 @@ def bounded(command: list[str], seconds: int, output: Path, *, cwd=ROOT, environ
 
 
 def evidence_directory(*, preparing: bool) -> Path:
-    value = os.environ.get('ASPIRE_EVIDENCE_PATH', 'TestResults/live-ci')
+    value = os.environ.get('ASPIRE_EVIDENCE_PATH', DEFAULT_EVIDENCE_PATH)
     if not re.fullmatch(r'[A-Za-z0-9_./-]+', value) or value.startswith('/') or any(part in ('', '.', '..') for part in value.split('/')):
         raise ValueError('ASPIRE_EVIDENCE_PATH must be a repository-relative directory without traversal.')
     path = ROOT / value
@@ -1494,7 +1498,13 @@ def require_independent_case(path: Path, class_name: str, method: str, *, xml_by
         raise ValueError(f'Independent case must contain exactly one passing, unskipped {class_name}.{method}.')
 
 
-def redact_generation(generation: Path) -> None:
+def require_directory_identity(actual: os.stat_result, expected: os.stat_result) -> None:
+    if not stat.S_ISDIR(actual.st_mode) or not os.path.samestat(actual, expected):
+        raise ValueError('Live generation staging directory changed before use.')
+
+
+def redact_generation(generation: Path, *, staging_identity: os.stat_result | None = None,
+                      parent_identity: os.stat_result | None = None) -> None:
     """Sanitize retained child stdout/stderr logs and test XML inside one generation directory."""
     def visit(directory: int) -> None:
         for name in sorted(os.listdir(directory)):
@@ -1509,9 +1519,85 @@ def redact_generation(generation: Path) -> None:
                 content = read_diagnostic(directory, name, sanitize=sanitized_xml if name == 'tests.xml' else sanitized)
                 publish_diagnostic(directory, name, content)
 
-    with (diagnostic_directory(generation.parent) as parent,
-          diagnostic_directory(generation.name, parent=parent) as directory):
-        visit(directory)
+    with diagnostic_directory(generation.parent) as parent:
+        if parent_identity is not None:
+            require_directory_identity(os.fstat(parent), parent_identity)
+        with diagnostic_directory(generation.name, parent=parent) as directory:
+            if staging_identity is not None:
+                require_directory_identity(os.fstat(directory), staging_identity)
+            visit(directory)
+
+
+class LiveGeneration:
+    """Keep raw output outside any live upload until a single atomic promotion."""
+
+    def __init__(self, evidence: Path, run_id: str):
+        self.output = evidence / run_id
+        staging_parent = evidence.parent
+        # A local diagnostic invocation may select a nested evidence path. Keep its
+        # raw files out of the default upload root as well as the selected one.
+        default_upload = ROOT / DEFAULT_EVIDENCE_PATH
+        if staging_parent.is_relative_to(default_upload):
+            staging_parent = default_upload.parent
+        if staging_parent.resolve(strict=True) != staging_parent or evidence.resolve(strict=True) != evidence:
+            raise ValueError('Live generation staging and the evidence path must not traverse symbolic links.')
+        with (diagnostic_directory(staging_parent) as parent, diagnostic_directory(evidence) as destination):
+            self.evidence_identity = os.fstat(destination)
+            if os.fstat(parent).st_dev != self.evidence_identity.st_dev:
+                raise ValueError('Live generation staging and the evidence directory must share a filesystem.')
+            try:
+                os.stat(self.output.name, dir_fd=destination, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), self.output)
+        self.private = Path(tempfile.mkdtemp(prefix='.mcpcli-live-stage-', dir=staging_parent))
+        self.private_identity = self.private.lstat()
+        self.staging = self.private / 'generation'
+        self.staging_identity = None
+        try:
+            with diagnostic_directory(self.private) as private:
+                require_directory_identity(os.fstat(private), self.private_identity)
+                os.mkdir(self.staging.name, mode=0o700, dir_fd=private)
+                self.staging_identity = os.stat(self.staging.name, dir_fd=private, follow_symlinks=False)
+        except BaseException as error:
+            discard_live_generation(self, error)
+            raise
+
+    def redact(self) -> None:
+        redact_generation(self.staging, staging_identity=self.staging_identity, parent_identity=self.private_identity)
+
+    def publish(self) -> None:
+        # Linux renameat2 with RENAME_NOREPLACE prevents overwriting even an empty
+        # destination. Do not copy if the filesystem refuses this atomic move.
+        rename = ctypes.CDLL(None, use_errno=True).renameat2
+        rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        rename.restype = ctypes.c_int
+        with diagnostic_directory(self.private) as source_parent:
+            require_directory_identity(os.fstat(source_parent), self.private_identity)
+            with diagnostic_directory(self.output.parent) as destination:
+                if not os.path.samestat(os.fstat(destination), self.evidence_identity):
+                    raise ValueError('Live evidence directory changed before generation publication.')
+                current = os.stat(self.staging.name, dir_fd=source_parent, follow_symlinks=False)
+                require_directory_identity(current, self.staging_identity)
+                if rename(source_parent, os.fsencode(self.staging.name), destination, os.fsencode(self.output.name), 1):
+                    error = ctypes.get_errno()
+                    raise OSError(error, os.strerror(error), self.output)
+
+    def discard(self) -> None:
+        with diagnostic_directory(self.private.parent) as parent:
+            with diagnostic_directory(self.private.name, parent=parent, missing_ok=True) as private:
+                if private is None:
+                    return
+                require_directory_identity(os.fstat(private), self.private_identity)
+                if self.staging_identity is not None:
+                    try:
+                        current = os.stat(self.staging.name, dir_fd=private, follow_symlinks=False)
+                    except FileNotFoundError:
+                        pass  # The generation was atomically published (or is already gone).
+                    else:
+                        require_directory_identity(current, self.staging_identity)
+                shutil.rmtree(self.private.name, dir_fd=parent)
 
 
 def live_error_detail(error: BaseException) -> str:
@@ -1526,17 +1612,57 @@ def raise_diagnostic_failures(first: BaseException, second: BaseException) -> No
     raise first from second
 
 
-def collect_live_diagnostics(runtime: Path | None, generation: Path,
-                             redact: Callable[[Path], None] | None) -> None:
+def redact_live_generation(generation: LiveGeneration, *, boundary: bool) -> None:
+    try:
+        generation.redact()
+    except BaseException as first:
+        if boundary:
+            try:
+                generation.redact()
+                generation.publish()
+            except BaseException as retry:
+                raise_diagnostic_failures(first, retry)
+        # A retry salvages uploadable diagnostics, not the failed boundary run.
+        raise
+    generation.publish()
+
+
+def collect_live_diagnostics(runtime: Path | None, generation: LiveGeneration | None,
+                             *, redact: bool = True, boundary: bool = False) -> None:
+    if generation is None:
+        return
+    failure = None
+    try:
+        collect_and_publish_live_diagnostics(runtime, generation, redact=redact, boundary=boundary)
+    except BaseException as error:
+        failure = error
+        raise
+    finally:
+        discard_live_generation(generation, failure)
+
+
+def discard_live_generation(generation: LiveGeneration, failure: BaseException | None) -> None:
+    try:
+        generation.discard()
+    except BaseException as cleanup_error:
+        if failure is None:
+            raise
+        if not isinstance(cleanup_error, Exception):
+            raise_diagnostic_failures(failure, cleanup_error)
+        add_live_publication_note(failure, LIVE_STAGE_CLEANUP_NOTE, cleanup_error)
+
+
+def collect_and_publish_live_diagnostics(runtime: Path | None, generation: LiveGeneration,
+                                         *, redact: bool, boundary: bool) -> None:
     copy_error = None
     if runtime is not None:
         try:
-            copy_diagnostics(runtime, generation / 'runtime-diagnostics')
+            copy_diagnostics(runtime, generation.staging / 'runtime-diagnostics')
         except BaseException as error:
             copy_error = error
     try:
-        if redact is not None:
-            redact(generation)
+        if redact:
+            redact_live_generation(generation, boundary=boundary)
     except BaseException as error:
         if copy_error is not None:
             raise_diagnostic_failures(copy_error, error)
@@ -1545,57 +1671,18 @@ def collect_live_diagnostics(runtime: Path | None, generation: Path,
         raise copy_error
 
 
-def withhold_unredacted_generation(generation: Path) -> None:
-    """Remove only this run's diagnostics from the upload tree before deleting them."""
-    with diagnostic_directory(generation.parent, missing_ok=True) as parent:
-        if parent is None:
-            return
-        try:
-            os.stat(generation.name, dir_fd=parent, follow_symlinks=False)
-        except FileNotFoundError:
-            return
-        try:
-            with tempfile.TemporaryDirectory(prefix='.mcpcli-withheld-', dir=generation.parent.parent) as withheld:
-                with diagnostic_directory(Path(withheld)) as destination:
-                    os.rename(generation.name, 'diagnostics', src_dir_fd=parent, dst_dir_fd=destination)
-        except OSError:
-            if stat.S_ISDIR(os.stat(generation.name, dir_fd=parent, follow_symlinks=False).st_mode):
-                shutil.rmtree(generation.name, dir_fd=parent)
-            else:
-                os.unlink(generation.name, dir_fd=parent)
-
-
-def withhold_failed_redaction(generation: Path, error: BaseException) -> None:
-    try:
-        withhold_unredacted_generation(generation)
-    except BaseException as withholding_error:
-        if not isinstance(withholding_error, Exception):
-            raise_diagnostic_failures(error, withholding_error)
-        error.add_note(f'Unable to withhold live diagnostics: {withholding_error}')
-
-
-def redact_full_generation(generation: Path) -> None:
-    try:
-        redact_generation(generation)
-    except BaseException as error:
-        withhold_failed_redaction(generation, error)
-        raise
-
-
-def redact_boundary_generation(generation: Path) -> None:
-    try:
-        redact_generation(generation)
-    except BaseException as first:
-        try:
-            redact_generation(generation)
-        except BaseException as retry:
-            try:
-                raise_diagnostic_failures(first, retry)
-            except BaseException as failure:
-                withhold_failed_redaction(generation, failure)
-                raise
-        # A retry salvages uploadable diagnostics, not the failed boundary run.
-        raise
+def report_live_diagnostics_failure(report: dict, error: BaseException, primary: BaseException | None) -> bool:
+    """Record diagnostics and indicate whether they should become the propagated failure."""
+    detail = live_error_detail(error)
+    if report['result'] != 'failed':
+        report.update(result='failed', fullLiveAccepted=False, error=detail)
+        return True
+    report['diagnosticsError'] = detail
+    if primary is not None and not isinstance(primary, Exception):
+        safe_detail = render_live_diagnostic(lambda: detail, '[Details unavailable]')
+        primary.add_note(f'{LIVE_DIAGNOSTICS_FAILURE_NOTE}: {safe_detail}')
+        return False
+    return not isinstance(error, Exception)
 
 
 def load_prepared_context(evidence: Path) -> tuple[dict, Path, Path, dict[str, str], str, str]:
@@ -1661,7 +1748,12 @@ def require_preparation_digest(evidence: Path, expected: str) -> None:
         raise ValueError('The preparation.json receipt changed during the live phase.')
 
 
-def execute_independent_cases(cases, *, generation: Path, prepared: dict, python: Path,
+def retained_generation_paths(detail: str, generation: Path, output: Path) -> str:
+    # Keep report-facing links useful after promotion without changing recorded argv.
+    return detail.replace(str(generation) + os.sep, str(output) + os.sep)
+
+
+def execute_independent_cases(cases, *, evidence: Path, generation: Path, output: Path, prepared: dict, python: Path,
                               runtime: Path, environment: dict, report: dict,
                               independent_receipts: list[Path], independent_errors: list[str]) -> None:
     """Run each registered independent case once with fresh state and current provenance."""
@@ -1669,7 +1761,7 @@ def execute_independent_cases(cases, *, generation: Path, prepared: dict, python
         case = generation / name
         case.mkdir()
         try:
-            require_prepared_provenance(prepared, generation.parent)
+            require_prepared_provenance(prepared, evidence)
             bounded([str(python), str(ROOT / 'tools/live-topology/run-isolated.py'), '--', 'dotnet', str(TESTS),
                      '-class', class_name, '-failSkips', '-result-xml', str(case / 'tests.xml')],
                     INDEPENDENT_CASE_TIMEOUT, case / 'process', environment={**environment, 'MCPCLI_LIVE_OUTPUT': str(case)})
@@ -1686,18 +1778,20 @@ def execute_independent_cases(cases, *, generation: Path, prepared: dict, python
             independent_receipts.append(receipt)
             report[name] = {'result': 'passed', 'receipt': str(receipt)}
         except Exception as error:
-            report[name] = {'result': 'failed', 'error': f'{type(error).__name__}: {error}'}
-            independent_errors.append(f'independent {name} failed: {error}')
+            detail = retained_generation_paths(str(error), generation, output)
+            report[name] = {'result': 'failed', 'error': f'{type(error).__name__}: {detail}'}
+            independent_errors.append(f'independent {name} failed: {detail}')
 
 
-def execute_vectors_and_post_cases(*, generation: Path, prepared: dict, python: Path,
+def execute_vectors_and_post_cases(*, evidence: Path, generation: Path, output: Path, prepared: dict, python: Path,
                                    runtime: Path, environment: dict, report: dict,
                                    independent_receipts: list[Path], independent_errors: list[str],
                                    vector_budget: int | None = None) -> None:
     """Execute the remaining cases and match each passing case to a distinct owned run."""
     vectors = generation / 'vectors'
     lane_path = vectors / 'live-lane.json'
-    require_prepared_provenance(prepared, generation.parent)
+    retained_lane_path = output / 'vectors/live-lane.json'
+    require_prepared_provenance(prepared, evidence)
     vector_error = None
     expected = []
     vector_runs: set[Path] = set()
@@ -1736,7 +1830,7 @@ def execute_vectors_and_post_cases(*, generation: Path, prepared: dict, python: 
             if vector_run in pre_vector_runs:
                 raise ValueError('Vector reused an independent case isolated runtime receipt.')
             vector_runs.add(vector_run)
-        report['vectors'] = {'result': 'passed', 'count': len(expected), 'receipt': str(lane_path)}
+        report['vectors'] = {'result': 'passed', 'count': len(expected), 'receipt': str(retained_lane_path)}
     except BaseException as error:
         failures = []
         interrupted = []
@@ -1767,16 +1861,22 @@ def execute_vectors_and_post_cases(*, generation: Path, prepared: dict, python: 
             detail += f'; fail-fast reason: {fail_fast_reason}'
         if lane_error:
             detail += f'; lane error: {lane_error}'
-        detail += f'; lane receipt: {lane_path}; runner stdout: {generation / "vectors-process.stdout.txt"}'
-        vector_error = RuntimeError(str(error) + detail)
+        detail += f'; lane receipt: {retained_lane_path}; runner stdout: {output / "vectors-process.stdout.txt"}'
+        vector_error = RuntimeError(retained_generation_paths(str(error) + detail, generation, output))
+        for outcome in (*failures, *interrupted):
+            if isinstance(outcome.get('error'), str):
+                outcome['error'] = retained_generation_paths(outcome['error'], generation, output)
+        if isinstance(lane_error, str):
+            lane_error = retained_generation_paths(lane_error, generation, output)
         report['vectors'] = {'result': 'failed', 'error': str(vector_error), 'failures': failures,
                              'interrupted': interrupted, 'skippedFailFast': skipped_fail_fast,
                              'failFastReason': fail_fast_reason, 'laneError': lane_error,
-                             'receipt': str(lane_path)}
+                             'receipt': str(retained_lane_path)}
         if not isinstance(error, Exception):
             print(sanitized(f'Live CI interrupted: {type(error).__name__}: {vector_error}'), file=sys.stderr)
             raise
-    execute_independent_cases(POST_VECTOR_CASES, generation=generation, prepared=prepared, python=python,
+    execute_independent_cases(POST_VECTOR_CASES, evidence=evidence, generation=generation, output=output,
+                              prepared=prepared, python=python,
                               runtime=runtime, environment=environment, report=report,
                               independent_receipts=independent_receipts, independent_errors=independent_errors)
     if vector_error or independent_errors:
@@ -1897,7 +1997,7 @@ def run_boundary(evidence: Path) -> None:
     save_live_report(evidence, report)
     runtime = None
     boundary_document = None
-    generation = evidence / report['runId']
+    generation = None
     diagnostics_attempted = False
     redaction_attempted = False
     try:
@@ -1906,12 +2006,13 @@ def run_boundary(evidence: Path) -> None:
         if runs_dir.is_symlink() or runs_dir.exists():
             raise ValueError('CI requires a fresh prepared runtime with no previous runs.')
         runtime = prepared_runtime
-        generation.mkdir()
-        report.update(preparationRunId=prepared['runId'], output=str(generation))
+        generation = LiveGeneration(evidence, report['runId'])
+        report.update(preparationRunId=prepared['runId'], output=str(generation.output))
         report['vectors'] = {'result': 'not-run', 'reason': 'Boundary phase only; remaining live vectors and smoke have not executed yet.'}
         independent_errors: list[str] = []
         independent_receipts: list[Path] = []
-        execute_independent_cases(PRE_VECTOR_CASES, generation=generation, prepared=prepared, python=python,
+        execute_independent_cases(PRE_VECTOR_CASES, evidence=evidence, generation=generation.staging, output=generation.output,
+                                  prepared=prepared, python=python,
                                   runtime=runtime, environment=environment, report=report,
                                   independent_receipts=independent_receipts, independent_errors=independent_errors)
         if independent_errors:
@@ -1921,15 +2022,15 @@ def run_boundary(evidence: Path) -> None:
         actual_runs = sorted(path.name for path in (runtime / 'runs').iterdir())
         if len(actual_runs) != len(PRE_VECTOR_CASES):
             raise ValueError(f'Expected exactly {len(PRE_VECTOR_CASES)} fresh boundary runtime(s).')
-        # Copy diagnostics and redact retained boundary outputs before hashing so sealing is final.
+        # Publish redacted boundary outputs at their final paths before hashing.
         diagnostics_attempted = True
-        copy_diagnostics(runtime, generation / 'runtime-diagnostics')
+        copy_diagnostics(runtime, generation.staging / 'runtime-diagnostics')
         redaction_attempted = True
-        redact_boundary_generation(generation)
+        redact_live_generation(generation, boundary=True)
         cases = {}
         for name, class_name, method in PRE_VECTOR_CASES:
             raw_case_receipt = Path(report[name]['receipt'])
-            raw_tests_xml = generation / name / 'tests.xml'
+            raw_tests_xml = generation.output / name / 'tests.xml'
             case_receipt_bytes = read_receipt_bytes(raw_case_receipt)
             outside_bytes = read_receipt_bytes(raw_case_receipt.parent / 'outside.json')
             require_owned(raw_case_receipt, runtime, owned_bytes=case_receipt_bytes, outside_bytes=outside_bytes)
@@ -1956,7 +2057,7 @@ def run_boundary(evidence: Path) -> None:
             'preparationRunId': prepared['runId'],
             'preparationSha256': preparation_sha256,
             'boundaryRunId': report['runId'],
-            'output': str(generation.resolve()),
+            'output': str(generation.output.resolve()),
             'runtime': str(runtime.resolve()),
             'cases': cases,
             'runtimeRuns': actual_runs,
@@ -1969,17 +2070,12 @@ def run_boundary(evidence: Path) -> None:
         report.update(result='failed', fullLiveAccepted=False, error=live_error_detail(error))
         raise
     finally:
+        primary = sys.exception()
         try:
-            redact = redact_boundary_generation if not redaction_attempted and 'output' in report else None
-            collect_live_diagnostics(runtime if not diagnostics_attempted else None, generation, redact)
+            collect_live_diagnostics(runtime if not diagnostics_attempted else None, generation,
+                                     redact=not redaction_attempted, boundary=True)
         except BaseException as error:
-            detail = live_error_detail(error)
-            if report['result'] == 'failed':
-                report['diagnosticsError'] = detail
-                if not isinstance(error, Exception):
-                    raise
-            else:
-                report.update(result='failed', fullLiveAccepted=False, error=detail)
+            if report_live_diagnostics_failure(report, error, primary):
                 raise
         finally:
             publish_final_live_report(
@@ -1997,15 +2093,15 @@ def run_remaining(evidence: Path) -> None:
     report = {'result': 'running', 'phase': 'remaining', 'fullLiveAccepted': False, 'runId': uuid.uuid4().hex}
     save_live_report(evidence, report)
     runtime = None
+    generation = None
     try:
         prepared, prepared_runtime, python, environment, ownership_id, preparation_sha256 = load_prepared_context(evidence)
         boundary_document, receipt_sha256, independent_receipts = verify_boundary_receipt(
             evidence, prepared, preparation_sha256, prepared_runtime, ownership_id, prior_report)
         require_fresh_boundary_runtime(prepared_runtime, independent_receipts)
         runtime = prepared_runtime
-        generation = evidence / report['runId']
-        generation.mkdir()
-        report.update(preparationRunId=prepared['runId'], output=str(generation),
+        generation = LiveGeneration(evidence, report['runId'])
+        report.update(preparationRunId=prepared['runId'], output=str(generation.output),
                       boundaryReceipt={'path': str((evidence / BOUNDARY_RECEIPT_FILE).resolve()), 'sha256': receipt_sha256})
         for name, _, _ in PRE_VECTOR_CASES:
             report[name] = {'result': 'passed', 'receipt': boundary_document['cases'][name]['receipt'],
@@ -2017,7 +2113,8 @@ def run_remaining(evidence: Path) -> None:
             - len(POST_VECTOR_CASES) * INDEPENDENT_CASE_TIMEOUT
             - CLEANUP_HEADROOM_SECONDS
         )
-        execute_vectors_and_post_cases(generation=generation, prepared=prepared, python=python,
+        execute_vectors_and_post_cases(evidence=evidence, generation=generation.staging, output=generation.output,
+                                       prepared=prepared, python=python,
                                        runtime=runtime, environment=environment, report=report,
                                        independent_receipts=independent_receipts, independent_errors=independent_errors,
                                        vector_budget=remaining_vector_budget)
@@ -2031,22 +2128,16 @@ def run_remaining(evidence: Path) -> None:
             raise combined from error
         raise
     finally:
+        primary = sys.exception()
         try:
-            redact = redact_full_generation if 'output' in report else None
-            collect_live_diagnostics(runtime, evidence / report['runId'], redact)
+            collect_live_diagnostics(runtime, generation)
             if report['result'] == 'running':
                 require_prepared_provenance(prepared, evidence)
                 verify_boundary_receipt(evidence, prepared, preparation_sha256, runtime, ownership_id, prior_report)
                 require_prepared_source(prepared['source_sha'])
                 report.update(result='passed', fullLiveAccepted=True)
         except BaseException as error:
-            detail = live_error_detail(error)
-            if report['result'] == 'failed':
-                report['diagnosticsError'] = detail
-                if not isinstance(error, Exception):
-                    raise
-            else:
-                report.update(result='failed', fullLiveAccepted=False, error=detail)
+            if report_live_diagnostics_failure(report, error, primary):
                 raise
         finally:
             publish_final_live_report(evidence, report, active_failure=sys.exception())
@@ -2056,25 +2147,27 @@ def run(evidence: Path) -> None:
     report = {'result': 'running', 'fullLiveAccepted': False, 'runId': uuid.uuid4().hex}
     save_live_report(evidence, report)
     runtime = None
+    generation = None
     try:
         prepared, prepared_runtime, python, environment, _, preparation_sha256 = load_prepared_context(evidence)
         runs_dir = prepared_runtime / 'runs'
         if runs_dir.is_symlink() or runs_dir.exists():
             raise ValueError('CI requires a fresh prepared runtime with no previous runs.')
         runtime = prepared_runtime
-        generation = evidence / report['runId']
-        generation.mkdir()
-        report.update(preparationRunId=prepared['runId'], output=str(generation))
+        generation = LiveGeneration(evidence, report['runId'])
+        report.update(preparationRunId=prepared['runId'], output=str(generation.output))
         report['vectors'] = {'result': 'not-run', 'reason': 'Pre-vector safety and provenance checks have not passed.'}
         independent_errors: list[str] = []
         independent_receipts: list[Path] = []
-        execute_independent_cases(PRE_VECTOR_CASES, generation=generation, prepared=prepared, python=python,
+        execute_independent_cases(PRE_VECTOR_CASES, evidence=evidence, generation=generation.staging, output=generation.output,
+                                  prepared=prepared, python=python,
                                   runtime=runtime, environment=environment, report=report,
                                   independent_receipts=independent_receipts, independent_errors=independent_errors)
         if independent_errors:
             report['vectors'] = {'result': 'not-run', 'reason': 'Independent safety cases failed before vector execution.'}
             raise RuntimeError('; '.join(independent_errors))
-        execute_vectors_and_post_cases(generation=generation, prepared=prepared, python=python,
+        execute_vectors_and_post_cases(evidence=evidence, generation=generation.staging, output=generation.output,
+                                       prepared=prepared, python=python,
                                        runtime=runtime, environment=environment, report=report,
                                        independent_receipts=independent_receipts, independent_errors=independent_errors)
     except BaseException as error:
@@ -2087,22 +2180,16 @@ def run(evidence: Path) -> None:
             raise combined from error
         raise
     finally:
+        primary = sys.exception()
         try:
-            redact = redact_full_generation if 'output' in report else None
-            collect_live_diagnostics(runtime, evidence / report['runId'], redact)
+            collect_live_diagnostics(runtime, generation)
             if report['result'] == 'running':
                 require_prepared_provenance(prepared, evidence)
                 require_preparation_digest(evidence, preparation_sha256)
                 require_prepared_source(prepared['source_sha'])
                 report.update(result='passed', fullLiveAccepted=True)
         except BaseException as error:
-            detail = live_error_detail(error)
-            if report['result'] == 'failed':
-                report['diagnosticsError'] = detail
-                if not isinstance(error, Exception):
-                    raise
-            else:
-                report.update(result='failed', fullLiveAccepted=False, error=detail)
+            if report_live_diagnostics_failure(report, error, primary):
                 raise
         finally:
             publish_final_live_report(evidence, report, active_failure=sys.exception())
@@ -2142,7 +2229,8 @@ def main() -> int:
         # Python does not display exception notes for a numeric SystemExit.
         if isinstance(error.code, int):
             prefixes = tuple(f'{label}: ' for label in (FINAL_REPORT_FAILURE_NOTE, STAGED_REPORT_CLEANUP_NOTE,
-                                                         BOUNDARY_STAGE_CLEANUP_NOTE, BOUNDARY_ROLLBACK_NOTE))
+                                                         BOUNDARY_STAGE_CLEANUP_NOTE, BOUNDARY_ROLLBACK_NOTE,
+                                                         LIVE_STAGE_CLEANUP_NOTE, LIVE_DIAGNOSTICS_FAILURE_NOTE))
             for note in getattr(error, '__notes__', ()):
                 if note.startswith(prefixes):
                     print_live_note(note)
