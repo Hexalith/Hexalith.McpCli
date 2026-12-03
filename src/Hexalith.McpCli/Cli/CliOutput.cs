@@ -150,10 +150,13 @@ internal static class CliOutput
         (ulong Volume, ulong Low, ulong High) file;
         if (kind == OutputTargetKind.Missing)
         {
+            // Linux lookup can fold case. An absent leaf cannot be compared by file identity,
+            // so reserve case variants only under the same store directory identity.
+            StringComparison leafComparison = OperatingSystem.IsLinux() ? StringComparison.OrdinalIgnoreCase : comparison;
             string destinationFileName = Path.GetFileName(compareDestination);
-            if ((destinationFileName.Equals(profileFileName, comparison)
-                    || destinationFileName.Equals(lockFileName, comparison)
-                    || destinationFileName.StartsWith(temporaryFilePrefix, comparison))
+            if ((destinationFileName.Equals(profileFileName, leafComparison)
+                    || destinationFileName.Equals(lockFileName, leafComparison)
+                    || destinationFileName.StartsWith(temporaryFilePrefix, leafComparison))
                 && Path.GetDirectoryName(destination) is { Length: > 0 } destinationParent
                 && OutputFileType.DirectoryIdentity(parent) is { } profileDirectory
                 && OutputFileType.DirectoryIdentity(destinationParent) is { } destinationDirectory

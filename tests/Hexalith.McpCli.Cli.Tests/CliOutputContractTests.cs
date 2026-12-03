@@ -2639,6 +2639,57 @@ public sealed class CliOutputContractTests
         }
     }
 
+    /// <summary>Linux reserves case variants of absent profile transaction names only in the store directory.</summary>
+    [Fact]
+    public async Task LinuxMissingProfileTransactionCaseVariantsAreReservedAsync()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Linux missing-path reservation is required.");
+        string directory = NewDirectory();
+        try
+        {
+            string storeDirectory = Directory.CreateDirectory(Path.Combine(directory, "store")).FullName;
+            string otherDirectory = Directory.CreateDirectory(Path.Combine(directory, "external")).FullName;
+            var store = new ProfileStore(Path.Combine(storeDirectory, "mcpcli.json"));
+
+            foreach (string name in new[] { "McpCli.JSON", "MCPCLI.json.LoCk", "mcpCLI.JSON.TmP-Candidate" })
+            {
+                string candidate = Path.Combine(storeDirectory, name);
+                (int addExit, string addOutput, string addError) = await InvokeAsync(store,
+                    ["config", "profile", "add", "dev", .. AtomicAddFlags, "--output", candidate]);
+                addExit.ShouldBe(2, name + addOutput + addError);
+                AssertPreflightError(addOutput);
+                addError.ShouldBeEmpty();
+
+                (int modulesExit, string modulesOutput, string modulesError) = await InvokeAsync(store,
+                    ["modules", "--output", candidate]);
+                modulesExit.ShouldBe(2, name + modulesOutput + modulesError);
+                AssertProfileStoreConflictError(modulesOutput);
+                modulesError.ShouldBeEmpty();
+                Directory.EnumerateFileSystemEntries(storeDirectory).ShouldBeEmpty();
+
+                string externalOutput = Path.Combine(otherDirectory, name);
+                (int externalExit, string externalStdout, string externalError) = await InvokeAsync(store,
+                    ["modules", "--output", externalOutput]);
+                externalExit.ShouldBe(0, externalStdout + externalError);
+                externalStdout.ShouldBeEmpty();
+                externalError.ShouldBeEmpty();
+                File.Exists(externalOutput).ShouldBeTrue();
+            }
+
+            string ordinaryOutput = Path.Combine(storeDirectory, "MCPCLI-DISCOVERY.JSON");
+            (int ordinaryExit, string ordinaryStdout, string ordinaryError) = await InvokeAsync(store,
+                ["modules", "--output", ordinaryOutput]);
+            ordinaryExit.ShouldBe(0, ordinaryStdout + ordinaryError);
+            ordinaryStdout.ShouldBeEmpty();
+            ordinaryError.ShouldBeEmpty();
+            Directory.GetFileSystemEntries(storeDirectory).ShouldBe([ordinaryOutput]);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     /// <summary>Missing-target parent identity, stale temps, disappearing parents, and wildcard profile names behave safely.</summary>
     [Fact]
     public async Task DirectoryIdentityStaleTempDisappearingParentAndWildcardSafetyAsync()
