@@ -2065,6 +2065,8 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
   summary: Require exact standalone vector ownership receipt types.
   evidence: Medium, pre-existing. `tools/live-topology/run-vectors.py:246` accepts coercible exit or readiness values and only checks that shutdown values are non-null. The outer CI gate independently uses typed checks at `tools/live-topology/ci.py:1311`, but direct live-vector execution does not.
+  status: done 2026-12-03
+  resolution: Standalone acceptance requires integer zero, true readiness, the exact typed shutdown map, and no failure fields or duplicate members. Fail-fast also detects typed shutdown and status disagreements while preserving real timeouts and normal nonzero assertion statuses. All 38 lane tests passed. [Verification](spec-deferred-vector-ownership-types.md#implementation-notes).
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
   summary: Require typed writer activation and a valid commit identity in vector bootstrap evidence.
   evidence: Medium, pre-existing. `tools/live-topology/run-vectors.py:256` treats true as one activation and `tools/live-topology/run-vectors.py:258` checks source commit length without confirming its type or hexadecimal syntax.

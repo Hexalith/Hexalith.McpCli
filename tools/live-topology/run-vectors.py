@@ -154,6 +154,33 @@ def bounded_child(command: list[str], environment: dict, output: Path, timeout: 
             child.wait(timeout=5)
 
 
+def _is_process_status(value: object) -> bool:
+    """Accept only genuine process return codes, including negated signal numbers."""
+    return type(value) is int and -signal.NSIG < value <= 255
+
+
+def _has_owned_shutdown_evidence(value: object) -> bool:
+    return (isinstance(value, dict) and set(value) == {'sentry', 'redis', 'placement', 'scheduler'}
+            and all(_is_process_status(status) for status in value.values()))
+
+
+def _read_owned_receipt(path: Path) -> object:
+    def unique_members(entries):
+        value = {}
+        for key, item in entries:
+            if key in value:
+                raise ValueError('Duplicate member in ownership receipt.')
+            value[key] = item
+        return value
+
+    return json.loads(_read_regular_capped(path).decode('utf-8'), object_pairs_hook=unique_members)
+
+
+def _has_wrapper_failure(owned: dict) -> bool:
+    # The wrapper omits both fields when preparation and cleanup succeed.
+    return 'error' in owned or 'cleanupErrors' in owned
+
+
 def classify_immediate_fail_fast(output: Path, exit_code: int | None) -> str | None:
     """Return an immediate fail-fast reason for timeouts or wrapper/fixture init failures."""
     if exit_code == 124:
@@ -170,21 +197,23 @@ def classify_immediate_fail_fast(output: Path, exit_code: int | None) -> str | N
     if len(runs) != 1:
         return 'wrapper initialization failed: missing isolated runtime receipt'
     try:
-        owned = json.loads(_read_regular_capped(runs[0] / 'result.json').decode('utf-8'))
+        owned = _read_owned_receipt(runs[0] / 'result.json')
     except (OSError, ValueError, RecursionError):
         return 'wrapper initialization failed: missing or unreadable runtime receipt'
     if not isinstance(owned, dict):
         return 'wrapper initialization failed: invalid runtime receipt'
-    if owned.get('commandExitCode') == 124:
+    command_status = owned.get('commandExitCode')
+    if not _is_process_status(command_status):
+        return 'wrapper initialization failed: invalid commandExitCode'
+    if command_status == 124:
         return 'child process timed out (exit 124)'
     if owned.get('prerequisitesReady') is not True:
         return 'wrapper initialization failed: prerequisitesReady is not true'
-    if owned.get('error') or owned.get('cleanupErrors'):
+    if _has_wrapper_failure(owned):
         return 'wrapper initialization failed: runtime receipt reported error'
-    stopped = owned.get('ownedInfrastructureStopped')
-    if (not isinstance(stopped, dict)
-            or set(stopped) != {'sentry', 'redis', 'placement', 'scheduler'}
-            or any(value is None for value in stopped.values())):
+    if exit_code not in (0, None) and command_status == 0:
+        return 'wrapper initialization failed: nonzero wrapper exit contradicts commandExitCode=0'
+    if not _has_owned_shutdown_evidence(owned.get('ownedInfrastructureStopped')):
         return 'wrapper initialization failed: incomplete ownedInfrastructureStopped'
     tests_xml = output / 'tests.xml'
     try:
@@ -246,12 +275,13 @@ def run_vector(item: dict, outcome: dict, environment: dict, output: Path, timeo
         if len(runs) != 1:
             raise VectorError(f'{operation}: missing isolated runtime receipt')
         try:
-            owned = json.loads(_read_regular_capped(runs[0] / 'result.json').decode('utf-8'))
+            owned = _read_owned_receipt(runs[0] / 'result.json')
         except (OSError, ValueError, RecursionError) as error:
             raise VectorError(f'{operation}: unreadable isolated runtime receipt: {error}') from error
-        if not isinstance(owned, dict) or owned.get('commandExitCode') != 0 or not owned.get('prerequisitesReady') \
-                or set(owned.get('ownedInfrastructureStopped', {})) != {'sentry', 'redis', 'placement', 'scheduler'} \
-                or any(value is None for value in owned['ownedInfrastructureStopped'].values()):
+        if (not isinstance(owned, dict) or not _is_process_status(owned.get('commandExitCode'))
+                or owned['commandExitCode'] != 0 or owned.get('prerequisitesReady') is not True
+                or not _has_owned_shutdown_evidence(owned.get('ownedInfrastructureStopped'))
+                or _has_wrapper_failure(owned)):
             raise VectorError(f'{operation}: private runtime did not prove successful cleanup')
         try:
             bootstrap = json.loads(_read_regular_capped(output / 'writer-bootstrap.json').decode('utf-8'))

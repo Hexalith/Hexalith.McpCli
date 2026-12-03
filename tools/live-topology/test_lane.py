@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import signal
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -291,7 +292,27 @@ lane.main(['--output',sys.argv[2],'--preflight-only'])
                 self.assertIn('MCPCLI_ISOLATED_RUNTIME_DIR must name a prepared private runtime.', result['error'])
 
     def test_success_requires_fresh_binding_case_and_owned_cleanup(self):
-        for broken in [None, 'selected-subset', 'binding', 'operation', 'semantic-result', 'cleanup', 'cleanup-missing',
+        services = ('sentry', 'redis', 'placement', 'scheduler')
+        good_stopped = dict(zip(services, (0, -signal.SIGTERM, -signal.NSIG + 1, 255), strict=True))
+        invalid_owned = {
+            'ownership-command-bool': {'commandExitCode': False},
+            'ownership-command-float': {'commandExitCode': 0.0},
+            'ownership-command-string': {'commandExitCode': '0'},
+            'ownership-readiness-number': {'prerequisitesReady': 1},
+            'ownership-readiness-string': {'prerequisitesReady': 'true'},
+            'ownership-readiness-array': {'prerequisitesReady': [True]},
+            'ownership-stopped-list': {'ownedInfrastructureStopped': list(good_stopped)},
+            'ownership-stopped-extra': {'ownedInfrastructureStopped': dict(good_stopped, other=0)},
+            'ownership-error': {'error': {'type': 'RuntimeError'}},
+            'ownership-null-error': {'error': None},
+            'ownership-cleanup-errors': {'cleanupErrors': {'command': 'TimeoutExpired'}},
+            'ownership-empty-cleanup-errors': {'cleanupErrors': {}},
+        }
+        for label, status in (('bool', False), ('float', 0.0), ('string', '0'),
+                              ('below-range', -signal.NSIG), ('above-range', 256)):
+            invalid_owned[f'ownership-stopped-{label}'] = {'ownedInfrastructureStopped': dict(good_stopped, redis=status)}
+        duplicate_cases = ('ownership-duplicate-status', 'ownership-duplicate-service')
+        for broken in [None, 'selected-subset', *invalid_owned, *duplicate_cases, 'binding', 'operation', 'semantic-result', 'cleanup', 'cleanup-missing',
                        'child-exit', 'prerequisite', 'bootstrap', 'bootstrap-status', 'bootstrap-count',
                        'bootstrap-ready', 'bootstrap-source', 'bootstrap-interrupted', 'phase-missing', 'phase-duplicated', 'command-repeated', 'command-omitted',
                        'phase-exit', 'backup-missing', 'backup-empty', 'backup-changed', 'backup-header', 'backup-outside',
@@ -324,11 +345,20 @@ lane.main(['--output',sys.argv[2],'--preflight-only'])
                     backup = {'sha256': backup_hash, 'backupFile': str(backup_file),
                               'databaseSize': 1 if broken == 'backup-not-empty' else 0,
                               'createdBeforeApplications': broken != 'backup-not-genesis'}
-                    stopped = {name: 0 for name in ['sentry', 'redis', 'placement', 'scheduler']}
+                    stopped = good_stopped.copy()
                     if broken == 'cleanup': stopped['redis'] = None
                     if broken == 'cleanup-missing': del stopped['sentry']
-                    (runtime / 'result.json').write_text(json.dumps({'commandExitCode': 1 if broken == 'child-exit' else 0, 'prerequisitesReady': broken != 'prerequisite',
-                        'ownedInfrastructureStopped': stopped, 'initialRedisBackup': backup}))
+                    owned = {'commandExitCode': 1 if broken == 'child-exit' else 0,
+                             'prerequisitesReady': broken != 'prerequisite',
+                             'ownedInfrastructureStopped': stopped, 'initialRedisBackup': backup}
+                    owned.update(invalid_owned.get(broken, {}))
+                    receipt = json.dumps(owned)
+                    if broken == 'ownership-duplicate-status':
+                        receipt = '{"commandExitCode": false, ' + receipt[1:]
+                    if broken == 'ownership-duplicate-service':
+                        receipt = receipt.replace('"ownedInfrastructureStopped": {',
+                                                  '"ownedInfrastructureStopped": {"redis": false, ', 1)
+                    (runtime / 'result.json').write_text(receipt)
                     (output / 'writer-bootstrap.json').write_text(json.dumps({'result': 'failed' if broken == 'bootstrap-status' else 'passed',
                         'sourceCommit': 'unknown' if broken == 'bootstrap-source' else 'a' * 40,
                         'activationCount': 2 if broken == 'bootstrap-count' else 1, 'readinessObserved': broken != 'bootstrap-ready',
@@ -340,14 +370,19 @@ lane.main(['--output',sys.argv[2],'--preflight-only'])
                     if broken == 'bootstrap-interrupted' and path.name == 'writer-bootstrap.json':
                         raise SystemExit(143)
                     return read_regular(path, *args, **kwargs)
-                selections = ([{'operation': 'fixture.first'}, selection] if broken == 'selected-subset' else [selection])
+                selections = [selection]
+                if broken == 'selected-subset':
+                    selections = [{'operation': 'fixture.first'}, selection]
+                elif broken in duplicate_cases:
+                    selections.append(dict(selection, operation='fixture.later'))
                 arguments = ['--output', directory]
                 if broken == 'selected-subset': arguments.extend(['--operation', 'fixture.operation'])
                 with patch.object(lane, 'preflight', return_value=selections), \
                         patch.object(lane, 'expected_operations', return_value=[item['operation'] for item in selections]), \
                         patch.dict('os.environ', {'MCPCLI_ISOLATED_RUNTIME_DIR': '/private/test-runtime'}), \
                         patch.object(lane, '_read_regular_capped', side_effect=read), \
-                        patch.object(lane, 'bounded_child', side_effect=child) as process:
+                        patch.object(lane, 'bounded_child', side_effect=child) as process, \
+                        redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr:
                     if broken == 'bootstrap-interrupted':
                         with self.assertRaises(SystemExit):
                             lane.main(arguments)
@@ -355,6 +390,23 @@ lane.main(['--output',sys.argv[2],'--preflight-only'])
                         self.assertEqual(0 if broken in (None, 'selected-subset') else 1, lane.main(arguments))
                 result = json.loads((Path(directory) / 'live-lane.json').read_text())
                 self.assertEqual(broken is None, result['fullLiveAccepted'])
+                if broken in invalid_owned:
+                    self.assertEqual('failed', result['vectors'][0]['result'])
+                    self.assertEqual('VectorError: fixture.operation: private runtime did not prove successful cleanup',
+                                     result['vectors'][0]['error'])
+                if broken in duplicate_cases:
+                    process.assert_called_once()
+                    self.assertEqual(f'FAILED: full live acceptance=False; receipt: {Path(directory) / "live-lane.json"}\n',
+                                     stdout.getvalue())
+                    self.assertEqual('', stderr.getvalue())
+                    self.assertEqual('failed', result['result'])
+                    self.assertTrue(result['failFastTriggered'])
+                    self.assertEqual('fixture.operation: wrapper initialization failed: missing or unreadable runtime receipt',
+                                     result['failFastReason'])
+                    self.assertEqual(0, result['vectors'][0]['exitCode'])
+                    self.assertEqual('VectorError: fixture.operation: unreadable isolated runtime receipt: '
+                                     'Duplicate member in ownership receipt.', result['vectors'][0]['error'])
+                    self.assertEqual(['failed', 'skipped-fail-fast'], [item['result'] for item in result['vectors']])
                 if broken == 'selected-subset':
                     process.assert_called_once()
                     command = process.call_args.args[0]
@@ -666,6 +718,34 @@ lane.main(['--output',sys.argv[2],'--max-workers','2'])
         else:
             (output / 'child.stdout.txt').write_text('unshare failed\n')
         return runtime
+
+    def test_immediate_fail_fast_requires_typed_wrapper_process_statuses(self):
+        invalid_exit = 'wrapper initialization failed: invalid commandExitCode'
+        incomplete = 'wrapper initialization failed: incomplete ownedInfrastructureStopped'
+        cases = (
+            ({'commandExitCode': 124}, 'child process timed out (exit 124)'),
+            ({'commandExitCode': 0}, 'wrapper initialization failed: nonzero wrapper exit contradicts commandExitCode=0'),
+            ({'commandExitCode': -signal.SIGTERM}, None),
+            *(({'commandExitCode': value}, invalid_exit) for value in (False, 1.0, '1', 124.0, None, -signal.NSIG, 256)),
+            ({'prerequisitesReady': 1}, 'wrapper initialization failed: prerequisitesReady is not true'),
+            ({'error': None}, 'wrapper initialization failed: runtime receipt reported error'),
+            ({'cleanupErrors': {}}, 'wrapper initialization failed: runtime receipt reported error'),
+            *(({'ownedInfrastructureStopped': {'sentry': 0, 'redis': value, 'placement': 0, 'scheduler': 0}}, incomplete)
+              for value in (False, 0.0, '0', None, -signal.NSIG, 256)),
+            ({'ownedInfrastructureStopped': ['sentry', 'redis', 'placement', 'scheduler']}, incomplete),
+            ({'ownedInfrastructureStopped': {'sentry': 0, 'redis': -signal.SIGTERM,
+                                             'placement': -signal.NSIG + 1, 'scheduler': 255}}, None),
+        )
+        for changes, expected in cases:
+            with self.subTest(changes=changes), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory)
+                runtime = self.write_wrapper_receipt(output)
+                receipt_path = runtime / 'result.json'
+                receipt = json.loads(receipt_path.read_text())
+                receipt.update(changes)
+                receipt_path.write_text(json.dumps(receipt))
+                (output / 'tests.xml').write_text(self.xml(total='1', passed='0', failed='1', result='Fail'))
+                self.assertEqual(expected, lane.classify_immediate_fail_fast(output, 1))
 
     def test_negative_max_failures_fails_before_preflight_with_vector_error(self):
         with tempfile.TemporaryDirectory() as directory, \
