@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+import errno
 import hashlib
 import json
 import os
@@ -186,11 +187,16 @@ def classify_immediate_fail_fast(output: Path, exit_code: int | None) -> str | N
             or any(value is None for value in stopped.values())):
         return 'wrapper initialization failed: incomplete ownedInfrastructureStopped'
     tests_xml = output / 'tests.xml'
-    if not tests_xml.is_symlink() and not tests_xml.exists():
-        return 'fixture initialization failed: missing tests.xml'
     try:
         root = ET.fromstring(_read_regular_capped(tests_xml))
-    except (OSError, ET.ParseError, LookupError, ValueError):
+    except FileNotFoundError:
+        return 'fixture initialization failed: missing tests.xml'
+    except OSError as error:
+        # A refused symlink or directory is invalid evidence, not a read fault.
+        if error.errno in (errno.ELOOP, errno.EISDIR):
+            return 'fixture initialization failed: malformed tests.xml'
+        return 'fixture initialization failed: unreadable tests.xml'
+    except (ET.ParseError, LookupError, ValueError):
         return 'fixture initialization failed: malformed tests.xml'
     assemblies = root.findall('assembly')
     if len(assemblies) != 1:

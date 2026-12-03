@@ -2060,6 +2060,8 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
   summary: Classify missing or inaccessible vector XML in the guarded evidence read.
   evidence: Medium, pre-existing. `tools/live-topology/run-vectors.py:188` probes the path outside the parser's error handler. Python 3.12 propagates permission failures from both current predicates and the previous `is_file()` probe, producing a generic lane-interruption reason instead of a fixture-initialization reason.
+  status: done 2026-12-03
+  resolution: The bounded XML read now distinguishes missing and unreadable files inside fixture initialization, while preserving malformed evidence, normal execution, and timeout verdicts. All 37 lane tests passed. [Verification](spec-deferred-vector-xml-classification.md#implementation-notes).
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
   summary: Require exact standalone vector ownership receipt types.
   evidence: Medium, pre-existing. `tools/live-topology/run-vectors.py:246` accepts coercible exit or readiness values and only checks that shutdown values are non-null. The outer CI gate independently uses typed checks at `tools/live-topology/ci.py:1311`, but direct live-vector execution does not.

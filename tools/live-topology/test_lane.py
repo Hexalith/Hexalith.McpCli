@@ -1,4 +1,5 @@
 """A skipped, empty, stale or failed isolated process cannot grant full acceptance."""
+import errno
 import importlib
 import hashlib
 import io
@@ -709,7 +710,7 @@ lane.main(['--output',sys.argv[2],'--max-workers','2'])
 
     def test_immediate_fail_fast_aborts_on_timeout_wrapper_or_fixture_init_failure(self):
         modes = ('exit-124', 'wrapper-missing-receipt', 'wrapper-prerequisites-false', 'wrapper-error', 'wrapper-cleanup-error',
-                 'fixture-missing-xml', 'fixture-malformed-xml', 'fixture-unknown-encoding',
+                 'fixture-missing-xml', 'fixture-unreadable-xml', 'fixture-malformed-xml', 'fixture-unknown-encoding',
                  'fixture-unsupported-encoding', 'fixture-xml-errors')
         encodings = {'fixture-unknown-encoding': 'unknown-encoding', 'fixture-unsupported-encoding': 'cp932'}
         for mode in modes:
@@ -741,6 +742,9 @@ lane.main(['--output',sys.argv[2],'--max-workers','2'])
                         return 1
                     if mode == 'fixture-missing-xml':
                         return 1
+                    if mode == 'fixture-unreadable-xml':
+                        (output / 'tests.xml').write_text(self.xml(operation=operation))
+                        return 1
                     if mode == 'fixture-malformed-xml':
                         (output / 'tests.xml').write_text('<assemblies><broken')
                         return 1
@@ -753,9 +757,17 @@ lane.main(['--output',sys.argv[2],'--max-workers','2'])
                         return 1
                     return 1
 
+                read_regular = lane._read_regular_capped
+
+                def read(path, *args, **kwargs):
+                    if mode == 'fixture-unreadable-xml' and path.name == 'tests.xml':
+                        raise PermissionError(errno.EACCES, 'synthetic read refusal')
+                    return read_regular(path, *args, **kwargs)
+
                 with patch.object(lane, 'preflight', return_value=selections), \
                         patch.object(lane, 'expected_operations', return_value=[item['operation'] for item in selections]), \
                         patch.dict('os.environ', {'MCPCLI_ISOLATED_RUNTIME_DIR': '/private/test-runtime'}), \
+                        patch.object(lane, '_read_regular_capped', side_effect=read), \
                         patch.object(lane, 'bounded_child', side_effect=failing_child) as child:
                     self.assertEqual(1, lane.main(['--output', directory]))
                 self.assertEqual(1, child.call_count)
@@ -767,10 +779,51 @@ lane.main(['--output',sys.argv[2],'--max-workers','2'])
                 self.assertTrue(report['failFastReason'])
                 if mode in encodings:
                     self.assertEqual('fixture.operation-0: fixture initialization failed: malformed tests.xml', report['failFastReason'])
+                elif mode == 'fixture-missing-xml':
+                    self.assertEqual('fixture.operation-0: fixture initialization failed: missing tests.xml', report['failFastReason'])
+                elif mode == 'fixture-unreadable-xml':
+                    self.assertEqual('fixture.operation-0: fixture initialization failed: unreadable tests.xml', report['failFastReason'])
                 self.assertEqual(1, report['failed'])
                 self.assertEqual(3, report['skipped'])
                 self.assertEqual(['failed', 'skipped-fail-fast', 'skipped-fail-fast', 'skipped-fail-fast'],
                                  [item['result'] for item in report['vectors']])
+
+    def test_immediate_fail_fast_classifies_xml_through_the_guarded_read(self):
+        cases = (
+            ('present', 1, None),
+            ('missing', 1, 'fixture initialization failed: missing tests.xml'),
+            ('directory', 1, 'fixture initialization failed: malformed tests.xml'),
+            ('permission-refusal', 1, 'fixture initialization failed: unreadable tests.xml'),
+            ('io-error', 1, 'fixture initialization failed: unreadable tests.xml'),
+            ('timeout', 124, 'child process timed out (exit 124)'),
+        )
+        for state, exit_code, expected in cases:
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory)
+                runtime = self.write_wrapper_receipt(output)
+                xml = output / 'tests.xml'
+                if state == 'directory':
+                    xml.mkdir()
+                elif state != 'missing':
+                    xml.write_text(self.xml())
+                read_regular = lane._read_regular_capped
+                opened = []
+
+                def read(path, *args, **kwargs):
+                    opened.append(path)
+                    if path == xml:
+                        if state == 'permission-refusal':
+                            raise PermissionError(errno.EACCES, 'synthetic read refusal')
+                        if state == 'io-error':
+                            raise OSError(errno.EIO, 'synthetic I/O failure')
+                    return read_regular(path, *args, **kwargs)
+
+                # Path predicates can throw on access errors and are not an authority for the read.
+                with patch.object(Path, 'is_symlink', side_effect=PermissionError('synthetic metadata refusal')), \
+                        patch.object(Path, 'exists', side_effect=PermissionError('synthetic metadata refusal')), \
+                        patch.object(lane, '_read_regular_capped', side_effect=read):
+                    self.assertEqual(expected, lane.classify_immediate_fail_fast(output, exit_code))
+                self.assertEqual([] if state == 'timeout' else [output / 'child.stdout.txt', runtime / 'result.json', xml], opened)
 
     def test_max_failures_zero_disables_immediate_and_threshold_fail_fast(self):
         with tempfile.TemporaryDirectory() as directory:
