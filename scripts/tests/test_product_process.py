@@ -901,7 +901,7 @@ class ProductProcessTests(unittest.TestCase):
             try:
                 (proc_root / str(os.getpid()) / 'task' / '777777').mkdir(parents=True)
                 with self.assertRaisesRegex(RuntimeError, r'Lost Linux process ownership visibility during cleanup.*777777/children'):
-                    supervisor.children(os.getpid())
+                    supervisor._read_self_children(os.getpid(), phase='cleanup')
             finally:
                 supervisor.restore()
             self.assertEqual(before, _linux_subreaper_state())
@@ -987,7 +987,7 @@ class ProductProcessTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, r'Lost Linux process ownership visibility during cleanup.*task directory'):
                     supervisor.owned(FakeLiveChild())
                 with self.assertRaisesRegex(RuntimeError, r'Lost Linux process ownership visibility during cleanup.*task directory'):
-                    supervisor.children(descendant_pid)
+                    supervisor.children(descendant_pid, expected_identity='123456')
             finally:
                 supervisor.restore()
             self.assertEqual(before, _linux_subreaper_state())
@@ -1058,7 +1058,7 @@ class ProductProcessTests(unittest.TestCase):
 
                 with patch.object(Path, 'iterdir', new=vanish_on_iterdir):
                     self.assertEqual({descendant_pid: '123456'}, supervisor.owned(FakeExitedChild()))
-                self.assertEqual(set(), supervisor.children(descendant_pid))
+                self.assertEqual(set(), supervisor.children(descendant_pid, expected_identity='123456'))
 
                 # Branch 2: descendant exits right as its thread's children file is read.
                 (desc_dir / 'stat').write_text(fake_stat, encoding='utf-8')
@@ -1090,10 +1090,77 @@ class ProductProcessTests(unittest.TestCase):
                     return original_read_bytes(path_self, *args, **kwargs)
 
                 with patch.object(Path, 'read_bytes', new=disappear_on_read):
-                    self.assertEqual(set(), supervisor.children(os.getpid()))
+                    self.assertEqual(set(), supervisor._read_self_children(os.getpid(), phase='cleanup'))
             finally:
                 supervisor.restore()
             self.assertEqual(before, _linux_subreaper_state())
+
+    def test_owned_rechecks_descendant_identity_after_successful_child_list_read(self):
+        descendant_pid, nested_pid = 999991, 999992
+
+        class ExitedRoot:
+            pid = 999990
+            returncode = 0
+
+        def stat_record(pid, identity):
+            return f'{pid} (worker) S ' + '0 ' * 18 + f'{identity} 0 0\n'
+
+        def write_process(root, pid, identity, children):
+            process_dir = root / str(pid)
+            thread_dir = process_dir / 'task' / str(pid)
+            thread_dir.mkdir(parents=True)
+            stat = process_dir / 'stat'
+            stat.write_text(stat_record(pid, identity), encoding='utf-8')
+            child_list = thread_dir / 'children'
+            child_list.write_text(children, encoding='utf-8')
+            return child_list, stat
+
+        for state in ('stable', 'empty', 'replaced', 'vanished', 'hidden', 'hidden-empty',
+                      'stable-multi', 'late-replacement'):
+            with self.subTest(state=state):
+                proc_root = _make_fake_proc(self.root / state, children_text=str(descendant_pid))
+                empty = state in ('empty', 'hidden-empty')
+                observed_list, observed_stat = write_process(proc_root, descendant_pid, '101', '' if empty else str(nested_pid))
+                write_process(proc_root, nested_pid, '202', '')
+                task_lists = [observed_list]
+                second_nested_pid = 999993
+                if state in ('stable-multi', 'late-replacement'):
+                    second_task = observed_list.parent.parent / '999989'
+                    second_task.mkdir()
+                    second_list = second_task / 'children'
+                    second_list.write_text(str(second_nested_pid), encoding='utf-8')
+                    task_lists.append(second_list)
+                    write_process(proc_root, second_nested_pid, '404', '')
+
+                supervisor = product_process.LinuxTree(proc_root=proc_root)
+                supervisor.baseline = set()
+                original_read = Path.read_bytes
+                read_lists = []
+
+                def read_child_list(path):
+                    if path in task_lists:
+                        read_lists.append(path)
+                        if state == 'replaced' or (state == 'late-replacement' and len(read_lists) == len(task_lists)):
+                            observed_stat.write_text(stat_record(descendant_pid, '303'), encoding='utf-8')
+                    data = original_read(path)
+                    if path == observed_list and state in ('vanished', 'hidden', 'hidden-empty'):
+                        observed_stat.unlink()
+                    return data
+
+                hidden = state in ('hidden', 'hidden-empty')
+                with patch.object(Path, 'read_bytes', read_child_list), \
+                        patch.object(supervisor, '_process_exists', return_value=hidden):
+                    if hidden:
+                        with self.assertRaisesRegex(RuntimeError, f'cannot observe live descendant {descendant_pid}'):
+                            supervisor.owned(ExitedRoot())
+                    else:
+                        expected = {descendant_pid: '101'}
+                        if state in ('stable', 'stable-multi'):
+                            expected[nested_pid] = '202'
+                        if state == 'stable-multi':
+                            expected[second_nested_pid] = '404'
+                        self.assertEqual(expected, supervisor.owned(ExitedRoot()))
+                self.assertCountEqual(task_lists, read_lists)
 
     def test_reaped_root_identity_is_not_treated_as_a_live_owned_process(self):
         self.assertTrue(sys.platform.startswith('linux'))

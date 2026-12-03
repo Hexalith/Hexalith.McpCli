@@ -2013,6 +2013,8 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-20-detect-unsupported-linux-process-supervision.md`
   summary: Verify descendant identity across a successful child-list scan.
   evidence: Medium, pre-existing. `scripts/product_process.py:263` reads the descendant identity before `scripts/product_process.py:272` queues its children. The successful list read at `scripts/product_process.py:208` can observe a replacement process after PID reuse, causing cleanup to walk its children. The baseline uses the same identity-then-list order.
+  status: done 2026-12-03
+  resolution: Descendant scans require and revalidate the captured identity before queuing child PIDs. An exit or replacement discards the list, and unreadable identity for a live process fails closed. All 20 process tests passed, including synthetic empty and multi-task cases. [Verification](spec-deferred-identity.md#implementation-notes).
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-20-detect-unsupported-linux-process-supervision.md`
   summary: Verify cleanup completion beyond a single empty procfs scan.
   evidence: Medium, pre-existing. `scripts/product_process.py:280` completes cleanup after the first empty ownership scan, as in the baseline. The Linux procfs documentation explains that a concurrent exit can cause the child-list read to omit a still-running child. [Linux kernel procfs documentation](https://docs.kernel.org/6.14/filesystems/proc.html#proc-pid-task-tid-children-information-about-task-children)

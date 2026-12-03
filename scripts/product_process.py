@@ -143,9 +143,8 @@ class LinuxTree:
             )
         return current
 
-    def _descendant_alive(self, pid: int, expected_identity: str | None) -> bool:
-        current = self._visible_descendant_identity(pid)
-        return current is not None and (expected_identity is None or current == expected_identity)
+    def _descendant_alive(self, pid: int, expected_identity: str) -> bool:
+        return self._visible_descendant_identity(pid) == expected_identity
 
     def _read_self_children(self, self_pid: int, *, phase: str) -> set[int]:
         prefix = (
@@ -186,9 +185,7 @@ class LinuxTree:
                 ) from exc
         return found
 
-    def children(self, pid: int, *, expected_identity: str | None = None) -> set[int]:
-        if pid == os.getpid():
-            return self._read_self_children(pid, phase='cleanup')
+    def children(self, pid: int, *, expected_identity: str) -> set[int]:
         prefix = 'Lost Linux process ownership visibility during cleanup'
         task_dir = self.proc_root / str(pid) / 'task'
         try:
@@ -216,7 +213,10 @@ class LinuxTree:
                         ) from exc
                     continue
                 raise RuntimeError(f'{prefix}: cannot read child list {child_file} ({exc}).') from exc
-        if not observed and self._descendant_alive(pid, expected_identity):
+        # A successful read can still belong to a replacement process at the same PID.
+        if not self._descendant_alive(pid, expected_identity):
+            return set()
+        if not observed:
             raise RuntimeError(f'{prefix}: no readable child lists under {task_dir} for live descendant {pid}.')
         return found
 
