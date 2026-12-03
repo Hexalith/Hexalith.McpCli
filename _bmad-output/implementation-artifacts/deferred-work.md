@@ -2070,6 +2070,8 @@ required the dependencies below or had been superseded. The ledger has
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-25-fail-fast-and-reorder-product-ci-gates-2.md`
   summary: Require typed writer activation and a valid commit identity in vector bootstrap evidence.
   evidence: Medium, pre-existing. `tools/live-topology/run-vectors.py:256` treats true as one activation and `tools/live-topology/run-vectors.py:258` checks source commit length without confirming its type or hexadecimal syntax.
+  status: done 2026-12-03
+  resolution: Standalone writer bootstrap evidence rejects duplicate members and requires exactly one integer activation and a canonical lowercase hexadecimal source commit while retaining readiness and exact genesis-backup binding. All 38 lane tests passed. [Verification](spec-deferred-vector-bootstrap-types.md#implementation-notes).
 
 ## Deferred from: review of spec-deferred-prepared-receipt-read.md (2026-12-03)
 

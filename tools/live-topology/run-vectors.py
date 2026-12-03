@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import stat
 import tempfile
@@ -164,12 +165,13 @@ def _has_owned_shutdown_evidence(value: object) -> bool:
             and all(_is_process_status(status) for status in value.values()))
 
 
-def _read_owned_receipt(path: Path) -> object:
+def _read_unique_receipt(path: Path, *, kind: str) -> object:
+    """Read bounded JSON receipt bytes without allowing ambiguous member values."""
     def unique_members(entries):
         value = {}
         for key, item in entries:
             if key in value:
-                raise ValueError('Duplicate member in ownership receipt.')
+                raise ValueError(f'Duplicate member in {kind} receipt.')
             value[key] = item
         return value
 
@@ -197,7 +199,7 @@ def classify_immediate_fail_fast(output: Path, exit_code: int | None) -> str | N
     if len(runs) != 1:
         return 'wrapper initialization failed: missing isolated runtime receipt'
     try:
-        owned = _read_owned_receipt(runs[0] / 'result.json')
+        owned = _read_unique_receipt(runs[0] / 'result.json', kind='ownership')
     except (OSError, ValueError, RecursionError):
         return 'wrapper initialization failed: missing or unreadable runtime receipt'
     if not isinstance(owned, dict):
@@ -275,7 +277,7 @@ def run_vector(item: dict, outcome: dict, environment: dict, output: Path, timeo
         if len(runs) != 1:
             raise VectorError(f'{operation}: missing isolated runtime receipt')
         try:
-            owned = _read_owned_receipt(runs[0] / 'result.json')
+            owned = _read_unique_receipt(runs[0] / 'result.json', kind='ownership')
         except (OSError, ValueError, RecursionError) as error:
             raise VectorError(f'{operation}: unreadable isolated runtime receipt: {error}') from error
         if (not isinstance(owned, dict) or not _is_process_status(owned.get('commandExitCode'))
@@ -284,14 +286,16 @@ def run_vector(item: dict, outcome: dict, environment: dict, output: Path, timeo
                 or _has_wrapper_failure(owned)):
             raise VectorError(f'{operation}: private runtime did not prove successful cleanup')
         try:
-            bootstrap = json.loads(_read_regular_capped(output / 'writer-bootstrap.json').decode('utf-8'))
+            bootstrap = _read_unique_receipt(output / 'writer-bootstrap.json', kind='writer bootstrap')
         except (OSError, ValueError, RecursionError) as error:
             raise VectorError(f'{operation}: unreadable writer bootstrap receipt: {error}') from error
         backup = owned.get('initialRedisBackup', {})
         reference = verified_backup_reference(backup, runs[0])
-        if not isinstance(bootstrap, dict) or bootstrap.get('result') != 'passed' or bootstrap.get('activationCount') != 1 \
+        if not isinstance(bootstrap, dict) or bootstrap.get('result') != 'passed' \
+                or type(bootstrap.get('activationCount')) is not int or bootstrap['activationCount'] != 1 \
                 or bootstrap.get('readinessObserved') is not True or bootstrap.get('backupReference') != reference \
-                or len(bootstrap.get('sourceCommit', '')) != 40:
+                or not isinstance(source_commit := bootstrap.get('sourceCommit'), str) \
+                or re.fullmatch(r'[0-9a-f]{40}', source_commit) is None:
             raise VectorError(f'{operation}: private writer bootstrap is missing or not bound to its genesis backup')
         outcome.update(result='passed', isolatedReceipt=str(runs[0] / 'result.json'))
     except Exception as error:

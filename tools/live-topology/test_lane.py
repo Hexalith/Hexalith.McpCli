@@ -292,6 +292,32 @@ lane.main(['--output',sys.argv[2],'--preflight-only'])
                 self.assertIn('MCPCLI_ISOLATED_RUNTIME_DIR must name a prepared private runtime.', result['error'])
 
     def test_success_requires_fresh_binding_case_and_owned_cleanup(self):
+        bootstrap_overrides = {
+            'bootstrap': {'backupReference': 'bad'},
+            'bootstrap-backup-path': {},  # The child emits a valid digest for a different file.
+            'bootstrap-status': {'result': 'failed'},
+            'bootstrap-count': {'activationCount': 2},
+            'bootstrap-count-bool': {'activationCount': True},
+            'bootstrap-count-float': {'activationCount': 1.0},
+            'bootstrap-count-string': {'activationCount': '1'},
+            'bootstrap-ready': {'readinessObserved': False},
+            'bootstrap-ready-number': {'readinessObserved': 1},
+            'bootstrap-ready-string': {'readinessObserved': 'true'},
+            'bootstrap-source-short': {'sourceCommit': 'a' * 39},
+            'bootstrap-source-long': {'sourceCommit': 'a' * 41},
+            'bootstrap-source-uppercase': {'sourceCommit': 'A' * 40},
+            'bootstrap-source-nonhex': {'sourceCommit': 'g' * 40},
+            'bootstrap-source-unicode': {'sourceCommit': '\uff11' * 40},
+            'bootstrap-source-newline': {'sourceCommit': 'a' * 39 + '\n'},
+            'bootstrap-source-trailing-newline': {'sourceCommit': 'a' * 40 + '\n'},
+            'bootstrap-source-array': {'sourceCommit': ['a'] * 40},
+            'bootstrap-source-object': {'sourceCommit': {str(index): 'a' for index in range(40)}},
+            'bootstrap-source-number': {'sourceCommit': 1},
+        }
+        duplicate_bootstrap_members = {
+            'bootstrap-duplicate-count': '"activationCount": false, ',
+            'bootstrap-duplicate-source': '"sourceCommit": "unknown", ',
+        }
         services = ('sentry', 'redis', 'placement', 'scheduler')
         good_stopped = dict(zip(services, (0, -signal.SIGTERM, -signal.NSIG + 1, 255), strict=True))
         invalid_owned = {
@@ -313,8 +339,8 @@ lane.main(['--output',sys.argv[2],'--preflight-only'])
             invalid_owned[f'ownership-stopped-{label}'] = {'ownedInfrastructureStopped': dict(good_stopped, redis=status)}
         duplicate_cases = ('ownership-duplicate-status', 'ownership-duplicate-service')
         for broken in [None, 'selected-subset', *invalid_owned, *duplicate_cases, 'binding', 'operation', 'semantic-result', 'cleanup', 'cleanup-missing',
-                       'child-exit', 'prerequisite', 'bootstrap', 'bootstrap-status', 'bootstrap-count',
-                       'bootstrap-ready', 'bootstrap-source', 'bootstrap-interrupted', 'phase-missing', 'phase-duplicated', 'command-repeated', 'command-omitted',
+                       'child-exit', 'prerequisite', *bootstrap_overrides, *duplicate_bootstrap_members,
+                       'bootstrap-interrupted', 'phase-missing', 'phase-duplicated', 'command-repeated', 'command-omitted',
                        'phase-exit', 'backup-missing', 'backup-empty', 'backup-changed', 'backup-header', 'backup-outside',
                        'backup-not-empty', 'backup-not-genesis']:
             with self.subTest(broken=broken), tempfile.TemporaryDirectory() as directory:
@@ -359,10 +385,18 @@ lane.main(['--output',sys.argv[2],'--preflight-only'])
                         receipt = receipt.replace('"ownedInfrastructureStopped": {',
                                                   '"ownedInfrastructureStopped": {"redis": false, ', 1)
                     (runtime / 'result.json').write_text(receipt)
-                    (output / 'writer-bootstrap.json').write_text(json.dumps({'result': 'failed' if broken == 'bootstrap-status' else 'passed',
-                        'sourceCommit': 'unknown' if broken == 'bootstrap-source' else 'a' * 40,
-                        'activationCount': 2 if broken == 'bootstrap-count' else 1, 'readinessObserved': broken != 'bootstrap-ready',
-                        'backupReference': 'bad' if broken == 'bootstrap' else 'sha256:' + backup_hash + ';file:' + str(backup_file)}))
+                    bootstrap_backup = backup_file
+                    if broken == 'bootstrap-backup-path':
+                        bootstrap_backup = runtime / 'different-empty.rdb'
+                        bootstrap_backup.write_bytes(backup_file.read_bytes())
+                    bootstrap_receipt = json.dumps({
+                        'result': 'passed', 'sourceCommit': '0123456789abcdef0123456789abcdef01234567',
+                        'activationCount': 1, 'readinessObserved': True,
+                        'backupReference': 'sha256:' + backup_hash + ';file:' + str(bootstrap_backup),
+                        **bootstrap_overrides.get(broken, {})})
+                    if broken in duplicate_bootstrap_members:
+                        bootstrap_receipt = '{' + duplicate_bootstrap_members[broken] + bootstrap_receipt[1:]
+                    (output / 'writer-bootstrap.json').write_text(bootstrap_receipt)
                     (output / 'child.stdout.txt').write_text('Isolated run: ' + str(runtime) + '\n')
                     return 0
                 read_regular = lane._read_regular_capped
@@ -390,6 +424,15 @@ lane.main(['--output',sys.argv[2],'--preflight-only'])
                         self.assertEqual(0 if broken in (None, 'selected-subset') else 1, lane.main(arguments))
                 result = json.loads((Path(directory) / 'live-lane.json').read_text())
                 self.assertEqual(broken is None, result['fullLiveAccepted'])
+                if broken in bootstrap_overrides:
+                    self.assertEqual('failed', result['vectors'][0]['result'])
+                    self.assertEqual('VectorError: fixture.operation: private writer bootstrap is missing or not bound to its genesis backup',
+                                     result['vectors'][0]['error'])
+                if broken in duplicate_bootstrap_members:
+                    self.assertEqual('failed', result['vectors'][0]['result'])
+                    self.assertEqual(0, result['vectors'][0]['exitCode'])
+                    self.assertEqual('VectorError: fixture.operation: unreadable writer bootstrap receipt: '
+                                     'Duplicate member in writer bootstrap receipt.', result['vectors'][0]['error'])
                 if broken in invalid_owned:
                     self.assertEqual('failed', result['vectors'][0]['result'])
                     self.assertEqual('VectorError: fixture.operation: private runtime did not prove successful cleanup',
