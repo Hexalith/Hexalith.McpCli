@@ -13,7 +13,7 @@ type: sprint-change-proposal
 
 ## 1. Issue summary
 
-On 2026-11-10 Hexalith.Folders adopted McpCli as its only CLI and MCP surface. Its decision record is `_bmad-output/planning-artifacts/sprint-change-proposal-2026-11-10.md` at Folders `4af40367`. The owner's decisions are:
+On 2026-11-10 Hexalith.Folders adopted McpCli as its only CLI and MCP surface. Its decision record is `_bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10/sprint-change-proposal-2026-11-10.md` at Folders `4af40367`. The owner's decisions are:
 
 - **D1:** `Hexalith.Folders.Cli` and `Hexalith.Folders.Mcp` are frozen to safety and continuity fixes. They retire only after replacement or withdrawal plus parity evidence.
 - **D2:** Folders' MVP CLI and MCP cells count only through McpCli heads. McpCli enrollment of Folders is therefore on the Folders MVP critical path.
@@ -32,7 +32,7 @@ It sent four requests:
 
 Evidence at `24ae42e`:
 
-- **No story covers the Folders work.** McpCli's Epic 5 has no Folders enrollment, parity or retirement story; Story 5.8 only re-dispositions the inventory (`epics.md`, Story 5.8). The 2026-11-08 refinement decision D2 reads "Parties is the only committed retirement" (`epics.md` frontmatter).
+- **No story covers the Folders work.** McpCli's Epic 5 has no Folders enrollment, parity or retirement story; Story 5.8 only re-dispositions the inventory (`../archive-v6/epics.md`, Story 5.8). The 2026-11-08 refinement decision D2 reads "Parties is the only committed retirement" (`../archive-v6/epics.md` frontmatter).
 - **Story 5.2 covers Folders only implicitly.** Its first AC reaches the Folders classes through "Epic 4 inventories". The classes Folders depends on are not named: staged content above 262144 bytes, the R01/R02 resources, G6 provider egress, and V01/V02 freshness and paging.
 - **Nothing is enrolled for Folders.** No Folders entry exists in `tools/dependency-policy.json` `modules`, `tools/inventory-coverage/v1/` or `tools/conformance-vectors/v1/modules/`. The test AppHost composes only EventStore, Tenants and Parties helpers.
 - **The Folders gitlink is old.** It sits at Folders `e88c9400`, before the Folders decision record.
@@ -77,7 +77,7 @@ Risks:
 
 ## 4. Detailed change proposals
 
-All edits apply to `_bmad-output/planning-artifacts/epics.md` unless another file is named. Throughout, Folders stories are written "Hexalith.Folders Story 5.x".
+All edits apply to `_bmad-output/initiative-mcpcli/archive-v6/epics.md` unless another file is named. Throughout, Folders stories are written "Hexalith.Folders Story 5.x".
 
 ### P1: Put the Folders chain in a new Epic 6
 
@@ -100,7 +100,7 @@ Operators and agents reach every supported Folders operation through McpCli's tw
 
 **C. New section** at the end of the file, after Story 5.11. It holds the heading `## Epic 6: Replace and Retire the Folders CLI and MCP Server`, the first paragraph of the Epic List entry, and then Stories 6.1–6.4 (P4–P7).
 
-**D. Frontmatter `changeProposals`:** append `  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-10.md`.
+**D. Frontmatter `changeProposals`:** append `  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10/sprint-change-proposal-2026-11-10.md`.
 
 **Rationale:** The two repositories keep distinct story numbers, and Epic 5's exit stays independent of Folders' chain.
 
@@ -415,7 +415,7 @@ So that the authoritative plan no longer lists `Hexalith.Folders.Cli` and `Hexal
 **Then** they list Folders as retired with its rollback path and still list each remaining compatibility binary with its removal gate,
 **And** they do not claim that ecosystem migration is finished.
 
-**Given** every Epic 6 deferral recorded in `deferred-work.md`,
+**Given** every Epic 6 deferral recorded in `../deferred-work.md`,
 **When** the epic closes,
 **Then** each has a recorded disposition: resolved, already tracked, or accepted.
 ```
@@ -427,7 +427,7 @@ So that the authoritative plan no longer lists `Hexalith.Folders.Cli` and `Hexal
 
 ### P8: Tracker and frontmatter bookkeeping
 
-**A. `_bmad-output/implementation-artifacts/sprint-status.yaml`,** edited line by line. `sprint_plan.py generate` is not used because it drops comments. The concurrent Story 5.5 edit already in the working tree is preserved.
+**A. `_bmad-output/initiative-mcpcli/archive-v6/sprint-status.yaml`,** edited line by line. `sprint_plan.py generate` is not used because it drops comments. The concurrent Story 5.5 edit already in the working tree is preserved.
 
 1. `last_updated` is set to the time of application.
 2. The Story 5.8 line gets a comment:
@@ -446,7 +446,7 @@ So that the authoritative plan no longer lists `Hexalith.Folders.Cli` and `Hexal
 
 Each key comes from its story title through `sprint_plan.py`'s 60-character `_slug` rule.
 
-**B. `epics.md` frontmatter:** only the P1-D `changeProposals` entry changes. The top-level `approvedStories` list and the 2026-11-08 `refinement` block stay as they are; this proposal records the approval of Stories 6.1–6.4, following the 2026-11-08 precedent.
+**B. `../archive-v6/epics.md` frontmatter:** only the P1-D `changeProposals` entry changes. The top-level `approvedStories` list and the 2026-11-08 `refinement` block stay as they are; this proposal records the approval of Stories 6.1–6.4, following the 2026-11-08 precedent.
 
 ## 5. Implementation handoff
 
@@ -476,9 +476,9 @@ Each key comes from its story title through `sprint_plan.py`'s 60-character `_sl
 
 **Validation for this pass:**
 
-1. `epics.md` changes only in the approved places. FR1–FR22 and NFR1–NFR8 stay byte-identical, apart from the two appended FR-map clauses. The Parties Stories 5.3–5.5, the Epic 5 Entry and gate decision, and every other story stay byte-identical.
-2. `sprint-status.yaml` parses as YAML and passes `uv run .claude/skills/bmad-sprint-planning/scripts/sprint_plan.py validate`. `git diff` shows only the P8 changes, and every comment survives.
-3. SHA-256 before and after is recorded for both files. Before: `epics.md` `8c467107f1c414241e6f7332ec184de073c3bbfa23c96f9faf2934b680466e60`; `sprint-status.yaml` `56ecc0f84f6eda12a458c29a7efd9aef5121e430c6407edba5ad703b7ba052fb`.
+1. `../archive-v6/epics.md` changes only in the approved places. FR1–FR22 and NFR1–NFR8 stay byte-identical, apart from the two appended FR-map clauses. The Parties Stories 5.3–5.5, the Epic 5 Entry and gate decision, and every other story stay byte-identical.
+2. `../archive-v6/sprint-status.yaml` parses as YAML and passes `uv run .claude/skills/bmad-sprint-planning/scripts/sprint_plan.py validate`. `git diff` shows only the P8 changes, and every comment survives.
+3. SHA-256 before and after is recorded for both files. Before: `../archive-v6/epics.md` `8c467107f1c414241e6f7332ec184de073c3bbfa23c96f9faf2934b680466e60`; `../archive-v6/sprint-status.yaml` `56ecc0f84f6eda12a458c29a7efd9aef5121e430c6407edba5ad703b7ba052fb`.
 
 **Success criteria:**
 
@@ -515,21 +515,21 @@ Each key comes from its story title through `sprint_plan.py`'s 60-character `_sl
 
 ## 6. Application record (2026-11-10)
 
-All edits are in the working tree and uncommitted. The Story 5.5 edits that another session had left uncommitted in `sprint-status.yaml`, `spec-5-5-…md`, `deferred-work.md` and `evidence/story-5-5/` are preserved untouched.
+All edits are in the working tree and uncommitted. The Story 5.5 edits that another session had left uncommitted in `../archive-v6/sprint-status.yaml`, `spec-5-5-…md`, `../deferred-work.md` and `evidence/story-5-5/` are preserved untouched.
 
 | Artifact | SHA-256 before | SHA-256 after |
 | --- | --- | --- |
-| `_bmad-output/planning-artifacts/epics.md` | `8c467107f1c414241e6f7332ec184de073c3bbfa23c96f9faf2934b680466e60` | `4eb120342ead6c283a0a5bf70158ec422867c8e3fd36bac30ca9f8c7febe2210` |
-| `_bmad-output/implementation-artifacts/sprint-status.yaml` | `56ecc0f84f6eda12a458c29a7efd9aef5121e430c6407edba5ad703b7ba052fb` | `714bf461c12768379006f3493993c4c0dcef059534bea5e18813789f31e946a2` |
+| `_bmad-output/initiative-mcpcli/archive-v6/epics.md` | `8c467107f1c414241e6f7332ec184de073c3bbfa23c96f9faf2934b680466e60` | `4eb120342ead6c283a0a5bf70158ec422867c8e3fd36bac30ca9f8c7febe2210` |
+| `_bmad-output/initiative-mcpcli/archive-v6/sprint-status.yaml` | `56ecc0f84f6eda12a458c29a7efd9aef5121e430c6407edba5ad703b7ba052fb` | `714bf461c12768379006f3493993c4c0dcef059534bea5e18813789f31e946a2` |
 
 **How it was applied.** The approved blocks were taken verbatim from this document by a one-off script, and every replacement was asserted to match exactly once. The Story 5.2, 5.8 and 5.11 edits were matched only inside their own story sections.
 
 **Validation:**
 
-- **`epics.md` scope.** Only the frontmatter, the FR20/FR21 coverage-map lines, Stories 5.2, 5.8 and 5.11, and the new Epic 6 Epic List entry, section and Stories 6.1–6.4 changed.
+- **`../archive-v6/epics.md` scope.** Only the frontmatter, the FR20/FR21 coverage-map lines, Stories 5.2, 5.8 and 5.11, and the new Epic 6 Epic List entry, section and Stories 6.1–6.4 changed.
   - All 52 `FR`/`NFR` lines are present, and only the two coverage-map lines differ.
   - Every other story and epic section is byte-identical with HEAD `24ae42e`. This includes Stories 5.3–5.5, the Epic 5 Entry and the gate decision.
 - **Sprint-status validation.** `sprint_plan.py validate` reports `valid: true` with no problems, and the YAML parses.
 - **Tracker sync.** `sprint_plan.py generate --dry-run`, run on a copy, reports `in_sync: true`: 6 epics, 55 stories, no new entries, no orphans. Its four warnings are pre-existing non-story headings.
-- **Tracker diff.** Against the working tree, `sprint-status.yaml` differs only in `last_updated`, the Story 5.8 comment and the Epic 6 block, and every comment survives.
+- **Tracker diff.** Against the working tree, `../archive-v6/sprint-status.yaml` differs only in `last_updated`, the Story 5.8 comment and the Epic 6 block, and every comment survives.
 - **Whitespace.** `git diff --check` is clean for both files.

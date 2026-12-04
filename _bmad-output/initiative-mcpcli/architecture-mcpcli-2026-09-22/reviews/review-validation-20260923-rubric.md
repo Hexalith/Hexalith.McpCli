@@ -18,13 +18,13 @@ Paths below are relative to `/home/administrator/projects/hexalith/mcpcli`; line
 
 | Alias | Exact file |
 | --- | --- |
-| Spine | `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md` |
-| Memlog | `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/.memlog.md` |
-| PRD | `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md` |
-| Addendum | `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/addendum.md` |
-| Epics | `_bmad-output/planning-artifacts/epics.md` |
-| Proposal | `_bmad-output/planning-artifacts/sprint-change-proposal-2026-09-23.md` |
-| Status | `_bmad-output/implementation-artifacts/sprint-status.yaml` |
+| Spine | `_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md` |
+| Memlog | `_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/.memlog.md` |
+| PRD | `_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md` |
+| Addendum | `_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/addendum.md` |
+| Epics | `_bmad-output/initiative-mcpcli/archive-v6/epics.md` |
+| Proposal | `_bmad-output/initiative-mcpcli/sprint-change-proposal-2026-09-23/sprint-change-proposal-2026-09-23.md` |
+| Status | `_bmad-output/initiative-mcpcli/archive-v6/sprint-status.yaml` |
 
 The root `AGENTS.md` and declared root-submodule copy of `references/Hexalith.AI.Tools/hexalith-llm-instructions.md` were read. No agent skill under the repository-root `references/` directory was loaded. Root searches found no product solution, projects, build props, `.editorconfig`, or `.gitattributes`; Story 1.1 still owns that greenfield seed. The parent reports the deterministic spine lint passed with zero findings; this lens did not repeat it. Technology/API currency is assigned to the parallel technology reviewer; historical verification is evidence of prior work, not a fresh assertion that every package is current today.
 

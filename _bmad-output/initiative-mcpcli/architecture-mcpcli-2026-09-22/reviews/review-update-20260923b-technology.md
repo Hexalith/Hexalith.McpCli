@@ -5,7 +5,7 @@
 
 ## Scope
 
-Reviewed the current [spine](../ARCHITECTURE-SPINE.md), focusing on VAL-20260923B-01..06: effective property mapping, pre-fill validation, Tenants filter/paging readiness, and the resulting startup/release rules. Inherited stack decisions were not reopened. No source document, dependency, or sibling repository was edited.
+Reviewed the current [spine](../architecture-mcpcli-2026-09-22.md), focusing on VAL-20260923B-01..06: effective property mapping, pre-fill validation, Tenants filter/paging readiness, and the resulting startup/release rules. Inherited stack decisions were not reopened. No source document, dependency, or sibling repository was edited.
 
 ## Verified fit
 

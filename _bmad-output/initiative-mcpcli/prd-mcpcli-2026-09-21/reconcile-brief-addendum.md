@@ -8,7 +8,7 @@ created: 2026-09-21
 Inputs read in full:
 - INPUT A: `briefs/brief-mcpcli-2026-09-21/addendum.md`
 - INPUT B: `briefs/brief-mcpcli-2026-09-21/.memlog.md`
-- Target: `prds/prd-mcpcli-2026-09-21/prd.md` and `prds/prd-mcpcli-2026-09-21/addendum.md`
+- Target: `prd-mcpcli-2026-09-21.md` and `prds/prd-mcpcli-2026-09-21/addendum.md`
 
 Note: `brief.md` itself was not one of the two required inputs, so its prose (Problem/Success Criteria/Scope text) is reconciled only to the extent the memlog describes it.
 

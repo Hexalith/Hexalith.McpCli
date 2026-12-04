@@ -7,7 +7,7 @@ route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: 'e599f5c3faa41dbf90bd9219a4a1de47c40f2fd3'
 context:
-  - '_bmad-output/implementation-artifacts/epic-2-context.md'
+  - '_bmad-output/initiative-mcpcli/archive-v6/epic-2-context.md'
 ticket: 1
 baseline_revision: e599f5c3faa41dbf90bd9219a4a1de47c40f2fd3
 ---
@@ -100,7 +100,7 @@ Code review 2026-09-28, round 3 (range `e599f5c..955a317`, `references/` gitlink
 
 - [x] [Review][Patch] Remove ConformanceHost from the solution and the CLI test project references, and delete `McpExecutableInitializesAndListsToolsOverStdioAsync` plus `ConformanceHostPath()`: the host needs `Hexalith.McpCli.Sample.Contracts` 1.0.0, which only the loopback script packs, so a clean `dotnet restore Hexalith.McpCli.slnx` fails (NU1101) and local runs rely on a stale cached copy. The `conformance-vector-loopback` job already drives `mcp --transport stdio` through the production `RunMcpHostAsync` via the same host. Decision 2026-09-29: option 1 chosen over a repo `nuget.config` pre-restore feed (needs an upstream `domain-ci.yml` hook, breaks fresh clones, and keeps a stale same-version cache) (high, acceptance-auditor+verification-gap) [Hexalith.McpCli.slnx:13]
 - [x] [Review][Patch] The missing-profile error names the source but not the profile, so an operator whose `EVENTSTORE_PROFILE` or `activeProfile` points to a missing entry cannot tell which name failed; include the selected name in the message (low, blind-hunter) [src/Hexalith.McpCli.Core/Settings/SettingsResolver.cs:62]
-- [x] [Review][Patch] `deferred-work.md` Story 2.1 entries are duplicated and malformed: host configuration isolation, output preflight, and MCP startup cancellation each appear twice (as bullets and as `source_spec` entries); three entries use the absolute machine path `/home/administrator/...`; the snapshot-race entry sits above the first section heading. Deduplicate, use repo-relative paths, and move the entry under the Story 2.1 heading (low, blind-hunter) [_bmad-output/implementation-artifacts/deferred-work.md:3]
+- [x] [Review][Patch] `../../../deferred-work.md` Story 2.1 entries are duplicated and malformed: host configuration isolation, output preflight, and MCP startup cancellation each appear twice (as bullets and as `source_spec` entries); three entries use the absolute machine path `/home/administrator/...`; the snapshot-race entry sits above the first section heading. Deduplicate, use repo-relative paths, and move the entry under the Story 2.1 heading (low, blind-hunter) [_bmad-output/implementation-artifacts/deferred-work.md:3]
 - [x] [Review][Defer] `RunAsync`'s outer catch maps any `IOException`/`UnauthorizedAccessException`/`InvalidDataException` thrown by a verb action (for example an output-file write) to `configuration_invalid` with the raw exception message, which can include absolute home paths [src/Hexalith.McpCli/Cli/CliRunner.cs:522] — deferred: pre-existing (the baseline catch wrapped the action too); belongs to Story 2.9 stable failure documents
 
 **Rejected (round 3):**
@@ -125,7 +125,7 @@ Code review 2026-09-28, round 3 (range `e599f5c..955a317`, `references/` gitlink
 - Added a hosting-layer settings bootstrap so environment/profile resolution occurs once before Host construction and CLI actions consume the registered singleton.
 - Corrected explicit boolean detection, exact environment boolean parsing, source-attributed failures, complete current output, token redaction, and profile allowlist-key validation without per-call limits.
 - Added focused Core and CLI coverage for all matrix scenarios, including the executable `--version` path, production environment capture, and a real MCP stdio initialize/list-tools exchange. Verification: Release build 0 warnings/errors; Core 205/205; CLI 33/33; no skipped tests.
-- Three independent review lenses found no unresolved Story 2.1 defect after patches. One pre-existing profile-management snapshot race was recorded in `deferred-work.md` for Stories 2.2/2.3.
+- Three independent review lenses found no unresolved Story 2.1 defect after patches. One pre-existing profile-management snapshot race was recorded in `../../../deferred-work.md` for Stories 2.2/2.3.
 - Unrelated concurrent pointer changes under `references/Hexalith.FrontComposer` and `references/Hexalith.Tenants` were observed during final audit and left untouched.
 
 ## Spec Change Log

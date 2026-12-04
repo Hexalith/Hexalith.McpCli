@@ -8,7 +8,7 @@ route: 'dispatch'
 review_loop_iteration: 0
 context:
   - 'AGENTS.md'
-  - '_bmad-output/implementation-artifacts/epic-2-context.md'
+  - '_bmad-output/initiative-mcpcli/archive-v6/epic-2-context.md'
 ticket: 6
 baseline_revision: 9b0b6e7a082bf93b669a883e48672c26c6f0630d
 ---
@@ -163,7 +163,7 @@ All six patches are complete. Parent inspected every patch against the previousl
 - Final focused matrix runs: Core 122/122 and CLI 95/95 passed; zero failures/skips/not-run cases. All six new coverage groups ran successfully, including missing/unknown/case schema members, String accessor validation, digit/hyphen tenants, opaque cursor preservation, metadata without request paging, and metadata beside null documents.
 - Final full runs: Core 393 total / 391 passed / zero failures / two existing Windows ACL skips; CLI 326/326 passed, zero skips/failures.
 - Parent evidence: `/tmp/mcpcli-story26-final-{core,cli}-build.log` and `/tmp/mcpcli-story26-final-{core,cli}-{focused,full}.log` plus corresponding xUnit `.xml` results. The Windows-only checks remain unexecuted on Linux; every new acceptance case passed.
-- The pre-existing numeric parser behavior is recorded in `deferred-work.md` for Story 2.11. No required Story 2.6 work remains.
+- The pre-existing numeric parser behavior is recorded in `../../../deferred-work.md` for Story 2.11. No required Story 2.6 work remains.
 
 ## Verification
 

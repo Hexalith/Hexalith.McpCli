@@ -8,7 +8,7 @@ story_key: '5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-produc
 route: 'dispatch'
 review_loop_iteration: 0
 context:
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-5-context.md'
+  - '{project-root}/_bmad-output/initiative-mcpcli/archive-v6/epic-5-context.md'
 ticket: 26
 baseline_revision: 3a39e29fbea174936690fe05d9de1e37daeec49c
 ---
@@ -80,7 +80,7 @@ Reviewed the story changes through `904d9fa7`, checked the findings on `8520565e
 - [x] [Review][Patch] **Medium** — Exclude a warm package when its archive cannot be read [`tools/conformance-vectors/v1/verify_artifact.py:170`]. An unreadable or evicted archive excludes its package ID without blocking private restore.
 - [x] [Review][Patch] **Medium** — Test atomic message-ID registration under replay contention [`tools/conformance-vectors/v1/test_loopback.py:1104`]. The regression forces two workers to contend and fails when the lock is removed.
 - [x] [Review][Patch] **Low** — Correct the sample-validation restore claim [`tools/conformance-vectors/v1/README.md:55`]. The pack reuses existing outputs, but the default POSIX test suite performs two isolated NuGet restores from local feeds.
-- [x] [Review][Defer] **Medium, unverified** — Confirm the integrated runtime target on the final revision [`_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md:68`] — deferred: the recorded integrated run took 13m 18s. Later in-range timings include separately timed phases and do not establish that the exact named entry point on the final revision meets the target. Default topology discovery recorded 18m 21s with no skips and was not timed again here.
+- [x] [Review][Defer] **Medium, unverified** — Confirm the integrated runtime target on the final revision [`_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci-plan.md:68`] — deferred: the recorded integrated run took 13m 18s. Later in-range timings include separately timed phases and do not establish that the exact named entry point on the final revision meets the target. Default topology discovery recorded 18m 21s with no skips and was not timed again here.
 - [x] [Review][Defer] **Medium** — Bind standalone replay reads to the retained vector digests [`tools/conformance-vectors/v1/verify_artifact.py:411`] — deferred: standalone replay already reopened vectors without expected hashes before this story. The enrollment fix does not require extending the standalone interface.
 - [x] [Review][Defer] **Medium** — Recheck the standalone supporting-package closure after the build [`tools/conformance-vectors/v1/verify_artifact.py:399`] — deferred: recording the support inventory before build was pre-existing. Replay independently rechecks the flagged artifact, not every recorded supporting archive.
 

@@ -45,7 +45,7 @@ baseline_revision: 592303e1c48c79368a02d7f3a5faae39eac207d5
 - `src/Hexalith.McpCli.Core/Serialization/McpCliJson.cs:79-139` — Module Payload options and resolver determine serialized names and omit non-input getters; `Result` supplies outer camel-case document fields.
 - `src/Hexalith.McpCli.Core/Schema/PropertyBinding.cs` — existing escaped pointer mapping for declared top-level roles; use it to identify aggregate-ID sources.
 - `tests/Hexalith.McpCli.Core.Tests/{CatalogTests,SchemaTests}.cs`, `MixedCommand.cs`, `NestedValue.cs` — existing Catalog and nested Schema behavior; add focused lint assertions without weakening them.
-- `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/addendum.md:311,367-371` — exact result-member and lint-code contract; the current story does not create the later `describe_operation` head.
+- `_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/addendum.md:311,367-371` — exact result-member and lint-code contract; the current story does not create the later `describe_operation` head.
 
 ## Tasks & Acceptance
 

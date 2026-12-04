@@ -62,10 +62,10 @@ On 2026-11-27, CI run [#45982074357](https://github.com/Hexalith/Hexalith.McpCli
 | --- | --- | --- | --- |
 | 1. Trigger & Context | 1.1–1.3 | `[x]` Done | Triggered by live-CI stabilization under Story 5.13 (`bb11083c`, run `45982074357`, 3h 44m 54s). Complete timing and LOC evidence collected. |
 | 2. Epic Impact | 2.1–2.5 | `[x]` Done | Epics 1–4 (done) unchanged. Epic 5 (in-progress): amend backlog Story 5.13 live-count wording and add Stories 5.25–5.28. Epic 6 (backlog) benefits automatically via faster enrollment CI without changing Folders acceptance criteria. |
-| 3. Artifact Conflicts | 3.1–3.4 | `[x]` Done | PRD FR-20 & NFR-7, Architecture AD-16, and Epics (`epics.md` + `sprint-status.yaml`) require targeted amendments. UX: `[N/A]` (zero user-facing CLI/MCP change). Secondary CI/test artifacts and an upstream `Hexalith.CiCd` proposal identified. |
+| 3. Artifact Conflicts | 3.1–3.4 | `[x]` Done | PRD FR-20 & NFR-7, Architecture AD-16, and Epics (`../archive-v6/epics.md` + `../archive-v6/sprint-status.yaml`) require targeted amendments. UX: `[N/A]` (zero user-facing CLI/MCP change). Secondary CI/test artifacts and an upstream `Hexalith.CiCd` proposal identified. |
 | 4. Path Forward | 4.1–4.4 | `[x]` Done | Option 1 (Direct Adjustment) selected. Option 2 (Rollback) not viable (5-host native cohort and shared CiCd workflow are required). Option 3 (MVP Review) `[N/A]` (v1 shipped; product scope unchanged). |
 | 5. Proposal Components | 5.1–5.5 | `[x]` Done | All five sections compiled below with explicit OLD → NEW edit proposals and owner handoffs. |
-| 6. Final Review & Handoff | 6.1–6.5 | `[x]` Done | Approved by Administrator on 2026-11-27 (`approve`); C1–C7 applied to `prd.md`, `ARCHITECTURE-SPINE.md`, `epics.md`, and `sprint-status.yaml`, and routed for implementation. |
+| 6. Final Review & Handoff | 6.1–6.5 | `[x]` Done | Approved by Administrator on 2026-11-27 (`approve`); C1–C7 applied to `../prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md`, `../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md`, `../archive-v6/epics.md`, and `../archive-v6/sprint-status.yaml`, and routed for implementation. |
 
 ### 2.2 Epic Impact
 
@@ -79,10 +79,10 @@ On 2026-11-27, CI run [#45982074357](https://github.com/Hexalith/Hexalith.McpCli
 
 | Artifact | Conflict / Update Needed |
 | --- | --- |
-| **PRD** ([`prd.md`](prds/prd-mcpcli-2026-09-21/prd.md)) | **FR-20** (§5.7) and **NFR-7** (§6): clarify that existing Modules (Tenants and Parties) may trim companion live plans to the same shape-/kind-covering set (retaining mandatory Tenants audit-filter and envelope-paging live proofs and all loopback vectors), and that blocking CI uses fail-fast and pre-prepared fixtures without running CI-script self-tests in the product gate. No user-facing feature or MVP scope changes. |
-| **Architecture Spine** ([`ARCHITECTURE-SPINE.md`](architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md)) | **AD-16** (`Live semantics`, `Topology`, `Candidate evidence`): replace "Retain existing approved plans" with explicit permission to reduce companion live plans to the shape-/FR-20-covering set while keeping all vectors in loopback parity; authorize pre-prepared hash-bound catalog owner metadata from `prepare-ci.sh`, bounded parallel isolated namespaces (`unshare`) or verified per-module clean topology reuse, fail-fast on infrastructure/consecutive vector failures, early crashed-host detection, and removal of CI-script self-tests from the product hook. |
-| **Epics** ([`epics.md`](epics.md)) | Update **Story 5.13** bullet 3; add **Stories 5.25–5.28** under Epic 5; record this proposal in frontmatter. |
-| **Sprint Status** ([`sprint-status.yaml`](../implementation-artifacts/sprint-status.yaml)) | Add `5-25`, `5-26`, `5-27`, `5-28` as `backlog` under `epic-5`. |
+| **PRD** ([`../prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md`](../prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md)) | **FR-20** (§5.7) and **NFR-7** (§6): clarify that existing Modules (Tenants and Parties) may trim companion live plans to the same shape-/kind-covering set (retaining mandatory Tenants audit-filter and envelope-paging live proofs and all loopback vectors), and that blocking CI uses fail-fast and pre-prepared fixtures without running CI-script self-tests in the product gate. No user-facing feature or MVP scope changes. |
+| **Architecture Spine** ([`../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md`](../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md)) | **AD-16** (`Live semantics`, `Topology`, `Candidate evidence`): replace "Retain existing approved plans" with explicit permission to reduce companion live plans to the shape-/FR-20-covering set while keeping all vectors in loopback parity; authorize pre-prepared hash-bound catalog owner metadata from `prepare-ci.sh`, bounded parallel isolated namespaces (`unshare`) or verified per-module clean topology reuse, fail-fast on infrastructure/consecutive vector failures, early crashed-host detection, and removal of CI-script self-tests from the product hook. |
+| **Epics** ([`../archive-v6/epics.md`](../archive-v6/epics.md)) | Update **Story 5.13** bullet 3; add **Stories 5.25–5.28** under Epic 5; record this proposal in frontmatter. |
+| **Sprint Status** ([`../archive-v6/sprint-status.yaml`](../archive-v6/sprint-status.yaml)) | Add `5-25`, `5-26`, `5-27`, `5-28` as `backlog` under `epic-5`. |
 | **UI / UX** | **N/A** — zero changes to CLI verbs, flags, MCP tools, error documents, or operator workflows. |
 | **Secondary artifacts** *(updated during implementation of 5.25–5.28)* | `.github/actions/after-unit-tests/action.yml`, `scripts/product_ci.py`, `tools/live-topology/{ci.py,run-vectors.py,run-isolated.py,README.md,plans-current/}`, `tools/conformance-vectors/v1/{run-sample-loopback.sh,run_packaged_process_fixture.py,check_enrolled.py,verify_artifact.py,README.md}`, `tests/Hexalith.McpCli.AppHost/NativeCatalogRuntime.cs`, `tests/Hexalith.McpCli.Integration.Tests/AspireTopologyFixture.cs`, `README.md`, `AGENTS.md` (and synced `CLAUDE.md`, `.github/copilot-instructions.md`). |
 | **Upstream `Hexalith.CiCd`** *(owned externally)* | `.github/workflows/ci.yml` and `.github/hexalith-ci.json` are owned by `Hexalith.CiCd` and MUST NOT be edited here. Story 5.28 produces an upstream proposal to split Linux conformance vs. live Aspire jobs and unblock Windows/macOS jobs as soon as package staging completes. |
@@ -133,37 +133,37 @@ On 2026-11-27, CI run [#45982074357](https://github.com/Hexalith/Hexalith.McpCli
 
 ## 4. Detailed Change Proposals
 
-### 4.1 PRD Modifications (`_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md`)
+### 4.1 PRD Modifications (`_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md`)
 
 #### C1. Frontmatter `changeProposals` & `updated`
 
-- **File:** `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md` (lines 5–11)
+- **File:** `_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md` (lines 5–11)
 - **OLD:**
 ```yaml
 updated: 2026-11-20
 changeProposals:
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-06.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-08.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-10.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-10-shape-coverage.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-20.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-06/sprint-change-proposal-2026-11-06.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-08/sprint-change-proposal-2026-11-08.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10/sprint-change-proposal-2026-11-10.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10-shape-coverage/sprint-change-proposal-2026-11-10-shape-coverage.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-20/sprint-change-proposal-2026-11-20.md
 ```
 - **NEW:**
 ```yaml
 updated: 2026-11-27
 changeProposals:
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-06.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-08.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-10.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-10-shape-coverage.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-20.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-27.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-06/sprint-change-proposal-2026-11-06.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-08/sprint-change-proposal-2026-11-08.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10/sprint-change-proposal-2026-11-10.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10-shape-coverage/sprint-change-proposal-2026-11-10-shape-coverage.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-20/sprint-change-proposal-2026-11-20.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-27/sprint-change-proposal-2026-11-27.md
 ```
 - **Rationale:** Record the approved sprint change proposal in PRD provenance.
 
 #### C2. PRD §5.7 — FR-20 (Live vector scope for existing and new Modules)
 
-- **File:** `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md` (line 436)
+- **File:** `_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md` (line 436)
 - **OLD:**
 ```markdown
 Separately, a blocking Aspire test executes each approved live vector once against a running EventStore and asserts Gateway acceptance or a returned Query document plus the vector's semantic checks (NFR-7). Each Module has at least one live vector per Operation kind it declares; for a new enrollment, its live Command vector creates an aggregate in a prerequisite, then submits a second Command to it with a caller-supplied idempotency key and reads the effect back with a postcondition Query. A live Command is not submitted twice merely to compare documents.
@@ -176,7 +176,7 @@ Separately, a blocking Aspire test executes each approved live vector (every app
 
 #### C3. PRD §6 — NFR-7 (Testability, fail-fast, and CI gate hygiene)
 
-- **File:** `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md` (line 473)
+- **File:** `_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md` (line 473)
 - **OLD:**
 ```markdown
 - **NFR-7 Testability.** The executor is testable with a substituted Gateway client. Out-of-process parity tests drive both Heads through a reset loopback Gateway, while a blocking Aspire test runs each Module's approved live vectors (at least one per declared Operation kind) once against EventStore and asserts accepted Commands or returned Query documents plus semantic effects, not only status codes (spine AD-16). Story 5.13 requires a verifiable dependency audit and a passing full Linux lane on the candidate SHA, including every approved live vector and both independent cases. Windows and macOS product checks must pass on that SHA. Preflight counts identify cases to run. Story 5.20 requires Linux checks to reap their own descendants on timeout or refuse launch if safe supervision is unavailable.
@@ -189,11 +189,11 @@ Separately, a blocking Aspire test executes each approved live vector (every app
 
 ---
 
-### 4.2 Architecture Modifications (`_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md`)
+### 4.2 Architecture Modifications (`_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md`)
 
 #### C4. AD-16 — Integration harness (`Live semantics`, `Topology`, `Candidate evidence`)
 
-- **File:** `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md` (lines 203–206)
+- **File:** `_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md` (lines 203–206)
 - **OLD:**
 ```markdown
 - **Live semantics:** select the approved vectors with matching hash-bound companion plans, with at least one live vector per declared Operation kind per Module. A plan without a vector fails. Run each selected vector once and assert its expected effects. For new Command enrollments, create the aggregate in setup, submit a second Command with a caller-supplied key and query the persisted effect. Retain existing approved plans. For exposed Tenants audit and paged reads, verify the serialized `From`, `To` and `Category` filters and non-default page contents and continuation under AD-20. Per-operation handler semantics belong to the owner.
@@ -212,11 +212,11 @@ Separately, a blocking Aspire test executes each approved live vector (every app
 
 ---
 
-### 4.3 Epics & Stories Modifications (`_bmad-output/planning-artifacts/epics.md`)
+### 4.3 Epics & Stories Modifications (`_bmad-output/initiative-mcpcli/archive-v6/epics.md`)
 
 #### C5. Story 5.13 — Align live vector count with active approved companion plans
 
-- **File:** `_bmad-output/planning-artifacts/epics.md` (line 2163)
+- **File:** `_bmad-output/initiative-mcpcli/archive-v6/epics.md` (line 2163)
 - **OLD:**
 ```markdown
 - Run the full Linux lane on the candidate SHA and record the actual outcomes of the approved live vectors and independent cases (22 plus two at the audit baseline). Require passing Windows and macOS product jobs on that SHA. A discovery or preflight receipt alone cannot satisfy this story.
@@ -229,7 +229,7 @@ Separately, a blocking Aspire test executes each approved live vector (every app
 
 #### C6. Add Stories 5.25–5.28 under Epic 5
 
-- **File:** `_bmad-output/planning-artifacts/epics.md` (insert immediately after Story 5.24, before `## Epic 6`)
+- **File:** `_bmad-output/initiative-mcpcli/archive-v6/epics.md` (insert immediately after Story 5.24, before `## Epic 6`)
 - **OLD:**
 ```markdown
 - Through CLI and stdio MCP, verify discovery marks the aggregate ID optional for an admitted default and a Query that omits it sends that default to the Gateway. Verify a valid explicit ID overrides the constant. A Query with neither declaration remains discoverable with `aggregateIdRequired: true`.
@@ -242,7 +242,7 @@ Separately, a blocking Aspire test executes each approved live vector (every app
 
 ### Story 5.25: Fail Fast and Reorder Product CI Gates
 
-As a McpCli maintainer, I need CI to surface live-topology and packaging failures within ~15 minutes instead of waiting 60+ minutes or looping for 3+ hours on broken runs. McpCli owns `.github/actions/after-unit-tests/action.yml`, `tools/live-topology/run-vectors.py`, and `tests/Hexalith.McpCli.Integration.Tests/AspireTopologyFixture.cs`. [AD-16, NFR-7](architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md)
+As a McpCli maintainer, I need CI to surface live-topology and packaging failures within ~15 minutes instead of waiting 60+ minutes or looping for 3+ hours on broken runs. McpCli owns `.github/actions/after-unit-tests/action.yml`, `tools/live-topology/run-vectors.py`, and `tests/Hexalith.McpCli.Integration.Tests/AspireTopologyFixture.cs`. [AD-16, NFR-7](../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md)
 
 - Reorder `.github/actions/after-unit-tests/action.yml` so fast package staging/validation/smoke runs first (~25s), followed by `prepare-ci.sh` and the `boundary` live gate before slower conformance and live-vector loops, while keeping all existing artifact uploads (`mcpcli-product-packages`, `mcpcli-linux-product-diagnostics`).
 - Add bounded fail-fast to `tools/live-topology/run-vectors.py` (default `--max-failures 2`, and immediate abort on infrastructure/timeout exit code `124` or fixture initialization failure), marking remaining vectors `skipped-fail-fast` in `live-lane.json` so full live acceptance remains `false` and the run terminates in minutes instead of looping up to the 3h 08m cap.
@@ -251,7 +251,7 @@ As a McpCli maintainer, I need CI to surface live-topology and packaging failure
 
 ### Story 5.26: Remove CI-Script Self-Tests and Cold-Cache Rebuilds from Product CI
 
-As a McpCli maintainer, I need `scripts/product_ci.py linux` to finish in ~4–6 minutes instead of ~55 minutes by stopping CI-script self-tests in the blocking product gate and eliminating redundant empty-cache NuGet downloads and single-threaded rebuilds. McpCli owns `scripts/product_ci.py` and the conformance-vector scripts. [AD-16, NFR-7, AGENTS.md CI policy](architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md)
+As a McpCli maintainer, I need `scripts/product_ci.py linux` to finish in ~4–6 minutes instead of ~55 minutes by stopping CI-script self-tests in the blocking product gate and eliminating redundant empty-cache NuGet downloads and single-threaded rebuilds. McpCli owns `scripts/product_ci.py` and the conformance-vector scripts. [AD-16, NFR-7, AGENTS.md CI policy](../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md)
 
 - Remove the `tools/live-topology` Python `unittest` suite (~29.5 min) from `scripts/product_ci.py linux` so blocking product CI checks product behavior rather than CI scripts themselves (per `AGENTS.md` / `hexalith-llm-instructions.md`). Refactor the slow `dotnet msbuild` subprocess cases in `tools/live-topology/test_ci.py` to mock MSBuild or separate into an opt-in local suite so on-demand execution runs quickly.
 - Eliminate empty temporary `NUGET_PACKAGES` cold restores and redundant `-m:1` rebuilds in `tools/conformance-vectors/v1/run-sample-loopback.sh`, `run_packaged_process_fixture.py`, and `check_enrolled.py` / `verify_artifact.py`: reuse the warm runner NuGet package cache (read-only / isolated feed overlay for local sample packages) and the already-built Release outputs without mutating shared `bin/` or `obj/` assets.
@@ -260,7 +260,7 @@ As a McpCli maintainer, I need `scripts/product_ci.py linux` to finish in ~4–6
 
 ### Story 5.27: Reduce Live Vector Plans to Shape/FR-20 Coverage and Optimize Isolated Execution
 
-As a McpCli maintainer, I need the blocking live Aspire lane to run in ~12–18 minutes instead of 2h 33m while keeping 100% of Operation Shapes, declared Operation kinds, FR-20 Tenants audit/paging proofs, and all 26 loopback parity vectors covered. McpCli owns `tools/live-topology/` and `tests/Hexalith.McpCli.{AppHost,Integration.Tests}`. [FR-20, NFR-7, AD-16](architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md)
+As a McpCli maintainer, I need the blocking live Aspire lane to run in ~12–18 minutes instead of 2h 33m while keeping 100% of Operation Shapes, declared Operation kinds, FR-20 Tenants audit/paging proofs, and all 26 loopback parity vectors covered. McpCli owns `tools/live-topology/` and `tests/Hexalith.McpCli.{AppHost,Integration.Tests}`. [FR-20, NFR-7, AD-16](../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md)
 
 - Trim `tools/live-topology/plans-current/` from 22 plans to the 8 shape- and FR-20-covering plans: Tenants (`tenants.update-tenant`, `tenants.get-tenant-audit`, `tenants.list-tenants`, `tenants.get-tenant`), Parties (`parties.update-party`, `parties.get-party`, `parties.list-parties`), and Projects (`projects.list`). Retain all 26 conformance vectors unchanged in `tools/conformance-vectors/v1/current/modules/` so the 14 de-planned operations continue running in loopback parity. Upgrade `tenants.update-tenant` and `parties.update-party` live vectors/plans to include a caller-supplied idempotency key per AD-16/P6 (closing the Story 5.12 deferred keying follow-up).
 - Pre-prepare `PrepareEventStoreDevelopmentOwnerAsync` owner metadata (`tenants` and `projects`) and Platform `CatalogBuilder` output **once** during `tools/live-topology/prepare-ci.sh`, hash-bind the prepared bundle in `preparation.json`, and consume it in `NativeCatalogRuntime.cs` instead of running 2× `dotnet build` + CatalogBuilder inside every isolated test run.
@@ -269,7 +269,7 @@ As a McpCli maintainer, I need the blocking live Aspire lane to run in ~12–18 
 
 ### Story 5.28: Propose Upstream Hexalith.CiCd Job Split for Parallel Product, Live, and Platform Lanes
 
-As a McpCli maintainer, I want `Hexalith.CiCd` to parallelize Linux conformance checks, the live Aspire lane, and Windows/macOS product jobs so platform regressions surface in ~10 minutes instead of waiting behind the entire live lane. `Hexalith.CiCd` owns `.github/workflows/ci.yml` and `.github/hexalith-ci.json`; McpCli owns the proposal and module-side hook split. [AD-16, AGENTS.md Hexalith.CiCd ownership](architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md)
+As a McpCli maintainer, I want `Hexalith.CiCd` to parallelize Linux conformance checks, the live Aspire lane, and Windows/macOS product jobs so platform regressions surface in ~10 minutes instead of waiting behind the entire live lane. `Hexalith.CiCd` owns `.github/workflows/ci.yml` and `.github/hexalith-ci.json`; McpCli owns the proposal and module-side hook split. [AD-16, AGENTS.md Hexalith.CiCd ownership](../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md)
 
 - Author and submit an upstream change proposal/PR to `Hexalith.CiCd` (making zero local edits to owned `.github/workflows/**` or `.github/hexalith-ci.json` in McpCli) that:
   1. Allows `windows-windows-product` and `windows-macos-product` to depend on a fast package-staging job/output rather than blocking on the full Linux live Aspire lane.
@@ -282,11 +282,11 @@ As a McpCli maintainer, I want `Hexalith.CiCd` to parallelize Linux conformance 
 
 ---
 
-### 4.4 Sprint Status Modifications (`_bmad-output/implementation-artifacts/sprint-status.yaml`)
+### 4.4 Sprint Status Modifications (`_bmad-output/initiative-mcpcli/archive-v6/sprint-status.yaml`)
 
 #### C7. Add Stories 5.25–5.28 to Epic 5 backlog
 
-- **File:** `_bmad-output/implementation-artifacts/sprint-status.yaml` (after line 117)
+- **File:** `_bmad-output/initiative-mcpcli/archive-v6/sprint-status.yaml` (after line 117)
 - **OLD:**
 ```yaml
   5-24-reject-invalid-default-query-ids-at-catalog-admission: review # 2026-11-23, implemented in spec-reconcile-deferred-query-contract.md.
@@ -301,7 +301,7 @@ As a McpCli maintainer, I want `Hexalith.CiCd` to parallelize Linux conformance 
   5-28-propose-upstream-hexalith-cicd-job-split-for-parallel-lanes: backlog # 2026-11-27 upstream Hexalith.CiCd proposal (do not edit owned workflow files locally).
   epic-5-retrospective: optional
 ```
-- **Rationale:** Tracks all four stories in `sprint-status.yaml` for sprint scheduling.
+- **Rationale:** Tracks all four stories in `../archive-v6/sprint-status.yaml` for sprint scheduling.
 
 ---
 
@@ -315,7 +315,7 @@ As a McpCli maintainer, I want `Hexalith.CiCd` to parallelize Linux conformance 
 
 | Order | Recipient / Role | Deliverable & Responsibility |
 | --- | --- | --- |
-| 0 | **Product Owner / User (Administrator)** | Approve this Sprint Change Proposal (authorizing edits C1–C7 to `prd.md`, `ARCHITECTURE-SPINE.md`, `epics.md`, and `sprint-status.yaml`). |
+| 0 | **Product Owner / User (Administrator)** | Approve this Sprint Change Proposal (authorizing edits C1–C7 to `../prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md`, `../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md`, `../archive-v6/epics.md`, and `../archive-v6/sprint-status.yaml`). |
 | 1 | **Developer (`bmad-agent-dev`) — Story 5.25** | Implement fail-fast in `run-vectors.py`, early crashed-host detection in `AspireTopologyFixture.cs`, and gate reordering in `.github/actions/after-unit-tests/action.yml`. *(Immediate ~15 min failure detection.)* |
 | 2 | **Developer (`bmad-agent-dev`) — Story 5.26** | Remove `tools/live-topology` self-tests from `scripts/product_ci.py` and eliminate cold-cache rebuilds in `run-sample-loopback.sh` and `check_enrolled.py`. *(Cuts ~48–50 min immediately.)* |
 | 3 | **Developer (`bmad-agent-dev`) — Story 5.27** | Trim `plans-current/` from 22 → 8 plans (with keyed second-Command vectors for Tenants & Parties), pre-prepare catalog owner metadata once in `prepare-ci.sh`, enable bounded `--max-workers 2` isolated execution, update docs & synced agent instructions, and verify a full green live CI run. *(Cuts live lane from 2h 33m → ~12–18 min.)* |
@@ -324,7 +324,7 @@ As a McpCli maintainer, I want `Hexalith.CiCd` to parallelize Linux conformance 
 
 ### Success Criteria
 
-1. `prd.md`, `ARCHITECTURE-SPINE.md`, `epics.md`, and `sprint-status.yaml` updated cleanly per C1–C7 upon approval.
+1. `../prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md`, `../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md`, `../archive-v6/epics.md`, and `../archive-v6/sprint-status.yaml` updated cleanly per C1–C7 upon approval.
 2. Full Linux CI job (`ci / Build and tests`) finishes in **≤ 35 minutes** (down from **3h 40m 30s**) on a green commit, with `python3 references/Hexalith.Builds/check.py` passing.
 3. Recurrent live-topology or Windows failures surface in **≤ 15 minutes** instead of 1h 12m – 3h 44m.
 4. Zero regressions in dependency policy (`Manifest.Tests`), all 6 C# test suites, all 26 loopback parity vectors (`check_enrolled.py`), all 8 shape-/FR-20-covering live plans + `boundary` + `smoke`, and cross-platform Windows/macOS product checks.

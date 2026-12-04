@@ -1,6 +1,6 @@
 # Validation Report — Hexalith.McpCli
 
-- **PRD:** `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md`
+- **PRD:** `_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md`
 - **Rubric:** `.agents/skills/bmad-prd/assets/prd-validation-checklist.md`
 - **Run at:** 2026-09-22T10:50:12Z
 - **Grade:** Fair
@@ -52,25 +52,25 @@ Fix: Correct the normative example to the contract's actual Payload property spe
 
 ### Medium (6)
 
-**R1 [Done-ness clarity]** — The unmarked identifier rule contradicts schema derivation (FR-7, `prd.md:231–237`)
+**R1 [Done-ness clarity]** — The unmarked identifier rule contradicts schema derivation (FR-7, `../prd-mcpcli-2026-09-21.md:231–237`)
 
 FR-7 first derives schema from the operation type, then says an unmarked property ending in `Id` “is a plain string in the Schema,” immediately followed by “the name suffix never types a property.” For an otherwise ordinary numeric or object-valued `ExternalId`, those instructions cannot both hold: forcing a string types by suffix; preserving the CLR representation violates the plain-string sentence. The explicitly recognized ULID type also needs its existing exception preserved.
 
 Fix: Say an unmarked property retains its normal serializer-derived schema and only receives a lint finding; use “plain string” solely for a property whose declared serialization is already a string. Reconcile the same wording in architecture AD-8 when updating the requirement.
 
-**R2 [Done-ness clarity]** — Missing-URL validation has no verb applicability rule (FR-6 `prd.md:227`; FR-13 `prd.md:298–302`; addendum §E settings table)
+**R2 [Done-ness clarity]** — Missing-URL validation has no verb applicability rule (FR-6 `../prd-mcpcli-2026-09-21.md:227`; FR-13 `../prd-mcpcli-2026-09-21.md:298–302`; addendum §E settings table)
 
 FR-6 says `config` and `--version` “always run,” while FR-13 applies settings resolution to every verb and says a missing URL is `configuration_invalid`. Neither scopes URL validation to verbs that submit work or explains whether offline discovery and bootstrap configuration require connection settings. Accepting a global option is not itself the problem; the unconditional missing-value rule is. A conforming implementation could reject the first profile-management command before an operator has configured a URL.
 
 Fix: State which verbs require a resolved URL, exempt bootstrap/config/version as intended, and decide whether catalog-only discovery works offline. This is an applicability clarification, not evidence that an implementation currently fails.
 
-**R3 [Scope honesty]** — The v1 Parties command subset remains a tentative scope statement (§8.1, `prd.md:471`; FR-20)
+**R3 [Scope honesty]** — The v1 Parties command subset remains a tentative scope statement (§8.1, `../prd-mcpcli-2026-09-21.md:471`; FR-20)
 
 The requirement says “Publish the agent-facing subset; the erasure and key-rotation Commands are probably not in it.” FR-20 then accepts every operation that happens to be decorated, which cannot establish whether the intended command coverage or exclusions were delivered. OQ-5 assigns the wire-routing decision, but does not explicitly assign this inclusion/exclusion decision or its acceptance inventory.
 
 Fix: Record an owner-approved included/excluded command inventory before Parties decoration, or add a bounded open item with that owner and revisit condition. Keep it upstream; no module-specific runtime configuration is needed here. This is a gate for defining Parties coverage, not a blocker to building the generic catalog.
 
-**R4 [Downstream usability]** — The normative result documents omit the lint outcome (FR-4; FR-12; FR-14 `prd.md:315`; addendum §E lint row and §G `addendum.md:258–328`)
+**R4 [Downstream usability]** — The normative result documents omit the lint outcome (FR-4; FR-12; FR-14 `../prd-mcpcli-2026-09-21.md:315`; addendum §E lint row and §G `addendum.md:258–328`)
 
 `describe --lint` must list three classes of findings and return a result document with exit 1 when any exist. §G specifies the shared `describe_operation` document but supplies no lint field/document or location for those findings. Two CLI implementations could both “list” them while emitting incompatible JSON or mixing non-JSON text into the JSON-default surface.
 
@@ -159,8 +159,7 @@ Rubric R5 and consistency C4 describe the same SM-1 conflict; C4 is the consolid
 
 The PRD and addendum were not modified. Source SHA-256 fingerprints:
 
-- `prd.md`: `64cfc9fd87d985994c97429b957960174772e7071d83b39e1024f2f4bcb4c929`
+- `../prd-mcpcli-2026-09-21.md`: `64cfc9fd87d985994c97429b957960174772e7071d83b39e1024f2f4bcb4c929`
 - `addendum.md`: `b5966e212dd28f1c7c1a679f8184badcfe2d57f49456af5abd5fbf367208699c`
 
 This is document validation, not certification of implementation or upstream readiness. Existing OQ phase gates still apply.
-

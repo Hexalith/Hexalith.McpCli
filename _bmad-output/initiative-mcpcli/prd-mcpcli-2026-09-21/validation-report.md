@@ -2,7 +2,7 @@
 
 **Grade Fair.** 0 critical · 2 high · 9 medium · 5 low.
 
-Reviewed 2026-11-20T16:00+01:00 against the working tree at `6993abfe`. [PRD](prd.md) · [Normative addendum](addendum.md) · [Quality rubric](../../../../.agents/skills/bmad-prd/assets/prd-validation-checklist.md)
+Reviewed 2026-11-20T16:00+01:00 against the working tree at `6993abfe`. [PRD](prd-mcpcli-2026-09-21.md) · [Normative addendum](addendum.md) · [Quality rubric](../../../.agents/skills/bmad-prd/assets/prd-validation-checklist.md)
 
 ## Overall verdict
 
@@ -38,7 +38,7 @@ None.
 
 McpCli AD-17 and §7 specify a shared-version package pair. Platform AD-11 reserves stable tool publication for the Platform staging workflow and assigns McpCli the stable Abstractions package and prerelease tool. Story 5.15 names McpCli and CiCd owners, but a rehearsal on their workflow alone cannot settle who may publish the next stable tool.
 
-**Correction.** Have Platform, McpCli and CiCd release owners record the applicable release track, publisher, version rule and source of final archive digests before accepting the rehearsal. Preserve the recorded release history. [McpCli AD-17, line 163](../../architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md#L163) · [Platform AD-11, line 190](../../../../references/Hexalith.Platform/_bmad-output/planning-artifacts/architecture/architecture-platform-2026-09-27/ARCHITECTURE-SPINE.md#L190)
+**Correction.** Have Platform, McpCli and CiCd release owners record the applicable release track, publisher, version rule and source of final archive digests before accepting the rehearsal. Preserve the recorded release history. [McpCli AD-17, line 163](../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md#L163) · [Platform AD-11, line 190](../../../references/Hexalith.Platform/_bmad-output/planning-artifacts/architecture/architecture-platform-2026-09-27/ARCHITECTURE-SPINE.md#L190)
 
 #### Profile replacement can clear saved connection and operator settings
 
@@ -46,7 +46,7 @@ McpCli AD-17 and §7 specify a shared-version package pair. Platform AD-11 reser
 
 `config profile add` with an existing name replaces the whole record. It requires an explicit URL, stores only the supplied connection fields, and clears omitted credentials and saved operator settings. “Behave as in the admin CLI” gives an implementer no acceptance rule for that state change.
 
-**Correction.** Specify create versus replace, fields retained and cleared, and the operator flags rejected before writing. Distinguish whole-record replacement from single-field `config set` and from the proposed private rotation flow. [Profile add implementation, line 615](../../../../src/Hexalith.McpCli/Cli/CliRunner.cs#L615) · [Whole-record test, line 1814](../../../../tests/Hexalith.McpCli.Cli.Tests/ConfigCommandTests.cs#L1814)
+**Correction.** Specify create versus replace, fields retained and cleared, and the operator flags rejected before writing. Distinguish whole-record replacement from single-field `config set` and from the proposed private rotation flow. [Profile add implementation, line 615](../../../src/Hexalith.McpCli/Cli/CliRunner.cs#L615) · [Whole-record test, line 1814](../../../tests/Hexalith.McpCli.Cli.Tests/ConfigCommandTests.cs#L1814)
 
 ### Medium (9)
 
@@ -56,7 +56,7 @@ McpCli AD-17 and §7 specify a shared-version package pair. Platform AD-11 reser
 
 UJ-1 now uses two authorized reads. SM-6 separately times the first successful `send_command` using the README, whose procedure directs the operator to `parties.create-party` (T04). Per-run operator approval does not resolve the separate K12 owner decision on agent eligibility.
 
-**Correction.** Choose a preauthorized, agent-eligible Command for the timed exercise, or defer that measurement until the Parties and McpCli owners resolve T04. [Operator procedure, line 453](../../../../README.md#L453) · [Parties restriction, line 178](../../architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#L178)
+**Correction.** Choose a preauthorized, agent-eligible Command for the timed exercise, or defer that measurement until the Parties and McpCli owners resolve T04. [Operator procedure, line 453](../../../README.md#L453) · [Parties restriction, line 178](../architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#L178)
 
 #### A valid Query example can invalidate the describe result
 
@@ -64,7 +64,7 @@ UJ-1 now uses two authorized reads. SM-6 separately times the first successful `
 
 A synthetic collection Query with `example` set to `[]` passed Catalog admission. Its `describe_operation` result then failed the advertised output schema, which requires an object for a present `example`. The production examples passed.
 
-**Correction.** Specify the object-root rule for a declared example and require the `invalid_example` diagnostic on violation. Keep support for permitted Query payload roots and add the collection Query as a contract test. [Catalog example validation, line 225](../../../../src/Hexalith.McpCli.Core/Catalog/CatalogBuilder.cs#L225) · [Discovery result schema, line 158](../../../../src/Hexalith.McpCli.Core/Serialization/ResultDocumentSchema.cs#L158)
+**Correction.** Specify the object-root rule for a declared example and require the `invalid_example` diagnostic on violation. Keep support for permitted Query payload roots and add the collection Query as a contract test. [Catalog example validation, line 225](../../../src/Hexalith.McpCli.Core/Catalog/CatalogBuilder.cs#L225) · [Discovery result schema, line 158](../../../src/Hexalith.McpCli.Core/Serialization/ResultDocumentSchema.cs#L158)
 
 #### The query paging arguments omit accepted limits and error behavior
 
@@ -72,7 +72,7 @@ A synthetic collection Query with `example` set to `[]` passed Catalog admission
 
 The generic arguments table names `pageSize`, `offset` and `cursor` but omits their bounds and combinations. In both MCP revisions a `pageSize` token of `25.0` failed integer binding with `-32602`, while `201` reached the tool and returned `validation_failed` at `/pageSize`.
 
-**Correction.** Specify page size 1–200, offset 0–2,147,483,647, cursor length up to 4,096 UTF-16 units and the nonblank-cursor/offset exclusion. Distinguish CLI parsing, MCP binding and executor validation. [Published paging rules, line 591](../../../../README.md#L591) · [Paging arguments, line 234](addendum.md#L234)
+**Correction.** Specify page size 1–200, offset 0–2,147,483,647, cursor length up to 4,096 UTF-16 units and the nonblank-cursor/offset exclusion. Distinguish CLI parsing, MCP binding and executor validation. [Published paging rules, line 591](../../../README.md#L591) · [Paging arguments, line 234](addendum.md#L234)
 
 #### Profile management has different selection rules from inspection
 
@@ -80,7 +80,7 @@ The generic arguments table names `pageSize`, `offset` and `cursor` but omits th
 
 FR-13 applies flag, environment and saved-profile selection to every verb. `config current` honors that order. The named management verbs ignore `--profile` and `EVENTSTORE_PROFILE`, even if they name a missing profile. A conforming implementation could incorrectly block a repair or select the wrong profile.
 
-**Correction.** Limit session precedence to the applicable commands. Identify the management verbs and test `config current` and a named management command with the same missing selector. [Selection rules, line 370](../../../../README.md#L370) · [Management tests, line 1268](../../../../tests/Hexalith.McpCli.Cli.Tests/ConfigCommandTests.cs#L1268)
+**Correction.** Limit session precedence to the applicable commands. Identify the management verbs and test `config current` and a named management command with the same missing selector. [Selection rules, line 370](../../../README.md#L370) · [Management tests, line 1268](../../../tests/Hexalith.McpCli.Cli.Tests/ConfigCommandTests.cs#L1268)
 
 #### The onboarding checklist makes an enrollment inventory look optional
 
@@ -88,7 +88,7 @@ FR-13 applies flag, environment and saved-profile selection to every verb. `conf
 
 The checklist requires an approved inventory only for Modules replacing a legacy surface. The release gate also requires an approved and hash-bound inventory for a newly enrolled Module with no predecessor.
 
-**Correction.** Require the approved release inventory for every enrollment. Apply the legacy-operation mapping only to Modules replacing a legacy surface. [Conformance gate, line 137](../../../../tools/conformance-vectors/v1/README.md#L137) · [Onboarding checklist, line 505](prd.md#L505)
+**Correction.** Require the approved release inventory for every enrollment. Apply the legacy-operation mapping only to Modules replacing a legacy surface. [Conformance gate, line 137](../../../tools/conformance-vectors/v1/README.md#L137) · [Onboarding checklist, line 505](prd-mcpcli-2026-09-21.md#L505)
 
 #### Platform admission rules are missing from the migration and HTTP handoffs
 
@@ -96,7 +96,7 @@ The checklist requires an approved inventory only for Modules replacing a legacy
 
 Platform AD-11 restricts legacy compatibility to named migrations outside every Platform composition. A new hosted transport also requires a Platform architecture decision covering its surface class, Keycloak client, exposure and realm entries. The PRD specifies owner review for K10 but omits those deployment rules.
 
-**Correction.** Add the legacy composition limit to FR-22 and the Platform admission decision to the hosted HTTP acceptance criteria. Keep K10 token exchange, denial evidence and independent retirement gates. [Platform legacy-surface rule, line 194](../../../../references/Hexalith.Platform/_bmad-output/planning-artifacts/architecture/architecture-platform-2026-09-27/ARCHITECTURE-SPINE.md#L194) · [Compatibility rule, line 459](prd.md#L459)
+**Correction.** Add the legacy composition limit to FR-22 and the Platform admission decision to the hosted HTTP acceptance criteria. Keep K10 token exchange, denial evidence and independent retirement gates. [Platform legacy-surface rule, line 194](../../../references/Hexalith.Platform/_bmad-output/planning-artifacts/architecture/architecture-platform-2026-09-27/ARCHITECTURE-SPINE.md#L194) · [Compatibility rule, line 459](prd-mcpcli-2026-09-21.md#L459)
 
 #### The raw MCP example needs a protocol-version label
 
@@ -104,7 +104,7 @@ Platform AD-11 restricts legacy compatibility to named migrations outside every 
 
 The documented tool arguments bind under both supported revisions. After 2026-07-28 discovery, sending the literal frame without per-request `_meta` produced a legacy-shaped reply. The modern envelope produced the typed response with `resultType`.
 
-**Correction.** Label the displayed frame for the 2025-06-18 initialized session. Show the required per-request protocol-version and client-capabilities metadata for 2026-07-28, or point to a complete modern frame. [Request example, line 249](addendum.md#L249) · [Two supported flows, line 630](../../../../README.md#L630) · [Version-specific client fixture, line 81](../../../../tests/Hexalith.McpCli.Mcp.Tests/McpTestSession.cs#L81)
+**Correction.** Label the displayed frame for the 2025-06-18 initialized session. Show the required per-request protocol-version and client-capabilities metadata for 2026-07-28, or point to a complete modern frame. [Request example, line 249](addendum.md#L249) · [Two supported flows, line 630](../../../README.md#L630) · [Version-specific client fixture, line 81](../../../tests/Hexalith.McpCli.Mcp.Tests/McpTestSession.cs#L81)
 
 #### An invalid module fixed tenant excludes the entire assembly
 
@@ -112,7 +112,7 @@ The documented tool arguments bind under both supported revisions. After 2026-07
 
 The `invalid_routing_value` row gives a type-level exclusion for an invalid Module `FixedTenant`. The Catalog emits one assembly-level diagnostic and skips the Module before scanning its types. An invalid Operation routing field has a narrower effect.
 
-**Correction.** Give `FixedTenant` its own trigger and assembly-wide consequence under the same diagnostic code. Retain type exclusion for invalid Operation routing. [Catalog marker check, line 45](../../../../src/Hexalith.McpCli.Core/Catalog/CatalogBuilder.cs#L45) · [Diagnostic table, line 232](prd.md#L232)
+**Correction.** Give `FixedTenant` its own trigger and assembly-wide consequence under the same diagnostic code. Retain type exclusion for invalid Operation routing. [Catalog marker check, line 45](../../../src/Hexalith.McpCli.Core/Catalog/CatalogBuilder.cs#L45) · [Diagnostic table, line 232](prd-mcpcli-2026-09-21.md#L232)
 
 #### The status section skips the latest public tool package
 
@@ -120,7 +120,7 @@ The `invalid_routing_value` row gives a type-level exclusion for an invalid Modu
 
 The PRD reports the first release, 2.0.1, and the current source manifest. The latest public pair is 3.0.0, released on 15 November. Its tool contains Parties and Tenants. Projects is present on the reviewed main checkout. A default package installation and a build from that checkout therefore offer different catalogs.
 
-**Correction.** Date the latest public pair, identify its shipped Modules, and retain the separate counts and qualification status for the working tree. [Public 3.0.0 release](https://github.com/Hexalith/Hexalith.McpCli/releases/tag/v3.0.0) · [Published tool archive](https://api.nuget.org/v3-flatcontainer/hexalith.mcpcli/3.0.0/hexalith.mcpcli.3.0.0.nupkg) · [Projects on main, line 531](../../../../README.md#L531)
+**Correction.** Date the latest public pair, identify its shipped Modules, and retain the separate counts and qualification status for the working tree. [Public 3.0.0 release](https://github.com/Hexalith/Hexalith.McpCli/releases/tag/v3.0.0) · [Published tool archive](https://api.nuget.org/v3-flatcontainer/hexalith.mcpcli/3.0.0/hexalith.mcpcli.3.0.0.nupkg) · [Projects on main, line 531](../../../README.md#L531)
 
 ### Low (5)
 
@@ -130,7 +130,7 @@ The PRD reports the first release, 2.0.1, and the current source manifest. The l
 
 FR-6 and FR-10 send all post-start failures through the protocol. Section G and the CLI tests also cover a host fault with no request to answer. It emits a stderr diagnostic and exits 2.
 
-**Correction.** Limit the protocol-only rule to request-scoped failures. Reference §G for normal shutdown and host termination. [Host fault test, line 758](../../../../tests/Hexalith.McpCli.Cli.Tests/ConfigCommandTests.cs#L758) · [Error documents, line 521](addendum.md#L521)
+**Correction.** Limit the protocol-only rule to request-scoped failures. Reference §G for normal shutdown and host termination. [Host fault test, line 758](../../../tests/Hexalith.McpCli.Cli.Tests/ConfigCommandTests.cs#L758) · [Error documents, line 521](addendum.md#L521)
 
 #### Whitespace-only operation and module names fail before lookup
 
@@ -138,7 +138,7 @@ FR-6 and FR-10 send all post-start failures through the protocol. Section G and 
 
 The lookup rule treats a nonempty name as eligible for catalog lookup. A string containing only spaces fails earlier. MCP returns invalid parameters, and the CLI returns `invalid_arguments`.
 
-**Correction.** Use “nonblank” for required operation and module names. Preserve the input spelling for genuine lookup misses. [MCP name checks, line 67](../../../../src/Hexalith.McpCli.Mcp/McpCliMcpServiceCollectionExtensions.cs#L67) · [CLI name checks, line 344](../../../../src/Hexalith.McpCli/Cli/CliRunner.cs#L344)
+**Correction.** Use “nonblank” for required operation and module names. Preserve the input spelling for genuine lookup misses. [MCP name checks, line 67](../../../src/Hexalith.McpCli.Mcp/McpCliMcpServiceCollectionExtensions.cs#L67) · [CLI name checks, line 344](../../../src/Hexalith.McpCli/Cli/CliRunner.cs#L344)
 
 #### Rendered lists change the open-question numbers
 
@@ -146,7 +146,7 @@ The lookup rule treats a nonempty name as eligible for catalog lookup. A string 
 
 Markdown renumbers the lists consecutively. The deletion-order item labeled 6 in the source appears as 2 in the rendered Open list, making an OQ reference point to a different item.
 
-**Correction.** Write the identifiers as literal labels such as `OQ-6` in bullets or a table so they survive rendering. [Open and resolved lists, line 580](prd.md#L580)
+**Correction.** Write the identifiers as literal labels such as `OQ-6` in bullets or a table so they survive rendering. [Open and resolved lists, line 580](prd-mcpcli-2026-09-21.md#L580)
 
 #### The declaration table makes a Query aggregate constant compulsory
 
@@ -154,7 +154,7 @@ Markdown renumbers the lists consecutively. The deletion-order item labeled 6 in
 
 The table requires an `aggregateId` constant for a list-style Query without an aggregate property. FR-2 and the Catalog allow both declarations to be absent and then require the caller’s explicit aggregate ID.
 
-**Correction.** Mark the constant optional and retain its mutual exclusion with the property. Refer to the per-call requirement when both are absent. [Declaration table, line 146](prd.md#L146) · [Catalog regression, line 139](../../../../tests/Hexalith.McpCli.Core.Tests/CatalogTests.cs#L139)
+**Correction.** Mark the constant optional and retain its mutual exclusion with the property. Refer to the per-call requirement when both are absent. [Declaration table, line 146](prd-mcpcli-2026-09-21.md#L146) · [Catalog regression, line 139](../../../tests/Hexalith.McpCli.Core.Tests/CatalogTests.cs#L139)
 
 #### The generic-runner constraint is written as a repository-wide rule
 
@@ -162,7 +162,7 @@ The table requires an `aggregateId` constant for a list-style Query without an a
 
 FR-20 says the whole repository contains no Module-specific setup code. The adopted decision restricts the generic runner, while §4 permits named test fixtures and the test AppHost contains approved Module-specific setup.
 
-**Correction.** Apply the setup restriction to the generic runner. Keep the production dependency rule and permitted integration-test composition distinct. [Approved runner wording, line 249](../../sprint-change-proposal-2026-11-10-shape-coverage.md#L249) · [Test AppHost, line 59](../../../../tests/Hexalith.McpCli.AppHost/Program.cs#L59)
+**Correction.** Apply the setup restriction to the generic runner. Keep the production dependency rule and permitted integration-test composition distinct. [Approved runner wording, line 249](../sprint-change-proposal-2026-11-10-shape-coverage/sprint-change-proposal-2026-11-10-shape-coverage.md#L249) · [Test AppHost, line 59](../../../tests/Hexalith.McpCli.AppHost/Program.cs#L59)
 
 ## Checks and scope
 

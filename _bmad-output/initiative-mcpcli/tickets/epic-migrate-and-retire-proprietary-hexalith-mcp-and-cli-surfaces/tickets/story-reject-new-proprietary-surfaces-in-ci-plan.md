@@ -7,7 +7,7 @@ baseline_commit: 'c9a46a11a8317dd1903e3a3ef2f27791942b316a'
 route: 'dispatch'
 review_loop_iteration: 1
 context:
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-5-context.md'
+  - '{project-root}/_bmad-output/initiative-mcpcli/archive-v6/epic-5-context.md'
 ticket: 6
 baseline_revision: c9a46a11a8317dd1903e3a3ef2f27791942b316a
 ---
@@ -91,7 +91,7 @@ baseline_revision: c9a46a11a8317dd1903e3a3ef2f27791942b316a
 - [x] `.github/workflows/ci.yml` — add required `proprietary-surface-census` job; initialize only committed root declarations without recursion; run fixtures and real scan; retain sanitized report on failure.
 - [x] `scripts/verify-release-source.py` and `scripts/tests/test_paired_publication.py` — require the census job and executed steps; test missing/skipped/failed jobs and steps, including publication evidence validation.
 - [x] `tools/proprietary-surfaces/v1/README.md` and `README.md` — document scope, signals, local command, reporting, expiry semantics and versioned amendment procedure.
-- [x] `_bmad-output/implementation-artifacts/evidence/story-5-6/verification.md` and `sprint-status.yaml` — record checks, source pins, report hashes and outcome; scan retained evidence.
+- [x] `_bmad-output/implementation-artifacts/evidence/story-5-6/verification.md` and `../../../archive-v6/sprint-status.yaml` — record checks, source pins, report hashes and outcome; scan retained evidence.
 
 **Acceptance Criteria:**
 - Given committed root references, when CI scans them, then every reference is accounted for and an unapproved surface fails with actionable evidence while approved exemptions pass.
@@ -185,13 +185,13 @@ None.
 - Preserved the original census baseline and inventory approval bytes. The option-A 1.0.1 amendment binds complete fixture-directory source closures, including additional-file detection; removals and exception replacement remain versioned operations.
 - CI initializes only committed root declarations with recursion disabled. Paired staging/publication require the census job and all three executed steps; bootstrap and publication-stage job maps remain separate.
 - Local checks and hashes are recorded in `evidence/story-5-6/verification.md`; sprint status is `review` for the build workflow's review phase.
-- Build review pass 1 applied all 13 patch groups, closed the parent P1 follow-up, and recorded six current-pin non-surface test/qualification observations without a directory exemption. Final verification: 53 census tests, 195 release tests, all 17 root references and all three mutation probes pass. No findings were deferred. See [reviewed evidence](evidence/story-5-6/review-pass-1/verification.md); the initial evidence remains preserved.
+- Build review pass 1 applied all 13 patch groups, closed the parent P1 follow-up, and recorded six current-pin non-surface test/qualification observations without a directory exemption. Final verification: 53 census tests, 195 release tests, all 17 root references and all three mutation probes pass. No findings were deferred. See [reviewed evidence](../../../../implementation-artifacts/evidence/story-5-6/review-pass-1/verification.md); the initial evidence remains preserved.
 
 ## Spec Change Log
 
-- 2026-11-11 — User answered "yes" to the offered next steps; proceed with the first scope: generic resolution of the five inspection cases before owner disposition of rejected identities. This authorizes implementation and verification within the existing committed-source boundary, not a new allowance or qualification. E01–E05 and their exact source pins/paths remain defined by [the retained packet](evidence/story-5-6/handoff-verification-20261110/disposition-packet.json). Resolve what committed source proves; retain coverage errors for unresolvable runtime or generated targets, with complete observations from independently inspectable files. Prior baseline, inventory, approval and amendment bytes remain preserved.
-- 2026-11-11 — User chose "nested-pin resolution" after the [manifest-selector packet](evidence/story-5-6/manifest-selector-resolution-20261111/decision-packet.md) showed the remaining blockers cascade from refused layout-fallback imports. For example, `references/Hexalith.EventStore` `src/Hexalith.EventStore.Admin.Cli` fails `unsafe-import-path:Directory.Build.props`, and 62 of its source files then become separate rejections. Parent investigation: the error comes from parent-relative fallbacks (`../references/…`, `../../references/…`), which in this workspace land in root-declared references. The nested alternative is skipped. The workspace rule reads those paths at root pins, which the frozen boundary already allows. The nested rule reads a nested pin from the same-URL root checkout. Example: EventStore `b882c1005050aaebfa70618b5a72c1c8be452281` nests Builds `11f8534fc89a2c4a18a984307e927abb6d6c7ff3`, reachable from root Builds `891886ddc60a9924d053bb74bf6bcc73e101b2ce` history (`origin/main`). CI clones root references fully. Scope: MSBuild imports and Compile sources only. No nested initialization, execution, allowance, exception, exemption or owner approval is granted.
-- 2026-11-11 — User approved the `Exists()` guard extension and an independent review afterwards, following the [nested-pin decision packet](evidence/story-5-6/nested-pin-resolution-20261111/decision-packet.md). Targets: Tenants `Directory.Build.targets` at `019aa0a82d021e08475a68fc50eff3b6a0e6c111`, whose fallback guards sit on property definitions (20 errors), and Commons `src/libraries/Directory.Build.props` at `11555ace9efcae2928a00122dcba91243e5a8a1a`, whose import uses negated guards (4 errors). Parent soundness limit: CI initializes root references without recursion, so nested-gitlink paths are absent there. A `!Exists()` on a nested path therefore never proves a guarded element unreachable. Both cases still resolve through their workspace-present or outside-root-absent guards. No allowance, exception, exemption or approval is granted.
+- 2026-11-11 — User answered "yes" to the offered next steps; proceed with the first scope: generic resolution of the five inspection cases before owner disposition of rejected identities. This authorizes implementation and verification within the existing committed-source boundary, not a new allowance or qualification. E01–E05 and their exact source pins/paths remain defined by [the retained packet](../../../../implementation-artifacts/evidence/story-5-6/handoff-verification-20261110/disposition-packet.json). Resolve what committed source proves; retain coverage errors for unresolvable runtime or generated targets, with complete observations from independently inspectable files. Prior baseline, inventory, approval and amendment bytes remain preserved.
+- 2026-11-11 — User chose "nested-pin resolution" after the [manifest-selector packet](../../../../implementation-artifacts/evidence/story-5-6/manifest-selector-resolution-20261111/decision-packet.md) showed the remaining blockers cascade from refused layout-fallback imports. For example, `references/Hexalith.EventStore` `src/Hexalith.EventStore.Admin.Cli` fails `unsafe-import-path:Directory.Build.props`, and 62 of its source files then become separate rejections. Parent investigation: the error comes from parent-relative fallbacks (`../references/…`, `../../references/…`), which in this workspace land in root-declared references. The nested alternative is skipped. The workspace rule reads those paths at root pins, which the frozen boundary already allows. The nested rule reads a nested pin from the same-URL root checkout. Example: EventStore `b882c1005050aaebfa70618b5a72c1c8be452281` nests Builds `11f8534fc89a2c4a18a984307e927abb6d6c7ff3`, reachable from root Builds `891886ddc60a9924d053bb74bf6bcc73e101b2ce` history (`origin/main`). CI clones root references fully. Scope: MSBuild imports and Compile sources only. No nested initialization, execution, allowance, exception, exemption or owner approval is granted.
+- 2026-11-11 — User approved the `Exists()` guard extension and an independent review afterwards, following the [nested-pin decision packet](../../../../implementation-artifacts/evidence/story-5-6/nested-pin-resolution-20261111/decision-packet.md). Targets: Tenants `Directory.Build.targets` at `019aa0a82d021e08475a68fc50eff3b6a0e6c111`, whose fallback guards sit on property definitions (20 errors), and Commons `src/libraries/Directory.Build.props` at `11555ace9efcae2928a00122dcba91243e5a8a1a`, whose import uses negated guards (4 errors). Parent soundness limit: CI initializes root references without recursion, so nested-gitlink paths are absent there. A `!Exists()` on a nested path therefore never proves a guarded element unreachable. Both cases still resolve through their workspace-present or outside-root-absent guards. No allowance, exception, exemption or approval is granted.
 - 2026-11-11 — Review loop 1 (bad_spec R1, R2), triggered by BH3, EC3, BH5, BH8 and EC11 in the cross-tree resolution review below.
   - **Root cause:** the parent-written guard task let `Exists()` proofs drop present imports and classification-relevant property alternatives. That went beyond the user's approved phrasing, "carry `Exists()` guards from property definitions to the import that uses them". Proofs rest on committed-source facts that differ at real build time: generated `obj/`/`bin/` and ignored files, and standalone layouts without workspace siblings.
   - **Known-bad state avoided:** `<OutputType Condition="Exists('obj/project.assets.json')">Exe</OutputType>` disappeared from the census while every restored build is an executable.
@@ -205,7 +205,7 @@ None.
     - generic Tenants- and Commons-shaped fixtures that end with zero errors
     - the 24-error accounting target (Tenants 20, Commons 4) as the expected outcome
 
-- 2026-11-12 — The user answered "yes" to the offered next steps. As with the earlier "yes", that means the first offer: draft the owner amendment. The [owner draft](evidence/story-5-6/owner-amendment-draft-20261112/README.md) was built from the final-2 report, every hash read from committed blobs.
+- 2026-11-12 — The user answered "yes" to the offered next steps. As with the earlier "yes", that means the first offer: draft the owner amendment. The [owner draft](../../../../implementation-artifacts/evidence/story-5-6/owner-amendment-draft-20261112/README.md) was built from the final-2 report, every hash read from committed blobs.
   - **Decisions:** "Review first, then approve"; "Add as PE03 tooling" for `Hexalith.Platform.Composition`; "Checker fix + new version" for the Builds audit snapshot, which the first-match exclusion lookup could not accept as a second approved version.
   - **Dry run:** the active policy plus the draft, run against the real pins, gives 0 rejected observations and 46 coverage errors (from 47). CI stays red on coverage errors, which no allowance can settle.
   - **No authority yet:** no receipt exists and the active policy is unchanged.
@@ -217,14 +217,14 @@ None.
   The draft is superseded. At `ab4d2dc` the scan reports 2 rejected observations and 22 errors: 20 `excluded-source-revision-drift` (1.0.3/1.0.4 exclusions bound to the earlier pins), 2 source-drifted allowances (Memories `tools/release-containers.json`, Platform `Composition`), and the 2 Tenants AppHost Compile fallbacks. 222 census fixtures pass.
 - 2026-11-12 — User decisions at `ab4d2dc`: "Build a 1.0.5 renewal" and "Extend the excuse to Compile items".
   - **Compile rule:** the Tenants AppHost `$(HexalithPlatformRoot)\DaprSelfHostedMtls*.cs` fallbacks are excused, because their outside-root alternatives (Tenants `Directory.Build.props` lines 64–65) carry `Exists()` guards that prove false. No other observation changed.
-  - **[Renewal draft](evidence/story-5-6/owner-amendment-renewal-20261112/README.md):**
+  - **[Renewal draft](../../../../implementation-artifacts/evidence/story-5-6/owner-amendment-renewal-20261112/README.md):**
     - 20 exclusions renewed at the new pins; 18 are byte-identical, and the FrontComposer and Projects workflows changed and were reviewed;
     - 2 allowance source renewals: the Memories `buildsSha`, and the Composition closure, which gains `WorksPreviewManagedRuntime.cs` from `eff9e909`.
   - **Dry run:** the active chain plus the draft, with the Compile rule, exits 0 at `ab4d2dc`: 0 errors, 0 rejected, all 17 roots passing.
   - **No authority yet:** no 1.0.5 receipt exists.
 - 2026-11-12 — The owner selected "Approve hash-only 1.0.5 as owner (Recommended)", the hash-only renewal lists with canonical SHA-256 `46167f41a77406075acc9e396308c75b138ac32c5382a756b27bfc7a65452345`.
   - **Written:** `assemble-renewal.py --write` recorded the label verbatim, wrote `amendments/1.0.5.json`, its v2 receipt and the index entry, and loaded the chain at 1.0.5.
-  - **Verification:** 223 census fixtures and 195 release regressions pass. The real committed-pin scan exits 0, identically for hash seeds 1 and 2, at `ab4d2dc`: 0 errors, 0 rejected observations, 17 of 17 roots passing ([post-approval verification](evidence/story-5-6/owner-amendment-renewal-20261112/post-approval-verification.json)).
+  - **Verification:** 223 census fixtures and 195 release regressions pass. The real committed-pin scan exits 0, identically for hash seeds 1 and 2, at `ab4d2dc`: 0 errors, 0 rejected observations, 17 of 17 roots passing ([post-approval verification](../../../../implementation-artifacts/evidence/story-5-6/owner-amendment-renewal-20261112/post-approval-verification.json)).
   - **Outcome:** current-reference acceptance succeeds, and the story moves to done/review.
 - 2026-11-12 — Reconciliation with the release chain. The owner chose to accept origin's chain ("apply recommended", option 1); local `main` was reset to `b381563`.
   - **Append-only breach, corrected upstream:** a waiver 1.0.5 (`1784345c0ff8…`, owner "Requesting user via the current release instruction") was already pushed in `f995412` when `05f9e51` replaced its bytes with this story's owner-approved 1.0.5 (`d26229036f26…`). `0f00d12` restored the original bytes and archived the owner bytes under `evidence/release-maintenance-20261112/foreign-1.0.5-assertions/`, marked as unverified documentary history.
@@ -232,7 +232,7 @@ None.
   - **Owner 1.0.6 not landed:** the owner-approved hash-only 1.0.6 ("Approve hash-only 1.0.6 as owner", unpushed local commit `56e0865`) chained to the overwritten 1.0.5 and was dropped. `999b109` appended a waiver 1.0.6 instead, renewing 14 revision-bound exclusions, 13 of them byte-identical.
   - **Verification at `b381563`:** 222 census fixtures and 195 release regressions pass. The committed-pin scan exits 0, identically for hash seeds 1 and 2: policy 1.0.6, 0 errors, 0 rejected observations, 17 of 17 roots passing.
   - **Outcome:** story done. Every active census classification rests on waiver receipts that record bypassed human validation, and 20 file exclusions stay bound to source revisions, so a pin move without a byte change still needs a renewal. Offered follow-up: an append-only, owner-approved, hash-only 1.0.7, built only while the release session is paused.
-- 2026-11-12 — With the release session paused, the owner asked to "build 1.0.7" and selected "Approve hash-only 1.0.7 as owner (Recommended)" for canonical SHA-256 `e0f1ef0d8885ba528c0cd64aca3ae5a5f515a073676b3d68ff9f7abee0ca6b04` ([1.0.7 folder](evidence/story-5-6/owner-amendment-1.0.7-20261112/README.md)).
+- 2026-11-12 — With the release session paused, the owner asked to "build 1.0.7" and selected "Approve hash-only 1.0.7 as owner (Recommended)" for canonical SHA-256 `e0f1ef0d8885ba528c0cd64aca3ae5a5f515a073676b3d68ff9f7abee0ca6b04` ([1.0.7 folder](../../../../implementation-artifacts/evidence/story-5-6/owner-amendment-1.0.7-20261112/README.md)).
   - **Content:**
     - 20 hash-only exact-file exclusions and the Memories `mcp` allowance;
     - each one byte-identical to an entry of the owner 1.0.5 (archived) or the owner 1.0.6 (unpushed);
@@ -332,7 +332,7 @@ Applied P1–P13: final checks and independent policy/source audit pass; BH9 is 
 
 - **Routes, bad_spec:** R1 guards prune present content; R2 unbound cross-tree closure members.
 - **Routes, patch (folded into amended tasks):** R3 context-free fixture validation; R4 condition base directory; R5 tree/workspace roots; R6 case-insensitive absence; R7 undefined property branch; R8 quote-bounded arguments; R9 escapes; R10 `Target` properties; R11 substituted unresolved imports; R12 submodule sections; R13 targeted missing blobs; R14 Git isolation; R15 README; R16–R21 tests.
-- **Deferred:** D1, recorded in `deferred-work.md`.
+- **Deferred:** D1, recorded in `../../../deferred-work.md`.
 
 ### Cross-tree resolution review, loop 1 — 2026-11-11
 
@@ -439,7 +439,7 @@ Applied P1–P13: final checks and independent policy/source audit pass; BH9 is 
 - **O4:** the exclusion test made observable, with `additionalSha256` and non-scoped prefix cases; four executed guard-removal controls are all detected.
 - **O5:** tool README step 5.
 - **O6:** the builder checks exact expectations, active-policy claims and pins, and derives its root from its own location.
-- **Deferred:** D4, inventory reconciliation, in `deferred-work.md`. BH7's removal operation and consistency guard are not adopted.
+- **Deferred:** D4, inventory reconciliation, in `../../../deferred-work.md`. BH7's removal operation and consistency guard are not adopted.
 
 **Fresh results:**
 - 220 census fixtures pass.
@@ -502,7 +502,7 @@ The real committed-pin census exits 1. All 17 roots are accounted for, with
 shadowed developer server definitions, two Kustomize image identities and one
 registration-signal drift). Projects additionally fails on an unsafe project
 publication path in its committed CI workflow. The exact identities, pins,
-paths and signals are in [acceptance blockers](evidence/story-5-6/patch-pass-2-20261110/acceptance-blockers.json).
+paths and signals are in [acceptance blockers](../../../../implementation-artifacts/evidence/story-5-6/patch-pass-2-20261110/acceptance-blockers.json).
 No allowance, approval, prior amendment, gitlink or reference content was changed.
 
 This supersedes earlier passing-current-pin completion claims for the updated
@@ -549,7 +549,7 @@ approval or amendment bytes changed.
 The updated real scan exits 1: 17 roots are accounted for, with nine rejected
 observations and five inspection errors. Error roots have incomplete candidate
 results; earlier observed failures remain retained. All source pins, exact
-commands and current findings are in the [final verification](evidence/story-5-6/patch-pass-2-20261110/verification.md).
+commands and current findings are in the [final verification](../../../../implementation-artifacts/evidence/story-5-6/patch-pass-2-20261110/verification.md).
 The story and sprint remain `in-progress`: current-reference release acceptance
 requires owner disposition or further approved source/qualification work. The
 build workflow halts at the failed verification gate.
@@ -562,8 +562,8 @@ I/O matrix rows have fresh passing executed coverage. The committed-pin scan
 exits 1 with 17 roots accounted for, nine current rejected observations and
 five inspection errors; error roots retain incomplete candidate results.
 
-The new [handoff verification](evidence/story-5-6/handoff-verification-20261110/verification.md)
-preserves all prior evidence. Its [disposition packet](evidence/story-5-6/handoff-verification-20261110/disposition-packet.json)
+The new [handoff verification](../../../../implementation-artifacts/evidence/story-5-6/handoff-verification-20261110/verification.md)
+preserves all prior evidence. Its [disposition packet](../../../../implementation-artifacts/evidence/story-5-6/handoff-verification-20261110/disposition-packet.json)
 binds all twelve prior/current rejected identities and all five inspection
 errors to exact root pins, committed blob hashes, applicable historical
 inventory rows and approval limits, same-path active allowances, and specific
@@ -571,7 +571,7 @@ missing decisions. No checker, active allowance, approval, prior amendment,
 dependency, reference content or gitlink changed. This evidence grants no new
 authority; the story and sprint remain `in-progress` pending owner disposition
 or approved generic source-resolution work.
-The [fresh evidence secret scan](evidence/story-5-6/handoff-verification-20261110/secret-scan.json)
+The [fresh evidence secret scan](../../../../implementation-artifacts/evidence/story-5-6/handoff-verification-20261110/secret-scan.json)
 is clean: 20 files checked, zero findings and zero inspection errors.
 
 
@@ -585,7 +585,7 @@ runtime source and exact nested targets remain actionable coverage errors.
 Individual source and allowance-closure failures preserve other observations
 and mark the root partial, with no stale claims from incomplete coverage.
 
-The [new verification packet](evidence/story-5-6/source-resolution-20261111/verification.md)
+The [new verification packet](../../../../implementation-artifacts/evidence/story-5-6/source-resolution-20261111/verification.md)
 records 117 passing census tests, 195 passing release regressions,
 70 executed guard-removal controls and all five matrix rows. The real
 committed-pin scan exits 1: 17 roots are accounted for, 5 are complete,
@@ -663,8 +663,8 @@ remain unchanged.
 
 The real scan exits 1: 17 roots are accounted for, 3 are fully inspected,
 with 540 observations, 112 rejections and 110 coverage errors. The
-[final verification](evidence/story-5-6/source-resolution-review-20261111/verification.md)
-and [current blocker packet](evidence/story-5-6/source-resolution-review-20261111/acceptance-blockers.json)
+[final verification](../../../../implementation-artifacts/evidence/story-5-6/source-resolution-review-20261111/verification.md)
+and [current blocker packet](../../../../implementation-artifacts/evidence/story-5-6/source-resolution-review-20261111/acceptance-blockers.json)
 bind the exact findings and commands. E04 target enumeration resolves, while
 its imported metadata still prevents qualification; E02 currently stops on an
 unsafe import before generated provenance. Unresolved metadata and nested or
@@ -684,8 +684,8 @@ packet; all nine policy bindings and its 111 receipt-covered files are unchanged
 Seven root pins have changed since that packet. The current committed-pin
 scan exits 1: all 17 roots are accounted for, 3 are fully inspected, with
 542 observations, 114 rejections, 111 coverage errors and 4 stale allowances.
-The [fresh verification](evidence/story-5-6/implementation-resume-20261111/verification.md)
-and [source-bound blockers](evidence/story-5-6/implementation-resume-20261111/acceptance-blockers.json)
+The [fresh verification](../../../../implementation-artifacts/evidence/story-5-6/implementation-resume-20261111/verification.md)
+and [source-bound blockers](../../../../implementation-artifacts/evidence/story-5-6/implementation-resume-20261111/acceptance-blockers.json)
 retain the exact commands, root revisions, findings and integrity evidence.
 No implementation, allowance, approval, amendment, dependency, reference or
 gitlink changed. No new authority is inferred; story and sprint remain
@@ -701,14 +701,14 @@ inputs, unsupported PowerShell evaluation, external imports/Compile inputs and
 nested repositories retain their refusals. No policy, reference, gitlink,
 dependency or owner authority changed.
 
-The [new verification](evidence/story-5-6/coverage-resolution-20261111/verification.md)
+The [new verification](../../../../implementation-artifacts/evidence/story-5-6/coverage-resolution-20261111/verification.md)
 passes 158 census fixtures, 132 executed guard-removal controls, 195 release
 regressions and all five matrix rows. Complete report bytes match across hash
 seeds 1 and 2. Policy and prior evidence remain unchanged; parent audit verified
 all 125 receipt-bound packet files and all four final implementation/README
 hashes. Earlier attempts are retained.
 
-The [coverage assessment](evidence/story-5-6/coverage-resolution-20261111/coverage-assessment.json)
+The [coverage assessment](../../../../implementation-artifacts/evidence/story-5-6/coverage-resolution-20261111/coverage-assessment.json)
 accounts for all 111 original errors once across 12 root causes: 101 diagnostics
 remain, 8 sources have no remaining error, and 2 original diagnostics resolve
 while their sources remain partial. Eight newly reported errors remain refused.
@@ -716,7 +716,7 @@ The fresh committed-pin scan exits **1**, with 17 roots accounted for, 2 complet
 548 observations, 120 rejected observations, 109 coverage errors and 2 stale
 allowances. These observations do not establish a count of new tools.
 
-The [decision packet](evidence/story-5-6/coverage-resolution-20261111/decision-packet.md)
+The [decision packet](../../../../implementation-artifacts/evidence/story-5-6/coverage-resolution-20261111/decision-packet.md)
 separates scanner limitations, protected source boundaries, embedded-data
 ambiguity, exact owner dispositions and the absence of a proven active upstream
 defect. Its next concrete scanner step is a bounded committed-manifest selector
@@ -736,7 +736,7 @@ repository sources retain their existing coverage and policy failures.
 Fresh serial verification passes 178 census fixtures, 169 executed guard-removal
 controls, 195 release regressions and all five I/O matrix rows. Full report bytes
 match across hash seeds 1 and 2. Failed/superseded attempts are preserved in the
-[new verification packet](evidence/story-5-6/manifest-selector-resolution-20261111/verification.md).
+[new verification packet](../../../../implementation-artifacts/evidence/story-5-6/manifest-selector-resolution-20261111/verification.md).
 
 The original and updated checkers scan the same full parent revision and root
 pins. Coverage errors fall from 109 to 107, resolving both packaging-script
@@ -745,7 +745,7 @@ with 548 observations, 120 rejected observations and 2 stale allowances.
 All 421 retained evidence/policy files and the reference/gitlink state remain
 unchanged. No allowance, exemption, exception, owner authority, dependency,
 staging, commit, push or publication changed. The
-[decision packet](evidence/story-5-6/manifest-selector-resolution-20261111/decision-packet.md)
+[decision packet](../../../../implementation-artifacts/evidence/story-5-6/manifest-selector-resolution-20261111/decision-packet.md)
 binds remaining scanner limits, source boundaries, embedded-data context and
 exact owner dispositions. No active upstream defect is inferred. Story and
 sprint remain `in-progress` while current-reference acceptance fails.
@@ -767,7 +767,7 @@ optional only under an `Exists()` on that exact path, alone or as a top-level
 `crossTreeReads`. Git reads set `GIT_NO_LAZY_FETCH=1`; nothing is initialized,
 fetched, checked out or executed. Nested publication targets still fail.
 
-The [verification packet](evidence/story-5-6/nested-pin-resolution-20261111/verification.md)
+The [verification packet](../../../../implementation-artifacts/evidence/story-5-6/nested-pin-resolution-20261111/verification.md)
 records 192 passing census fixtures (14 new), 212 detected guard-removal controls
 (43 new, 8 prior anchors adapted), 195 release regressions, all five matrix rows,
 and byte-identical reports across hash seeds 1 and 2. The unchanged HEAD
@@ -780,7 +780,7 @@ All 14 new blocker keys were masked by a resolved refusal on the same source.
 Prior evidence, policy, inventory and reference bytes are unchanged, and the
 evidence secret scan is clean.
 
-The [decision packet](evidence/story-5-6/nested-pin-resolution-20261111/decision-packet.md)
+The [decision packet](../../../../implementation-artifacts/evidence/story-5-6/nested-pin-resolution-20261111/decision-packet.md)
 leaves 24 cross-tree fallbacks refused: Tenants targets guarded by
 property-definition `Exists()`, and a Commons import guarded by negated
 `Exists()`. Approving either generic extension is a separate decision. No
@@ -812,7 +812,7 @@ before baseline is the exact nested-pin checker plus the upstream `check.py`
 hunks. It differs from the current checker only by this extension, and both
 bindings are retained.
 
-The [verification packet](evidence/story-5-6/exists-guard-resolution-20261111/verification.md)
+The [verification packet](../../../../implementation-artifacts/evidence/story-5-6/exists-guard-resolution-20261111/verification.md)
 records 197 passing census fixtures, 236 detected guard-removal controls (24
 new; `Review-S07-optional` adapted because the guard proof now runs first), 195
 release regressions, all five matrix rows and byte-identical reports across hash
@@ -821,7 +821,7 @@ errors (Tenants 20, Commons 4) and 11 dependent publication rejections resolve,
 with no new blocker. Commons is now fully inspected. The fresh scan exits 1: 17
 roots, 6 complete, 473 observations, 30 rejected observations, 45 coverage
 errors and 10 stale allowances. The
-[decision packet](evidence/story-5-6/exists-guard-resolution-20261111/decision-packet.md)
+[decision packet](../../../../implementation-artifacts/evidence/story-5-6/exists-guard-resolution-20261111/decision-packet.md)
 leaves owner dispositions, including one exclusion whose bytes changed at the
 new Builds pin, plus protected boundaries, scanner limits and embedded data. No
 allowance, exception, exemption, approval, dependency, reference or gitlink
@@ -853,7 +853,7 @@ fixture validation has no workspace context, and every Git call disables
 protocols, lazy fetches and replace objects and drops repository-local
 variables. Nothing new is recorded in policy.
 
-The [verification packet](evidence/story-5-6/guard-excuse-review-20261111/verification.md)
+The [verification packet](../../../../implementation-artifacts/evidence/story-5-6/guard-excuse-review-20261111/verification.md)
 records 214 passing census fixtures (19 new), 283 detected guard-removal
 controls (71 new, 4 adapted here), 195 release regressions, all five matrix
 rows and byte-identical reports across hash seeds 1 and 2. The fresh scan exits
@@ -866,7 +866,7 @@ guarded `$(HexalithPlatformRoot)` fallback at `Directory.Build.props:65` keeps
 its `$(MSBuildThisFileDirectory)../..` alternative, which the pruning version
 dropped, and the excuse never covers a Compile item. The no-guard baseline
 masked them with that project's import refusal. The
-[decision packet](evidence/story-5-6/guard-excuse-review-20261111/decision-packet.md)
+[decision packet](../../../../implementation-artifacts/evidence/story-5-6/guard-excuse-review-20261111/decision-packet.md)
 groups the remaining blockers. No allowance, exception, exemption, approval,
 dependency, reference or gitlink changed. Story and sprint remain
 `in-progress`; nothing was staged, committed or pushed.
@@ -883,9 +883,9 @@ Applied L1–L19 from the loop-1 review in place:
 - `PropertyGroup` conditions resolve from the declaring file, following the probe
 - seven test gaps are closed
 
-D2 and D3 are in `deferred-work.md`.
+D2 and D3 are in `../../../deferred-work.md`.
 
-The rerun [final-2](evidence/story-5-6/guard-excuse-review-20261111/runs/final-2/commands.json),
+The rerun [final-2](../../../../implementation-artifacts/evidence/story-5-6/guard-excuse-review-20261111/runs/final-2/commands.json),
 at parent `f223aaa5acd70c04a413f3251f83d96472a6b0d9` (build-only commits since
 `6ec91eb`, no pin moves), passes:
 - 219 census fixtures, with all 297 guard-removal controls detected

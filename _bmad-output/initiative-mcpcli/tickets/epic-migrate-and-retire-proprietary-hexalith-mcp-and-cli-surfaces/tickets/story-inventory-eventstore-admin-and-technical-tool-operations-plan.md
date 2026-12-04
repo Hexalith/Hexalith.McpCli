@@ -7,7 +7,7 @@ route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: 'ad7bf9ee415d09b16b47616740e2cc38fb3d6d9a'
 context:
-  - '_bmad-output/implementation-artifacts/epic-5-context.md'
+  - '_bmad-output/initiative-mcpcli/archive-v6/epic-5-context.md'
 ticket: 1
 baseline_revision: ad7bf9ee415d09b16b47616740e2cc38fb3d6d9a
 ---
@@ -43,7 +43,7 @@ baseline_revision: ad7bf9ee415d09b16b47616740e2cc38fb3d6d9a
 - [x] `_bmad-output/implementation-artifacts/technical-tools-migration-inventory-v1.md` — reconcile current FrontComposer compiler, resource, skill-resource and lifecycle behavior with the historical pin; inventory manifest host consumers and all remaining proprietary packages with owning maintainers and removal gates.
 - [x] Both inventories — obtain concrete-row review; bind actual approval instructions, authority and versions. Session approval alone leaves owning-maintainer acceptance pending; unapproved rows block completion.
 - [x] `_bmad-output/implementation-artifacts/evidence/story-5-1/verification.md` — retain reproducible static source/registration/row checks and their results, full pins, census scope and compatibility handoffs to Stories 5.2–5.5. Verify every source anchor and retain unresolved gaps without duplicating earlier ledger entries.
-- [x] This spec and `_bmad-output/implementation-artifacts/sprint-status.yaml` — record verification and workflow state; leave completion open while an owner approval or completeness check is missing.
+- [x] This spec and `_bmad-output/initiative-mcpcli/archive-v6/sprint-status.yaml` — record verification and workflow state; leave completion open while an owner approval or completeness check is missing.
 
 **Acceptance Criteria:**
 - Given pinned Admin registrations, when checked, then every reachable action/tool has one row with transport, behavior, security class, disposition, replacement gap, owner and approval; stubs and absent resources have separate evidence.
@@ -170,7 +170,7 @@ Pass 1, 2026-11-06. Layers: blind (BH), edge case (EC), verification gap (VG; no
 | --- | --- | --- | --- |
 | VG1, BH1 — "completion while pending" damage replaces only `status: 'in-progress'` | medium | patch (P1) | Two layers reran the block with spec `in-review`: the replace is a no-op, `('in-review', 'in-progress')` is accepted, exit 1. Recorded output and exit 0 are stale. |
 | VG2, BH2, EC1 — changed-path check needs a dirty tree | medium | patch (P2) | `verification.md:738` asserts `changed and …` from `git status`; a clean post-commit tree fails, and the recorded 12 paths include the unrelated `epic-4-retro-2026-11-06.md`. |
-| VG3, BH3 — whitespace gate scope | low | patch (P3) | `git diff --check` skips untracked files; the LF check names five files and omits `epic-5-context.md` and `planning/*` (clean today). |
+| VG3, BH3 — whitespace gate scope | low | patch (P3) | `git diff --check` skips untracked files; the LF check names five files and omits `../../../archive-v6/epic-5-context.md` and `planning/*` (clean today). |
 | BH4, EC14 — Admin G3 omits AC11, AC12, AC19 | medium | patch (P4) | Those rows cite G3 for confirmation safety; G3 (`eventstore-admin…:283`) lists only AC13, AC20, AC21, AM14 and six MCP writes. AC25/AC28 cite G6, which does not mention their destructive overwrite/deletion. |
 | BH5 — PS04, PS09 cite G3 for retire-together | low | patch (P5) | Technical G3 is the re-pin gate; the retire-together rule is G4. |
 | BH6 — census definition admits Parties.UI | low | patch (P6) | The written rule counts any `src/` project referencing `Hexalith.FrontComposer.Mcp`; FK03 meets it but is not a PS row, and the exception is stated only in FK03 and the verifier. |
@@ -180,7 +180,7 @@ Pass 1, 2026-11-06. Layers: blind (BH), edge case (EC), verification gap (VG; no
 | BH10 — AX06 cites three of eight controllers | low | patch (P9) | The 39 actions span Backups, Dapr, DeadLetters, Health, Storage, Streams, Tenants and Traces; only three controllers are anchored. |
 | BH11 — frontmatter departs from Epic 4 keys | low | patch (P10) | FrontComposer/Projects 1.0.0 use `approval_authority` and `external_maintainer_approval`; the candidates use `owning_maintainer_approval` and omit `approval_authority`. |
 | BH12 — AD-11/AD-14, AI.Tools plan 1.1.0 and EventStore AD-22 unanchored | low | patch (P11) | Every disposition depends on them; they are cited by name only, so owners cannot locate the governing clauses. |
-| BH13 — preservation properties absent from gates | low | patch (P12) | `epic-5-context.md:26` requires preserving freshness, redaction, task context, actor attribution, paging, token budgets and idempotency before retirement; Admin G5, technical G4 and "Evidence still absent" name only authorization, audit, output and exit codes. |
+| BH13 — preservation properties absent from gates | low | patch (P12) | `../../../archive-v6/epic-5-context.md:26` requires preserving freshness, redaction, task context, actor attribution, paging, token budgets and idempotency before retirement; Admin G5, technical G4 and "Evidence still absent" name only authorization, audit, output and exit codes. |
 | BH14 — Builds revision and composition/deploy routing omitted | low | patch (P13) | PE01/PE02 carry no Builds revision; `Parties.AppHost.csproj:18`, `Memories.AppHost.csproj:14` and Memories `deploy/kubernetes/base/mcp-deployment.yaml` route MCP projects but appear nowhere in the census or 5.5 handoff. |
 | BH15 — FH table lacks effect/confirmation | low | patch (P14) | Admin and FC tables carry them; FH02's open family can hold consumer writes and the table does not say who classifies them. |
 | BH16 — spec Code Map anchor `BackupCommand.cs:16` | low | reject | Fix would edit this build's spec; the inventory anchors lines 15–17 correctly. |
@@ -251,7 +251,7 @@ Pass 4, 2026-11-08 (post-approval amendment). All three layers reviewed the full
 - Recheck full revisions and clean source status for every inspected root checkout. Verify referenced files and line anchors at those pins.
 - Run the reproducible Python source/row check documented in the evidence file, then `git diff --check` and inspect the changed-path set. This documentation-only change needs no .NET build or live topology.
 
-**Result (2026-11-07):** the block in [evidence/story-5-1/verification.md](evidence/story-5-1/verification.md) exited 0 against both `1.0.0-candidate.2` inventories, with all PASS lines, 386 resolved source anchors (52 content-checked), 23 rejected damaged inputs and `git diff --check` passing. It ends with `BLOCKED: 156 rows carry A0`, so completion remains open; spec `in-review`, sprint `in-progress`.
+**Result (2026-11-07):** the block in [evidence/story-5-1/verification.md](../../../../implementation-artifacts/evidence/story-5-1/verification.md) exited 0 against both `1.0.0-candidate.2` inventories, with all PASS lines, 386 resolved source anchors (52 content-checked), 23 rejected damaged inputs and `git diff --check` passing. It ends with `BLOCKED: 156 rows carry A0`, so completion remains open; spec `in-review`, sprint `in-progress`.
 
 **Result (2026-11-08):** the updated reproducible block exits 0 against both `1.0.0-candidate.3` inventories: 408 resolved source anchors (65 content-checked), 23 rejected damaged inputs, all pinned-source/census checks and `git diff --check` pass. Nine review patches are applied; one inherited first-build source-seal question is explicitly unverified and deferred. The expected `BLOCKED: 156 rows carry A0` line keeps completion open pending owning-maintainer approval.
 

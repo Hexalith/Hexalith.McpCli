@@ -8,7 +8,7 @@ route: 'dispatch'
 review_loop_iteration: 0
 story_key: '5-18-reject-non-ascii-public-tenant-input-before-normalization'
 context:
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-5-context.md'
+  - '{project-root}/_bmad-output/initiative-mcpcli/archive-v6/epic-5-context.md'
 ticket: 18
 baseline_revision: 20d7a4e29daffbe3acbf9cd33410011ec2a7a6b6
 ---
@@ -66,8 +66,8 @@ baseline_revision: 20d7a4e29daffbe3acbf9cd33410011ec2a7a6b6
 - `tests/Hexalith.McpCli.Core.Tests/ProfileStoreTests.cs:478-538` -- Add `\u212Aelvin` (and other non-ASCII) cases to `InvalidTenantWritesPreserveProfile` and legacy-read/repair coverage in `LegacyTenantRemainsEditable`.
 - `tests/Hexalith.McpCli.Cli.Tests/PartiesRetirementSafetyTests.cs:67-149` -- Flip `AcceptedF7Item9KelvinAliasReachesTheGatewayAsAsciiAsync` to assert `/tenant` refusal with zero Gateway calls across CLI, MCP session, and MCP per-call (commands and queries), citing upstream `Hexalith.EventStore` `main` SHA `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e`; add uppercase ASCII, override, and declared-scope regressions.
 - `tests/Hexalith.McpCli.Cli.Tests/ConfigCommandTests.cs:2325-2356` -- Add CLI `config set` and `config profile add` non-ASCII (`\u212Aelvin`) refusal checks asserting full `configuration_invalid` JSON error document, empty stderr, exit 2, and unchanged profile bytes.
-- `README.md:563-567`, `_bmad-output/implementation-artifacts/sprint-status.yaml:111,330-335`, `_bmad-output/implementation-artifacts/deferred-work.md:1010-1014` -- Replace the F7 limitation note (`565`) and update tenant normalization wording (`563`, `567`); close Story 5.18, `epic-4-retro-item-9-ascii-tenant-input`, and F7 ledger entry `ea9d3ee950934c10` citing `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e`. Do not edit Story 5.11 evidence files.
-- `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md` -- Record the raw ASCII validation order and landed upstream commit in AD-9 and AD-22.
+- `README.md:563-567`, `_bmad-output/initiative-mcpcli/archive-v6/sprint-status.yaml:111,330-335`, `_bmad-output/implementation-artifacts/deferred-work.md:1010-1014` -- Replace the F7 limitation note (`565`) and update tenant normalization wording (`563`, `567`); close Story 5.18, `epic-4-retro-item-9-ascii-tenant-input`, and F7 ledger entry `ea9d3ee950934c10` citing `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e`. Do not edit Story 5.11 evidence files.
+- `_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md` -- Record the raw ASCII validation order and landed upstream commit in AD-9 and AD-22.
 - `references/Hexalith.EventStore/src/Hexalith.EventStore.Contracts/Identity/TenantCanonicalizer.cs` (read-only) -- Upstream `Hexalith.EventStore` `main` landed `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e` (2026-11-28T13:06:03Z, `fix(contracts): reject non-ASCII tenant input before lowercasing`) adding `!Ascii.IsValid(value)`. Keep `references/**` untouched.
 
 ## Tasks & Acceptance
@@ -78,7 +78,7 @@ baseline_revision: 20d7a4e29daffbe3acbf9cd33410011ec2a7a6b6
 - [x] `src/Hexalith.McpCli.Core/Settings/ProfileStore.cs` -- Reject non-ASCII tenants with `Ascii.IsValid` before lowercasing in `ValidateTenant`, keeping `Read()` legacy-tolerant and the error message stable -- aligns profile writes with executor rules.
 - [x] `tests/Hexalith.McpCli.Core.Tests/PlatformScopeTests.cs`, `tests/Hexalith.McpCli.Core.Tests/ProfileStoreTests.cs` -- Unit-test all I/O matrix edge cases and profile write/read behavior -- protects new Core guards.
 - [x] `tests/Hexalith.McpCli.Cli.Tests/PartiesRetirementSafetyTests.cs`, `tests/Hexalith.McpCli.Cli.Tests/ConfigCommandTests.cs` -- Flip the F7 Kelvin alias test for both heads (commands and queries, session and per-call) recording upstream SHA `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e`, add uppercase ASCII/override/declared-scope regressions, and assert CLI `config set`/`config profile add` non-ASCII refusal -- verifies both-head parity and full error documents.
-- [x] `README.md`, `_bmad-output/implementation-artifacts/sprint-status.yaml`, `_bmad-output/implementation-artifacts/deferred-work.md` -- Replace the F7 limitation note and close Story 5.18 / `epic-4-retro-item-9-ascii-tenant-input` / `ea9d3ee950934c10` citing `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e` -- keeps docs and tracking aligned.
+- [x] `README.md`, `_bmad-output/initiative-mcpcli/archive-v6/sprint-status.yaml`, `_bmad-output/initiative-mcpcli/deferred-work.md` -- Replace the F7 limitation note and close Story 5.18 / `epic-4-retro-item-9-ascii-tenant-input` / `ea9d3ee950934c10` citing `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e` -- keeps docs and tracking aligned.
 
 **Acceptance Criteria:**
 - Given landed `Hexalith.EventStore` `main` commit `cf79e5cc2bb695649fbd96f0bfc7bf0ff7ea801e`, when Story 5.18 is implemented, then the updated F7 test records that exact upstream commit SHA.
@@ -167,7 +167,7 @@ Scope: code-only `20d7a4e2..HEAD` (`src/`, `tests/`, `README.md`; 11 files, 968 
 
 - [x] [Review][Patch] Limit the U+00A0 deferral wording to `--tenant` and `EVENTSTORE_TENANT`. A selected profile whose `tenant` is U+00A0 fails during profile reading (`ProfileStore.ValidateProfile`, "A profile token, tenant, or actor cannot be blank."). The built CLI's `query` and `mcp --transport stdio` both exit 2 with `configuration_invalid` before serving. The README's "even when the value contains only whitespace" and "MCP stdio defers validation of a session tenant made up entirely of whitespace…" cover every session source [`README.md:594`, `README.md:668`]
 - [x] [Review][Patch] Correct the `config set` value help. "A lowercased tenant must be 1–64 ASCII letters…" implies validation after lowercasing, which would admit `\u212Aelvin`. State that the supplied tenant must be ASCII and that uppercase is lowercased, matching the pass-1 README field-table fix. The stable `InvalidTenantMessage` stays unchanged [`src/Hexalith.McpCli/Cli/CliRunner.cs:746`]
-- [x] [Review][Defer] Agent-instruction tenant policy omits the ASCII check before lowercasing [`AGENTS.md:85`] — deferred: the fix edits the three byte-identical agent-instruction files. Tracked under the Story 5.18 heading in `deferred-work.md`.
+- [x] [Review][Defer] Agent-instruction tenant policy omits the ASCII check before lowercasing [`AGENTS.md:85`] — deferred: the fix edits the three byte-identical agent-instruction files. Tracked under the Story 5.18 heading in `../../../deferred-work.md`.
 
 Rejected:
 

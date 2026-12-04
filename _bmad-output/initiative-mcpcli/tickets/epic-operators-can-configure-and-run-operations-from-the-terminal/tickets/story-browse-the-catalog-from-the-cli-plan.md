@@ -9,7 +9,7 @@ baseline_commit: 'edc459ea99ec6c4dc680a3eb04f4c858174c6344'
 context:
   - 'AGENTS.md'
   - 'references/Hexalith.AI.Tools/hexalith-llm-instructions.md'
-  - '_bmad-output/implementation-artifacts/epic-2-context.md'
+  - '_bmad-output/initiative-mcpcli/archive-v6/epic-2-context.md'
 ticket: 4
 baseline_revision: edc459ea99ec6c4dc680a3eb04f4c858174c6344
 ---

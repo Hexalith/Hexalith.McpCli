@@ -102,7 +102,7 @@ All nine patches were applied. After them, `dotnet restore Hexalith.McpCli.slnx`
 Rejected:
 
 - `low` The spec says `done` while sprint status says `review`, and `review_loop_iteration` stays 0 after a review loop (Blind Hunter, Acceptance Auditor). This review's status step sets both from its outcome; the counter is a spec edit.
-- `low` `context: []` omits `epic-3-context.md` (Blind Hunter). The fix edits the spec under review.
+- `low` `context: []` omits `../../../archive-v6/epic-3-context.md` (Blind Hunter). The fix edits the spec under review.
 - `low` The Verification section omits the Core test command and the Code Map omits the new fixture references (Blind Hunter). The fix edits the spec under review.
 - `low` The BH3 and BH8 triage rows cite `:33` and `:61` and use a different row format (Blind Hunter). The ledger's `:34` and `:62` anchors are correct; changing the rows edits the spec under review.
 - `low` The registration-test task says "exact ordered names" while the test sorts (Acceptance Auditor). EH1 showed the protocol test asserts the advertised order in every session; rewording the task edits the spec under review.

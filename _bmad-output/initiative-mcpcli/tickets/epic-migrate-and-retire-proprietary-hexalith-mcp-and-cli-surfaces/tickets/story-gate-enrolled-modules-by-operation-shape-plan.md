@@ -7,8 +7,8 @@ baseline_commit: 'a8511184975c258e8ea7e2483c1b92968422ac3d'
 route: 'dispatch'
 review_loop_iteration: 0
 context:
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-5-context.md'
-  - '{project-root}/_bmad-output/planning-artifacts/sprint-change-proposal-2026-11-10-shape-coverage.md'
+  - '{project-root}/_bmad-output/initiative-mcpcli/archive-v6/epic-5-context.md'
+  - '{project-root}/_bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10-shape-coverage/sprint-change-proposal-2026-11-10-shape-coverage.md'
 ticket: 12
 baseline_revision: a8511184975c258e8ea7e2483c1b92968422ac3d
 ---
@@ -93,7 +93,7 @@ baseline_revision: a8511184975c258e8ea7e2483c1b92968422ac3d
 - `tools/live-topology/{run-vectors.py:20-31,ci.py:741-750}` and `.github/workflows/ci.yml:163` -- the expected live set becomes the approved vector files that have `plans/<operation>.json`.
 - `tools/conformance-vectors/v1/modules/*/approval.json` -- remove the top-level `artifactHash`. Keep the Tenants `historicalCandidate`.
 - Docs: `README.md:458,481,628`; Gateway boundary `:446`; `tools/conformance-vectors/v1/README.md:5,58-75,81-120`; `tools/inventory-coverage/v1/README.md` "Comparison and diagnostics"; `AGENTS.md:84`; `src/Hexalith.McpCli.Abstractions/Hexalith{Command,Query}Attribute.cs` summaries.
-- `_bmad-output/implementation-artifacts/deferred-work.md` -- there is no keyed-scenario entry yet. The rebind wording at `:781`, `:812` and `:813` is noted only in the review rows.
+- `_bmad-output/initiative-mcpcli/deferred-work.md` -- there is no keyed-scenario entry yet. The rebind wording at `:781`, `:812` and `:813` is noted only in the review rows.
 - Do not change: vectors, plans, inventories, `test_live_plans.py:49` (v1 count pin), `native-runtime.json`, `references/`.
 
 ## Tasks & Acceptance
@@ -116,8 +116,8 @@ baseline_revision: a8511184975c258e8ea7e2483c1b92968422ac3d
   - create an aggregate in a prerequisite;
   - submit a second Command to it with a caller-supplied idempotency key;
   - read the effect back with a postcondition Query. Sync `AGENTS.md` and run `scripts/check-agent-instructions-sync.sh`.
-- [x] `deferred-work.md` -- add one entry under a new 5.12 heading: Parties and Tenants adopt the keyed second-Command live scenario at their next vector amendment.
-- [x] `sprint-status.yaml` -- set the 5-12 status by hand and keep every comment.
+- [x] `../../../deferred-work.md` -- add one entry under a new 5.12 heading: Parties and Tenants adopt the keyed second-Command live scenario at their next vector amendment.
+- [x] `../../../archive-v6/sprint-status.yaml` -- set the 5-12 status by hand and keep every comment.
 
 **Acceptance Criteria:**
 - Given the enrolled production Catalog and the 21 vectors, when `EnrolledModuleCoverageTests` runs, then it passes and reports 6 covered shapes (3 per module).
@@ -135,7 +135,7 @@ Of 30 findings, 9 group into 7 patches. There is no decision; 2 are deferred and
 Independent re-checks during triage:
 - CI run 42849005018 at HEAD `c9a46a1` passed every job: `enrolled-module-conformance`, `topology-vector-discovery`, `ci / build-and-test` and `ci / aspire-tests`; only `performance-tests` was skipped. Run 42845755811 at `fdfe6a3` failed `build-and-test` and `topology-vector-discovery`. That matches the Builds-gitlink cause recorded in pass 1, which `c9a46a1` fixed; the failed-job logs could not be retrieved.
 - The Acceptance Auditor reproduced AC1 at HEAD: `EnrolledModuleCoverageTests` passed 13 of 13 with six covered shapes, three per module. AC3: `scripts/check-agent-instructions-sync.sh` exit 0.
-- A concurrent Story 5.6 session has uncommitted edits to `.github/workflows/ci.yml`, `scripts/verify-release-source.py`, `scripts/tests/test_paired_publication.py`, `.gitattributes` and `sprint-status.yaml`. No patch below edits those files, except the P2 test, which only reads `ci.yml`.
+- A concurrent Story 5.6 session has uncommitted edits to `.github/workflows/ci.yml`, `scripts/verify-release-source.py`, `scripts/tests/test_paired_publication.py`, `.gitattributes` and `../../../archive-v6/sprint-status.yaml`. No patch below edits those files, except the P2 test, which only reads `ci.yml`.
 
 - [x] [Review][Patch] P1: no C# test pins pooled shape coverage, where one vector covers every operation of its shape
   - `ShapeCoverageGate.Check` fails a shape only when no hash-approved vector exists for any of its operations. That rule is what lets a newly decorated operation with an existing shape ship without a vector.

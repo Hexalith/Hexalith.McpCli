@@ -7,7 +7,7 @@ route: 'dispatch'
 baseline_commit: '9681ef84c9d06adfac4f0bb1ea3e398953f6666e'
 review_loop_iteration: 0
 context:
-  - '_bmad-output/implementation-artifacts/epic-4-context.md'
+  - '_bmad-output/initiative-mcpcli/archive-v6/epic-4-context.md'
 ticket: 5
 baseline_revision: 9681ef84c9d06adfac4f0bb1ea3e398953f6666e
 ---
@@ -84,7 +84,7 @@ remain undelivered. Never invent approvals or substitute vector coverage.
   descriptors; assert no public contract-type fields or mapped full CLR names.
 - [x] `tests/Hexalith.McpCli.Core.Tests/Hexalith.McpCli.Core.Tests.csproj` — copy
   the artifact to output for CWD-independent tests.
-- [x] This spec and `sprint-status.yaml` — record verification and workflow status.
+- [x] This spec and `../../../archive-v6/sprint-status.yaml` — record verification and workflow status.
 
 **Acceptance Criteria:**
 
@@ -327,7 +327,7 @@ Code review 2026-10-17 (range `9681ef8..c457561`, full mode; Blind Hunter, Edge 
 ### F4 closure verification (2026-11-06)
 
 All seven second-pass patches are implemented and reviewed. The complete
-[retained evidence](evidence/epic-4-retro-item-4-f4/README.md) includes exact
+[retained evidence](../../../../implementation-artifacts/evidence/epic-4-retro-item-4-f4/README.md) includes exact
 commands, exit codes, complete output, six guard mutations and restoration hashes.
 The resumption preserves original baseline `9681ef84c9d06adfac4f0bb1ea3e398953f6666e`.
 Remote maintenance commit `a133f603790375ff51a03f3d0844c7218da36ced` arrived

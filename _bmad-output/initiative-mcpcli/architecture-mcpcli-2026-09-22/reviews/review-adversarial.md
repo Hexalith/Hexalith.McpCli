@@ -1,6 +1,6 @@
 ---
 title: Adversarial review — ARCHITECTURE-SPINE.md (Hexalith.McpCli)
-reviewed: _bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md
+reviewed: _bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md
 lens: adversarial — two units one level down, each obeying every AD to the letter, that still build incompatibly
 date: '2026-09-22'
 status: findings

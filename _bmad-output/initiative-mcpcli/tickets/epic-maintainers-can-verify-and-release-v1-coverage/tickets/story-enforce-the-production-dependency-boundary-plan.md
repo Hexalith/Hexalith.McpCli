@@ -7,7 +7,7 @@ route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '3cd4d33e71e03d81b1961e236abff3111944330c'
 context:
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-4-context.md'
+  - '{project-root}/_bmad-output/initiative-mcpcli/archive-v6/epic-4-context.md'
 ticket: 7
 baseline_revision: 3cd4d33e71e03d81b1961e236abff3111944330c
 ---
@@ -70,7 +70,7 @@ network-dependent restores to tests, or put module-specific branches in the gate
   `baselinePackages`, `decorationPackage`, `modules`; consumed only by this test.
 - `tests/Directory.Build.props` injects Microsoft.NET.Test.Sdk, xunit.v3, Shouldly,
   NSubstitute; `tests/Hexalith.McpCli.ConformanceHost` (outside the slnx) uses the
-  sample package. Stack table (`ARCHITECTURE-SPINE.md:207-223`) also names
+  sample package. Stack table (`../../../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md:207-223`) also names
   Verify.XunitV3, Microsoft.CodeAnalysis.CSharp, Aspire.Hosting.Testing,
   CommunityToolkit.Aspire.Hosting.Dapr, Hexalith.EventStore.Testing,
   .Testing.Integration, .Aspire, Hexalith.Tenants.Aspire.
@@ -269,7 +269,7 @@ and every matrix row remain covered by passing tests.
 - The same individual-project test command passed for Abstractions (20), Analyzers (19), Core (654), CLI (479), and MCP (58). Core and CLI each skipped two Windows-specific tests on Linux. Combined final results: 1,331 passed, four platform skips, zero failures.
 - `python3 /tmp/mcpcli-story-4-7-mutations.py` — ten targeted mutations caught on an isolated copy. Baseline selected tests passed; replacing discovery evaluation with literal XML, dropping the declaring project from paths, restoring case-sensitive version checks, permitting pathless projects, removing child-element enrollment or test Decoration allowance, broadening the analyzer exemption, dropping the unresolved-reference continue, omitting Debug evaluation, and allowing Parties.Aspire each caused the expected regression test to fail. Logs: `/tmp/mcpcli-4-7-mutations-hnv8afmc/`.
 - `git diff --check` — passed. Frozen intent, policy SHA-256, production source, and reference checkouts are unchanged from this resumed build's starting state. No modules were enrolled and no new deferrals were added.
-- `npm ci` and the pinned `npx --no -- commitlint --verbose --edit /tmp/mcpcli-4-7-review-commit-message.txt` — passed; exact-message validation is preserved in [commitlint-review-validation.txt](evidence/story-4-7/commitlint-review-validation.txt).
+- `npm ci` and the pinned `npx --no -- commitlint --verbose --edit /tmp/mcpcli-4-7-review-commit-message.txt` — passed; exact-message validation is preserved in [commitlint-review-validation.txt](../../../../implementation-artifacts/evidence/story-4-7/commitlint-review-validation.txt).
 
 ### Review Findings (pass 2)
 

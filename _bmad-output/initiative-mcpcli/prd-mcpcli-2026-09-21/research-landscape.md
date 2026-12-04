@@ -1,6 +1,6 @@
 # Research landscape: generic catalog-driven MCP servers + CLI (2026)
 
-Date: 2026-09-21. Scope per brief: `_bmad-output/planning-artifacts/briefs/brief-mcpcli-2026-09-21/`.
+Date: 2026-09-21. Scope per brief: `_bmad-output/initiative-mcpcli/brief-mcpcli-2026-09-21/`.
 
 ## 1. Products/projects exposing a catalog through generic ("meta") MCP tools
 

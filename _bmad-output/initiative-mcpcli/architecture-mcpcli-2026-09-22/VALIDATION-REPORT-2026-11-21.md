@@ -4,7 +4,7 @@
 
 **Verdict: revise the spine before relying on its query paging contract or accepting Platform-connected integration.** A loopback check confirmed a public result that both heads emit and the advertised MCP schema rejects. Three additional high-priority findings concern Platform integration. Seven medium findings and one low finding complete the review.
 
-The review covers the working-tree [architecture spine](ARCHITECTURE-SPINE.md) at McpCli `e79b7f8b`. All 23 decision IDs and 30 requirement bindings were present. Reviewed spine SHA-256: `1b9d55aa46f338978208824857317eb376ff2939d7112ce15f35b7eac5646e68`.
+The review covers the working-tree [architecture spine](architecture-mcpcli-2026-09-22.md) at McpCli `e79b7f8b`. All 23 decision IDs and 30 requirement bindings were present. Reviewed spine SHA-256: `1b9d55aa46f338978208824857317eb376ff2939d7112ce15f35b7eac5646e68`.
 
 ## High priority
 

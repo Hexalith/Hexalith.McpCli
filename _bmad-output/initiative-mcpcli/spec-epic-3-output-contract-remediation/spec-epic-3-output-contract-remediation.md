@@ -21,7 +21,7 @@ title: Remediate the Epic 3 MCP output contract
 
 ## Why
 
-Epic 3 acceptance is rejected because advertised MCP schemas accept documents forbidden by PRD FR-11 and addendum §G. Agents cannot rely on those schemas to detect invalid results. Resolve blocking [F1](../../implementation-artifacts/epic-3-retro-2026-10-16.md#f1--advertised-output-schemas-omit-declared-semantic-constraints) through action `epic-3-retro-item-1-complete-output-contract`, owned by the McpCli maintainer with the architecture owner.
+Epic 3 acceptance is rejected because advertised MCP schemas accept documents forbidden by PRD FR-11 and addendum §G. Agents cannot rely on those schemas to detect invalid results. Resolve blocking [F1](../tickets/epic-agents-can-use-one-generic-mcp-server/epic-agents-can-use-one-generic-mcp-server-retrospective.md#f1--advertised-output-schemas-omit-declared-semantic-constraints) through action `epic-3-retro-item-1-complete-output-contract`, owned by the McpCli maintainer with the architecture owner.
 
 ## Capabilities
 

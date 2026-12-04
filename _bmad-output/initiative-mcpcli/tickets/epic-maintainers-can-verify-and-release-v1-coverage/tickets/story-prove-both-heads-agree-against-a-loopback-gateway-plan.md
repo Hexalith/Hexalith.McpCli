@@ -7,7 +7,7 @@ route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: 'fce41d05e25b8c2076cc02266608460ec86ed635'
 context:
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-4-context.md'
+  - '{project-root}/_bmad-output/initiative-mcpcli/archive-v6/epic-4-context.md'
 ticket: 11
 baseline_revision: fce41d05e25b8c2076cc02266608460ec86ed635
 ---
@@ -111,7 +111,7 @@ substitute for that evidence. Do not weaken the required-module gate.
 ## Implementation Notes
 
 Current release/enrollment preparation is recorded in
-[the continuation status](evidence/story-4-11/publication-20261021/continuation-status-current.json).
+[the continuation status](../../../../implementation-artifacts/evidence/story-4-11/publication-20261021/continuation-status-current.json).
 The dated local-phase results below remain historical; they do not describe the
 current two-module enrollment or grant full-v1 acceptance.
 
@@ -122,7 +122,7 @@ The requesting user approved this spec and continued implementation on
 full-v1 acceptance open until the Tenants prerequisite is completed.
 
 Local implementation and independent review are complete. The authoritative
-[final verification and matrix audit](evidence/story-4-11/final/verification.md)
+[final verification and matrix audit](../../../../implementation-artifacts/evidence/story-4-11/final/verification.md)
 records 139 Python tests, 1,356 .NET tests passed, four existing Windows-only
 skips, both sample gates and complete seven-operation production replay. The
 final available-population benchmark measured 115.0074 ms. All ten review
@@ -144,7 +144,7 @@ records the initial implementation and is retained as history.
 
 The continuation began from the already-committed local harness at
 `7f4a08cb4b7ff9402d1dcf0826ad45ab0256ba65`. The
-[pending candidate and prerequisite plan](evidence/story-4-11/tenants-candidate/approval-plan.md)
+[pending candidate and prerequisite plan](../../../../implementation-artifacts/evidence/story-4-11/tenants-candidate/approval-plan.md)
 binds current Tenants source `2cd3cc270e88d3cdbb47a1a938fd6a0951b6f0d4`,
 mechanically version-rebound 5.10.0 vectors, a pending release inventory, exact
 local package bytes and the proposed dependency/enrollment delta.
@@ -162,7 +162,7 @@ one Ulid sample measured 148.0593 ms. Every candidate summary explicitly retains
 `fullV1Accepted: false` and `productionAccepted: false`.
 
 An independent reviewer given only this candidate's public discovery documents
-completed the [fresh-context description check](evidence/story-4-11/tenants-candidate/description-review.md):
+completed the [fresh-context description check](../../../../implementation-artifacts/evidence/story-4-11/tenants-candidate/description-review.md):
 pass with one low-severity wording advisory and no blocking findings. The parent
 independently verified all three package hashes, all fourteen mechanical vector
 rebindings and the retained evidence hashes.
@@ -180,14 +180,14 @@ status remain intact; see the linked plan for exact scope and commands.
 The requesting user answered **"I approve"** to the explicit question approving
 the candidate's fourteen vectors and twenty inventory decisions (fourteen
 included operations and six exclusions). The
-[owner approval](evidence/story-4-11/owner-approval/approval.json) binds the exact
+[owner approval](../../../../implementation-artifacts/evidence/story-4-11/owner-approval/approval.json) binds the exact
 sealed candidate packet, artifact, source commit and vector hashes. The pending
 candidate packet remains unchanged as historical evidence. The new
-[approved inventory](evidence/story-4-11/owner-approval/approved-inventory.json)
+[approved inventory](../../../../implementation-artifacts/evidence/story-4-11/owner-approval/approved-inventory.json)
 changes only each row's approval status/reference; the actual combined-host
 inventory checker now exits 0 with `[]` on stdout and empty stderr. Its exact
 command and result are retained in
-[inventory verification](evidence/story-4-11/owner-approval/inventory-verification.json).
+[inventory verification](../../../../implementation-artifacts/evidence/story-4-11/owner-approval/inventory-verification.json).
 
 This approval resolves the candidate vectors and inventory decisions, including
 the `ResolveTenantReadAuthority` exclusion. Do not ask for those decisions again.
@@ -212,8 +212,8 @@ acceptance conditions are met.
 The requesting user answered **"yes"** to the explicit question authorizing the
 protected EventStore fourteen-package/container release followed by the Tenants
 five-package/container release after their required gates pass. The
-[publication authorization](evidence/story-4-11/owner-approval/publication-authorization.json)
-binds the [sealed release preparation](evidence/story-4-11/release-preparation-20261021/approval-plan.md),
+[publication authorization](../../../../implementation-artifacts/evidence/story-4-11/owner-approval/publication-authorization.json)
+binds the [sealed release preparation](../../../../implementation-artifacts/evidence/story-4-11/release-preparation-20261021/approval-plan.md),
 its exact reviewed Builds/Tenants proposals and the full publication scopes.
 The earlier vector/inventory approval remains valid. Do not request either
 approval again for this chain.
@@ -253,7 +253,7 @@ necessary release prerequisite in the owning repository without weakening gates.
 
 All three context-free layers completed before triage. The parent reproduced
 all eight SDK/oracle outcomes in
-[response probes](evidence/story-4-11/review-pass4/parent-response-probes.json)
+[response probes](../../../../implementation-artifacts/evidence/story-4-11/review-pass4/parent-response-probes.json)
 and inspected the original baseline for inherited helper/receipt behavior.
 Each filed finding has an individual verdict below; shared carried rulings
 retain their original route.
@@ -306,7 +306,7 @@ The two rejected low-impact proposals remain rejected; no deferral was added.
 
 ### Final enrollment review — 2026-10-22
 
-All three context-free review layers completed before parent triage. The parent independently reproduced all response/default/paging/parser cases against the built real SDK host, the command-204 binding refusal, the complete-Catalog guard-removal gap, changed-runtime-DLL preflight acceptance and missing structured failure progress. Exact observations are retained in [response probes](evidence/story-4-11/publication-20261021/parent-final-review-response-probes.json) and [other probes](evidence/story-4-11/publication-20261021/parent-final-review-other-probes.json). The successful Ubuntu head recorded in the continuation remains valid historical evidence; current completion awaits these bounded corrections and final verification.
+All three context-free review layers completed before parent triage. The parent independently reproduced all response/default/paging/parser cases against the built real SDK host, the command-204 binding refusal, the complete-Catalog guard-removal gap, changed-runtime-DLL preflight acceptance and missing structured failure progress. Exact observations are retained in [response probes](../../../../implementation-artifacts/evidence/story-4-11/publication-20261021/parent-final-review-response-probes.json) and [other probes](../../../../implementation-artifacts/evidence/story-4-11/publication-20261021/parent-final-review-other-probes.json). The successful Ubuntu head recorded in the continuation remains valid historical evidence; current completion awaits these bounded corrections and final verification.
 
 | Finding | Verdict and evidence | Route |
 | --- | --- | --- |
@@ -332,7 +332,7 @@ The same implementation agent applied all five correction groups. The parent ver
 
 All three context-free layers completed before triage. Verification Gap found
 no gaps. The parent reproduced ten SDK/oracle disagreements against the actual
-production host in [response probes](evidence/story-4-11/review-pass3/parent-response-review-probes.json).
+production host in [response probes](../../../../implementation-artifacts/evidence/story-4-11/review-pass3/parent-response-review-probes.json).
 Each filed claim has its own verdict below; the original approved vectors,
 inventory and frozen intent remain unchanged.
 
@@ -352,7 +352,7 @@ inventory and frozen intent remain unchanged.
 | REC2: truncated benchmark evidence masks original failure | Low, carried from the prior code-review rejection of `RetainFailure`: every normal writer emits complete JSON, and only a kill mid-write reaches the proposed guard. | Keep prior rejection; no new patch or deferral |
 
 All nine surviving filed claims above are corrected and verified. The final
-[parent acceptance/matrix audit](evidence/story-4-11/review-pass3-corrections/parent-acceptance-matrix-audit.json)
+[parent acceptance/matrix audit](../../../../implementation-artifacts/evidence/story-4-11/review-pass3-corrections/parent-acceptance-matrix-audit.json)
 confirms the complete local gate run, actual named matrix coverage, unchanged
 source inputs and all ten parent-reproduced SDK outcomes. No new deferral was
 added; carried decisions and the original frozen intent are preserved.
@@ -401,21 +401,21 @@ Tenants [PR54](https://github.com/Hexalith/Hexalith.Tenants/pull/54), head `b021
 
 ### 03:36 UTC: exact enrollment artifact selected; repaired full release remains required
 
-The [version-selection assessment](evidence/story-4-11/publication-20261021/exact-enrollment-version-selection.md) records the chosen authentic Contracts 5.10.0 artifact at source `82c2e9ad51f4d9ceeae9dcde33d7e0273524a105` for enrollment after the repaired normal full follow-up release qualifies. This preserves all fourteen original vector bytes and the current qualified Builds `c0cbbbd4366d512cc1731397f14dd53a7a01580d` declarations. The spec and unchanged verifier require exact approved restored identities/bytes; neither requires the latest NuGet version or equality with the container version. The independent parent assessment agrees.
+The [version-selection assessment](../../../../implementation-artifacts/evidence/story-4-11/publication-20261021/exact-enrollment-version-selection.md) records the chosen authentic Contracts 5.10.0 artifact at source `82c2e9ad51f4d9ceeae9dcde33d7e0273524a105` for enrollment after the repaired normal full follow-up release qualifies. This preserves all fourteen original vector bytes and the current qualified Builds `c0cbbbd4366d512cc1731397f14dd53a7a01580d` declarations. The spec and unchanged verifier require exact approved restored identities/bytes; neither requires the latest NuGet version or equality with the container version. The independent parent assessment agrees.
 
 The repaired full five-package/container release remains mandatory and has its own exact source, semantic version, signed archives and OCI provenance. Its success cannot change the historical malformed 5.10.0 container. The enrollment receipt will instead bind the actual signed 5.10.0 Contracts archive/restore hashes and source, both existing user approvals, approved inventory and final verification. Production enrollment, full-v1 acceptance and the final Ubuntu gates remain pending. The original temporary Builds policy question remains unanswered and unapplied; this exact-version selection makes a new central pin or policy edit unnecessary for Story 4.11.
 
 ### 04:38 UTC: repaired full release qualified; final Ubuntu acceptance pending
 
-Tenants PR54 merged normally at `205cbc5019343d344643b530fb03aee82af2840d`, with the exact checked four-path tree. Its normal exact-main CI succeeded under the existing advisory Aspire policy; the three advisory observations remain retained and were not converted into new release requirements or bypassed. The normal protected release [39721533752](https://github.com/Hexalith/Hexalith.Tenants/actions/runs/39721533752) published version 5.10.1. The [independent full-repair qualification](evidence/story-4-11/publication-20261021/parent-tenants-5.10.1-full-repair-qualified.json) binds all five public signed NuGet archives, normal source/protected controls, both OCI architecture/config digests, exact source/version labels, complete UTC creation timestamps and both digest-bound health smokes. This clears the separately mandatory repaired full-release prerequisite; it does not repair the historical 5.10.0 container.
+Tenants PR54 merged normally at `205cbc5019343d344643b530fb03aee82af2840d`, with the exact checked four-path tree. Its normal exact-main CI succeeded under the existing advisory Aspire policy; the three advisory observations remain retained and were not converted into new release requirements or bypassed. The normal protected release [39721533752](https://github.com/Hexalith/Hexalith.Tenants/actions/runs/39721533752) published version 5.10.1. The [independent full-repair qualification](../../../../implementation-artifacts/evidence/story-4-11/publication-20261021/parent-tenants-5.10.1-full-repair-qualified.json) binds all five public signed NuGet archives, normal source/protected controls, both OCI architecture/config digests, exact source/version labels, complete UTC creation timestamps and both digest-bound health smokes. This clears the separately mandatory repaired full-release prerequisite; it does not repair the historical 5.10.0 container.
 
-Root enrollment uses the authentic Contracts 5.10.0 artifact at `82c2e9ad51f4d9ceeae9dcde33d7e0273524a105` with all fourteen original approved vector bytes, twenty inventory decisions and exact lint exceptions unchanged. The [new release-bound enrollment record](evidence/story-4-11/publication-20261021/tenants-5.10.0-release-bound-enrollment.json) links both existing user approvals, authentic signed archive and restore-content identities, the qualified full follow-up release and the unchanged public-description review. The qualified Builds gitlink remains `c0cbbbd4366d512cc1731397f14dd53a7a01580d`; no new version pin or repository-policy mutation was needed.
+Root enrollment uses the authentic Contracts 5.10.0 artifact at `82c2e9ad51f4d9ceeae9dcde33d7e0273524a105` with all fourteen original approved vector bytes, twenty inventory decisions and exact lint exceptions unchanged. The [new release-bound enrollment record](../../../../implementation-artifacts/evidence/story-4-11/publication-20261021/tenants-5.10.0-release-bound-enrollment.json) links both existing user approvals, authentic signed archive and restore-content identities, the qualified full follow-up release and the unchanged public-description review. The qualified Builds gitlink remains `c0cbbbd4366d512cc1731397f14dd53a7a01580d`; no new version pin or repository-policy mutation was needed.
 
 All six local root projects passed with 1,356 tests and four existing Windows-only skips; all 139 named Python tests, both Sample gates and six documented offline CLI commands passed. The final fresh task cache, assets, dependency document and shipped gateway/Contracts DLLs match the authentic approved archives. These local observations retain `productionAccepted: false` and `fullV1Accepted: false`. The story and sprint remain in progress pending actual Ubuntu strict 21-operation CLI/MCP replay, the first Catalog construction with exactly one Ulid sample at most 500 ms, isolated String coverage and the final independent acceptance review.
 
 ### 05:02 UTC: actual Ubuntu acceptance verified; final review pending
 
-The [parent artifact and matrix audit](evidence/story-4-11/publication-20261021/parent-root-ubuntu-acceptance-audit.json) independently verifies actual normal CI [39724191822](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/39724191822) on `bf9c49afc7b81e30459b4c9c26074ac5a08d2ecd`. The actual PR checkout `a71233072b4f7e822f325af61b3d647c9fcf3e60` has the same full tree `ee3372fe9d9da62211b540a9e433c57306912623`. All four required jobs passed; all six ordinary projects produced 1,356 passed tests and four existing Windows-only skips, all 139 named Python tests passed, and both Sample gates passed.
+The [parent artifact and matrix audit](../../../../implementation-artifacts/evidence/story-4-11/publication-20261021/parent-root-ubuntu-acceptance-audit.json) independently verifies actual normal CI [39724191822](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/39724191822) on `bf9c49afc7b81e30459b4c9c26074ac5a08d2ecd`. The actual PR checkout `a71233072b4f7e822f325af61b3d647c9fcf3e60` has the same full tree `ee3372fe9d9da62211b540a9e433c57306912623`. All four required jobs passed; all six ordinary projects produced 1,356 passed tests and four existing Windows-only skips, all 139 named Python tests passed, and both Sample gates passed.
 
 | Acceptance criterion | Actual verification |
 | --- | --- |
@@ -427,9 +427,9 @@ The unchanged strict gates now report `fullV1Accepted: true`. All execution task
 
 ## Completion — 2026-10-22
 
-The five final-review correction groups are resolved. The [corrected-source Ubuntu acceptance audit](evidence/story-4-11/publication-20261021/parent-root-review-fixed-ubuntu-acceptance-audit.json) binds normal CI [39730145591](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/39730145591), reviewed source `c887634d4dad1f536bc888c7294d3e3ffa0da8f4`, its equal-tree actual PR checkout, all four required jobs and every acceptance/matrix row. It rechecks all 21 production operations, 78 preflight calls and 198 documents/requests; first Catalog construction with exactly one Ulid sample is 194.5002 ms. All 1,356 ordinary tests, 146 named Python cases, both Sample gates and the isolated String/budget/failure-evidence cases passed.
+The five final-review correction groups are resolved. The [corrected-source Ubuntu acceptance audit](../../../../implementation-artifacts/evidence/story-4-11/publication-20261021/parent-root-review-fixed-ubuntu-acceptance-audit.json) binds normal CI [39730145591](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/39730145591), reviewed source `c887634d4dad1f536bc888c7294d3e3ffa0da8f4`, its equal-tree actual PR checkout, all four required jobs and every acceptance/matrix row. It rechecks all 21 production operations, 78 preflight calls and 198 documents/requests; first Catalog construction with exactly one Ulid sample is 194.5002 ms. All 1,356 ordinary tests, 146 named Python cases, both Sample gates and the isolated String/budget/failure-evidence cases passed.
 
-The [complete parent local re-verification](evidence/story-4-11/publication-20261021/parent-final-review-local-verification.json) also passed after the corrections. Both original approval records, fourteen Tenants vector bytes, twenty inventory decisions, exact lint exceptions and frozen intent remain unchanged. The separate normal Tenants 5.10.1 full release remains qualified; enrollment stays on authentic Contracts 5.10.0. The nine final patched claims are verified, three are rejected on their logged evidence, and the one pre-existing low stderr-retention limitation is tracked at `deferred-work.md:568`.
+The [complete parent local re-verification](../../../../implementation-artifacts/evidence/story-4-11/publication-20261021/parent-final-review-local-verification.json) also passed after the corrections. Both original approval records, fourteen Tenants vector bytes, twenty inventory decisions, exact lint exceptions and frozen intent remain unchanged. The separate normal Tenants 5.10.1 full release remains qualified; enrollment stays on authentic Contracts 5.10.0. The nine final patched claims are verified, three are rejected on their logged evidence, and the one pre-existing low stderr-retention limitation is tracked at `deferred-work.md:568`.
 
 The spec is done and Story 4.11 is in sprint review under BMAD completion rules. Root [PR1](https://github.com/Hexalith/Hexalith.McpCli/pull/1) contains the implementation; no root merge or release is performed. This proves scripted transport parity and Catalog construction, while live authorization, privacy, persisted effects and retirement keep their later gates.
 
@@ -438,7 +438,7 @@ The spec is done and Story 4.11 is in sprint review under BMAD completion rules.
 Code review 2026-10-22 of the complete committed story range `fce41d0..2a2d88b` (`7f4a08c`, `f20a4e0`, `bf9c49a`, `c887634`, `2a2d88b`).
 
 - **Code-only scope:** excludes `_bmad-output/` and the `references/Hexalith.Builds` gitlink move; includes the fourteen approved Tenants vectors and `tenants-approved.json`.
-- **Size and mode:** 39 files, +6,476/−74, 7,240 diff lines, full mode, with `epic-4-context.md` as context.
+- **Size and mode:** 39 files, +6,476/−74, 7,240 diff lines, full mode, with `../../../archive-v6/epic-4-context.md` as context.
 - **Layers:** Blind Hunter (BH), Edge Case Hunter (EC), Verification Gap (VG) and Acceptance Auditor (AA). No layer failed.
 - **Result:** 46 normalized findings. 26 survive as 16 patch and 2 defer entries; 20 are rejected. No decision is needed.
 
@@ -446,7 +446,7 @@ Parent checks during triage:
 - With `MCPCLI_BENCHMARK_PROBE=1`, the built Core.Tests DLL run with `-method Hexalith.McpCli.Core.Tests.CatalogPerformanceTests.DoesNotExist` reports `Total: 0`, exits 0 and writes no evidence. This is the reachable zero-exit no-op state that the final enrollment review's BH18 refutation said had not been shown.
 - Two complete local Core.Tests runs (14 cores, parallel classes) recorded the child at 146.2998 and 124.8679 ms (`local-only`). Six `mcpcli-catalog-*.json` files remained in `/tmp` afterwards.
 - `validate.py:166` requires `expectedGateway.body.tenant` to equal the envelope tenant. `schema.json` bounds `pageSize` and `offset` to int32 and extension values to strings. `run_catalog` runs `validate_vectors` before every `--validate-vectors` call.
-- Story 4.16 gates on "a green `main` source SHA" (`_bmad-output/planning-artifacts/epics.md:1537`), not on `enrolled.json`.
+- Story 4.16 gates on "a green `main` source SHA" (`_bmad-output/initiative-mcpcli/archive-v6/epics.md:1537`), not on `enrolled.json`.
 
 - [x] [Review][Patch] R1 — medium. The benchmark parent asserts only the child's exit code. xUnit v3 exits 0 when `-method` matches nothing, and outside the probe the child returns early as a pass. Either change leaves `catalog-benchmark.json` at `pending` while the unit tier and the strict CI step both pass, so the 500 ms gate disappears everywhere:
   - rename `MeasureFirstConstruction` (the filter at `:31` is a string literal);
@@ -503,7 +503,7 @@ Parent checks during triage:
 ### Review pass 3 implementation and local verification — 2026-10-22
 
 All sixteen patch rows R1–R16 are implemented and locally verified. The
-[verification record](evidence/story-4-11/review-pass3/verification.md) links exact
+[verification record](../../../../implementation-artifacts/evidence/story-4-11/review-pass3/verification.md) links exact
 commands, retained channels, final source hashes, named passing cases and eleven
 detected guard-removal probes, including actual zero-exit benchmark child no-ops.
 Frozen intent, approved vector and inventory bytes, required module scope and
@@ -527,7 +527,7 @@ in this implementation step.
 ### Resumed build completion — 2026-10-22
 
 All R1–R16 corrections and the bounded independent-review patches are complete.
-The [final verification record](evidence/story-4-11/review-pass3-corrections/verification.md)
+The [final verification record](../../../../implementation-artifacts/evidence/story-4-11/review-pass3-corrections/verification.md)
 links the parent audit and all exact commands/channels. All six .NET projects
 passed (1,367 tests; five expected skips), all 153 named Python cases and both
 sample gates passed, and strict production replay verified both approved modules,
@@ -547,7 +547,7 @@ no new Ubuntu CI result, push, root merge or publication is claimed.
 Code review 2026-10-22 of the complete committed story range `fce41d0..4b3e7ff` (`7f4a08c`, `f20a4e0`, `bf9c49a`, `c887634`, `2a2d88b`, `e924551` and their merges).
 
 - **Code-only scope:** excludes `_bmad-output/` and every `references/` gitlink move; includes the fourteen approved Tenants vectors and `tenants-approved.json`.
-- **Size and mode:** 39 files, +6,836/−79, 7,622 diff lines, full mode, with `epic-4-context.md` as context.
+- **Size and mode:** 39 files, +6,836/−79, 7,622 diff lines, full mode, with `../../../archive-v6/epic-4-context.md` as context.
 - **Layers:** Blind Hunter (BH), Edge Case Hunter (EC), Verification Gap (VG) and Acceptance Auditor (AA). No layer failed.
 - **Result:** 54 normalized findings (BH 25, EC 16, VG 4, AA 9). 14 survive as 9 patch and 2 already-tracked defer entries; 40 are rejected. No decision is needed.
 
@@ -608,7 +608,7 @@ New rulings:
 ### Review pass 4 implementation and local verification — 2026-10-22
 
 All nine accepted patch rows P1–P9 are implemented and locally verified. The
-[verification record](evidence/story-4-11/review-pass4/verification.md) links exact
+[verification record](../../../../implementation-artifacts/evidence/story-4-11/review-pass4/verification.md) links exact
 commands and channels, source/evidence hashes, named frozen-matrix coverage and
 ten detected guard/diagnostic removal probes. Frozen intent, both original owner
 approvals, approved vector and inventory bytes, required scope and package pins
@@ -631,8 +631,8 @@ publication is claimed.
 ### Final pass 4 completion — 2026-10-22
 
 All P1–P9 corrections and the three bounded independent-review patches are
-complete. The [final corrected-source verification](evidence/story-4-11/review-pass4-corrections/verification.md)
-and [parent acceptance audit](evidence/story-4-11/review-pass4-corrections/parent-acceptance-audit.json)
+complete. The [final corrected-source verification](../../../../implementation-artifacts/evidence/story-4-11/review-pass4-corrections/verification.md)
+and [parent acceptance audit](../../../../implementation-artifacts/evidence/story-4-11/review-pass4-corrections/parent-acceptance-audit.json)
 bind all 17 sequential successful checks, 1,368 .NET successes with five expected
 skips, 157 named Python cases, both complete Sample gates, both approved
 production Modules and all seven frozen matrix rows. Strict replay verified
@@ -648,7 +648,7 @@ existing dispositions. Approved vectors/inventories, owner approvals, frozen
 intent, package pins and reference contents are unchanged.
 
 - [x] [Review][Defer] PBH5 — decimal comparison precision: already tracked (`deferred-work.md:138`).
-- [x] [Review][Defer] PBH9 — inherited root-receipt progress omission: recorded under this spec's resumed pass 4 review heading in `deferred-work.md`.
+- [x] [Review][Defer] PBH9 — inherited root-receipt progress omission: recorded under this spec's resumed pass 4 review heading in `../../../deferred-work.md`.
 
 The spec is done and the sprint entry is review. These are complete local
 results; no new normal Ubuntu CI result, push, merge or publication is claimed.
@@ -661,7 +661,7 @@ retain their later gates.
 Code review 2026-10-22 of the complete committed story range `fce41d0..2ee9a88` (`7f4a08c`, `f20a4e0`, `bf9c49a`, `c887634`, `2a2d88b`, `e924551`, `2ee9a88` and their merges).
 
 - **Code-only scope:** excludes `_bmad-output/` and the `references/Hexalith.Builds` gitlink move; includes the fourteen approved Tenants vectors and `tenants-approved.json`.
-- **Size and mode:** 39 files, +6,984/−79, 7,770 diff lines, full mode, with `epic-4-context.md` as context.
+- **Size and mode:** 39 files, +6,984/−79, 7,770 diff lines, full mode, with `../../../archive-v6/epic-4-context.md` as context.
 - **Layers:** Blind Hunter (BH), Edge Case Hunter (EC), Verification Gap (VG) and Acceptance Auditor (AA). No layer failed.
 - **Result:** 38 normalized findings (BH 20, EC 15, VG 1, AA 2). 6 survive as 3 patch and 1 already-tracked defer entries; 32 are rejected. No decision is needed.
 

@@ -7,7 +7,7 @@ baseline_commit: e8b7ed89ff9265dd0cc7ec22489730e7fcef09bc
 route: 'dispatch'
 review_loop_iteration: 0
 context:
-  - _bmad-output/implementation-artifacts/epic-3-context.md
+  - _bmad-output/initiative-mcpcli/archive-v6/epic-3-context.md
 ticket: 3
 baseline_revision: e8b7ed89ff9265dd0cc7ec22489730e7fcef09bc
 ---
@@ -131,7 +131,7 @@ Code review of `e8b7ed8..HEAD` (2026-10-16), four layers.
 
 - [x] [Review][Patch] README does not state that paging values not representable as Int32 (`2147483648`, `25.0`, `1e20`) return JSON-RPC invalid-parameters [README.md:132]
 - [x] [Review][Defer] Int32 paging check indexes exact `pageSize`/`offset` names; a differently-cased key may still reach case-insensitive SDK binding [src/Hexalith.McpCli.Mcp/McpCliMcpServiceCollectionExtensions.cs:89] — deferred: unverified Medium; settle by sending `{"PageSize": 2147483648}` over the stdio fixture and checking for a JsonException on stderr
-- [x] [Review][Defer] Existing `QueryCommandTests` HTTP-listener cleanup race seen on the first CLI run [_bmad-output/implementation-artifacts/spec-3-3-execute-calls-with-structured-mcp-results.md:106] — deferred: pre-existing, not caused by this change
+- [x] [Review][Defer] Existing `QueryCommandTests` HTTP-listener cleanup race seen on the first CLI run [_bmad-output/initiative-mcpcli/tickets/epic-agents-can-use-one-generic-mcp-server/tickets/story-execute-calls-with-structured-mcp-results-plan.md:106] — deferred: pre-existing, not caused by this change
 
 #### Rejected
 

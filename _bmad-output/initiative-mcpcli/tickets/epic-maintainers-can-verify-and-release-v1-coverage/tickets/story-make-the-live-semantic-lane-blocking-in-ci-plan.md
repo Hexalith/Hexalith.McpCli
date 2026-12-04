@@ -7,7 +7,7 @@ route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '49345128c189ff3955c00afb9f587b7a31c0ab15'
 context:
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-4-context.md'
+  - '{project-root}/_bmad-output/initiative-mcpcli/archive-v6/epic-4-context.md'
 ticket: 14
 baseline_revision: 49345128c189ff3955c00afb9f587b7a31c0ab15
 ---
@@ -171,7 +171,7 @@ All three required layers completed against the full baseline diff. Verification
 | BH8 | low | reject | Smoke failures already persist the top-level failed result and actionable error with acceptance false; no consumer requires a nested failed-smoke object. Adding a parallel exception branch supplies redundant metadata for an uncommon failure. |
 | BH9 | false | reject | P1 explicitly requires failed Operation names in stderr and `{operation,result,error}` in the receipt. Both exist; phase/error details are retained in `vectors.failures`, and failed Operations are named in the console. |
 | BH10 | false | reject | D2 replaces downloads through the unverified installer with a checksum-verified release archive. Existing operator-installed tooling remains a trusted prerequisite with version and payload checks; no unchecked archive is downloaded or extracted on that path. Actual fresh hosted-style preparation exercised the verified download branch. |
-| EC1 | high | defer: existing integration item | Carried B3, separately recorded: workflow resolution requires publication of `857ef02`. Already tracked in `deferred-work.md` under this source spec; no duplicate ledger entry is added. |
+| EC1 | high | defer: existing integration item | Carried B3, separately recorded: workflow resolution requires publication of `857ef02`. Already tracked in `../../../deferred-work.md` under this source spec; no duplicate ledger entry is added. |
 
 BH1 and EC1 share the existing upstream-publication dependency. G9 is the only new code correction from this review. All other findings are rejected individually on the evidence above.
 
@@ -208,7 +208,7 @@ All eight patch groups are implemented and independently checked against the dif
 
 The final upstream local revision is `35587cfd104c5750d8ec3c0716933f386d6a0232`, with 323 passing workflow assertions and pinned commitlint qualification. Artifact upload eligibility now rejects pre-existing evidence before preparation. Matrix coverage remains complete, supplemented by actual SIGTERM, cleanup-removal mutation, private interpreter, redaction, overlap and malformed-proof checks.
 
-B2 and B3 remain integration follow-ups already tracked in `deferred-work.md` under this spec: upstream publication and actual hosted namespace/live verification. Implementation is complete; sprint status is review rather than done. Final evidence: [verification index](evidence/story-4-14/FINAL.md).
+B2 and B3 remain integration follow-ups already tracked in `../../../deferred-work.md` under this spec: upstream publication and actual hosted namespace/live verification. Implementation is complete; sprint status is review rather than done. Final evidence: [verification index](../../../../implementation-artifacts/evidence/story-4-14/FINAL.md).
 
 ### Hosted qualification continuation (2026-10-26)
 
@@ -226,7 +226,7 @@ Run `40377962105` proves the namespace setup and re-probe succeed. Preparation t
 
 Code review 2026-10-27 of the committed story range `4934512..f6fc9ae` (`3eb1635`, `aea0e13`, `6738b9e`, `f6fc9ae`) plus the owning Builds hook commits `833a58f` and `35587cf` (paths prefixed `Hexalith.Builds/` in the diff).
 
-- **Code-only scope:** excludes `_bmad-output/` and `references/`. 9 McpCli files (+1,161/−4) and 3 Builds files (+197/−2), 1,515 diff lines, full mode, with `epic-4-context.md` as context. The in-spec implementation review (B1–V1) came before `3eb1635`, so this is the first review of the three hosted-qualification commits.
+- **Code-only scope:** excludes `_bmad-output/` and `references/`. 9 McpCli files (+1,161/−4) and 3 Builds files (+197/−2), 1,515 diff lines, full mode, with `../../../archive-v6/epic-4-context.md` as context. The in-spec implementation review (B1–V1) came before `3eb1635`, so this is the first review of the three hosted-qualification commits.
 - **Layers:** Blind Hunter (BH), Edge Case Hunter (EC), Verification Gap (VG) and Acceptance Auditor (AA). No layer failed.
 - **Result:** 48 normalized findings (BH 16, EC 17, VG 6, AA 8, plus 1 from parent verification). After triage: 2 decision-needed, 13 patch, 2 defer and 20 rejected. Both decisions were resolved as option (a), giving 15 patches.
 
@@ -356,7 +356,7 @@ The owning Builds documentation-only commit is `857ef02dbb4bde1bd4e678546aa41e73
 
 Fresh Release restore and `-warnaserror` build pass with zero warnings/errors. All six focused projects pass: 1,531 tests passed, zero failed, five existing non-live skips. All 137 Python tests pass. Eighteen guard-removal mutations and three caller-input removals each fail their intended assertions. Bash syntax and caller actionlint pass.
 
-The exact preparation/runner shell hooks pass in 22.135/820.096 seconds: 21 passing vectors and independent authenticated smoke, zero live skips/failures, 22 passing XML cases, 22 owned cleanup receipts, 144 semantic phases, 53 single Command submissions with 53 distinct message IDs and 91 Query attempts. Every one of the 1,455 archived evidence files matches its original bytes; private runtime credentials/state remain excluded. Evidence: [review patch qualification](evidence/story-4-14/review-patches-20261027/README.md) and [verification index](evidence/story-4-14/review-patches-20261027/verification.json).
+The exact preparation/runner shell hooks pass in 22.135/820.096 seconds: 21 passing vectors and independent authenticated smoke, zero live skips/failures, 22 passing XML cases, 22 owned cleanup receipts, 144 semantic phases, 53 single Command submissions with 53 distinct message IDs and 91 Query attempts. Every one of the 1,455 archived evidence files matches its original bytes; private runtime credentials/state remain excluded. Evidence: [review patch qualification](../../../../implementation-artifacts/evidence/story-4-14/review-patches-20261027/README.md) and [verification index](../../../../implementation-artifacts/evidence/story-4-14/review-patches-20261027/verification.json).
 
 The hosted namespace follow-up is resolved by the already-recorded hosted runs. Publication/hosted acceptance for the new documentation-only Builds revision remains the existing integration ledger item. The pre-existing Dapr port-bind intermittence and agent-context version wording remain deferred; no duplicate ledger entries were appended. This local qualification does not claim hosted acceptance for the new pin or enable paired publication.
 
@@ -366,13 +366,13 @@ The parent independently verified all 39 indexed evidence files, seven initial s
 
 All three review layers completed and every finding is triaged above. G9 now decodes escaped JSON string diagnostics before redacting known environment credentials, re-encoding only changed strings. Quotes, backslashes, newlines and nested JSON are protected; ordinary text stays unchanged. The new regression failed before the correction. Four targeted tests and the final complete 138-test Python suite pass. Execution and acceptance code have identical ASTs before/after this sanitizer-only correction, and replaying all 168 retained live diagnostic files produces identical output. The complete native lane was qualified before G9; it was not rerun for this diagnostic-only correction. No .NET code or build inputs changed after the recorded fresh Release build and 1,531 passing .NET tests.
 
-No unresolved code finding remains. Build implementation is complete; sprint status remains `review` pending upstream publication and hosted acceptance of the new Builds pin. Final parent evidence: [verification](evidence/story-4-14/build-review-20261027/verification.json), [Python output](evidence/story-4-14/build-review-20261027/python-tests.txt) and [current source fingerprints](evidence/story-4-14/build-review-20261027/source-hashes.json). The existing integration, Dapr intermittence and agent-context follow-ups remain tracked without duplication.
+No unresolved code finding remains. Build implementation is complete; sprint status remains `review` pending upstream publication and hosted acceptance of the new Builds pin. Final parent evidence: [verification](../../../../implementation-artifacts/evidence/story-4-14/build-review-20261027/verification.json), [Python output](../../../../implementation-artifacts/evidence/story-4-14/build-review-20261027/python-tests.txt) and [current source fingerprints](../../../../implementation-artifacts/evidence/story-4-14/build-review-20261027/source-hashes.json). The existing integration, Dapr intermittence and agent-context follow-ups remain tracked without duplication.
 
 ### Review Findings (code review pass 2, 2026-10-27)
 
 Code review pass 2, 2026-10-27, of the committed story range `4934512..8bfd1e0` plus the owning Builds hook commits `09af6ef..857ef02` (paths prefixed `Hexalith.Builds/` in the diff). This is the first review of `c6a19e8` (the 15 pass-1 patches) and `8bfd1e0` (gitlink sync).
 
-- **Code-only scope:** excludes `_bmad-output/` and `references/`. 12 files (+1,535/−7), 1,795 diff lines, full mode, with `epic-4-context.md` as context.
+- **Code-only scope:** excludes `_bmad-output/` and `references/`. 12 files (+1,535/−7), 1,795 diff lines, full mode, with `../../../archive-v6/epic-4-context.md` as context.
 - **Layers:** Blind Hunter (BH), Edge Case Hunter (EC), Verification Gap (VG) and Acceptance Auditor (AA). No layer failed.
 - **Result:** 50 normalized findings (BH 17, EC 20, VG 5, AA 7, plus 1 from parent verification). After triage: 2 decision-needed, 6 patch, 2 defer and 28 rejected. Both decisions were resolved as option (a), giving 8 patches.
 
@@ -464,7 +464,7 @@ Parent checks during triage:
 
 ### Resumed Build verification and dependency checkpoint (2026-10-28)
 
-The local hook path passed all 21 vectors and the independent authenticated smoke, with zero live skips, 22 passing XML cases and 22 owned cleanup receipts. Parent verification checked every native receipt and all 1,452 archived evidence files. The expanded Python suite passed 148 tests; all 18 guard removals and both pin-drift mutations were detected. Release build and six focused test-project outputs record 1,531 passes and five existing non-live skips. Owner workflow checks passed 411 assertions. Evidence: [resumed verification](evidence/story-4-14/review-pass2-20261028/README.md).
+The local hook path passed all 21 vectors and the independent authenticated smoke, with zero live skips, 22 passing XML cases and 22 owned cleanup receipts. Parent verification checked every native receipt and all 1,452 archived evidence files. The expanded Python suite passed 148 tests; all 18 guard removals and both pin-drift mutations were detected. Release build and six focused test-project outputs record 1,531 passes and five existing non-live skips. Owner workflow checks passed 411 assertions. Evidence: [resumed verification](../../../../implementation-artifacts/evidence/story-4-14/review-pass2-20261028/README.md).
 
 D1 remains open: the retained owner patch is recorded at `30455c2fbbc2a93a82fccd4255b7cd3520f20a46`, while the caller still pins `abc0e1be8069d1c7a567515a13bb015adc407536`. No remote operation or hosted acceptance is claimed. Concurrent source/catalog gitlink and Manifest-test changes were preserved.
 
@@ -477,7 +477,7 @@ The user approved the Tenants sibling-source exception; the frozen constraint an
 
 All three required review layers completed. Every one of their 12 findings is recorded separately in the Review Triage Log and resolved locally. The cancellation regression fails against the original HEAD with a surviving detached child and passes with the real nested runner after correction. Three additional guard-removal regressions protect XML decoding, combined vector/smoke diagnostics and descendant cleanup after supervisor exit. The broad Python run passes 151 tests; the separate committed-HEAD pin comparison also passes after integration, for 152 passing Python tests in total. Fresh restore, Release warnings-as-errors build and all six focused .NET projects pass: 1,531 passed, zero failed, five existing non-live platform skips.
 
-The repeated final CI hooks pass all 21 live vectors and the independent authenticated smoke, with zero live skips or failures, 22 passing XML cases and 22 native owned cleanup receipts. Parent audit verifies 144 semantic phases, 53 single Command submissions with 53 distinct message IDs, 91 Query attempts and all 1,452 archived files against the originals. Final source hashes and raw outputs are retained in the [current qualification packet](evidence/story-4-14/review-pass2-20261028/final/README.md). Earlier hash-bound packets remain intact; [LATEST.md](evidence/story-4-14/LATEST.md) identifies the current packet.
+The repeated final CI hooks pass all 21 live vectors and the independent authenticated smoke, with zero live skips or failures, 22 passing XML cases and 22 native owned cleanup receipts. Parent audit verifies 144 semantic phases, 53 single Command submissions with 53 distinct message IDs, 91 Query attempts and all 1,452 archived files against the originals. Final source hashes and raw outputs are retained in the [current qualification packet](../../../../implementation-artifacts/evidence/story-4-14/review-pass2-20261028/final/README.md). Earlier hash-bound packets remain intact; [LATEST.md](../../../../implementation-artifacts/evidence/story-4-14/LATEST.md) identifies the current packet.
 
 Every matrix row has executed passing coverage: complete native acceptance; named prerequisites and namespace refusal (`test_platform_and_python_patch_prerequisites_stop_before_commands`, existing missing-tool/source/namespace cases); source failures and deadlines (`test_source_failure_and_timeout_never_prepare_or_execute_live`); failed/skipped/incomplete evidence and combined diagnostics (`test_vector_nonacceptance_and_nonzero_exits_still_run_smoke`, `test_vector_and_smoke_failures_are_both_named`, smoke refusal cases); and unchanged no-hook VSTest/MTP callers (411 owner workflow assertions). Production Contracts, approved vector bytes, dependency policy and paired-publication refusal are unchanged in this resumed patch.
 
@@ -487,7 +487,7 @@ Every matrix row has executed passing coverage: complete native acceptance; name
 
 Code review pass 3, 2026-10-28, of the committed story range `4934512..dbce3b1` plus the owning Builds hook commits `09af6ef..857ef02` and `30455c2` (paths prefixed `Hexalith.Builds/` in the diff). This is the first review of `8d4a8c0` (Tenants sibling EventStore source), `a34f761` (pass-2 patches and the `3d7f49a` pin) and the interleaved dependency commits `3a8fbf2`, `2d7311c`, `4274235` and `8a860ee`. The other 479 hook-file lines between Builds `857ef02` and `3d7f49a` belong to other stories and are excluded.
 
-- **Code-only scope:** excludes `_bmad-output/` and `references/`. 18 file diffs (+2,043/−67), 2,385 diff lines, full mode, with `epic-4-context.md` as context.
+- **Code-only scope:** excludes `_bmad-output/` and `references/`. 18 file diffs (+2,043/−67), 2,385 diff lines, full mode, with `../../../archive-v6/epic-4-context.md` as context.
 - **Layers:** Blind Hunter (BH), Edge Case Hunter (EC), Verification Gap (VG) and Acceptance Auditor (AA). No layer failed.
 - **Result:** 44 normalized findings (BH 15, EC 19, VG 3, AA 7). After triage: 1 decision-needed, 5 patch, 1 defer and 29 rejected. The decision was resolved as option (a), giving 6 patches.
 
@@ -543,7 +543,7 @@ The complete Python suite passes 155 tests with zero skips. All eight guard-remo
 
 The parent also re-audited the prior native archive: its recorded SHA-256 and all 1,452 files match the originals; all 21 vectors, the independent authenticated smoke, 22 XML cases and 22 owned cleanup receipts pass. No fresh native, hosted or .NET run is claimed for these failure-path, test, pin-alignment and wording corrections. The historical qualification retains the Release build and 1,531 passing .NET tests with five existing non-live skips. Hosted acceptance of the selected Builds revision is already recorded above and in the resolved ledger entry. Concurrent agent-guidance and deferred-ledger edits are preserved.
 
-Every matrix row retains executed passing coverage in the new Python output or historical native/owner packets: complete acceptance; named prerequisites including Docker and namespace refusals; source failures/deadlines; semantic, skip, interrupted and incomplete receipts; and unchanged no-hook VSTest/MTP behavior (411 owner assertions). Required final Build review remains in progress. Evidence: [pass-3 correction packet](evidence/story-4-14/review-pass3-20261028/README.md).
+Every matrix row retains executed passing coverage in the new Python output or historical native/owner packets: complete acceptance; named prerequisites including Docker and namespace refusals; source failures/deadlines; semantic, skip, interrupted and incomplete receipts; and unchanged no-hook VSTest/MTP behavior (411 owner assertions). Required final Build review remains in progress. Evidence: [pass-3 correction packet](../../../../implementation-artifacts/evidence/story-4-14/review-pass3-20261028/README.md).
 
 
 ### Final pass-3 Build completion (2026-10-28)
@@ -552,13 +552,13 @@ All three review layers completed; all 14 findings have individual verdicts in t
 
 The parent's final complete Python run passes 156 tests in 158.961 seconds with zero skips or failures. The selected Builds checkout again passes all 411 executable workflow assertions. All eight initial removal/pin-drift mutations and the additional runner-contract guard removal are detected. Default and Release source-property evaluations each resolve EventStore 3.128.3 for all three selected source servers, disproving the configuration-dependent receipt mismatch. Bash syntax, actionlint, whitespace and pinned commitlint validation pass.
 
-The six pass-3 patches and both final-review corrections are complete. Production/build inputs and successful semantic acceptance remain unchanged from the historical native/.NET qualification; its archive was independently re-audited above. No fresh native, hosted or .NET run is claimed. All five matrix rows have executed passing coverage through the final Python output, fresh owner assertions and re-audited native packet. The original frozen intent and baseline revision remain intact. The Build spec is done; sprint status is review for maintainer acceptance. Evidence: [final parent verification](evidence/story-4-14/review-pass3-20261028/parent-final/README.md).
+The six pass-3 patches and both final-review corrections are complete. Production/build inputs and successful semantic acceptance remain unchanged from the historical native/.NET qualification; its archive was independently re-audited above. No fresh native, hosted or .NET run is claimed. All five matrix rows have executed passing coverage through the final Python output, fresh owner assertions and re-audited native packet. The original frozen intent and baseline revision remain intact. The Build spec is done; sprint status is review for maintainer acceptance. Evidence: [final parent verification](../../../../implementation-artifacts/evidence/story-4-14/review-pass3-20261028/parent-final/README.md).
 
 ### Review Findings (code review pass 4, 2026-10-28)
 
 Code review pass 4, 2026-10-28, of the committed story range `4934512..a56614a` plus the owning Builds hook commits `09af6ef..857ef02` and `30455c2` (paths prefixed `Hexalith.Builds/` in the diff). This is the first review of `a56614a`, which holds the pass-3 patches. The Builds gitlink and both workflow pins are still `3d7f49a`, so the Builds hook diffs are the same as in pass 3.
 
-- **Code-only scope:** excludes `_bmad-output/`, `references/` and the agent-instruction files changed only by the interleaved non-story commit `3c3a0f2`. 18 file diffs, 2,521 diff lines, full mode, with `epic-4-context.md` as context.
+- **Code-only scope:** excludes `_bmad-output/`, `references/` and the agent-instruction files changed only by the interleaved non-story commit `3c3a0f2`. 18 file diffs, 2,521 diff lines, full mode, with `../../../archive-v6/epic-4-context.md` as context.
 - **Layers:** Blind Hunter (BH), Edge Case Hunter (EC), Verification Gap (VG) and Acceptance Auditor (AA). No layer failed. The Acceptance Auditor found no AC violation and confirmed all five matrix rows against the pinned Builds checkout.
 - **Result:** 33 normalized findings (BH 11, EC 15, VG 2, AA 5). After triage: 0 decision-needed, 8 patch, 2 defer and 19 rejected.
 
@@ -617,7 +617,7 @@ All eight pass-4 patches (P1–P8) are implemented. The composed cancellation re
 
 The full non-live Python suite passes 156 tests in 132.948 seconds with zero skips or failures under uutils coreutils 0.8.0. All 59 hook/workflow tests also pass with GNU coreutils 9.7 in 96.378 seconds. Eight isolated removal/corruption mutations fail their intended identity/hash/diagnostic assertions. The selected Builds checkout passes all 411 executable workflow assertions; bash syntax, actionlint and `git diff --check` over the complete story range pass. The CI helper's AST, effective build XML, frozen intent, production/tests/workflows, approved vectors, dependencies, wrappers and paired-publication refusal are unchanged.
 
-The parent independently re-audited the historical final native archive: its SHA-256 and all 1,452 files match the originals; all 21 vectors, the independent authenticated smoke, 22 XML cases and 22 owned cleanup receipts pass. No fresh live, hosted or .NET run is claimed for these test/comment/documentation corrections. All five matrix rows retain executed passing coverage through the complete current Python suite, fresh owner assertions and re-audited historical native/.NET packet. Existing Dapr intermittence and the two agent-context follow-ups remain separately tracked; no duplicate ledger item is added. Parent Build review remains pending. Evidence: [pass-4 implementation packet](evidence/story-4-14/review-pass4-20261028/README.md).
+The parent independently re-audited the historical final native archive: its SHA-256 and all 1,452 files match the originals; all 21 vectors, the independent authenticated smoke, 22 XML cases and 22 owned cleanup receipts pass. No fresh live, hosted or .NET run is claimed for these test/comment/documentation corrections. All five matrix rows retain executed passing coverage through the complete current Python suite, fresh owner assertions and re-audited historical native/.NET packet. Existing Dapr intermittence and the two agent-context follow-ups remain separately tracked; no duplicate ledger item is added. Parent Build review remains pending. Evidence: [pass-4 implementation packet](../../../../implementation-artifacts/evidence/story-4-14/review-pass4-20261028/README.md).
 
 ### Final pass-4 Build completion (2026-10-28)
 
@@ -645,13 +645,13 @@ independent smoke and 22 owned cleanup receipts. Its Release/.NET and the record
 hosted qualification remain applicable. Existing Dapr intermittence and the two
 agent-context corrections retain their prior tracking. The original frozen intent
 and baseline remain intact. Build is complete; sprint status is review for
-maintainer acceptance. Evidence: [final parent verification](evidence/story-4-14/review-pass4-20261028/parent-final/README.md).
+maintainer acceptance. Evidence: [final parent verification](../../../../implementation-artifacts/evidence/story-4-14/review-pass4-20261028/parent-final/README.md).
 
 ### Review Findings (code review pass 5, 2026-10-28)
 
 Code review pass 5, 2026-10-28, of the committed story range `4934512..ff58e75` plus the owning Builds hook commits `09af6ef..857ef02` and `30455c2` (paths prefixed `Hexalith.Builds/` in the diff). This is the first review of `a4b455e` and `ff58e75`, which hold the pass-4 patches. The Builds gitlink and both workflow pins are still `3d7f49a`, so the Builds hook diffs are the same as in passes 3 and 4.
 
-- **Code-only scope:** excludes `_bmad-output/`, `references/` and the agent-instruction files changed only by `3c3a0f2`. 16 file diffs, 2,586 diff lines, full mode, with `epic-4-context.md` as context.
+- **Code-only scope:** excludes `_bmad-output/`, `references/` and the agent-instruction files changed only by `3c3a0f2`. 16 file diffs, 2,586 diff lines, full mode, with `../../../archive-v6/epic-4-context.md` as context.
 - **Layers:** Blind Hunter (BH), Edge Case Hunter (EC), Verification Gap (VG) and Acceptance Auditor (AA). No layer failed. The Acceptance Auditor found no AC violation and confirmed all five matrix rows against the pinned Builds checkout.
 - **Result:** 42 normalized findings (BH 15, EC 21, VG 1, AA 5). After triage: 0 decision-needed, 5 patch, 0 defer and 32 rejected.
 

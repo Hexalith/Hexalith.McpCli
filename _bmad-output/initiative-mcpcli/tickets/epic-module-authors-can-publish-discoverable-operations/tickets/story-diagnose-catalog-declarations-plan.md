@@ -54,7 +54,7 @@ baseline_revision: e8d59420ae8a1a34f5685ef32bc1c4d851836781
 ## Tasks & Acceptance
 
 **Execution:**
-- [x] `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md` (Catalog diagnostics row) and `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md` (FR-6 table) -- add the five decided error categories with their triggers.
+- [x] `_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md` (Catalog diagnostics row) and `_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md` (FR-6 table) -- add the five decided error categories with their triggers.
 - [x] `src/Hexalith.McpCli.Core/Catalog/ContractDeclarationException.cs` (new, public; `Category` + message) — the one catchable declaration-failure type.
 - [x] `SchemaDeriver.cs`, `McpCliJson.cs`, `RoutingResolver.cs` — throw it with detail, including "free-form member" wording and post-mapping tenant/aggregate classification; record routing sources and emit `redundant_value`/`conflicting_value` warnings.
 - [x] `CatalogBuilder.cs` — catch only `ContractDeclarationException`, use its category and message, add the routing warnings, and remove `Classify`, `IsDeclarationFailure`, and the pre-check.

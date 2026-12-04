@@ -7,7 +7,7 @@ baseline_commit: '09655746f9373dbb5df4bcea46c5d155902f2208'
 route: 'dispatch'
 review_loop_iteration: 0
 context:
-  - '_bmad-output/implementation-artifacts/epic-4-context.md'
+  - '_bmad-output/initiative-mcpcli/archive-v6/epic-4-context.md'
 ticket: 2
 baseline_revision: 09655746f9373dbb5df4bcea46c5d155902f2208
 ---
@@ -94,7 +94,7 @@ All following upstream paths are under `references/Hexalith.Folders/`:
 - [x] `_bmad-output/implementation-artifacts/folders-migration-inventory-draft.md`
   — mark its historical status and link the successor without rewriting the
   old source snapshot as current evidence.
-- [x] This spec and `sprint-status.yaml` — synchronize status after applicable
+- [x] This spec and `../../../archive-v6/sprint-status.yaml` — synchronize status after applicable
   approval and validation gates; preserve unrelated tracking.
 
 **Acceptance Criteria:**
@@ -188,7 +188,7 @@ story review transition required by this workflow.
 Code review 2026-10-16 (Blind Hunter, Edge Case Hunter, Verification Gap, Acceptance Auditor). Diff `0965574..HEAD`.
 
 - [x] [Review][Decision] (resolved: A1 amended to name post-approval clarifications) A1 approval predates content added in review — A1 says the "approve and stop" instruction came "after presentation of the complete candidate" (1.0.0-candidate.1), and the spec's Implementation Notes say implementation and review had not started at that checkpoint. Triage items BH03–BH08 then changed G1/C05, V04, V05, V07 and V09, yet inventory 1.0.0 is `status: approved` with A1 on all 161 rows. BH02 was rejected on chronology, which does not address text added after approval. Options: (a) ask the user to re-confirm the amended 1.0.0; (b) amend A1 to say what was and was not seen at approval; (c) accept as is. [folders-migration-inventory-v1.md, A1 section; spec.md Review Triage Log]
-- [x] [Review][Decision] (resolved: `approval_note` added to front matter) `maintainer_approval_ref` and `status: approved` overstate the approval — A1 is the requesting user's session approval and says no Folders maintainer is asserted, but `epic-4-context.md` requires an "owning maintainer approval reference" per row. A later gate (Story 4.5) could read the front matter as maintainer sign-off. Options: rename the field (e.g. `approval_ref` plus `approval_kind: session`), add a limit note in the front matter, or leave it. [folders-migration-inventory-v1.md:1-9]
+- [x] [Review][Decision] (resolved: `approval_note` added to front matter) `maintainer_approval_ref` and `status: approved` overstate the approval — A1 is the requesting user's session approval and says no Folders maintainer is asserted, but `../../../archive-v6/epic-4-context.md` requires an "owning maintainer approval reference" per row. A later gate (Story 4.5) could read the front matter as maintainer sign-off. Options: rename the field (e.g. `approval_ref` plus `approval_kind: session`), add a limit note in the front matter, or leave it. [folders-migration-inventory-v1.md:1-9]
 - [x] [Review][Patch] M22 (and CLI row L38) cite V03, which excludes indexing status — M22's rationale says "task scope" and cites `V01–V06`, but V03 says the nine task-required reads are "except indexing status" and "Indexing status uses folder only". Cite `V01,V02,V04–V06` and drop "task scope". [folders-migration-inventory-v1.md:117]
 
 #### Rejected

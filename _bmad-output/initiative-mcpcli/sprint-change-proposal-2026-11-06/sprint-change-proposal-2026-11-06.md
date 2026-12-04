@@ -54,7 +54,7 @@ Main risks are accidentally treating a scope declaration as authorization, norma
 
 ### P1 — PRD tenant vocabulary, journey and declarations
 
-**File:** `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md`; §2.3 UJ-1, §3 Tenant/Profile, §4 Tenant, §5.1 tables and FR-3, FR-9, §8.1 Tenants prerequisite.
+**File:** `_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md`; §2.3 UJ-1, §3 Tenant/Profile, §4 Tenant, §5.1 tables and FR-3, FR-9, §8.1 Tenants prerequisite.
 
 **Before:** UJ-1 says the description identifies `system` as the fixed Envelope Tenant; FR-3 says “Tenants declares `system`”; the marker table names Tenants as the fixed-tenant example; §8.1 starts with `fixedTenant = "system"`.
 
@@ -92,7 +92,7 @@ This reconciliation records the existing normalization order. It does **not** cl
 
 ### P4 — Normative addendum E/G and mechanism notes
 
-**File:** `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/addendum.md`.
+**File:** `_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/addendum.md`.
 
 **Before:** §B describes one ordinary tenant grammar; §D presents historical `system` tenancy as current; §E's per-call tenant note says “fixed tenant, then operator gate”; §G allows only `envelope.fixedTenant`, omits `tenant` only for fixed Modules, and shows `system` in Tenants examples.
 
@@ -108,7 +108,7 @@ These are public-document contract edits. Do not change unrelated §G schema acc
 
 ### P5 — Local architecture decision and aligned records
 
-**File:** `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md`.
+**File:** `_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md`.
 
 **Before:** AD-3 omits platform scope from descriptors; AD-5's description omits it; AD-9 has only fixed/gated/session precedence and one tenant pattern; AD-11/14 and the State convention fix the profile location; AD-12 and Stack name older MCP/CLI versions.
 
@@ -122,7 +122,7 @@ These are public-document contract edits. Do not change unrelated §G schema acc
 
 ### P6 — Existing epic and story criteria
 
-**File:** `_bmad-output/planning-artifacts/epics.md`; requirement summaries and Stories 1.1, 1.4–1.5, 2.1–2.3, 2.5–2.6, 2.8, 3.1 and 4.8. Retain story IDs and completion history.
+**File:** `_bmad-output/initiative-mcpcli/archive-v6/epics.md`; requirement summaries and Stories 1.1, 1.4–1.5, 2.1–2.3, 2.5–2.6, 2.8, 3.1 and 4.8. Retain story IDs and completion history.
 
 **Before:** FR16 summary and Story 2.5 use fixed/gated/session precedence; Story 4.8 requires `fixedTenant: system`; FR18 and Stories 2.1–2.3 assume only the default profile home. Declaration/discovery stories do not name platform scope.
 

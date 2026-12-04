@@ -2,7 +2,7 @@
 
 **Grade Fair.** 0 critical · 4 high · 7 medium · 2 low.
 
-Reviewed 2026-11-20T15:25+01:00. [PRD](prd.md) · [Normative addendum](addendum.md) · [Quality rubric](../../../../.agents/skills/bmad-prd/assets/prd-validation-checklist.md)
+Reviewed 2026-11-20T15:25+01:00. [PRD](prd-mcpcli-2026-09-21.md) · [Normative addendum](addendum.md) · [Quality rubric](../../../.agents/skills/bmad-prd/assets/prd-validation-checklist.md)
 
 **Follow-up on 2026-11-20.** The Fair grade below describes the documents before the update. The independent follow-up review records how the PRD and addendum addressed all 13 findings. [Review of the corrections](review-validation-followup-2026-11-20.md)
 
@@ -38,7 +38,7 @@ None.
 
 The addendum directs implementers to reuse the Parties handler, which copies the incoming bearer token. Adopted decision K10 requires token exchange and attestation of the actor and effective origin for a shared HTTP service. The issue concerns the proposed HTTP design. The shipped service uses stdio.
 
-**Correction.** Revise OQ-1 and the transport handoff to require token exchange, issuer and audience checks, attestation, and denial evidence. Identify the Parties handler as historical context. [AD-23-non-gateway-capability-classes.md, line 233](../../../../_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#L233)
+**Correction.** Revise OQ-1 and the transport handoff to require token exchange, issuer and audience checks, attestation, and denial evidence. Identify the Parties handler as historical context. [AD-23-non-gateway-capability-classes.md, line 233](../architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#L233)
 
 #### The main agent journey uses a write with disputed eligibility
 
@@ -46,7 +46,7 @@ The addendum directs implementers to reuse the Parties handler, which copies the
 
 UJ-1 treats a successful parties.create-party call as the normal outcome. It is target T04, one of three enrolled Parties commands whose public-agent exposure conflicts with the inventory’s restricted classification. Discovery or a successful test invocation cannot settle that decision.
 
-**Correction.** Use an operation cleared for the intended surface in SM-2, or mark the write scenario as conditional on the Parties and McpCli owners resolving the restriction. Keep the separate authorization and effects checks. [AD-23-non-gateway-capability-classes.md, line 178](../../../../_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#L178)
+**Correction.** Use an operation cleared for the intended surface in SM-2, or mark the write scenario as conditional on the Parties and McpCli owners resolving the restriction. Keep the separate authorization and effects checks. [AD-23-non-gateway-capability-classes.md, line 178](../architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#L178)
 
 #### A CLI command can exit 2 after the Gateway accepts it
 
@@ -54,7 +54,7 @@ UJ-1 treats a successful parties.create-party call as the normal outcome. It is 
 
 Two regression tests return exit 2. An unwritable destination detected before submission sends zero requests. A late result-write failure follows one accepted command. Treating either error as evidence that nothing happened can duplicate the write.
 
-**Correction.** Document both outcomes, the success destination selected by --output, and interruption exits separately. Direct callers with an uncertain outcome to check state before considering another submission. [ExecutionFailureCommandTests.cs, line 137](../../../../tests/Hexalith.McpCli.Cli.Tests/ExecutionFailureCommandTests.cs#L137)
+**Correction.** Document both outcomes, the success destination selected by --output, and interruption exits separately. Direct callers with an uncertain outcome to check state before considering another submission. [ExecutionFailureCommandTests.cs, line 137](../../../tests/Hexalith.McpCli.Cli.Tests/ExecutionFailureCommandTests.cs#L137)
 
 #### The projection rule would exclude an enrolled Projects query
 
@@ -62,7 +62,7 @@ Two regression tests return exit 2. An unwritable destination detected before su
 
 The declaration table requires projectionType for a query without IQueryContract. The approved projects.list request has neither projection selector. Enforcing the table could exclude the query or change its Gateway route.
 
-**Correction.** Allow computed queries to omit both selectors. Require a resolved projectionType when projectionActorType is supplied, matching the routing resolver and the approved vector. [list.vector.json, line 22](../../../../tools/conformance-vectors/v1/current/modules/Hexalith.Projects.Contracts/list.vector.json#L22)
+**Correction.** Allow computed queries to omit both selectors. Require a resolved projectionType when projectionActorType is supplied, matching the routing resolver and the approved vector. [list.vector.json, line 22](../../../tools/conformance-vectors/v1/current/modules/Hexalith.Projects.Contracts/list.vector.json#L22)
 
 ### Medium (7)
 
@@ -72,7 +72,7 @@ The declaration table requires projectionType for a query without IQueryContract
 
 The text says publication after 2.0.1 requires resolution of the Epic 3 output-contract item. The sprint tracker records it as done and the retrospective documents the two-protocol checks.
 
-**Correction.** Date the historical condition and record its satisfaction. Retain the candidate-specific CI, platform, final-archive and operator acceptance requirements. [epic-3-retro-2026-10-16.md, line 137](../../../../_bmad-output/implementation-artifacts/epic-3-retro-2026-10-16.md#L137)
+**Correction.** Date the historical condition and record its satisfaction. Retain the candidate-specific CI, platform, final-archive and operator acceptance requirements. [epic-3-retro-2026-10-16.md, line 137](../tickets/epic-agents-can-use-one-generic-mcp-server/epic-agents-can-use-one-generic-mcp-server-retrospective.md#L137)
 
 #### The migration parity exclusion is broader than the approved decision
 
@@ -80,7 +80,7 @@ The text says publication after 2.0.1 requires resolution of the Epic 3 output-c
 
 Section F can be read as waiving search, filtering, ordering and freshness during parity checks. K03 still requires proof for approved module-specific behavior, including filtering before paging.
 
-**Correction.** Limit the exclusion to generic query arguments and HTTP features. Preserve the evidence required for each approved replacement’s payload and handler semantics. [AD-23-non-gateway-capability-classes.md, line 127](../../../../_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#L127)
+**Correction.** Limit the exclusion to generic query arguments and HTTP features. Preserve the evidence required for each approved replacement’s payload and handler semantics. [AD-23-non-gateway-capability-classes.md, line 127](../architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#L127)
 
 #### Successful commands return the submitted correlation ID
 
@@ -88,7 +88,7 @@ Section F can be read as waiving search, filtering, ordering and freshness durin
 
 FR-17 attributes both identifiers to the Gateway. The executor returns the resolved submission correlation ID even when the Gateway acknowledges a different one. Clients need to know which trace identifier they can rely on.
 
-**Correction.** State the correlation and message ID rules separately. Cover a deliberately different acknowledgment correlation ID in the example or acceptance criterion. [OperationExecutorTests.cs, line 154](../../../../tests/Hexalith.McpCli.Core.Tests/OperationExecutorTests.cs#L154)
+**Correction.** State the correlation and message ID rules separately. Cover a deliberately different acknowledgment correlation ID in the example or acceptance criterion. [OperationExecutorTests.cs, line 154](../../../tests/Hexalith.McpCli.Core.Tests/OperationExecutorTests.cs#L154)
 
 #### The MCP payload row omits its outer wire type
 
@@ -96,7 +96,7 @@ FR-17 attributes both identifiers to the Gateway. The executor returns the resol
 
 The operation schema describes the decoded payload. Both execution tools advertise their outer payload argument as a string containing JSON text. A caller sending an object directly fails at protocol binding.
 
-**Correction.** Declare the required string type and show a complete tool call with serialized JSON. Keep CLI file and stdin syntax in the CLI column. [McpToolHandlers.cs, line 49](../../../../src/Hexalith.McpCli.Mcp/McpToolHandlers.cs#L49)
+**Correction.** Declare the required string type and show a complete tool call with serialized JSON. Keep CLI file and stdin syntax in the CLI column. [McpToolHandlers.cs, line 49](../../../src/Hexalith.McpCli.Mcp/McpToolHandlers.cs#L49)
 
 #### A bound MCP value can still fail as a structured tool error
 
@@ -104,7 +104,7 @@ The operation schema describes the decoded payload. Both execution tools adverti
 
 The addendum assigns invalid_arguments to CLI binding. An MCP argument that passes type binding can still produce a structured invalid_arguments result, for example the unsupported case-sensitive kind value Read. CLI parser argument names can also fall outside the §E table.
 
-**Correction.** Distinguish JSON-RPC binding errors from structured errors after binding. Align the permitted argument names with the public result schema. [McpProtocolTests.cs, line 134](../../../../tests/Hexalith.McpCli.Mcp.Tests/McpProtocolTests.cs#L134)
+**Correction.** Distinguish JSON-RPC binding errors from structured errors after binding. Align the permitted argument names with the public result schema. [McpProtocolTests.cs, line 134](../../../tests/Hexalith.McpCli.Mcp.Tests/McpProtocolTests.cs#L134)
 
 #### The malformed-acknowledgment story lacks a source for HTTP status
 
@@ -112,7 +112,7 @@ The addendum assigns invalid_arguments to CLI binding. An MCP argument that pass
 
 Story 5.17 requires a gateway_error for a malformed ID in a successful response. Its schema requires an integer status, but the success DTO reaching Core carries no HTTP status. “When exposed” leaves the acceptance fixture undefined.
 
-**Correction.** Identify which boundary retains the actual status, or secure a public-contract decision for an unavailable status. The test must still establish one submission and the submitted correlation ID. [OperationExecutor.cs, line 254](../../../../src/Hexalith.McpCli.Core/Execution/OperationExecutor.cs#L254)
+**Correction.** Identify which boundary retains the actual status, or secure a public-contract decision for an unavailable status. The test must still establish one submission and the submitted correlation ID. [OperationExecutor.cs, line 254](../../../src/Hexalith.McpCli.Core/Execution/OperationExecutor.cs#L254)
 
 #### The serializer provider declaration omits its type and failure mode
 
@@ -120,7 +120,7 @@ Story 5.17 requires a gateway_error for a malformed ID in a successful response.
 
 The attribute expects a provider Type from the Contracts assembly with a public static JsonSerializerOptions Options getter. Passing a static member as the table suggests does not express that contract. Invalid providers exclude the whole module and produce a specific diagnostic.
 
-**Correction.** Specify the attribute type and getter signature, and add invalid_serializer_options_provider with its module-wide effect to FR-6. [McpCliJson.cs, line 38](../../../../src/Hexalith.McpCli.Core/Serialization/McpCliJson.cs#L38)
+**Correction.** Specify the attribute type and getter signature, and add invalid_serializer_options_provider with its module-wide effect to FR-6. [McpCliJson.cs, line 38](../../../src/Hexalith.McpCli.Core/Serialization/McpCliJson.cs#L38)
 
 ### Low (2)
 
@@ -130,7 +130,7 @@ The attribute expects a provider Type from the Contracts assembly with a public 
 
 The command success and Gateway error examples use 01J9… in four identifier fields. They parse as JSON, but the identifiers fail the canonical ULID grammar. The advertised send_command output schema rejected the sample in the local check.
 
-**Correction.** Use complete synthetic uppercase ULIDs in both examples so they can be reused as schema fixtures. [SchemaDeriver.cs, line 18](../../../../src/Hexalith.McpCli.Core/Schema/SchemaDeriver.cs#L18)
+**Correction.** Use complete synthetic uppercase ULIDs in both examples so they can be reused as schema fixtures. [SchemaDeriver.cs, line 18](../../../src/Hexalith.McpCli.Core/Schema/SchemaDeriver.cs#L18)
 
 #### NFR-1 leaves the benchmark cohort and boundary ambiguous
 
@@ -138,7 +138,7 @@ The command success and Gateway error examples use 01J9… in four identifier fi
 
 “The v1 Modules” and “under 500 ms” suggest the original pair and a strict inequality. The benchmark exercises the entire enrolled manifest plus its sample, and exactly 500 ms passes.
 
-**Correction.** Specify the full enrolled manifest plus one sample, the first construction measurement, and the inclusive 500 ms boundary. [CatalogPerformanceTests.cs, line 116](../../../../tests/Hexalith.McpCli.Core.Tests/CatalogPerformanceTests.cs#L116)
+**Correction.** Specify the full enrolled manifest plus one sample, the first construction measurement, and the inclusive 500 ms boundary. [CatalogPerformanceTests.cs, line 116](../../../tests/Hexalith.McpCli.Core.Tests/CatalogPerformanceTests.cs#L116)
 
 ## Checks and scope
 

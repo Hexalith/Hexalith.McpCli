@@ -7,7 +7,7 @@ route: 'dispatch'
 review_loop_iteration: 1
 baseline_commit: '04178de98f30b0c5541f7efb978e9b9acc8e8c1d'
 context:
-  - '_bmad-output/implementation-artifacts/epic-4-context.md'
+  - '_bmad-output/initiative-mcpcli/archive-v6/epic-4-context.md'
 ticket: 6
 baseline_revision: 04178de98f30b0c5541f7efb978e9b9acc8e8c1d
 ---
@@ -114,7 +114,7 @@ and checks on committed source; any required commits must pass pinned commitlint
   — preserve the previous audit, commit reviewed catalog declarations, then run
   the owning README's complete audit refresh for the new package family. Preserve
   all unrelated selected versions and historical observations.
-- [x] This spec and `sprint-status.yaml` — synchronize status with actual evidence.
+- [x] This spec and `../../../archive-v6/sprint-status.yaml` — synchronize status with actual evidence.
 
 **Acceptance Criteria:**
 

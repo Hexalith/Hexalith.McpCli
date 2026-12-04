@@ -7,9 +7,9 @@ route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: 'b410fcd17f38b6441e9dfc0c18cb9668ea4ba2e3'
 context:
-  - '_bmad-output/implementation-artifacts/epic-1-context.md'
-  - '_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md'
-  - '_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md'
+  - '_bmad-output/initiative-mcpcli/archive-v6/epic-1-context.md'
+  - '_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md'
+  - '_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md'
 ticket: 1
 baseline_revision: b410fcd17f38b6441e9dfc0c18cb9668ea4ba2e3
 ---
@@ -40,8 +40,8 @@ baseline_revision: b410fcd17f38b6441e9dfc0c18cb9668ea4ba2e3
 
 ## Code Map
 
-- `_bmad-output/planning-artifacts/epics.md:222` — Story 1.1 acceptance; `_bmad-output/implementation-artifacts/sprint-status.yaml:39` — tracking key `1-1-declare-a-module-and-its-operations`.
-- `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md:122` — authoritative decoration members; `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md:188` — names, kebab rule, fixture, seed, and release phases.
+- `_bmad-output/initiative-mcpcli/archive-v6/epics.md:222` — Story 1.1 acceptance; `_bmad-output/initiative-mcpcli/archive-v6/sprint-status.yaml:39` — tracking key `1-1-declare-a-module-and-its-operations`.
+- `_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md:122` — authoritative decoration members; `_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md:188` — names, kebab rule, fixture, seed, and release phases.
 - `references/Hexalith.Builds/global.json` and `Props/Directory.Packages.props` — SDK and central pins; `references/Hexalith.Tenants/Directory.Build.props`, `Directory.Packages.props`, `tests/Directory.Build.props`, `package.json`, `commitlint.config.mjs`, `.releaserc.json`, and `.github/workflows/` — patterns to adapt, never edit here.
 - `references/Hexalith.EventStore/src/Hexalith.EventStore.Contracts/Commands/ICommandContract.cs` and `Queries/IQueryContract.cs` — interface-routed fixture shape; sample may depend on Contracts, Abstractions may not.
 - Existing `.github/workflows/agent-instructions-sync.yml` remains; root has no product solution or build configuration yet.

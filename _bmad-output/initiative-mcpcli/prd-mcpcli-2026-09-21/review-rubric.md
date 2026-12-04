@@ -1,6 +1,6 @@
 # PRD Quality Review — Hexalith.McpCli
 
-Reviewed 2026-09-22: `prd.md` (6,284 words, status final, amended 2026-09-22 from `ARCHITECTURE-SPINE.md`) and `addendum.md` (1,521 words), against `.claude/skills/bmad-prd/assets/prd-validation-checklist.md`. Calibration: Internal stakes, developer product (generic MCP Server plus CLI over a CQRS Command/Query Catalog), chain-top (feeds architecture, epics and stories, legacy-server migration), brownfield. This is a fresh judgment on the current text; the 2026-09-21 review was read only to track which of its findings still stand (see "Prior findings" at the end). Brownfield claims were spot-checked under `references/` (EventStore contracts, validators and router; Tenants, Parties, Projects, Folders, Memories); results are stated inline where they change a judgment.
+Reviewed 2026-09-22: `prd-mcpcli-2026-09-21.md` (6,284 words, status final, amended 2026-09-22 from `../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md`) and `addendum.md` (1,521 words), against `.claude/skills/bmad-prd/assets/prd-validation-checklist.md`. Calibration: Internal stakes, developer product (generic MCP Server plus CLI over a CQRS Command/Query Catalog), chain-top (feeds architecture, epics and stories, legacy-server migration), brownfield. This is a fresh judgment on the current text; the 2026-09-21 review was read only to track which of its findings still stand (see "Prior findings" at the end). Brownfield claims were spot-checked under `references/` (EventStore contracts, validators and router; Tenants, Parties, Projects, Folders, Memories); results are stated inline where they change a judgment.
 
 ## Overall verdict
 
@@ -47,7 +47,7 @@ Most FRs give an engineer a done condition: FR-5 byte-identical output; FR-10 an
 
 ## Downstream usability — strong
 
-The Glossary is used with discipline and the amendment added the terms it introduced (Identifier, Identifier Kind, Decoration Package, Frozen CLI). FR-1..22, NFR-1..8, SM-1..7, SM-C1..4, UJ-1..3 are contiguous and unique; every FR, OQ, SM, NFR, UJ, and § cross-reference inside `prd.md` resolves (checked by extraction). Each §5 cluster reads alone, "Realizes UJ-n" and "Validates FR-n" links are present, and the addendum §E argument table is the single source for both Heads, which is what the story writer needs. The only usability blemish is in the addendum: four section pointers into the PRD were not renumbered when §4/§8 were restructured.
+The Glossary is used with discipline and the amendment added the terms it introduced (Identifier, Identifier Kind, Decoration Package, Frozen CLI). FR-1..22, NFR-1..8, SM-1..7, SM-C1..4, UJ-1..3 are contiguous and unique; every FR, OQ, SM, NFR, UJ, and § cross-reference inside `prd-mcpcli-2026-09-21.md` resolves (checked by extraction). Each §5 cluster reads alone, "Realizes UJ-n" and "Validates FR-n" links are present, and the addendum §E argument table is the single source for both Heads, which is what the story writer needs. The only usability blemish is in the addendum: four section pointers into the PRD were not renumbered when §4/§8 were restructured.
 
 ### Findings
 
@@ -63,14 +63,14 @@ Internal developer product with one operator role, chain-top, brownfield: capabi
 
 ## Mechanical notes
 
-- Word counts: `prd.md` 6,284 (previous review: 6,037; target 2,500–4,000); `addendum.md` 1,521.
+- Word counts: `prd-mcpcli-2026-09-21.md` 6,284 (previous review: 6,037; target 2,500–4,000); `addendum.md` 1,521.
 - `[ASSUMPTION]` tags: 10 inline (FR-13 ×3, FR-16, FR-18, NFR-1, NFR-2, NFR-7, §7, SM-6). §11 index lists exactly these; roundtrip is clean in both directions. §11 says each tag carries "its own rationale", but FR-13 c4 ends in a bare `[ASSUMPTION]` and SM-6 has `[ASSUMPTION: target]`; add one clause to each.
 - `[NOTE FOR PM]`: 2 (§8.1 Folders, §8.2 HTTP transport). `[NON-GOAL for MVP]` inline tags: 0; §8.3 carries the non-goals instead, which is fine for this shape.
 - Open Questions: 7 numbered, 4 open (OQ-1, OQ-3, OQ-5, OQ-6), 3 resolved with source and date. OQ-6 is never referenced from the body; harmless.
-- ID continuity: FR-1..22 all defined once; FR-19 is placed before FR-18 in the document (§5.5 then §5.6), a deliberate move from the polish pass, not a gap. NFR-1..8, SM-1..7, SM-C1..4, UJ-1..3 contiguous. Every `FR-n`, `OQ-n`, `SM-n`, `NFR-n`, `UJ-n`, and `§n` reference inside `prd.md` resolves.
+- ID continuity: FR-1..22 all defined once; FR-19 is placed before FR-18 in the document (§5.5 then §5.6), a deliberate move from the polish pass, not a gap. NFR-1..8, SM-1..7, SM-C1..4, UJ-1..3 contiguous. Every `FR-n`, `OQ-n`, `SM-n`, `NFR-n`, `UJ-n`, and `§n` reference inside `prd-mcpcli-2026-09-21.md` resolves.
 - Dangling cross-references: four in `addendum.md` into stale PRD section numbers (§4.8, §9.1, §9.2, §6), listed under Downstream usability. `addendum.md` §B also cites `extract-references.md` §B, which exists.
 - Addendum §C contains the same three paragraphs twice (FrontComposer comparable, `azmcp`/`scw`, landscape research: lines "Hexalith.FrontComposer.Mcp is a prior generic..." through "...SDK generator camp" appear as a bulleted block and again as a run-on block). Delete one copy.
-- Glossary drift: none found in `prd.md`; the addendum uses "Frozen CLIs of PRD FR-22" and "PRD Open Question 2" consistently with the Glossary. "Legacy Server" is defined as four standalone servers plus the FrontComposer host with its Projects plug-in, while §1 says "six handwritten per-module MCP servers" and addendum §D lists six names including `Hexalith.Projects.Mcp`; the counts reconcile only if the plug-in is counted as a server. Add "(six surfaces)" to the Glossary entry or drop the number from §1.
+- Glossary drift: none found in `prd-mcpcli-2026-09-21.md`; the addendum uses "Frozen CLIs of PRD FR-22" and "PRD Open Question 2" consistently with the Glossary. "Legacy Server" is defined as four standalone servers plus the FrontComposer host with its Projects plug-in, while §1 says "six handwritten per-module MCP servers" and addendum §D lists six names including `Hexalith.Projects.Mcp`; the counts reconcile only if the plug-in is counted as a server. Add "(six surfaces)" to the Glossary entry or drop the number from §1.
 - FR-22's rule is not yet in `references/Hexalith.AI.Tools/hexalith-llm-instructions.md` (checked); expected, since FR-22 is the story that adds it.
 - Required sections for Internal stakes and this product type are all present (Vision, Target User with light UJs, Glossary, Constraints, Features with numbered FRs and testable consequences, cross-cutting NFRs, Public Surface and Versioning, MVP Scope with Non-Goals, Success Metrics with counter-metrics, Open Questions, Assumptions Index).
 

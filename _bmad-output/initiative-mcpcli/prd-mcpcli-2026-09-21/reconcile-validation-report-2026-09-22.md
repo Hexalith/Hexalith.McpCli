@@ -1,7 +1,7 @@
 # Reconciliation — validation report 2026-09-22 0901
 
 Source: `validation-2026-09-22-0901/validation-report.md`  
-Compared with: latest `prd.md`, `addendum.md`, and `.memlog.md`  
+Compared with: latest `prd-mcpcli-2026-09-21.md`, `addendum.md`, and `.memlog.md`\
 Verdict: all ten validation findings are resolved in the PRD/addendum contract or converted into a durable owner-gated obligation. The remaining work is downstream: architecture alignment, production of the versioned Parties inventory, and upstream Module readiness.
 
 | Finding | Disposition | Latest reconciliation evidence | Remaining obligation |

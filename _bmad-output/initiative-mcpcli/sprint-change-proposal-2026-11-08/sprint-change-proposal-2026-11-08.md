@@ -15,13 +15,13 @@ type: sprint-change-proposal
 
 The 2026-11-08 sprint-planning run, after Story 5.1 closed, left two problems open. Neither came from a failing story.
 
-**A. The Epic 5 entry gate has no recorded decision.** MR10 (`epics.md:212`) and the Epic 5 Entry line (`epics.md:291`) allow Stories 5.2–5.11 to become `ready-for-dev` only after a recorded product-owner decision on Epic 4 retro item 8. The Epic 4 retrospective's verdict is still `rejected`. Item 8 (`sprint-status.yaml`, `epic-4-retro-item-8-gate-on-previous-verdict`) is still `open`, and no decision exists in `epic-4-retro-2026-11-06.md:288` or after it. Every Epic 5 story after 5.1 is blocked until one is recorded.
+**A. The Epic 5 entry gate has no recorded decision.** MR10 (`../archive-v6/epics.md:212`) and the Epic 5 Entry line (`../archive-v6/epics.md:291`) allow Stories 5.2–5.11 to become `ready-for-dev` only after a recorded product-owner decision on Epic 4 retro item 8. The Epic 4 retrospective's verdict is still `rejected`. Item 8 (`../archive-v6/sprint-status.yaml`, `epic-4-retro-item-8-gate-on-previous-verdict`) is still `open`, and no decision exists in `epic-4-retro-2026-11-06.md:288` or after it. Every Epic 5 story after 5.1 is blocked until one is recorded.
 
-**B. Stories 5.7–5.10 refer to labels that may not exist yet.** Each of those stories has an AC requiring that "the matching Story 5.5 compatibility label is updated upstream before the amendment counts as complete" (`epics.md` Stories 5.7–5.10). Those stories depend only on Story 5.2. The labels are created in Story 5.5 AC3, at the end of the separate Parties chain 5.3 → 5.4 → 5.5. An amendment approved before 5.5 completes has no label to update, so a literal reading blocks completion on a story the amendment does not depend on.
+**B. Stories 5.7–5.10 refer to labels that may not exist yet.** Each of those stories has an AC requiring that "the matching Story 5.5 compatibility label is updated upstream before the amendment counts as complete" (`../archive-v6/epics.md` Stories 5.7–5.10). Those stories depend only on Story 5.2. The labels are created in Story 5.5 AC3, at the end of the separate Parties chain 5.3 → 5.4 → 5.5. An amendment approved before 5.5 completes has no label to update, so a literal reading blocks completion on a story the amendment does not depend on.
 
 Evidence at `aac815e`:
 
-- **Epic 4's own rejection causes are resolved.** The verdict cites F1, F2 and F3 (`epic-4-retro-2026-11-06.md:315-318`). It names items 1–3 as "the shortest path to `accepted-with-open-items`" (`:322-325`), and all three are `done` in `sprint-status.yaml`. The F2 and F4 follow-ups add records but keep the verdict as `rejected`.
+- **Epic 4's own rejection causes are resolved.** The verdict cites F1, F2 and F3 (`epic-4-retro-2026-11-06.md:315-318`). It names items 1–3 as "the shortest path to `accepted-with-open-items`" (`:322-325`), and all three are `done` in `../archive-v6/sprint-status.yaml`. The F2 and F4 follow-ups add records but keep the verdict as `rejected`.
 - **Item 8's remaining substance is the Epic 3 §G gap.** The MCP output schemas accept twelve documents that §G forbids (`epic-3-retro-2026-10-16.md:29-45`), for example `paging.pageSize: 0`, a non-ULID `messageId`, an empty `violations` array, and more than three suggestions. The runtime documents conform, and the gap is in the advertised schemas only. `src/Hexalith.McpCli.Mcp` has no commit since 2026-10-16 (`git log --since=2026-10-16 -- src/Hexalith.McpCli.Mcp` is empty), so the published 2.0.1 carries the gap. `epic-3-retro-item-1-complete-output-contract` is `open`.
 - **Earlier verdicts.** MR10 says "a previous retrospective verdict". The Epic 1 and Epic 2 verdicts are also `rejected`, with no human override (`epic-1-retro-2026-09-27.md:65`, `epic-2-retro-2026-10-10.md:74`). F10 (`epic-4-retro-2026-11-06.md:154-160`) raises only the Epic 3 gap as an Epic 5 blocker.
 
@@ -36,7 +36,7 @@ Evidence at `aac815e`:
 | UX | No UX artifact exists. Not applicable. |
 | Retrospective record | `epic-4-retro-2026-11-06.md` gains an F10 resolution follow-up, in the same form as the F2 and F4 follow-ups. |
 | Sprint status | Item 8 moves `open` → `done` through `sprint_status.py update`. `epic-1` to `epic-4` move to `done` by an exact line edit; `sprint_plan.py generate` is not used because it drops comments. |
-| Compiled context | `epic-5-context.md` is already stale (it still lists "Story 5.6: Reconcile Product and UX Claims"). bmad-build recompiles it automatically when any planning artifact is newer, so no manual edit is needed. |
+| Compiled context | `../archive-v6/epic-5-context.md` is already stale (it still lists "Story 5.6: Reconcile Product and UX Claims"). bmad-build recompiles it automatically when any planning artifact is newer, so no manual edit is needed. |
 | Code, CI, release | No code or workflow change. The new precondition blocks publishing any McpCli version after 2.0.1 until `epic-3-retro-item-1` is done. Releases are already owner-dispatched, so this is a recorded planning gate, not a new CI check. |
 
 ## 3. Recommended approach
@@ -64,7 +64,7 @@ Rollback does not apply, because nothing completed is being undone. Reducing the
 
 ### P1: Record the item 8 decision
 
-**File:** `_bmad-output/implementation-artifacts/epic-4-retro-2026-11-06.md`, appended after "F4 resolution follow-up — 2026-11-06".
+**File:** `_bmad-output/initiative-mcpcli/tickets/epic-maintainers-can-verify-and-release-v1-coverage/epic-maintainers-can-verify-and-release-v1-coverage-retrospective.md`, appended after "F4 resolution follow-up — 2026-11-06".
 
 **Before:** the file ends with the F4 follow-up. Item 8 has no decision.
 
@@ -73,7 +73,7 @@ Rollback does not apply, because nothing completed is being undone. Reducing the
 ```markdown
 ## F10 resolution follow-up — 2026-11-08
 
-The product owner decided item 8 through the [2026-11-08 sprint change proposal](../planning-artifacts/sprint-change-proposal-2026-11-08.md).
+The product owner decided item 8 through the [2026-11-08 sprint change proposal](sprint-change-proposal-2026-11-08.md).
 
 1. **Epic 3 §G gap: accepted for 2.0.1 only.** The output schemas that the published 2.0.1 package advertises omit the twelve §G semantic constraints recorded in Epic 3 F1 (`epic-3-retro-2026-10-16.md:29-45`). This is accepted as a fixed historical deviation of that package, because its runtime documents conform and only the advertised schemas are looser. §G remains authoritative, and no narrower contract is approved. `epic-3-retro-item-1-complete-output-contract` stays **open** and is now a precondition for every later release: no McpCli version after 2.0.1 is published until that item is **done**.
 2. **Epic 5 gate: opened.** Stories 5.2–5.11 may become `ready-for-dev` while this retrospective's verdict remains **rejected**. The basis is that the verdict's three causes, F1–F3, are resolved by items 1–3. Those are the items "Acceptance verdict" names as the path to `accepted-with-open-items`. For MR10, this decision also covers the rejected Epic 1, 2 and 3 verdicts; their open action items carry forward unchanged. Open items 5, 6 and 9 still bind Epic 5 evidence, release and tenant-isolation claims (MR10, MR11, Story 5.4).
@@ -82,31 +82,31 @@ This decision does not change the **rejected** verdict of this retrospective or 
 ```
 
 **Status:** `epic-4-retro-item-8-gate-on-previous-verdict`: `open` → `done`, by running
-`uv run .claude/skills/bmad-retrospective/scripts/sprint_status.py update --file _bmad-output/implementation-artifacts/sprint-status.yaml --epic 4 --set-action-status '[{"id":"epic-4-retro-item-8-gate-on-previous-verdict","status":"done"}]'`.
+`uv run .claude/skills/bmad-retrospective/scripts/sprint_status.py update --file _bmad-output/initiative-mcpcli/archive-v6/sprint-status.yaml --epic 4 --set-action-status '[{"id":"epic-4-retro-item-8-gate-on-previous-verdict","status":"done"}]'`.
 
 **Rationale:** the decision follows the record pattern of F2 and F4. It names the only package the acceptance covers, and it gives the open Epic 3 item a binding condition instead of leaving it without a deadline. The coverage of the Epic 1–3 verdicts closes the literal ambiguity in "a previous retrospective verdict" without reopening any of them.
 
 ### P2: Note the gate decision in Epic 5's Entry and MR10
 
-**File:** `_bmad-output/planning-artifacts/epics.md`.
+**File:** `_bmad-output/initiative-mcpcli/archive-v6/epics.md`.
 
 **Frontmatter `changeProposals`.**
 Before:
 
 ```yaml
 changeProposals:
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-06.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-06/sprint-change-proposal-2026-11-06.md
 ```
 
 After:
 
 ```yaml
 changeProposals:
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-06.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-08.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-06/sprint-change-proposal-2026-11-06.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-08/sprint-change-proposal-2026-11-08.md
 ```
 
-**MR10 (line 212).** Append one sentence after "…(Epic 4 retro F10; `sprint-status.yaml` action items).":
+**MR10 (line 212).** Append one sentence after "…(Epic 4 retro F10; `../archive-v6/sprint-status.yaml` action items).":
 
 > Item 8 was decided on 2026-11-08 (see the Epic 5 Entry); items 5, 6 and 9 remain open.
 
@@ -123,7 +123,7 @@ After:
 
 ### P3: Make the label clause independent of Story 5.5's timing
 
-**File:** `_bmad-output/planning-artifacts/epics.md`, Stories 5.5, 5.7, 5.8, 5.9 and 5.10.
+**File:** `_bmad-output/initiative-mcpcli/archive-v6/epics.md`, Stories 5.5, 5.7, 5.8, 5.9 and 5.10.
 
 **Stories 5.7, 5.9 and 5.10 (identical text), and Story 5.8 (which reads "the amendment" instead of "an amendment" in its Given line).**
 Before:
@@ -160,7 +160,7 @@ After:
 
 ### P4: Close Epics 1–4 in sprint status
 
-**File:** `_bmad-output/implementation-artifacts/sprint-status.yaml`, `development_status`.
+**File:** `_bmad-output/initiative-mcpcli/archive-v6/sprint-status.yaml`, `development_status`.
 
 **Before:** `epic-1: in-progress`, `epic-2: in-progress`, `epic-3: in-progress`, `epic-4: in-progress`.
 
@@ -174,13 +174,13 @@ After:
 
 | Role | Responsibility |
 | --- | --- |
-| Developer agent | Apply P1–P4 exactly, keeping every other byte the same. Run `sprint_status.py update` for item 8, edit the four epic lines, then run `uv run .claude/skills/bmad-sprint-planning/scripts/sprint_plan.py validate` and diff `sprint-status.yaml` to confirm every comment survived. |
+| Developer agent | Apply P1–P4 exactly, keeping every other byte the same. Run `sprint_status.py update` for item 8, edit the four epic lines, then run `uv run .claude/skills/bmad-sprint-planning/scripts/sprint_plan.py validate` and diff `../archive-v6/sprint-status.yaml` to confirm every comment survived. |
 | Product owner | Approve this proposal. Before dispatching any McpCli release after 2.0.1, confirm that `epic-3-retro-item-1-complete-output-contract` is `done`. |
 | Story 5.3 author | Account for the open `epic-2-retro-item-1` and `-item-2` profile items in the spec, or record why they do not apply. |
 
 **Success criteria:**
 
 1. `epic-4-retro-2026-11-06.md` ends with the P1 follow-up, its frontmatter still reads `verdict: rejected`, and no other byte has changed.
-2. `epics.md` contains the P2 and P3 text exactly, and nothing else changes.
-3. `sprint-status.yaml` shows item 8 as `done` and `epic-1`–`epic-4` as `done`. Apart from `last_updated` and those five values, `git diff` shows no change, all comments are intact, and `sprint_plan.py validate` passes.
+2. `../archive-v6/epics.md` contains the P2 and P3 text exactly, and nothing else changes.
+3. `../archive-v6/sprint-status.yaml` shows item 8 as `done` and `epic-1`–`epic-4` as `done`. Apart from `last_updated` and those five values, `git diff` shows no change, all comments are intact, and `sprint_plan.py validate` passes.
 4. Stories 5.2–5.11 can then become `ready-for-dev` in the normal way, through story creation. This proposal does not move any story.

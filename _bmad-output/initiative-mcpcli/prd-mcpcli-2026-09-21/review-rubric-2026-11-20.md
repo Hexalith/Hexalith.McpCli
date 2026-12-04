@@ -1,6 +1,6 @@
 # Hexalith.McpCli PRD quality review
 
-Reviewed on 2026-11-20 against the final repository copies of [the PRD](prd.md) and [its addendum](addendum.md).
+Reviewed on 2026-11-20 against the final repository copies of [the PRD](prd-mcpcli-2026-09-21.md) and [its addendum](addendum.md).
 
 ## Overall verdict
 

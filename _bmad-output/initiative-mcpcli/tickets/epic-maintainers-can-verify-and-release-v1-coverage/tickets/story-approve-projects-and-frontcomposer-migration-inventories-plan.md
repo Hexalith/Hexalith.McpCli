@@ -7,7 +7,7 @@ baseline_commit: '228fdaa42e3b50d9c93fb07fe73bd329dc4f0b3c'
 route: 'dispatch'
 review_loop_iteration: 0
 context:
-  - '_bmad-output/implementation-artifacts/epic-4-context.md'
+  - '_bmad-output/initiative-mcpcli/archive-v6/epic-4-context.md'
 ticket: 3
 baseline_revision: 228fdaa42e3b50d9c93fb07fe73bd329dc4f0b3c
 ---
@@ -87,7 +87,7 @@ All paths below are under `_bmad-output/implementation-artifacts/`.
   variant, row, reference and approval checks; distinguish static from live proof.
 - [x] `projects-migration-inventory-draft.md` — add a successor notice,
   preserving the historical body.
-- [x] This spec and `sprint-status.yaml` — synchronize after applicable
+- [x] This spec and `../../../archive-v6/sprint-status.yaml` — synchronize after applicable
   approval, implementation, review and verification gates pass.
 
 **Acceptance Criteria:**

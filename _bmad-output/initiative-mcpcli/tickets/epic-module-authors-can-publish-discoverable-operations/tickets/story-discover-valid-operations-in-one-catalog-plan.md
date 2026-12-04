@@ -45,7 +45,7 @@ baseline_revision: 27b998ad6122141ce82ce7389054753bfb61c7a7
 - `references/Hexalith.EventStore/src/Hexalith.EventStore.Contracts/{Commands/ICommandContract,Queries/IQueryContract}.cs` — static route values; Command has an instance aggregate getter. Read-only reference source.
 - `tests/Hexalith.McpCli.Sample.Contracts/` — existing interface Command, attribute Command, Query, Ulid converter, and Module provider; extend test-only fixtures for missing paths. `tests/fixtures/Manifest.Unmarked.Contracts/` exercises silent exclusion.
 - `src/Hexalith.McpCli/Build/ModuleAssemblyManifest.targets` and `Program.cs` — manifest is already generated; leave composition-root loading for later story.
-- `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md` AD-3/4/6/7/19 and `_bmad-output/planning-artifacts/epics.md` Story 1.4 — descriptor, routing, and determinism decisions.
+- `_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md` AD-3/4/6/7/19 and `_bmad-output/initiative-mcpcli/archive-v6/epics.md` Story 1.4 — descriptor, routing, and determinism decisions.
 
 ## Tasks & Acceptance
 

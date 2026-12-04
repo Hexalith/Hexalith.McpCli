@@ -2,13 +2,13 @@
 
 **Verdict:** The spine is mechanically sound and covers the principal architecture dimensions, but two high-severity conflicts keep it from being a stable implementation contract. One is an explicit proposed change to the inherited PRD acceptance gate; the other makes the stated out-of-process test Catalog impossible under the spine's own dependency and manifest rules.
 
-Review target: `../ARCHITECTURE-SPINE.md` (draft, 2026-09-22). Deterministic check: `uv run .agents/skills/bmad-architecture/scripts/lint_spine.py --workspace _bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22` returned `ok: true`, zero findings. This is a semantic review; no spine edits were made.
+Review target: `../architecture-mcpcli-2026-09-22.md` (draft, 2026-09-22). Deterministic check: `uv run .agents/skills/bmad-architecture/scripts/lint_spine.py --workspace _bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22` returned `ok: true`, zero findings. This is a semantic review; no spine edits were made.
 
 ## High findings
 
 ### H1. AD-16 changes the inherited live acceptance contract without approval
 
-**Evidence.** The PRD's FR-20 requires **both Heads to submit every Operation** to a running EventStore and requires the result documents to be equal (`prd.md:395-397`). SM-4 repeats the same-topology parity requirement for every Operation (`prd.md:506`). The spine's AD-16 instead sends every Operation through both Heads against a reset loopback HTTP Gateway, then makes **one** live submission per vector without comparing two live results (`ARCHITECTURE-SPINE.md:146-150`). The spine itself acknowledges this as `[ASSUMPTION]` and requests PRD owner confirmation (`:318-319`, `:325-327`). The loopback refinement makes the parity test executable, but does not resolve this source-contract conflict.
+**Evidence.** The PRD's FR-20 requires **both Heads to submit every Operation** to a running EventStore and requires the result documents to be equal (`../../prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md:395-397`). SM-4 repeats the same-topology parity requirement for every Operation (`../../prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md:506`). The spine's AD-16 instead sends every Operation through both Heads against a reset loopback HTTP Gateway, then makes **one** live submission per vector without comparing two live results (`../architecture-mcpcli-2026-09-22.md:146-150`). The spine itself acknowledges this as `[ASSUMPTION]` and requests PRD owner confirmation (`:318-319`, `:325-327`). The loopback refinement makes the parity test executable, but does not resolve this source-contract conflict.
 
 **Adversarial construction.** Team A implements AD-16 and passes a fake parity suite plus one live call per Operation. Team B builds the PRD gate and requires two live Head calls, masking only generated IDs. Both can plausibly say their work is complete, but the release gate disagrees and Team A's v1 is unaccepted by the PRD.
 
@@ -61,9 +61,9 @@ Checked the revised spine after the findings above. This section supersedes the 
 
 | Finding | Current result | Evidence |
 | --- | --- | --- |
-| H2, synthetic sample in the out-of-process Catalog | **Closed.** AD-16 now says the shipped out-of-process tool Catalog contains only flagged production Contracts assemblies. A separate test-only benchmark builds the production-like Catalog plus `Sample.Contracts` through `CatalogBuilder.Build`. This satisfies AD-3, AD-4, and AD-15 without a production loading hook. | `ARCHITECTURE-SPINE.md:72`, `:78`, `:144`, `:150` |
-| M1, Windows profile permissions | **Closed.** AD-14 now disables inheritance and requires explicit access for only the current user and LOCAL SYSTEM on the directory, profile, temporary file, and lock before token bytes are written. It requires Windows permission tests. | `ARCHITECTURE-SPINE.md:138` |
-| M2, unknown Module result | **Tracked as an open question.** The new question correctly rejects both an invalid `unknown_operation` payload and a success document naming an undeclared Module. It requires a PRD owner choice before the public Catalog surface is frozen. | `ARCHITECTURE-SPINE.md:327` |
-| H1, live conformance contract | **Still open.** AD-16 retains the single live submission and loopback parity split. The spine explicitly asks the PRD owner to decide whether it replaces FR-20 and SM-4. | `ARCHITECTURE-SPINE.md:150`, `:326` |
+| H2, synthetic sample in the out-of-process Catalog | **Closed.** AD-16 now says the shipped out-of-process tool Catalog contains only flagged production Contracts assemblies. A separate test-only benchmark builds the production-like Catalog plus `Sample.Contracts` through `CatalogBuilder.Build`. This satisfies AD-3, AD-4, and AD-15 without a production loading hook. | `../architecture-mcpcli-2026-09-22.md:72`, `:78`, `:144`, `:150` |
+| M1, Windows profile permissions | **Closed.** AD-14 now disables inheritance and requires explicit access for only the current user and LOCAL SYSTEM on the directory, profile, temporary file, and lock before token bytes are written. It requires Windows permission tests. | `../architecture-mcpcli-2026-09-22.md:138` |
+| M2, unknown Module result | **Tracked as an open question.** The new question correctly rejects both an invalid `unknown_operation` payload and a success document naming an undeclared Module. It requires a PRD owner choice before the public Catalog surface is frozen. | `../architecture-mcpcli-2026-09-22.md:327` |
+| H1, live conformance contract | **Still open.** AD-16 retains the single live submission and loopback parity split. The spine explicitly asks the PRD owner to decide whether it replaces FR-20 and SM-4. | `../architecture-mcpcli-2026-09-22.md:150`, `:326` |
 
 No new concrete incompatibility was found in these revisions. The current gate concern is the inherited PRD acceptance conflict (H1); M2 remains a bounded public-contract decision before implementation.

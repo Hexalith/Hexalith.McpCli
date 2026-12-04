@@ -25,7 +25,7 @@ The Core has separate command and query argument records, and the Catalog record
 
 **Verification:** Exercise both mismatches through the CLI, MCP, and direct Core calls in writable and read-only sessions. Assert the agreed error document and zero Gateway calls.
 
-**Sources:** [Spine:84,108,126](ARCHITECTURE-SPINE.md); [Normative arguments and errors:190,378–399](../../prds/prd-mcpcli-2026-09-21/addendum.md); [Adversarial review](reviews/review-validation-20260923-adversarial.md)
+**Sources:** [Spine:84,108,126](architecture-mcpcli-2026-09-22.md); [Normative arguments and errors:190,378–399](../prd-mcpcli-2026-09-21/addendum.md); [Adversarial review](reviews/review-validation-20260923-adversarial.md)
 
 ### VAL-20260923-02 · High · Fill required envelope fields before deserializing the contract
 
@@ -40,7 +40,7 @@ AD-7 explicitly permits callers to omit envelope-filled properties. AD-19 can de
 
 **Verification:** Add a contract fixture with a computed ICommandContract getter and omitted required tenant/actor/correlation properties. Confirm valid omissions execute and disagreements still produce validation_failed without Gateway calls.
 
-**Sources:** [Spine:96,108,168](ARCHITECTURE-SPINE.md); [PRD FR-7 and FR-16:240,355](../../prds/prd-mcpcli-2026-09-21/prd.md); [Adversarial review:32; reproducible probe:93](reviews/review-validation-20260923-adversarial.md)
+**Sources:** [Spine:96,108,168](architecture-mcpcli-2026-09-22.md); [PRD FR-7 and FR-16:240,355](../prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md); [Adversarial review:32; reproducible probe:93](reviews/review-validation-20260923-adversarial.md)
 
 ### VAL-20260923-03 · High · Use an MCP listing mechanism that guarantees the required order
 
@@ -55,7 +55,7 @@ AD-12 requires fixed tools/list order by inserting tools in order into ToolColle
 
 **Verification:** Run tools/list in fresh processes and both Read-only settings; assert the exact sequence and unique permitted names. An unordered set comparison is insufficient.
 
-**Sources:** [Spine:126,195](ARCHITECTURE-SPINE.md); [Pinned SDK source and compiled probe](reviews/review-validation-20260923-tech-reality.md); [SDK v2.2.0 collection enumeration](https://github.com/modelcontextprotocol/csharp-sdk/blob/v2.2.0/src/ModelContextProtocol.Core/Server/McpServerPrimitiveCollection.cs#L212); [SDK v2.2.0 built-in list handler](https://github.com/modelcontextprotocol/csharp-sdk/blob/v2.2.0/src/ModelContextProtocol.Core/Server/McpServerImpl.cs#L1377)
+**Sources:** [Spine:126,195](architecture-mcpcli-2026-09-22.md); [Pinned SDK source and compiled probe](reviews/review-validation-20260923-tech-reality.md); [SDK v2.2.0 collection enumeration](https://github.com/modelcontextprotocol/csharp-sdk/blob/v2.2.0/src/ModelContextProtocol.Core/Server/McpServerPrimitiveCollection.cs#L212); [SDK v2.2.0 built-in list handler](https://github.com/modelcontextprotocol/csharp-sdk/blob/v2.2.0/src/ModelContextProtocol.Core/Server/McpServerImpl.cs#L1377)
 
 ### VAL-20260923-04 · Medium · Exclude null from command payload root schemas
 
@@ -70,7 +70,7 @@ The specified exporter and transforms leave a reference-type payload root nullab
 
 **Verification:** Reject command payload null before accessor use or Gateway submission; retain acceptance for valid objects and permitted nested nulls. Verify describe_operation publishes the same restriction used by execution.
 
-**Sources:** [Spine:90,96,108](ARCHITECTURE-SPINE.md); [Gateway validator:77–79](../../../../references/Hexalith.EventStore/src/Hexalith.EventStore/Validation/SubmitCommandRequestValidator.cs); [Adversarial null probe](reviews/review-validation-20260923-adversarial.md); [Technology null probe](reviews/review-validation-20260923-tech-reality.md)
+**Sources:** [Spine:90,96,108](architecture-mcpcli-2026-09-22.md); [Gateway validator:77–79](../../../references/Hexalith.EventStore/src/Hexalith.EventStore/Validation/SubmitCommandRequestValidator.cs); [Adversarial null probe](reviews/review-validation-20260923-adversarial.md); [Technology null probe](reviews/review-validation-20260923-tech-reality.md)
 
 ### VAL-20260923-05 · Medium · Freeze one shared contract for module conformance vectors
 
@@ -85,7 +85,7 @@ Module maintainers own versioned vectors while McpCli owns a generic runner, but
 
 **Verification:** Validate at least one vector from each v1 module with the same validator before approval and before the loopback/live runners consume it.
 
-**Sources:** [Spine:150](ARCHITECTURE-SPINE.md); [Upstream vectors and runner:1218–1221,1253–1256,1273–1276,1303–1306](../../epics.md); [Rubric review](reviews/review-validation-20260923-rubric.md)
+**Sources:** [Spine:150](architecture-mcpcli-2026-09-22.md); [Upstream vectors and runner:1218–1221,1253–1256,1273–1276,1303–1306](../archive-v6/epics.md); [Rubric review](reviews/review-validation-20260923-rubric.md)
 
 ## Existing implementation gates
 
@@ -93,15 +93,15 @@ These are already recorded prerequisites, not additional architecture findings.
 
 | Gate | Owner / timing | Evidence |
 | --- | --- | --- |
-| Scaffold build, release, commitlint and CI files | McpCli maintainer; Story 1.1 owns the structural seed | [Current sprint adjustment](../../sprint-change-proposal-2026-09-23.md) |
-| Add JsonSchema.Net and HexalithMcpCliVersion centrally | Hexalith.Builds owner; before the consuming restore/bootstrap stories | [Spine Open Questions:328](ARCHITECTURE-SPINE.md); [Assigned readiness actions](../../../implementation-artifacts/sprint-status.yaml) |
-| Publish decorated Tenants and Parties Contracts and approve coverage | Module maintainers; exact package pins required before production references | [Spine:329; AD-21:180](ARCHITECTURE-SPINE.md) |
-| Publish Parties.Aspire and supply a bounded source-build path | Parties / Builds owners; before harness restore and blocking live CI | [Spine:326–327](ARCHITECTURE-SPINE.md) |
-| Verify the list-query routing constant with a live spike | McpCli + Tenants maintainers; Story 2.5 gathers evidence, Story 4.8 owns the final decision | [Current sprint adjustment](../../sprint-change-proposal-2026-09-23.md) |
+| Scaffold build, release, commitlint and CI files | McpCli maintainer; Story 1.1 owns the structural seed | [Current sprint adjustment](../sprint-change-proposal-2026-09-23/sprint-change-proposal-2026-09-23.md) |
+| Add JsonSchema.Net and HexalithMcpCliVersion centrally | Hexalith.Builds owner; before the consuming restore/bootstrap stories | [Spine Open Questions:328](architecture-mcpcli-2026-09-22.md); [Assigned readiness actions](../archive-v6/sprint-status.yaml) |
+| Publish decorated Tenants and Parties Contracts and approve coverage | Module maintainers; exact package pins required before production references | [Spine:329; AD-21:180](architecture-mcpcli-2026-09-22.md) |
+| Publish Parties.Aspire and supply a bounded source-build path | Parties / Builds owners; before harness restore and blocking live CI | [Spine:326–327](architecture-mcpcli-2026-09-22.md) |
+| Verify the list-query routing constant with a live spike | McpCli + Tenants maintainers; Story 2.5 gathers evidence, Story 4.8 owns the final decision | [Current sprint adjustment](../sprint-change-proposal-2026-09-23/sprint-change-proposal-2026-09-23.md) |
 
 ## Checks and limits
 
-- Deterministic gate: uv run .agents/skills/bmad-architecture/scripts/lint_spine.py --workspace _bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22 — exit 0, ok: true, zero findings. Saved in reviews/lint-validation-20260923.json.
+- Deterministic gate: uv run .agents/skills/bmad-architecture/scripts/lint_spine.py --workspace _bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22 — exit 0, ok: true, zero findings. Saved in reviews/lint-validation-20260923.json.
 - Independent rubric, technology/reality, and adversarial reviews ran against the same spine and current PRD, normative addendum, epics, and sprint corrections. The root-null finding appeared in two reviews and is counted once.
 - Technology availability and fit were checked against the local pinned catalog, restored/installed packages, and official package/source documentation. The technology review records URLs, probe commands, and evidence limits; this does not claim that every pin is the latest available release.
 - Small standalone probes reproduced SDK collection order, required-member deserialization, and nullable-root schema behavior. These are library-level probes, not an implemented McpCli integration test.

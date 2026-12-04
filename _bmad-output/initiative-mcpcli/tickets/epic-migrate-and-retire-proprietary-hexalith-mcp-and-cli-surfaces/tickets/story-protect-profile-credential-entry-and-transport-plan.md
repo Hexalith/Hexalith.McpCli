@@ -127,7 +127,7 @@ Scope: code-only `5a0922ba` followed by `20d7a4e2` (`src/`, `tests/`, `README.md
 - [x] [Review][Patch] Say in the upgrade paragraph that `--url`/`--token` flags and `EVENTSTORE_URL`/`EVENTSTORE_TOKEN` with remote HTTP or `http://localhost` are refused as well. The `BREAKING CHANGE` footer and this paragraph mention only stored profiles [`README.md:409`]
 - [x] [Review][Patch] Give the exact `config set` commands for the saved override and extension allowlist, and make the troubleshooting row point to the full restore instead of "tenant and actor" [`README.md:508`]
 - [x] [Review][Patch] Warn that a `--token` argument is visible to other local processes and point to `--token-input`. The quick-start sentence that said so was removed with the old procedure [`README.md:603`]
-- [x] [Review][Defer] Align PRD and addendum "non-loopback" wording with the loopback-IP rule [`_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md:335`] — deferred: the fix edits other planning documents.
+- [x] [Review][Defer] Align PRD and addendum "non-loopback" wording with the loopback-IP rule [`_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md:335`] — deferred: the fix edits other planning documents.
 
 Rejected:
 

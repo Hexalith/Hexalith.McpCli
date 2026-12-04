@@ -7,7 +7,7 @@ route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: 'be89509d59bb6ba53a0382e26219edb0625b47f4'
 context:
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-4-context.md'
+  - '{project-root}/_bmad-output/initiative-mcpcli/archive-v6/epic-4-context.md'
 ticket: 12
 baseline_revision: be89509d59bb6ba53a0382e26219edb0625b47f4
 ---
@@ -325,7 +325,7 @@ are in `evidence/story-4-12/review-patches-20261023/final-verification/`.
 Code review 2026-10-23 of the committed story range `be89509..3196d3d` (`e5ed21a`, `3196d3d`).
 
 - **Code-only scope:** excludes `_bmad-output/` and the `references/Hexalith.Builds` gitlink move. The Parties helper source (`parties@dc95a640`, published as 1.6.0 through its own gates) is not in scope.
-- **Size and mode:** 29 files, +1,600/−7, 1,876 diff lines, full mode, with `epic-4-context.md` as context.
+- **Size and mode:** 29 files, +1,600/−7, 1,876 diff lines, full mode, with `../../../archive-v6/epic-4-context.md` as context.
 - **Layers:** Blind Hunter (BH), Edge Case Hunter (EC), Verification Gap (VG) and Acceptance Auditor (AA). No layer failed.
 - **Result:** 53 normalized findings (BH 19, EC 20, VG 5, AA 9). 29 survive as 3 decision-needed and 11 patch entries; 24 are rejected. Nothing is deferred. The user resolved all three decisions on 2026-10-23 with the recommended option, so they became P12–P14.
 
@@ -442,7 +442,7 @@ Parent checks during triage:
 
 Code review 2026-10-23 of the full committed story range `be89509..d9dc31a` (`e5ed21a`, `3196d3d`, `c432b45`, `d9dc31a`).
 
-- **Code-only scope:** excludes `_bmad-output/` and `references/`. 35 files, +2,575/−7, 2,880 diff lines, full mode, with `epic-4-context.md` as context.
+- **Code-only scope:** excludes `_bmad-output/` and `references/`. 35 files, +2,575/−7, 2,880 diff lines, full mode, with `../../../archive-v6/epic-4-context.md` as context.
 - **Layers:** Blind Hunter (BH), Edge Case Hunter (EC), Verification Gap (VG) and Acceptance Auditor (AA). No layer failed.
 - **Result:** 52 normalized findings (BH 19, EC 21, VG 5, AA 7). 17 survive as 10 patch entries and 1 defer; 35 are rejected. No decision is needed.
 
@@ -609,7 +609,7 @@ counts and sanitized runtime receipts are in
 
 Code review 2026-10-24 of the full committed story range `be89509..c1a3e46` (`e5ed21a`, `3196d3d`, `c432b45`, `d9dc31a`, `6646412`, `c1a3e46`).
 
-- **Code-only scope:** excludes `_bmad-output/` and `references/`. 36 files, +2,819/−7, 3,130 diff lines, full mode, with `epic-4-context.md` as context.
+- **Code-only scope:** excludes `_bmad-output/` and `references/`. 36 files, +2,819/−7, 3,130 diff lines, full mode, with `../../../archive-v6/epic-4-context.md` as context.
 - **Layers:** Blind Hunter (BH), Edge Case Hunter (EC), Verification Gap (VG) and Acceptance Auditor (AA). No layer failed.
 - **Result:** 44 normalized findings (BH 13, EC 17, VG 6, AA 8). 11 survive as 8 patch entries; 33 are rejected. No decision is needed and nothing is deferred.
 
@@ -772,14 +772,14 @@ by this final parent acceptance. Frozen intent and historical packets are intact
 
 Code review 2026-10-24 of the full committed story range `be89509..3b17388` (`e5ed21a`, `3196d3d`, `c432b45`, `d9dc31a`, `6646412`, `c1a3e46`, `2a857e3`, `3b17388`).
 
-- **Code-only scope:** excludes `_bmad-output/` and `references/`. 37 files, +3,047/−7, 3,364 diff lines, full mode, with `epic-4-context.md` as context.
+- **Code-only scope:** excludes `_bmad-output/` and `references/`. 37 files, +3,047/−7, 3,364 diff lines, full mode, with `../../../archive-v6/epic-4-context.md` as context.
 - **Layers:** Blind Hunter (BH), Edge Case Hunter (EC), Verification Gap (VG) and Acceptance Auditor (AA). No layer failed.
 - **Result:** 50 normalized findings (BH 24, EC 18, VG 4, AA 4). 7 survive as 4 patch entries and 2 defer entries; 43 are rejected. No decision is needed.
 
 Parent checks during triage:
 - At `v3.126.1`, `AspireTopologyFixtureBase.cs:127-128` appends `--Dapr:PlacementHostAddress=localhost:{PlacementPort}` and `--Dapr:SchedulerHostAddress=localhost:{SchedulerPort}` after `ExtraAppArgs`. The ports come from `HEXALITH_EVENTSTORE_TEST_PLACEMENT_PORT` and `HEXALITH_EVENTSTORE_TEST_SCHEDULER_PORT` (`DaprLocalEndpoints.cs:28`, `:31`).
 - The repository root has no `NuGet.config`.
-- Story 4.14 (`_bmad-output/planning-artifacts/epics.md:1477`) makes the integration project the blocking `aspire-test-project`.
+- Story 4.14 (`_bmad-output/initiative-mcpcli/archive-v6/epics.md:1477`) makes the integration project the blocking `aspire-test-project`.
 - `subprocess.Popen([])` raises `IndexError`, which `inside()`'s existing `except Exception` records as exit 1.
 - At `3b17388` the 17 maintained Python checks pass in 4.5 s, and the working tree is clean.
 
@@ -796,7 +796,7 @@ Parent checks during triage:
 - [x] [Review][Patch] P40 — low. The inner supervisor still records a passing receipt when it runs no command. [tools/live-topology/run-isolated.py:185]
   - After readiness, the `if command:` block falls through to `result['commandExitCode'] = 0` and `return 0`. P35 refuses an empty command only in the outer `__main__`; the `--inside` path forwards `sys.argv[4:]` unchecked. No public entry point reaches this branch, and no test covers it.
   - Fix: delete the `if command:` condition and the fallback at `:185-186`. An empty command then fails inside the existing `except` with exit 1 (AA).
-- [x] [Review][Defer] D2 — medium. The live smoke runs in no CI job, so the composed topology and the fixture's token can regress while CI stays green. [.github/workflows/ci.yml:108] — deferred: already tracked by Story 4.14 (`_bmad-output/planning-artifacts/epics.md:1477`), which makes the integration project the blocking `aspire-test-project`; the frozen spec keeps the blocking tier there. No ledger entry was added because the planned story owns it (VG).
+- [x] [Review][Defer] D2 — medium. The live smoke runs in no CI job, so the composed topology and the fixture's token can regress while CI stays green. [.github/workflows/ci.yml:108] — deferred: already tracked by Story 4.14 (`_bmad-output/initiative-mcpcli/archive-v6/epics.md:1477`), which makes the integration project the blocking `aspire-test-project`; the frozen spec keeps the blocking tier there. No ledger entry was added because the planned story owns it (VG).
 - [x] [Review][Defer] D3 — low. The "zero module-specific code" policy text does not exempt the live-topology test composition. [AGENTS.md:83] — deferred: agent-context edit, filed under the Story 4.12 ledger heading next to D1.
   - `tests/Hexalith.McpCli.AppHost/Program.cs:82` and `:85` call the Tenants and Parties server helpers. `TopologyConfiguration.cs:13` and `:16` list the three modules, and the smoke uses `ListTenantsQuery` with a Tenants-only identity.
   - The frozen spec requires this composition, and it has no per-module branch. However, an agent that follows `AGENTS.md:83` could report it as a violation or refuse later topology work (AA).
@@ -911,14 +911,14 @@ production code, inventories, vectors and existing ledger entries are intact.
 
 ### Review Findings (code review pass 5, 2026-10-25)
 
-Code review 2026-10-25 of the product chunk on `main` at `253b21b`, from baseline `be89509`. 38 files, +3,160/−8, 3,499 diff lines. Full mode, with `epic-4-context.md` loaded. Tracking files and `evidence/story-4-12/` were left for later runs.
+Code review 2026-10-25 of the product chunk on `main` at `253b21b`, from baseline `be89509`. 38 files, +3,160/−8, 3,499 diff lines. Full mode, with `../../../archive-v6/epic-4-context.md` loaded. Tracking files and `evidence/story-4-12/` were left for later runs.
 
 Layers: Blind Hunter, Edge Case Hunter, Verification Gap, and Acceptance Auditor. None failed. Acceptance Auditor reported no acceptance miss.
 
 - [x] [Review][Patch] The smoke probe's caller-cancellation guard is untested [tests/Hexalith.McpCli.Integration.Tests/GatewaySmokeProbe.cs:21]
   - `ExecuteAsync` wraps `OperationCanceledException` as the 30-second `TimeoutException` only when its own timer fired and the caller token is still active.
   - `GatewaySmokeBoundaryTests` never cancels the caller token. Dropping `&& !cancellationToken.IsCancellationRequested` still leaves those tests green, and an aborted smoke is then diagnosed as a hung authenticated query.
-- [x] [Review][Defer] The authenticated smoke success path is not executed by normal CI [.github/workflows/ci.yml:126] — deferred: already tracked (`spec` pass 4 D2; Story 4.14 owns the blocking Aspire lane at `_bmad-output/planning-artifacts/epics.md`). No new ledger entry.
+- [x] [Review][Defer] The authenticated smoke success path is not executed by normal CI [.github/workflows/ci.yml:126] — deferred: already tracked (`spec` pass 4 D2; Story 4.14 owns the blocking Aspire lane at `_bmad-output/initiative-mcpcli/archive-v6/epics.md`). No new ledger entry.
 - [x] [Review][Defer] The isolated smoke can wait on the platform fixture lock in the shared temp directory [references/Hexalith.EventStore/src/Hexalith.EventStore.Testing.Integration/AspireTopologyFixtureBase.cs:203] — deferred: already tracked (`deferred-work.md:589`). No new ledger entry.
 
 #### Rejected (code review pass 5, 2026-10-25)

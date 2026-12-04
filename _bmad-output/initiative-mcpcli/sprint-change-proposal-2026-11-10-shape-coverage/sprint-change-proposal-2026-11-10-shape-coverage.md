@@ -5,7 +5,7 @@ status: applied
 review_mode: batch
 source_action: 'Product-owner question on 2026-11-10 ("is this over-engineered? It creates a dependency between mcpcli and all other modules. Does this requirement give a real ROI?"), refined in party mode and advanced elicitation (P1–P6 applied by the product owner); correct-course invoked with "apply recommended"'
 baseline: d6f7ffb
-approval: 'Product owner, 2026-11-10, verbatim: I approve _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-10-shape-coverage.md for implementation ("yes", 2026-11-10). This approval is also the MR10 product-owner decision for Story 5.12. Keep both P6 refinements: (1) query projection selector in the shape tuple, (2) the keyed second-Command live vector authoring rule for new enrollments.'
+approval: 'Product owner, 2026-11-10, verbatim: I approve _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10-shape-coverage/sprint-change-proposal-2026-11-10-shape-coverage.md for implementation ("yes", 2026-11-10). This approval is also the MR10 product-owner decision for Story 5.12. Keep both P6 refinements: (1) query projection selector in the shape tuple, (2) the keyed second-Command live vector authoring rule for new enrollments.'
 type: sprint-change-proposal
 ---
 
@@ -15,8 +15,8 @@ type: sprint-change-proposal
 
 McpCli's enrollment gates require one approved conformance vector and one live plan per decorated operation, bind every vector to the exact Contracts package version, and fail when an enrolled package contains any decorated operation that its release inventory does not list. The rule is stated in:
 
-- PRD FR-20 (`prd.md:420`, `:426`, `:427`), NFR-7 (`:455`), the module-author checklist item 9 (`:489`) and SM-4 (`:533`);
-- architecture AD-16 (`ARCHITECTURE-SPINE.md:155`: "matched by canonical Operation Name to every decorated Operation") and AD-21 (`:189`: "Missing, extra, mismatched, duplicate, or unapproved rows fail");
+- PRD FR-20 (`../prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md:420`, `:426`, `:427`), NFR-7 (`:455`), the module-author checklist item 9 (`:489`) and SM-4 (`:533`);
+- architecture AD-16 (`../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md:155`: "matched by canonical Operation Name to every decorated Operation") and AD-21 (`:189`: "Missing, extra, mismatched, duplicate, or unapproved rows fail");
 - the Folders plan (`sprint-change-proposal-2026-11-10.md:73`: "every type Folders publishes must be an included row with a vector") and Story 6.1.
 
 It is enforced in CI by `EnrolledModuleCoverageTests` (`tests/Hexalith.McpCli.Core.Tests/EnrolledModuleCoverageTests.cs`) and `tools/conformance-vectors/v1/check_enrolled.py`. Nothing is rejected at runtime: a released McpCli exposes every decorated type in an enrolled package.
@@ -50,9 +50,9 @@ No epic becomes obsolete. Epic order is unchanged; 5.12 must finish before 6.1 s
 
 | Artifact | Change |
 | --- | --- |
-| PRD `prd.md` | FR-1 (consent bullet), FR-20 (paragraph and two consequences), NFR-7, author checklist item 9, SM-4. The FR-20 Tenants bullet and the "Before the v1 release gate" sequencing (`:561`) are v1 history and stay unchanged. |
-| Architecture `ARCHITECTURE-SPINE.md` | AD-16 (Prevents and five rule segments), AD-21 (rule sentence), plus a new "PRD Amendments" bullet. |
-| Epics `epics.md` | FR-map clause, Story 6.1 (five segments plus a dependency), Story 6.2 (one AC), new Story 5.12, a `changeProposals` frontmatter entry. |
+| PRD `../prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md` | FR-1 (consent bullet), FR-20 (paragraph and two consequences), NFR-7, author checklist item 9, SM-4. The FR-20 Tenants bullet and the "Before the v1 release gate" sequencing (`:561`) are v1 history and stay unchanged. |
+| Architecture `../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md` | AD-16 (Prevents and five rule segments), AD-21 (rule sentence), plus a new "PRD Amendments" bullet. |
+| Epics `../archive-v6/epics.md` | FR-map clause, Story 6.1 (five segments plus a dependency), Story 6.2 (one AC), new Story 5.12, a `changeProposals` frontmatter entry. |
 | Sprint status | New `5-12` row; updated `6-1` comment. |
 | UX | Not applicable: no user-facing CLI or MCP behavior changes. |
 
@@ -119,7 +119,7 @@ Each block replaces its OLD text exactly once.
 
 ### C1. PRD FR-1: decoration is consent
 
-File `prds/prd-mcpcli-2026-09-21/prd.md`, FR-1 consequences.
+File `../prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md`, FR-1 consequences.
 
 OLD:
 ```
@@ -215,7 +215,7 @@ The separate FR-20 live lane executes each approved live vector once against Eve
 
 ### C7. Architecture AD-16
 
-File `architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md`.
+File `../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md`.
 
 OLD:
 ```
@@ -288,7 +288,7 @@ Insert after the line that begins `- **FR-20 and §8.1 (AD-16/20):**`:
 
 ### C10. Epics FR map
 
-File `epics.md`, FR-map line for FR20.
+File `../archive-v6/epics.md`, FR-map line for FR20.
 
 OLD:
 ```
@@ -426,8 +426,8 @@ Rationale: P4. Retirement keeps per-row evidence, and the module may supply it.
 
 ### C14. Bookkeeping
 
-- **`epics.md` frontmatter:** append `- _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-10-shape-coverage.md` to `changeProposals`. `approvedStories` and the 2026-11-08 `refinement` block stay as they are, following the 2026-11-10 precedent.
-- **`sprint-status.yaml`:**
+- **`../archive-v6/epics.md` frontmatter:** append `- _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10-shape-coverage/sprint-change-proposal-2026-11-10-shape-coverage.md` to `changeProposals`. `approvedStories` and the 2026-11-08 `refinement` block stay as they are, following the 2026-11-10 precedent.
+- **`../archive-v6/sprint-status.yaml`:**
   - After the `5-11-…` row, add `5-12-gate-enrolled-modules-by-operation-shape: backlog # 2026-11-10 shape-coverage proposal; precedes Story 6.1.`
   - In the `6-1-…` comment, change `Waits on McpCli 5.2 and 5.8` to `Waits on McpCli 5.2, 5.8 and 5.12`.
   - Edit by hand; the generator drops comments.
@@ -476,10 +476,10 @@ All edits are in the working tree and uncommitted. The tree was clean at HEAD `a
 
 | Artifact | SHA-256 before | SHA-256 after |
 | --- | --- | --- |
-| `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md` | `774d0b1bd22e107a25fedfe1250999ea38ccbaca7083ecec40aa5fef6ba0e197` | `4c8f2e7fbd158e019c3da5d6b4fb13a5a3b7767578a8fbce40cfdbbfc900de5c` |
-| `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md` | `3d9552b72d9cd5b3fb2bc1fec570ba18684d26433a652cee7b7e33958d75ce84` | `89ba724847a4bc18868d6da858cea244dbad12e781d9674111992e266fdbd32d` |
-| `_bmad-output/planning-artifacts/epics.md` | `4eb120342ead6c283a0a5bf70158ec422867c8e3fd36bac30ca9f8c7febe2210` | `3bba3742a9e74144ad7a28559351f3dd7fa334be6a93ae112cd7ec55615aecac` |
-| `_bmad-output/implementation-artifacts/sprint-status.yaml` | `d17858ac9fde278d3201d867049e6daac9228303f2bda60b90a83a7066c3a7d1` | `43b5254d341a954168851e0099894aece5ed5fff6128f8283034e194e3b8a81b` |
+| `_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md` | `774d0b1bd22e107a25fedfe1250999ea38ccbaca7083ecec40aa5fef6ba0e197` | `4c8f2e7fbd158e019c3da5d6b4fb13a5a3b7767578a8fbce40cfdbbfc900de5c` |
+| `_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md` | `3d9552b72d9cd5b3fb2bc1fec570ba18684d26433a652cee7b7e33958d75ce84` | `89ba724847a4bc18868d6da858cea244dbad12e781d9674111992e266fdbd32d` |
+| `_bmad-output/initiative-mcpcli/archive-v6/epics.md` | `4eb120342ead6c283a0a5bf70158ec422867c8e3fd36bac30ca9f8c7febe2210` | `3bba3742a9e74144ad7a28559351f3dd7fa334be6a93ae112cd7ec55615aecac` |
+| `_bmad-output/initiative-mcpcli/archive-v6/sprint-status.yaml` | `d17858ac9fde278d3201d867049e6daac9228303f2bda60b90a83a7066c3a7d1` | `43b5254d341a954168851e0099894aece5ed5fff6128f8283034e194e3b8a81b` |
 
 **How it was applied.** A one-off script took the C1–C13 blocks verbatim from this document. Before each replacement it asserted that the OLD text matched its target file exactly once. All 31 OLD blocks matched once, each inside its intended section, and no NEW text was already present. C9 was inserted after the single line beginning `- **FR-20 and §8.1 (AD-16/20):**`. C11 was inserted after Story 5.11 and before `## Epic 6:`. C14 was edited by hand; the sprint-plan generator was not run against the tracker.
 
@@ -487,15 +487,15 @@ All edits are in the working tree and uncommitted. The tree was clean at HEAD `a
 
 **Validation:**
 
-- **`prd.md` scope.** Only §5.1 (FR-1), §5.7 (FR-20), §6 (NFR-7), §8.1 (checklist item 9) and §9 (SM-4) changed, and all 22 `FR`/`NFR` headings are present.
+- **`../prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md` scope.** Only §5.1 (FR-1), §5.7 (FR-20), §6 (NFR-7), §8.1 (checklist item 9) and §9 (SM-4) changed, and all 22 `FR`/`NFR` headings are present.
   - The FR-20 Tenants bullet and the "Before the v1 release gate" line (`:561`) are byte-identical with HEAD.
-- **`ARCHITECTURE-SPINE.md` scope.** Only AD-16, AD-21 and the "PRD Amendments" list changed.
-- **`epics.md` scope.** Only the frontmatter `changeProposals` list, the FR20 coverage-map line, Stories 6.1 and 6.2, and the new Story 5.12 changed.
+- **`../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md` scope.** Only AD-16, AD-21 and the "PRD Amendments" list changed.
+- **`../archive-v6/epics.md` scope.** Only the frontmatter `changeProposals` list, the FR20 coverage-map line, Stories 6.1 and 6.2, and the new Story 5.12 changed.
   - Every other story and epic section is byte-identical with HEAD `a851118`, including all completed stories and Stories 5.1–5.11.
   - `approvedStories` and the 2026-11-08 `refinement` block are unchanged.
 - **Sprint-status validation.** `sprint_plan.py validate` reports `valid: true` with no problems, and the YAML parses.
 - **Tracker sync.** `sprint_plan.py generate --dry-run`, run on a copy, reports `in_sync: true`: 6 epics, 56 stories, no new entries, no orphans, and the copy stays unchanged. Its four warnings are pre-existing non-story headings.
-- **Tracker diff.** `sprint-status.yaml` differs from HEAD in three places: `last_updated`, the new `5-12` row and the `6-1` comment. Every comment survives.
+- **Tracker diff.** `../archive-v6/sprint-status.yaml` differs from HEAD in three places: `last_updated`, the new `5-12` row and the `6-1` comment. Every comment survives.
 - **Untouched files.** The applied `sprint-change-proposal-2026-11-10.md` is byte-identical with HEAD. No code, README, `AGENTS.md` or `references/` file changed; those belong to Story 5.12.
 - **Whitespace.** `git diff --check` is clean.
-- **Concurrent tracker edit.** After application, concurrent commit `d04e84c` (Story 5.5 review pass 2) changed `sprint-status.yaml`'s `last_updated` and its 5-5 row. The committed file therefore differs from the after-hash above, while its C14 edits are identical: the `5-12` row (`backlog`) and the `6-1` comment.
+- **Concurrent tracker edit.** After application, concurrent commit `d04e84c` (Story 5.5 review pass 2) changed `../archive-v6/sprint-status.yaml`'s `last_updated` and its 5-5 row. The committed file therefore differs from the after-hash above, while its C14 edits are identical: the `5-12` row (`backlog`) and the `6-1` comment.

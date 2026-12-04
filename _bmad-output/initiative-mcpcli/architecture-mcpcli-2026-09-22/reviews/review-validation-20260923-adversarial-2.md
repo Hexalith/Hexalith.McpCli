@@ -4,7 +4,7 @@
 
 ## Scope
 
-Reviewed the current `../ARCHITECTURE-SPINE.md`, PRD `../../../prds/prd-mcpcli-2026-09-21/prd.md`, normative `../../../prds/prd-mcpcli-2026-09-21/addendum.md`, and the pinned EventStore request contracts in `references/Hexalith.EventStore`. In particular, checked shared Payload ownership, state mutation, Envelope resolution, protocol boundaries, and the operational envelope. Existing rules already bind call-kind rejection, pre-fill versus accessor ordering, command root shape, output documents, read-only enforcement, profile transactions, stdio channel ownership, and the deferred HTTP authentication design. Those are not reopened here.
+Reviewed the current `../architecture-mcpcli-2026-09-22.md`, PRD `../../prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md`, normative `../../../prds/prd-mcpcli-2026-09-21/addendum.md`, and the pinned EventStore request contracts in `references/Hexalith.EventStore`. In particular, checked shared Payload ownership, state mutation, Envelope resolution, protocol boundaries, and the operational envelope. Existing rules already bind call-kind rejection, pre-fill versus accessor ordering, command root shape, output documents, read-only enforcement, profile transactions, stdio channel ownership, and the deferred HTTP authentication design. Those are not reopened here.
 
 ## ADV-01 — High — Envelope role aliases have no collision rule
 

@@ -7,7 +7,7 @@ baseline_commit: 'dc5d783c610dd155f11b0f1763cb35efb05bdf13'
 route: 'dispatch'
 review_loop_iteration: 2
 context:
-  - '_bmad-output/implementation-artifacts/epic-2-context.md'
+  - '_bmad-output/initiative-mcpcli/archive-v6/epic-2-context.md'
 ticket: 9
 baseline_revision: dc5d783c610dd155f11b0f1763cb35efb05bdf13
 ---
@@ -52,7 +52,7 @@ Retain canonical uppercase ULIDs and trusted identity ownership. Local refusals 
 - `src/Hexalith.McpCli.Core/Catalog/CatalogService.cs` — reuse canonical suggestions without a second algorithm.
 - `src/Hexalith.McpCli/Cli/CliOutput.cs` and `CliRunner.cs` — shared error wrapper and guards; distinguish expected profile/configuration failures from unexpected action I/O.
 - `tests/Hexalith.McpCli.Cli.Tests/DiscoveryCommandTests.cs` — lookup ordering coverage; `QueryCliHarness.cs` and parity tests supply loopback patterns.
-- `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/addendum.md` §G — exhaustive public document contract.
+- `_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/addendum.md` §G — exhaustive public document contract.
 
 ## Tasks & Acceptance
 
@@ -64,7 +64,7 @@ Retain canonical uppercase ULIDs and trusted identity ownership. Local refusals 
 - [x] `tests/Hexalith.McpCli.Cli.Tests/ExecutionFailureCommandTests.cs` — real HTTP fixtures for Problem Details, malformed successes, and semantic failures; assert errors, status, exit 2, one request, bounded cleanup. Test unexpected action failures and all error variants through `CliOutput`, including table mode and existing output files.
 - [x] `src/Hexalith.McpCli/Cli/CliRunner.cs` — prevent unexpected action I/O from exposing raw exception text; preserve expected profile/configuration errors. Fix serializer or output behavior only if contract tests demonstrate a defect.
 - [x] `README.md` — document failure contracts and 2xx Gateway errors.
-- [x] `_bmad-output/implementation-artifacts/deferred-work.md` — mark resolved pointer/message/action-I/O entries with evidence; preserve unrelated and response-policy deferrals.
+- [x] `_bmad-output/initiative-mcpcli/deferred-work.md` — mark resolved pointer/message/action-I/O entries with evidence; preserve unrelated and response-policy deferrals.
 
 **Acceptance Criteria:**
 - Given each matrix fixture, when exercised through Core or CLI, then its complete document and call count match the expected behavior.
@@ -116,7 +116,7 @@ Code review 2026-10-05 of `dc5d783..e59ca7d`. Layers: Blind Hunter, Edge Case Hu
 
 ### Review Findings (pass 2)
 
-Code review 2026-10-05 of `dc5d783..HEAD` (`e59ca7d`, `1e8cf39`, `19603cb`). The spec and `sprint-status.yaml` were left out of the reviewed diff so that the blind layers could not see earlier findings. Layers: Blind Hunter, Edge Case Hunter, Verification Gap, and Acceptance Auditor; none failed. Triage reproduced the two medium findings on the HEAD Debug build.
+Code review 2026-10-05 of `dc5d783..HEAD` (`e59ca7d`, `1e8cf39`, `19603cb`). The spec and `../../../archive-v6/sprint-status.yaml` were left out of the reviewed diff so that the blind layers could not see earlier findings. Layers: Blind Hunter, Edge Case Hunter, Verification Gap, and Acceptance Auditor; none failed. Triage reproduced the two medium findings on the HEAD Debug build.
 
 All 10 patches were applied on 2026-10-05. The Debug builds had zero warnings and zero errors. Run one suite at a time: Core 547 tests (545 passed, plus the 2 existing Windows-only skips), CLI 392/392, MCP 6/6. Mutation checks showed that the 3 new `config` rows and `ProcFdDeviceResultTargetWritesDirectlyAsync` fail without their fixes. On the built CLI, `--output /dev/stdout >/dev/null` and `--output /dev/stderr 2>/dev/null` now exit 0. `config profile list` with a malformed `appsettings.json` returns the fixed `internal_error` and no path.
 

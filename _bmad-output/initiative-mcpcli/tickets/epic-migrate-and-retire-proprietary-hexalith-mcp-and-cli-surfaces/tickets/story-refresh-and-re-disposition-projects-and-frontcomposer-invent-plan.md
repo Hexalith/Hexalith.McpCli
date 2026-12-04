@@ -7,7 +7,7 @@ baseline_commit: 'fbe4b6bd5502741ff8006abedac5c9bb27a4df3c'
 route: 'dispatch'
 review_loop_iteration: 0
 context:
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-5-context.md'
+  - '{project-root}/_bmad-output/initiative-mcpcli/archive-v6/epic-5-context.md'
 story_key: '5-9-refresh-and-re-disposition-projects-and-frontcomposer-invent'
 ticket: 9
 baseline_revision: fbe4b6bd5502741ff8006abedac5c9bb27a4df3c

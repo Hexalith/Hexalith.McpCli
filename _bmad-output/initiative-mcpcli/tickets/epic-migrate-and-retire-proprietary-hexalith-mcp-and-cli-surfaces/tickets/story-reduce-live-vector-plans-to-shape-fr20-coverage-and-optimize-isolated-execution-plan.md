@@ -8,7 +8,7 @@ story_key: '5-27-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-is
 route: 'dispatch'
 review_loop_iteration: 0
 context:
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-5-context.md'
+  - '{project-root}/_bmad-output/initiative-mcpcli/archive-v6/epic-5-context.md'
 ticket: 27
 baseline_revision: b82657a2d4323428c529a09dd959e34fbb2f4539
 ---
@@ -53,7 +53,7 @@ baseline_revision: b82657a2d4323428c529a09dd959e34fbb2f4539
 - `tools/live-topology/ci.py` (L746–1191, L1270–1330) -- Run `AppHost.dll --Topology:PrepareNativeCatalog=true` in `prepare`, seal `nativeCatalogBundle: {path, sha256}` in `preparation.json`, verify & export `MCPCLI_NATIVE_CATALOG_BUNDLE_{PATH,SHA256}` in `load_prepared_context`.
 - `tools/live-topology/{run-isolated.py,run-vectors.py}` (L86–99; L80–319) -- Export private `run_dir/tmp` (`TMPDIR`/`TEMP`/`TMP`) isolating `IsolatedTopologyLifecycle.cs:49` lock; add `--max-workers` `ThreadPoolExecutor`, atomic locked `save()`, coordinated fail-fast, multi-worker `SIGTERM` cleanup.
 - `tools/live-topology/test_{live_plans,live_runner,current_cohort,lane,runtime,ci}.py` & `tests/Hexalith.McpCli.Manifest.Tests/NativeCatalogRuntimeTests.cs` -- Update surviving-plan fixtures, pin exact `idempotencyKey` delta, add bundle/TMPDIR/parallelism guard-removal tests.
-- `tools/live-topology/README.md`, `tools/conformance-vectors/v1/README.md`, `README.md`, `AGENTS.md` (+ `CLAUDE.md`, `.github/copilot-instructions.md`), `_bmad-output/implementation-artifacts/deferred-work.md` (L1152–1158) -- Update docs, verify sync, close Story 5.12 keying deferral.
+- `tools/live-topology/README.md`, `tools/conformance-vectors/v1/README.md`, `README.md`, `AGENTS.md` (+ `CLAUDE.md`, `.github/copilot-instructions.md`), `_bmad-output/initiative-mcpcli/deferred-work.md` (L1152–1158) -- Update docs, verify sync, close Story 5.12 keying deferral.
 
 ## Tasks & Acceptance
 
@@ -63,7 +63,7 @@ baseline_revision: b82657a2d4323428c529a09dd959e34fbb2f4539
 - [x] `tools/live-topology/ci.py` -- Produce, hash-bind, verify, and export `nativeCatalogBundle` via `preparation.json` -- prepares metadata once in `prepare-ci.sh`.
 - [x] `tools/live-topology/{run-isolated.py,run-vectors.py}` -- Isolate per-run `TMPDIR` and add `--max-workers` with atomic receipts, fail-fast, and `SIGTERM` cleanup -- runs 8 vectors in 4 waves without lock stalls.
 - [x] `tools/live-topology/test_*.py` & `NativeCatalogRuntimeTests.cs` -- Update fixtures and add I/O Matrix & guard-removal tests -- blocks regressions.
-- [x] Docs, synced agent instructions, & `deferred-work.md` -- Document 8-plan set, bundle prep, `--max-workers`; run sync check; close Story 5.12 keying entry.
+- [x] Docs, synced agent instructions, & `../../../deferred-work.md` -- Document 8-plan set, bundle prep, `--max-workers`; run sync check; close Story 5.12 keying entry.
 
 **Acceptance Criteria:**
 - Given a clean Release build, when `check_enrolled.py`, `run-vectors.py --preflight-only`, and `Integration.Tests -preEnumerateTheories -list tests` run, then all 25 vectors (26 ops, 8/8 shapes) pass with `fullV1Accepted: true` and live discovery selects exact 8 plans + `boundary` + `smoke`.
@@ -111,13 +111,13 @@ baseline_revision: b82657a2d4323428c529a09dd959e34fbb2f4539
 ## Verification
 
 **Commands:**
-- `dotnet restore Hexalith.McpCli.slnx` and `dotnet build Hexalith.McpCli.slnx --no-restore --configuration Release -warnaserror` passed with zero warnings. The 21 catalog runtime tests and four fixture identity tests passed, including the runtime tests through a linked temp path. [Release build and focused tests](../../TestResults/story-5-27-implementation/review-candidate/live-candidate.log)
-- `EnrolledModuleCoverageTests` passed all 14 tests. `check_enrolled.py` reported `fullV1Accepted: true` after replaying 25 vectors for 26 cataloged Operations and all eight Operation Shapes. [Enrollment receipt](../../TestResults/story-5-27-implementation/review-enrolled/enrolled.json)
-- `run-vectors.py --preflight-only` and `Integration.Tests.dll -preEnumerateTheories -list tests` selected the exact eight plans, boundary and smoke. [Discovery receipt](../../TestResults/story-5-27-implementation/review-candidate/discovery/integration-discovery.json)
+- `dotnet restore Hexalith.McpCli.slnx` and `dotnet build Hexalith.McpCli.slnx --no-restore --configuration Release -warnaserror` passed with zero warnings. The 21 catalog runtime tests and four fixture identity tests passed, including the runtime tests through a linked temp path. [Release build and focused tests](../../../../../TestResults/story-5-27-implementation/review-candidate/live-candidate.log)
+- `EnrolledModuleCoverageTests` passed all 14 tests. `check_enrolled.py` reported `fullV1Accepted: true` after replaying 25 vectors for 26 cataloged Operations and all eight Operation Shapes. [Enrollment receipt](../../../../../TestResults/story-5-27-implementation/review-enrolled/enrolled.json)
+- `run-vectors.py --preflight-only` and `Integration.Tests.dll -preEnumerateTheories -list tests` selected the exact eight plans, boundary and smoke. [Discovery receipt](../../../../../TestResults/story-5-27-implementation/review-candidate/discovery/integration-discovery.json)
 - Python conformance passed 228 tests, script tests passed 153, and MSBuild evaluation passed eight. All 332 topology tests passed across five discovery shards, with zero skips. The three new cancellation tests each failed with their safeguard removed.
 - `sh scripts/check-agent-instructions-sync.sh` and `git diff --check` passed.
-- `python3 references/Hexalith.Builds/check.py` exited 0 on clean candidate `92f9af9f95360029095dce2706dc8e2c974f9147`. All six .NET unit projects passed with 15 existing conditional skips. Earlier overlapping local runs exceeded the 500 ms first-construction benchmark. Both the full native run and the Builds guard passed on the reviewed candidate. [Builds guard and unit test log](../../TestResults/story-5-27-implementation/review-candidate/builds-candidate.log)
-- `prepare-ci.sh` and `run-ci.sh` passed on clean candidate `92f9af9f95360029095dce2706dc8e2c974f9147`. The receipt proves all eight vectors and both independent cases passed. All ten runs used distinct temp directories and recorded genesis Redis backups and five matching participant readbacks. Each confirmed the exact prepared manifest SHA-256. Preparation took 3m 05s and the vector sweep took 20m 29s with two concurrent workers. Full execution took 28m 43s on this host, above the 12–18 minute target. [Full live receipt](../../TestResults/story-5-27-implementation/review-candidate/live-ci/ci-live.json) [Case timings](../../TestResults/story-5-27-implementation/review-candidate/runtime-timings.json)
+- `python3 references/Hexalith.Builds/check.py` exited 0 on clean candidate `92f9af9f95360029095dce2706dc8e2c974f9147`. All six .NET unit projects passed with 15 existing conditional skips. Earlier overlapping local runs exceeded the 500 ms first-construction benchmark. Both the full native run and the Builds guard passed on the reviewed candidate. [Builds guard and unit test log](../../../../../TestResults/story-5-27-implementation/review-candidate/builds-candidate.log)
+- `prepare-ci.sh` and `run-ci.sh` passed on clean candidate `92f9af9f95360029095dce2706dc8e2c974f9147`. The receipt proves all eight vectors and both independent cases passed. All ten runs used distinct temp directories and recorded genesis Redis backups and five matching participant readbacks. Each confirmed the exact prepared manifest SHA-256. Preparation took 3m 05s and the vector sweep took 20m 29s with two concurrent workers. Full execution took 28m 43s on this host, above the 12–18 minute target. [Full live receipt](../../../../../TestResults/story-5-27-implementation/review-candidate/live-ci/ci-live.json) [Case timings](../../../../../TestResults/story-5-27-implementation/review-candidate/runtime-timings.json)
 
 ## Migration status reconciliation
 

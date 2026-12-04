@@ -6,19 +6,19 @@
 
 ### High — idempotency-key discovery now contradicts the public result contract
 
-**Location:** `ARCHITECTURE-SPINE.md:109`, PRD `prd.md:358`, addendum `addendum.md:313`.
+**Location:** `../architecture-mcpcli-2026-09-22.md:109`, PRD `../../prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md:358`, addendum `addendum.md:313`.
 
 The updated spine and PRD say `idempotencyKeyRequired` is true when the mapped property is non-nullable **or serializer-required**. Addendum §G, which AD-5 says is the exact public document contract, says it is true **exactly when** the property is non-nullable. A nullable constructor parameter marked `[JsonRequired]` can satisfy the second criterion without the first, making conforming discovery implementations disagree. Reconcile addendum §G with the rule chosen in AD-9 (and any §G fixture) before declaring the spine final.
 
 ### Medium — AD-6 must fix the serializer metadata resolver before schema export
 
-**Location:** `ARCHITECTURE-SPINE.md:91-97`.
+**Location:** `../architecture-mcpcli-2026-09-22.md:91-97`.
 
 `JsonSchemaExporter.GetJsonSchemaAsNode(JsonSerializerOptions, Type)` rejects a fresh `JsonSerializerOptions` instance without a `TypeInfoResolver`. The rule specifies a newly composed Module options instance, copies converters, and makes it read-only, but leaves the resolver choice implicit. A literal implementation using `MakeReadOnly()` or calling the exporter before read-only preparation fails at Catalog build. In an isolated .NET 10 repro, the exporter threw `InvalidOperationException: JsonSerializerOptions instance must specify a TypeInfoResolver setting before being marked as read-only`; setting `TypeInfoResolver = new DefaultJsonTypeInfoResolver()` or calling `MakeReadOnly(populateMissingResolver: true)` allowed export. Specify one deterministic resolver policy in AD-6 and test schema export with a provider-backed Module. This also clarifies whether a provider's custom resolver is intentionally discarded by the “non-converter settings” rule. [Microsoft's .NET 10 API contract](https://learn.microsoft.com/en-us/dotnet/api/system.text.json.schema.jsonschemaexporter.getjsonschemaasnode?view=net-10.0).
 
 ### Medium — “Before JSON-RPC initialization” does not cover the 2026-07-28 MCP revision
 
-**Location:** `ARCHITECTURE-SPINE.md:127`.
+**Location:** `../architecture-mcpcli-2026-09-22.md:127`.
 
 The pinned SDK 2.2.0 supports the 2026-07-28 revision, which removed the `initialize` handshake; its packaged XML documentation says this explicitly. AD-12's startup-failure boundary (“before JSON-RPC initialization” versus “after initialization”) has no literal transition in that revision, although it is meaningful for older peers. Phrase it as “before the MCP transport/session starts serving requests” and “once requests can be served,” with version-specific tests for both supported revisions. The official [SDK v2 release notes](https://github.com/modelcontextprotocol/csharp-sdk/releases) also identify the handshake removal.
 

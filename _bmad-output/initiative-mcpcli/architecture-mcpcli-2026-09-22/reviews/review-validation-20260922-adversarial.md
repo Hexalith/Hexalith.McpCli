@@ -31,12 +31,12 @@ flagged/unmarked manifest findings.
 harness story.
 
 **Spine evidence:** AD-5 requires `JsonElement.DeepEquals` for the two heads
-(`ARCHITECTURE-SPINE.md:83`); AD-9 generates a message identifier and, as
+(`../architecture-mcpcli-2026-09-22.md:83`); AD-9 generates a message identifier and, as
 currently written, an idempotency key per call and submits exactly once
-(`ARCHITECTURE-SPINE.md:107`); the identifier convention again says one of each
-per call (`ARCHITECTURE-SPINE.md:189`); AD-16 drives the CLI and MCP head as
+(`../architecture-mcpcli-2026-09-22.md:107`); the identifier convention again says one of each
+per call (`../architecture-mcpcli-2026-09-22.md:189`); AD-16 drives the CLI and MCP head as
 separate out-of-process calls against the live topology and requires equality
-for every Operation (`ARCHITECTURE-SPINE.md:149`).
+for every Operation (`../architecture-mcpcli-2026-09-22.md:149`).
 
 **Two-unit counterexample:** the CLI invocation of `send` correctly generates
 `M1/K1/C1`, mutates aggregate `A`, and returns a document containing those
@@ -61,12 +61,12 @@ Command executions.
 harness.
 
 **Spine evidence:** the frozen descriptor/result model permits an Operation
-`Example` but does not require one (`ARCHITECTURE-SPINE.md:71,83`); the production
+`Example` but does not require one (`../architecture-mcpcli-2026-09-22.md:71,83`); the production
 dependency rule forbids Module aggregate, handler, client, or server packages
 and permits no Module-specific implementation in `src/`
-(`ARCHITECTURE-SPINE.md:141-143`); AD-16 nevertheless requires accepted Commands
+(`../architecture-mcpcli-2026-09-22.md:141-143`); AD-16 nevertheless requires accepted Commands
 and returned Query documents for every Operation exposed by Tenants and Parties
-(`ARCHITECTURE-SPINE.md:147-149`).
+(`../architecture-mcpcli-2026-09-22.md:147-149`).
 
 **Two-unit counterexample:** a Module maintainer publishes a valid decorated
 Command with required business fields, no example, and a precondition such as an
@@ -90,9 +90,9 @@ allowed by AD-15. If examples remain optional, narrow AD-16; the current generic
 **Pair:** MCP tool-definition/schema story and MCP result-adapter story.
 
 **Spine evidence:** failures are error-only objects
-(`ARCHITECTURE-SPINE.md:83`), while each tool's `OutputSchema` is described as a
+(`../architecture-mcpcli-2026-09-22.md:83`), while each tool's `OutputSchema` is described as a
 single closed object containing the success record's properties plus an
-optional `error` property (`ARCHITECTURE-SPINE.md:121-125`).
+optional `error` property (`../architecture-mcpcli-2026-09-22.md:121-125`).
 
 **Two-unit counterexample:** the schema builder marks non-nullable
 `CommandResult` properties such as `messageId` and `correlationId` as required,
@@ -115,10 +115,10 @@ violations, Gateway errors, paging, `document`, and result payloads.
 
 **Spine evidence:** `ICatalog.Describe` computes `Submittable` and `Reason` from
 the descriptor and `ResolvedSettings.ReadOnly` only
-(`ARCHITECTURE-SPINE.md:67-71`); the transport registration consumes
-`settings.Url` (`ARCHITECTURE-SPINE.md:109-113`); settings explicitly default to
+(`../architecture-mcpcli-2026-09-22.md:67-71`); the transport registration consumes
+`settings.Url` (`../architecture-mcpcli-2026-09-22.md:109-113`); settings explicitly default to
 no URL and classify a missing URL as `configuration_invalid`
-(`ARCHITECTURE-SPINE.md:127-131`).
+(`../architecture-mcpcli-2026-09-22.md:127-131`).
 
 **Two-unit counterexample:** with no URL and Read-only Mode off, the Catalog
 story correctly reports a write Operation as `submittable: true` because AD-3
@@ -138,11 +138,11 @@ missing URL must not make settings resolution or host construction fail.
 **Pair:** Decoration/Sample.Contracts story and Catalog builder story.
 
 **Spine evidence:** the Module marker is assembly-level
-(`ARCHITECTURE-SPINE.md:180`); Catalog input is a list of assemblies and its
+(`../architecture-mcpcli-2026-09-22.md:180`); Catalog input is a list of assemblies and its
 frozen model nests Operations under `ModuleDescriptor`
-(`ARCHITECTURE-SPINE.md:67-71`); the one `Sample.Contracts` project is required
+(`../architecture-mcpcli-2026-09-22.md:67-71`); the one `Sample.Contracts` project is required
 to declare both `sample-ulid` and `sample-opaque`
-(`ARCHITECTURE-SPINE.md:193,238`). No Operation attribute or convention names
+(`../architecture-mcpcli-2026-09-22.md:193,238`). No Operation attribute or convention names
 which of multiple assembly markers owns a type.
 
 **Two-unit counterexample:** the fixture author applies two assembly-level
@@ -163,10 +163,10 @@ the Catalog.
 **Pair:** project packaging story and semantic-release workflow story.
 
 **Spine evidence:** AD-17 names `dotnet build`, the two-package manifest, and a
-push, but no pack/validation/install sequence (`ARCHITECTURE-SPINE.md:151-155`);
+push, but no pack/validation/install sequence (`../architecture-mcpcli-2026-09-22.md:151-155`);
 the structural seed lists only the manifest beside release configuration
-(`ARCHITECTURE-SPINE.md:214-223`); the runtime view says semantic-release packs
-and pushes on a manually dispatched green SHA (`ARCHITECTURE-SPINE.md:257-261`).
+(`../architecture-mcpcli-2026-09-22.md:214-223`); the runtime view says semantic-release packs
+and pushes on a manually dispatched green SHA (`../architecture-mcpcli-2026-09-22.md:257-261`).
 
 **Two-unit counterexample:** project authors leave the SDK default
 `GeneratePackageOnBuild=false`, fully consistent with AD-17. A release author
@@ -189,10 +189,10 @@ and manifest closure—not merely the build output—is verified.
 ProfileStore.
 
 **Spine evidence:** settings are read once per process and one `ProfileStore`
-owns the path (`ARCHITECTURE-SPINE.md:115-119`); the store exclusively reads and
+owns the path (`../architecture-mcpcli-2026-09-22.md:115-119`); the store exclusively reads and
 writes a credential-bearing JSON file and requires final modes 600/700
-(`ARCHITECTURE-SPINE.md:133-137`); it is the only mutable state
-(`ARCHITECTURE-SPINE.md:192`). No atomic mutation, locking, creation-mode, or
+(`../architecture-mcpcli-2026-09-22.md:133-137`); it is the only mutable state
+(`../architecture-mcpcli-2026-09-22.md:192`). No atomic mutation, locking, creation-mode, or
 recovery rule exists.
 
 **Two-unit counterexample:** process A runs `config profile add` and process B

@@ -49,7 +49,7 @@ Review on 2026-11-27 of `95a4329a..bcf8cf5d`, with later fixes checked on `main`
 - [x] [Review][Patch] Low. Test a canonical paging argument alongside its case variant [tests/Hexalith.McpCli.Mcp.Tests/McpExecutionTests.cs:337]. An isolated alias test would still pass if the guard accidentally allowed `PageSize` whenever `pageSize` was present. Assert `InvalidParams` and zero Gateway calls for the mixed request.
 - [x] [Review][Patch] Low. Exercise a malformed explicit `aggregateId` on a defaulted Query over stdio [tests/Hexalith.McpCli.Cli.Tests/McpStdioProcessTests.cs:119]. The CLI checks the complete `/aggregateId` refusal. The new stdio matrix covers omission and valid override. Check the structured and text refusal and zero submissions over stdio.
 - [x] [Review][Patch] Low. Clarify diagnostic precedence for conflicting Query declarations in the README [README.md:570]. `invalid_routing_value` applies to a sole invalid constant. A Query with both declarations reports `ambiguous_aggregate_id` even when its constant is invalid.
-- [x] [Review][Defer] Low. Correct the obsolete AD-19 description of catalog admission [_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md:232]. Deferred to the architecture document. Runtime admission uses both checks.
+- [x] [Review][Defer] Low. Correct the obsolete AD-19 description of catalog admission [_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md:232]. Deferred to the architecture document. Runtime admission uses both checks.
 
 #### Rejected
 

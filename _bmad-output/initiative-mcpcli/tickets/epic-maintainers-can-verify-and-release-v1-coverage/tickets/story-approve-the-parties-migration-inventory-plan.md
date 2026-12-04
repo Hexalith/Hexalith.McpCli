@@ -7,7 +7,7 @@ route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '2d8d4d201e717871e3253cf8d311d35422139851'
 context:
-  - '_bmad-output/implementation-artifacts/epic-4-context.md'
+  - '_bmad-output/initiative-mcpcli/archive-v6/epic-4-context.md'
 ticket: 1
 baseline_revision: 2d8d4d201e717871e3253cf8d311d35422139851
 ---
@@ -93,7 +93,7 @@ The inspected source is clean at `493730941329d1bca3b4f6b2f6a67ffe305c2443`.
 - [x] Same inventory — compare declared tool names and registrations to the
   pinned source; check duplicate targets, incomplete rows and invalid
   disposition/coverage pairs. Recheck the revision before finalization.
-- [x] `_bmad-output/implementation-artifacts/sprint-status.yaml` and this spec
+- [x] `_bmad-output/initiative-mcpcli/archive-v6/sprint-status.yaml` and this spec
   — synchronize workflow status only when its approval and validation gates pass.
 
 **Acceptance Criteria:**
@@ -150,7 +150,7 @@ The inspected source is clean at `493730941329d1bca3b4f6b2f6a67ffe305c2443`.
 
 Resolution (2026-10-16): BH1–BH7 were patched in the inventory and supporting
 verification evidence. The complete source/row checker runs from
-[verification.md](evidence/story-4-1/verification.md). Parent verification passed
+[verification.md](../../../../implementation-artifacts/evidence/story-4-1/verification.md). Parent verification passed
 again, confirmed frozen intent remained unchanged, and found no incomplete tasks.
 
 ## Verification
@@ -184,7 +184,7 @@ again, confirmed frozen intent remained unchanged, and found no incomplete tasks
   Final changed paths are local Markdown/YAML planning artifacts only. No .NET
   build required.
 - Final verification executed the complete Bash/Python block in
-  [verification.md](evidence/story-4-1/verification.md) — PASS for pinned clean
+  [verification.md](../../../../implementation-artifacts/evidence/story-4-1/verification.md) — PASS for pinned clean
   source, all five tools/six variants, seven targets, all 24 approved rows and
   whitespace. A separate check confirmed frozen intent, seven triage entries,
   complete tasks, the evidence link and whitespace in every new artifact.
@@ -203,7 +203,7 @@ again, confirmed frozen intent remained unchanged, and found no incomplete tasks
 - `verification.md` checker weaknesses: substring `A0` and front-matter checks, unasserted row count, PASS wording, git checks (blind-hunter, edge-case-hunter): low; an on-demand evidence script, and each fix adds guards.
 - Evidence cited from `/tmp` files (all layers): low; `verification.md` supersedes the `/tmp` checker, and commitlint can be re-run on the committed message.
 - `review_loop_iteration: 0` and "no findings deferred" vs. seven patched findings (blind-hunter, edge-case-hunter): false; the notes say all seven were applied, which is consistent with nothing deferred.
-- Brittle `file:line` anchors, prose style, `epic-4-context.md` header, `epic-4` moved to in-progress, `C01`–`C08` approval attribution, missing ledger entries for downstream handoffs: low; none causes a named harm, and the handoffs are recorded in the inventory.
+- Brittle `file:line` anchors, prose style, `../../../archive-v6/epic-4-context.md` header, `epic-4` moved to in-progress, `C01`–`C08` approval attribution, missing ledger entries for downstream handoffs: low; none causes a named harm, and the handoffs are recorded in the inventory.
 
 ## Migrated v6 epic acceptance and intent
 

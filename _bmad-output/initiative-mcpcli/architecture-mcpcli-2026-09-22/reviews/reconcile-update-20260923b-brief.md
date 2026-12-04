@@ -5,7 +5,7 @@
 
 ## Scope and authority
 
-Compared the current [architecture spine](../ARCHITECTURE-SPINE.md) with the [brief](../../../briefs/brief-mcpcli-2026-09-21/brief.md) and [brief addendum](../../../briefs/brief-mcpcli-2026-09-21/addendum.md), focusing on the six findings in the [12:41 validation report](../VALIDATION-REPORT-2026-09-23-1241.md). Read the architecture memlog's adopted amendments and the current PRD requirements to distinguish inherited intent from superseded brief wording. No source document was edited.
+Compared the current [architecture spine](../architecture-mcpcli-2026-09-22.md) with the [brief](../../brief-mcpcli-2026-09-21/brief-mcpcli-2026-09-21.md) and [brief addendum](../../brief-mcpcli-2026-09-21/addendum.md), focusing on the six findings in the [12:41 validation report](../VALIDATION-REPORT-2026-09-23-1241.md). Read the architecture memlog's adopted amendments and the current PRD requirements to distinguish inherited intent from superseded brief wording. No source document was edited.
 
 Repository AGENTS.md and the permitted root-declared Hexalith.AI.Tools baseline were read. The repository has no application solution, build properties, application test projects, root .editorconfig, or root .gitattributes to exercise for this document reconciliation. This is a source comparison, not a runtime verification or independent technology-version review.
 

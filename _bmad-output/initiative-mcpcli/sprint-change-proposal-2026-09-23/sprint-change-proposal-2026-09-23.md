@@ -8,13 +8,13 @@ created: '2026-09-23'
 
 **Date:** 2026-09-23  
 **Project:** Hexalith.McpCli  
-**Disposition:** Direct adjustment to existing stories, requested and applied in `epics.md`.
+**Disposition:** Direct adjustment to existing stories, requested and applied in `../archive-v6/epics.md`.
 
 ## 1. Issue Summary
 
 The sprint-status readiness gate identified two ownership gaps: Story 1.1 did not enumerate the architecture's full structural seed, and Story 2.5 assumed a live Gateway and a declared list-Query aggregate identifier before Stories 4.12 and 4.8 provide them. A separate action noted that Story 3.1 omitted AD-12's `destructiveHint: true` for `send_command`.
 
-Evidence: `sprint-status.yaml` action items for Epics 1, 2, and 3; the architecture's Structural Seed, AD-12, AD-17, and AD-19; the existing EventStore AppHost's local Tenants composition and its `list-tenants` request using `index`.
+Evidence: `../archive-v6/sprint-status.yaml` action items for Epics 1, 2, and 3; the architecture's Structural Seed, AD-12, AD-17, and AD-19; the existing EventStore AppHost's local Tenants composition and its `list-tenants` request using `index`.
 
 ## 2. Impact Analysis
 

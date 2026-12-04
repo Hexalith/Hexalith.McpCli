@@ -2,7 +2,7 @@
 
 ## Traceability and implementation boundary
 
-This spec implements [F1 and action 1](../../implementation-artifacts/epic-3-retro-2026-10-16.md#action-items), selector `epic-3-retro-item-1-complete-output-contract` in [sprint status](../../implementation-artifacts/sprint-status.yaml). Binding acceptance criteria are PRD FR-11, addendum §G, architecture AD-5/12, and [Story 3.3](../../planning-artifacts/epics.md#story-33-execute-calls-with-structured-mcp-results). The retrospective remains `rejected` until a subsequent evidence-based reassessment. Creating this spec completes neither the action nor implementation.
+This spec implements [F1 and action 1](../tickets/epic-agents-can-use-one-generic-mcp-server/epic-agents-can-use-one-generic-mcp-server-retrospective.md#action-items), selector `epic-3-retro-item-1-complete-output-contract` in [sprint status](../archive-v6/sprint-status.yaml). Binding acceptance criteria are PRD FR-11, addendum §G, architecture AD-5/12, and [Story 3.3](../archive-v6/epics.md#story-33-execute-calls-with-structured-mcp-results). The retrospective remains `rejected` until a subsequent evidence-based reassessment. Creating this spec completes neither the action nor implementation.
 
 | Location | Responsibility in this remediation |
 |---|---|

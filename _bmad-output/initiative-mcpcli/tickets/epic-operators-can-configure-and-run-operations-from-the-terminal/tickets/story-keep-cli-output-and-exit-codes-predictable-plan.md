@@ -7,7 +7,7 @@ baseline_commit: '52cf2aa31e40b04d2defaa39818e8a53c5eadbee'
 route: 'dispatch'
 review_loop_iteration: 6
 context:
-  - '_bmad-output/implementation-artifacts/epic-2-context.md'
+  - '_bmad-output/initiative-mcpcli/archive-v6/epic-2-context.md'
 ticket: 11
 baseline_revision: 52cf2aa31e40b04d2defaa39818e8a53c5eadbee
 ---

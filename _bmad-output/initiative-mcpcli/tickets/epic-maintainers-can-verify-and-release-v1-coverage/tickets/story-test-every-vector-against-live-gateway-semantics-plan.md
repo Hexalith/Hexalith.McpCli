@@ -7,7 +7,7 @@ route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: 'aabc03c68c56ac8085ee1b145654576f5fd201a4'
 context:
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-4-context.md'
+  - '{project-root}/_bmad-output/initiative-mcpcli/archive-v6/epic-4-context.md'
 ticket: 13
 baseline_revision: aabc03c68c56ac8085ee1b145654576f5fd201a4
 ---
@@ -195,7 +195,7 @@ Fresh state per vector preserves fixed Parties identifiers and exact Tenants ind
 
 Code review 2026-10-25 of the committed story range `aabc03c..7f503ae` (`8962e2f`, `7f503ae`), plus the owning Parties fix `d83fec24`.
 
-- **Code-only scope:** excludes `_bmad-output/` and `references/`. 59 files, +5,142/−39, 5,801 diff lines, full mode, with `epic-4-context.md` as context.
+- **Code-only scope:** excludes `_bmad-output/` and `references/`. 59 files, +5,142/−39, 5,801 diff lines, full mode, with `../../../archive-v6/epic-4-context.md` as context.
 - **Layers:** Blind Hunter (BH), Edge Case Hunter (EC), Verification Gap (VG) and Acceptance Auditor (AA). No layer failed.
 - **Result:** 46 normalized findings (BH 18, EC 11, VG 7, AA 10). 19 survive as 14 patch entries; 27 are rejected. No decision is needed, and nothing is deferred.
 
@@ -280,7 +280,7 @@ Parent checks during triage:
 
 Code review 2026-10-25 of the committed story range `aabc03c..0d0ca22` (`8962e2f`, `7f503ae`, `6043ca8`, `4b60d49`, `0d0ca22`).
 
-- **Code-only scope:** excludes `_bmad-output/` and `references/`. 59 files, +5,591/−41, 6,250 diff lines, full mode, with `epic-4-context.md` as context. The Parties fix reviewed in pass 1 (`d83fec24`, now the squash merge `559b91c8`) is outside this diff.
+- **Code-only scope:** excludes `_bmad-output/` and `references/`. 59 files, +5,591/−41, 6,250 diff lines, full mode, with `../../../archive-v6/epic-4-context.md` as context. The Parties fix reviewed in pass 1 (`d83fec24`, now the squash merge `559b91c8`) is outside this diff.
 - **Layers:** Blind Hunter (BH), Edge Case Hunter (EC), Verification Gap (VG) and Acceptance Auditor (AA). No layer failed.
 - **Result:** 32 normalized findings (BH 15, EC 8, VG 5, AA 4). 9 survive as 9 patch entries; 23 are rejected. No decision is needed, and nothing is deferred.
 
@@ -351,7 +351,7 @@ Fresh verification passes restore, Release warnings-as-errors build, all three s
 - `low` — A readiness `GET` that throws `HttpRequestException` aborts after the one-time activation (EC). The Gateway that just answered the activation keeps serving, no such fault was observed, and the fix adds a catch branch.
 - `false` — Preflight accepts a vector step that expects an error, which then fails live (EC). No approved vector expects an error (see the parent checks), and a future one would fail loudly.
 - `low` — Python older than 3.11 makes the timestamp captures fail as read deadlines (EC). P14 documents the 3.11 minimum, the deadline message keeps the "Invalid timestamp" failure, and a runtime guard adds a branch.
-- `low` — CI lists the live cases but never runs them (VG). The spec's Never boundary assigns blocking live CI to Story 4.14, and that story's AC owns it (`_bmad-output/planning-artifacts/epics.md:1477`).
+- `low` — CI lists the live cases but never runs them (VG). The spec's Never boundary assigns blocking live CI to Story 4.14, and that story's AC owns it (`_bmad-output/initiative-mcpcli/archive-v6/epics.md:1477`).
 - `low` — The plan schema and validator allow time bindings only at `/payload/From` and `/payload/To` (AA). The allow-list is generic and carries no module identity. Enrolling a module with differently named time fields is rare, and widening the allow-list changes both schema branches and the guard that pass 1's P3 protects.
 - `low` — Eight `preflight()` refusals, the runtime-directory refusal and the inherited-variable stripping have no removal-sensitive tests (AA). Each duplicates a later check (see the parent checks), so removing one leaves another failing check, and tests cannot protect such duplicates without deleting them.
 
@@ -422,7 +422,7 @@ All three layers completed. Edge-case and verification-gap reviews returned no f
 
 Code review 2026-10-26 of the committed story range `aabc03c..4294149` (`8962e2f` through `4294149`, including the pass-4 chunk-A patches).
 
-- **Code-only scope:** excludes `_bmad-output/` and `references/`. 59 files, +6,030/−41, 6,689 diff lines, full mode, with `epic-4-context.md` as context. Pass 4 reviewed only chunk A (`tools/live-topology`); this pass covers the full range again.
+- **Code-only scope:** excludes `_bmad-output/` and `references/`. 59 files, +6,030/−41, 6,689 diff lines, full mode, with `../../../archive-v6/epic-4-context.md` as context. Pass 4 reviewed only chunk A (`tools/live-topology`); this pass covers the full range again.
 - **Layers:** Blind Hunter (BH), Edge Case Hunter (EC), Verification Gap (VG) and Acceptance Auditor (AA). No layer failed.
 - **Result:** 48 normalized findings (BH 27 after splitting independent sub-claims, EC 16, VG 3, AA 2). 6 survive as 5 patch entries; 42 are rejected, 29 of them carried from earlier passes. No decision is needed, and nothing is deferred.
 

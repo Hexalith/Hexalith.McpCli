@@ -9,7 +9,7 @@ review_loop_iteration: 0
 context:
   - 'AGENTS.md'
   - 'references/Hexalith.AI.Tools/hexalith-llm-instructions.md'
-  - '_bmad-output/implementation-artifacts/epic-2-context.md'
+  - '_bmad-output/initiative-mcpcli/archive-v6/epic-2-context.md'
 ticket: 7
 baseline_revision: dbc10bb99715584848deb7d1a9aa58fcfc9994c4
 ---

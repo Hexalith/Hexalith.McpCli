@@ -4,12 +4,12 @@ status: final
 created: 2026-09-21
 updated: 2026-11-27
 changeProposals:
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-06.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-08.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-10.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-10-shape-coverage.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-20.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-27.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-06/sprint-change-proposal-2026-11-06.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-08/sprint-change-proposal-2026-11-08.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10/sprint-change-proposal-2026-11-10.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10-shape-coverage/sprint-change-proposal-2026-11-10-shape-coverage.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-20/sprint-change-proposal-2026-11-20.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-27/sprint-change-proposal-2026-11-27.md
 type: prd
 ---
 
@@ -18,13 +18,13 @@ type: prd
 
 ## 0. Document purpose
 
-This PRD is for the Hexalith maintainers and for the workflows that follow it: architecture, epics and stories, and the migration plan for the legacy per-module MCP servers. It builds on the product brief at `_bmad-output/planning-artifacts/briefs/brief-mcpcli-2026-09-21/` and does not restate its research. Rejected alternatives, transport mechanics, and comparables are in the adjacent `addendum.md`. Addendum §E, which defines arguments, and §G, which defines results, are normative for FR-9, FR-11, and FR-12. Section 4 owns the guardrails, §5.1 owns attribute and marker members, and each FR owns its behavior. The Glossary and §4 summarize those requirements and link to their owners. Unconfirmed inferences carry an inline `[ASSUMPTION]` tag and are indexed in §11.
+This PRD is for the Hexalith maintainers and for the workflows that follow it: architecture, epics and stories, and the migration plan for the legacy per-module MCP servers. It builds on the product brief at `_bmad-output/initiative-mcpcli/brief-mcpcli-2026-09-21/` and does not restate its research. Rejected alternatives, transport mechanics, and comparables are in the adjacent `addendum.md`. Addendum §E, which defines arguments, and §G, which defines results, are normative for FR-9, FR-11, and FR-12. Section 4 owns the guardrails, §5.1 owns attribute and marker members, and each FR owns its behavior. The Glossary and §4 summarize those requirements and link to their owners. Unconfirmed inferences carry an inline `[ASSUMPTION]` tag and are indexed in §11.
 
-**Status on 2026-11-20.** The first paired release, 2.0.1, shipped on 2026-11-05. The current source enrolls 26 Operations across Tenants, Parties and Projects (§8.1). Folders enrollment, Projects native read qualification and legacy retirement remain open. The stdio service uses the operator’s credential. The planned HTTP release adds shared sessions with per-user authority (§8.2). [Migration status](../../../../docs/release/migration-status.md)
+**Status on 2026-11-20.** The first paired release, 2.0.1, shipped on 2026-11-05. The current source enrolls 26 Operations across Tenants, Parties and Projects (§8.1). Folders enrollment, Projects native read qualification and legacy retirement remain open. The stdio service uses the operator’s credential. The planned HTTP release adds shared sessions with per-user authority (§8.2). [Migration status](../../../docs/release/migration-status.md)
 
-The [20 November audit follow-up](../../sprint-change-proposal-2026-11-20.md) schedules Stories 5.13–5.21. Their acceptance criteria below describe backlog work. The audit covered commit `53205cdb`. On the updated `main` commit, `6993abfe`, the hosted build failed during environment setup. Windows and macOS jobs skipped. This run supplies no live or cross-platform qualification for the candidate. [CI run 44724309497](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/44724309497)
+The [20 November audit follow-up](../sprint-change-proposal-2026-11-20/sprint-change-proposal-2026-11-20.md) schedules Stories 5.13–5.21. Their acceptance criteria below describe backlog work. The audit covered commit `53205cdb`. On the updated `main` commit, `6993abfe`, the hosted build failed during environment setup. Windows and macOS jobs skipped. This run supplies no live or cross-platform qualification for the candidate. [CI run 44724309497](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/44724309497)
 
-**Scope reconciliation approved 2026-11-06.** The product owner approved P1–P8 in the [platform-scope change proposal](../../sprint-change-proposal-2026-11-06.md). These clauses reconcile already shipped behavior; they do not imply earlier authorization by frozen story specs or decide the separate bootstrap/publication-history findings. Story 5.18 tracks the remaining F7 tenant-input gap under FR-16.
+**Scope reconciliation approved 2026-11-06.** The product owner approved P1–P8 in the [platform-scope change proposal](../sprint-change-proposal-2026-11-06/sprint-change-proposal-2026-11-06.md). These clauses reconcile already shipped behavior; they do not imply earlier authorization by frozen story specs or decide the separate bootstrap/publication-history findings. Story 5.18 tracks the remaining F7 tenant-input gap under FR-16.
 
 ## 1. Vision
 
@@ -456,7 +456,7 @@ A Legacy Server or Frozen CLI is retired only when each supported operation has 
 - Task and actor context that Projects and ChatBot carry today travels as ordinary Payload properties, through `actorProperty`, or in allowed Envelope extensions, never in module-specific code here.
 - FrontComposer's host and the Projects plug-in are deleted together; Memories, which fronts per-user JWT identity today, cannot retire before the HTTP release; that prerequisite is necessary but insufficient for its independent authorization, behavior, release and rollback gates.
 
-Story 5.14 requires the product CI job to run the proprietary-surface census on the candidate’s committed direct submodule revisions. Owners review new and stale classifications. Unapproved surfaces, stale evidence and scan errors must fail the check. Record the hosted verdict against the candidate SHA. Stories 5.10 and 5.11 delivered the approved migration inventory updates. The owner-approved [AI.Tools plan 1.3.0](https://github.com/Hexalith/Hexalith.AI.Tools/blob/01e64857ab73bde74be137c675a8376c4da8cbee/hexalith-mcpcli-migration-instructions.md) is integrated. Story 5.11 still tracks release-note integration. [Migration status](../../../../docs/release/migration-status.md)
+Story 5.14 requires the product CI job to run the proprietary-surface census on the candidate’s committed direct submodule revisions. Owners review new and stale classifications. Unapproved surfaces, stale evidence and scan errors must fail the check. Record the hosted verdict against the candidate SHA. Stories 5.10 and 5.11 delivered the approved migration inventory updates. The owner-approved [AI.Tools plan 1.3.0](https://github.com/Hexalith/Hexalith.AI.Tools/blob/01e64857ab73bde74be137c675a8376c4da8cbee/hexalith-mcpcli-migration-instructions.md) is integrated. Story 5.11 still tracks release-note integration. [Migration status](../../../docs/release/migration-status.md)
 
 #### FR-22: Publish the no-new-server rule
 
@@ -480,7 +480,7 @@ The Hexalith agent instructions (`hexalith-llm-instructions.md` in Hexalith.AI.T
 - **Surface.** Three artifacts: the Decoration Package `Hexalith.McpCli.Abstractions`, the tool package `Hexalith.McpCli` (CLI plus MCP Server, installed as the `hexalith` command), and the Generic Tool contract (five names, the addendum §E argument table, the addendum §G result documents, and the Operation Name form). Both packages share one version.
 - **Breaking changes.** Renaming a Generic Tool, changing an argument, or changing the Operation Name form is a major version; adding an optional argument or result field is minor. A Contracts Library builds unchanged across minor versions of the Decoration Package. Operation Name, domain, and Wire Type stability is a Module obligation (§8.1); this tool's version cannot signal a Module-driven break.
 - **Release order.** The Decoration Package is published from this repository before any upstream decoration begins; a Module version reaches agents when this tool bumps the pin and releases. `[ASSUMPTION: no automatic bump.]`
-- **Paired release qualification (Story 5.15, backlog).** Operator acceptance and platform checks must identify the two final package archives by version, source SHA and individual hashes. Story 5.15 requires promotion to stop if either digest changes, the source differs or required acceptance is missing. The current workflow takes `delivered-sha`. McpCli and CiCd release owners must agree where to verify the final pair and rehearse that path without publication before claiming it qualified. CI fixture hashes cover only those fixtures. See NFR-7 for the Linux, Windows and macOS checks on the candidate commit. The 2.0.1 exception required Epic 3’s output-contract remediation before a later publication. That item closed on 2026-11-08. Each candidate still needs the package, operator and platform evidence above. [Epic 3 remediation](../../../implementation-artifacts/epic-3-retro-2026-10-16.md#f1-remediation-evidence--2026-11-08) · [Release restrictions](../../../../docs/release/migration-status.md)
+- **Paired release qualification (Story 5.15, backlog).** Operator acceptance and platform checks must identify the two final package archives by version, source SHA and individual hashes. Story 5.15 requires promotion to stop if either digest changes, the source differs or required acceptance is missing. The current workflow takes `delivered-sha`. McpCli and CiCd release owners must agree where to verify the final pair and rehearse that path without publication before claiming it qualified. CI fixture hashes cover only those fixtures. See NFR-7 for the Linux, Windows and macOS checks on the candidate commit. The 2.0.1 exception required Epic 3’s output-contract remediation before a later publication. That item closed on 2026-11-08. Each candidate still needs the package, operator and platform evidence above. [Epic 3 remediation](../tickets/epic-agents-can-use-one-generic-mcp-server/epic-agents-can-use-one-generic-mcp-server-retrospective.md#f1-remediation-evidence--2026-11-08) · [Release restrictions](../../../docs/release/migration-status.md)
 - **Details.** Runtime targets and pinned packages are in addendum §B.
 
 ## 8. MVP scope
@@ -513,7 +513,7 @@ Work is tracked in each Module's own repository.
 
 #### Module enrollment on 2026-11-20
 
-The original v1 scope requires Tenants and Parties. The production manifest now also includes Projects. Counts below describe offline discovery. Live acceptance follows FR-20. [Production manifest and cohort](../../../../README.md#gateway-boundary)
+The original v1 scope requires Tenants and Parties. The production manifest now also includes Projects. Counts below describe offline discovery. Live acceptance follows FR-20. [Production manifest and cohort](../../../README.md#gateway-boundary)
 
 | Module | Contracts pin | Operations | Remaining qualification or migration gate |
 |---|---|---:|---|
@@ -525,13 +525,13 @@ The original v1 scope requires Tenants and Parties. The production manifest now 
 #### Module-specific prerequisites
 
 - **Tenants.** `identifierKind = String`, no `fixedTenant`; Commands and cross-tenant reads declare `platform:tenants`, while single-tenant reads use the selected public tenant and matching managed-tenant aggregate identifier; descriptions and examples; `aggregateIdProperty` on per-tenant Queries and an `aggregateId` constant on list Queries (`list-tenants`, `get-user-tenants`), value chosen by the maintainer within the Gateway pattern; migrate exposed paged handlers to `QueryEnvelope.Paging` and align audit filters with the declared serialized `From`, `To`, and `Category` fields before Gateway-ready acceptance; prove filtering and non-default paging/continuation through AD-16 live vectors; drop legacy `Cursor` and `PageSize` Payload members or retain them with lint warnings only for other clients, never as the source of generic paging; do not decorate the global-administrator Commands in v1.
-- **Parties.** The maintainer approved domain `party`, attribute routing, full CLR Command Wire Types, String identifiers and root `PartyId` in the [A1 inventory decision](../../../implementation-artifacts/parties-migration-inventory-v1.md#a1-session-approval-2026-10-16). FR-20 checks the seven included targets. Retain an approved disposition for every excluded legacy operation and the independent FR-21 retirement gates.
+- **Parties.** The maintainer approved domain `party`, attribute routing, full CLR Command Wire Types, String identifiers and root `PartyId` in the [A1 inventory decision](../../implementation-artifacts/parties-migration-inventory-v1.md#a1-session-approval-2026-10-16). FR-20 checks the seven included targets. Retain an approved disposition for every excluded legacy operation and the independent FR-21 retirement gates.
 - **Projects.** The 2.0.0 Contracts package removed the web/UI closure that excluded 1.0.0. Its four Queries use the shared executor. Story 5.21 owns the qualification criteria in FR-20 and addendum §H. Projects contributes to SM-1.
 - **Folders.** The maintainer must publish decorated Contracts for the agent-eligible inventory and provide a server-free helper for live tests. Prove the approved dry-run, redaction, freshness and authorization behavior, and keep restricted or mixed K12 operations out of the public surface pending the owner decision. Folders contributes to SM-1. See addendum §H and Epic 6.
 
 ### 8.2 Out of scope for MVP
 
-- **Shared HTTP transport** is the planned next release. AD-23 K10 defers hosted per-user authority until the design meets Platform AD-14. Downstream calls must use token exchange with an approved issuer, audience and client mapping. Forwarding the inbound bearer token is prohibited. For synchronous calls, bind the actor to the authenticated token subject. For asynchronous steps, use the attested original actor. Attest the call chain’s effective origin in both cases. The Gateway must authorize the selected tenant, scope, surface and permission. Caller-supplied identity headers grant no authority. OQ-1 requires denial evidence on the selected environment. [AD-23 K10](../../architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md)
+- **Shared HTTP transport** is the planned next release. AD-23 K10 defers hosted per-user authority until the design meets Platform AD-14. Downstream calls must use token exchange with an approved issuer, audience and client mapping. Forwarding the inbound bearer token is prohibited. For synchronous calls, bind the actor to the authenticated token subject. For asynchronous steps, use the attested original actor. Attest the call chain’s effective origin in both cases. The Gateway must authorize the selected tenant, scope, surface and permission. Caller-supplied identity headers grant no authority. OQ-1 requires denial evidence on the selected environment. [AD-23 K10](../architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md)
 - Legacy Server and Frozen CLI deletions: after the first increment, per Module, per FR-21 and the approved successor migration epic.
 - Query correlation identifier and extensions: the pinned client's query request cannot carry them (FR-16); revisit when the client does.
 - Dedicated generic Query arguments for search, filters, order-by, freshness and entity scoping beyond `entityId` remain deferred. Supported Module Payload and handler semantics still require FR-21 evidence. Gateway Command status lookup is also deferred. The result includes the message identifier for tracing.
@@ -550,7 +550,7 @@ Checked three months after v1 ships.
 **Primary**
 - **SM-1 Zero module-specific code.** Meet this target when Tenants, Parties, Projects and Folders all pass FR-20 through the shared Catalog and executor. Projects still needs native read qualification under DW-82. Folders still needs enrollment (§8.1). Validates FR-5, FR-20.
 - **SM-2 Cross-module task.** An agent completes a task spanning two Modules with Operations authorized for that agent on the selected environment (UJ-1), using only the Generic Tools, with no per-module prompt or tool. Validates FR-9, FR-15 to FR-17.
-- **SM-3 First deletion.** Delete at least one Legacy Server by 2027-02-05, three months after the first paired release. The recorded owner choice was “Labels + slip”. The 2026-11-16 assessment records zero evidenced retirements across PS01–PS14. SM-3 remains pending. Validates FR-21. [Retirement gates by surface](../../../../docs/release/migration-status.md)
+- **SM-3 First deletion.** Delete at least one Legacy Server by 2027-02-05, three months after the first paired release. The recorded owner choice was “Labels + slip”. The 2026-11-16 assessment records zero evidenced retirements across PS01–PS14. SM-3 remains pending. Validates FR-21. [Retirement gates by surface](../../../docs/release/migration-status.md)
 - **SM-4 Heads agree.** For every approved vector, together covering every Operation Shape, tests run both out-of-process Heads with identical inputs against one reset loopback Gateway response script and obtain identical Catalog data, error documents, canonical result documents, and captured Gateway requests after masking only generated message and correlation identifiers. Captured method, path, routing, Envelope, Payload, and paging match each other and the vector's expected inputs. Caller-supplied `idempotencyKey` is equal and present in both results when supplied and omitted by both when absent. The separate FR-20 live lane executes each approved live vector once against EventStore and checks its semantic outcome. Validates FR-5, FR-11, FR-12, FR-20.
 
 **Secondary**
@@ -570,7 +570,7 @@ Numbering is stable so downstream references stay valid.
 
 ### 10.1 Handoff to architecture
 
-The earlier AD-7/9/11/15/19 handoff is complete and recorded in `verify-update-2026-09-22.md`. The architecture spine at `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md` binds these decisions at their implementation gates:
+The earlier AD-7/9/11/15/19 handoff is complete and recorded in `verify-update-2026-09-22.md`. The architecture spine at `_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md` binds these decisions at their implementation gates:
 
 - Before the fixture story: keep one declared synthetic Module and construct the other Identifier Kind in isolation.
 - Before the dependency-closure test or Module pins: AD-15 distinguishes the Decoration Package from the external dependency allowlist.

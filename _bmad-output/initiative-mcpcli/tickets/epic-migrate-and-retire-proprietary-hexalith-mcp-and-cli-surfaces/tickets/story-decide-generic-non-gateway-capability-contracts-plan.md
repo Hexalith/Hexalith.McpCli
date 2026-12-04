@@ -7,7 +7,7 @@ route: 'dispatch'
 review_loop_iteration: 1
 baseline_commit: 'f4bb819925d4fac5fa5afd262341692296a52042'
 context:
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-5-context.md'
+  - '{project-root}/_bmad-output/initiative-mcpcli/archive-v6/epic-5-context.md'
 ticket: 2
 baseline_revision: f4bb819925d4fac5fa5afd262341692296a52042
 ---
@@ -76,7 +76,7 @@ baseline_revision: f4bb819925d4fac5fa5afd262341692296a52042
   - `folders-` (1.0.0), `projects-`, `frontcomposer-`, `chatbot-` and `memories-` (1.0.0; the last four are session-scope approval only), and `parties-migration-inventory-v1.md` (1.2.0, owner-approved on 2026-11-09; `evidence/story-5-3/approval/amendment-1.2.0.json` binds its exact hash).
   - The row tables are the Markdown tables whose first cell is an ID such as `AC01`, `G3` or `V05`. ChatBot and Memories head their gap tables `Gate` and `Gap`, and Parties heads its C table `ID / legacy rows`. Folders C/Q candidate rows are not legacy operations.
 - **`evidence/story-5-1/verification.md:1341-1352`:** the approved Admin class partition (eight classes). Reuse it verbatim as the Admin classes; the 5.1 gate checks it at `:1066-1076`. Also `:1353-1450`: the technical classes and the behavior inputs (FV01 limits, FH02 admission, AV04 disclosure).
-- **`_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md`:**
+- **`_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md`:**
   - Entry format `### AD-N — Title [ADOPTED date]` with Binds/Prevents/Rule/Provenance/Evidence (AD-22 at `:191-199`).
   - Frontmatter `updated:`/`sources` at `:11-14`.
   - Design Paradigm at `:34`.
@@ -86,7 +86,7 @@ baseline_revision: f4bb819925d4fac5fa5afd262341692296a52042
   - Exemption sentence: `hexalith-llm-instructions.md:78-80`.
   - Plan: `hexalith-mcpcli-migration-instructions.md:2-4` (`plan_version 1.1.0`) and `:16-18`; versioning rule at `:47-48`.
   - Upstream work follows Story 5.5's practice: a scratchpad worktree from `origin/main`, a commitlint-validated `docs` commit on a branch, and a push only on approval.
-- **Folders positions** (`references/Hexalith.Folders` at `6a8cf4f9`, `_bmad-output/planning-artifacts/sprint-change-proposal-2026-11-10.md`):
+- **Folders positions** (`references/Hexalith.Folders` at `6a8cf4f9`, `_bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10/sprint-change-proposal-2026-11-10.md`):
   - `:177` and `:213`: staging per 5.2, otherwise `defer`.
   - `:196`: G6 authorized module-side.
   - `:294-296`: a single freshness value per Query.
@@ -98,7 +98,7 @@ baseline_revision: f4bb819925d4fac5fa5afd262341692296a52042
 ## Tasks & Acceptance
 
 **Execution:**
-- [x] `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md` -- write the decision. It covers:
+- [x] `_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md` -- write the decision. It covers:
   - the class table and its outcomes;
   - the one-class precedence rule;
   - each admitted class's declaration, discovery, execution, errors, authorization, audit and conformance;
@@ -114,7 +114,7 @@ baseline_revision: f4bb819925d4fac5fa5afd262341692296a52042
 - [x] `.../ARCHITECTURE-SPINE.md` -- add the AD-23 entry with Binds FR-21/FR-22, MR1–MR3 and MR9, and update `updated`/`sources` -- this adopts the decision as a McpCli AD.
 - [x] Upstream AI.Tools worktree -- amend the exemption sentence and the plan to 1.2.0 for each exempted surface, then validate with commitlint -- AC6 requires the amendment; it is pushed only after the owner approves.
 - [x] `evidence/story-5-2/verification.md` and `approval.json` -- record the verifier output, the hashes, the owner's words, the roles covered and the limits -- adoption evidence.
-- [x] `sprint-status.yaml` and this spec -- update the workflow state.
+- [x] `../../../archive-v6/sprint-status.yaml` and this spec -- update the workflow state.
 
 **Acceptance Criteria:**
 - Given the approved AD-23, when it is read, then every class has exactly one listed outcome, and every row of the eight bound inventories maps to exactly one class or to an explicit non-operation record.
@@ -169,7 +169,7 @@ Four layers ran: Blind B, Edge E, Verification V and Acceptance A. None failed. 
 - [x] [Review][Patch] The spine's Design Paradigm and FR trace table still predate AD-23 — `:34` still requires "approve a generic catalog/transport extension" before retiring infrastructure-administration, MCP-resource or migration-diagnostic surfaces. AD-23 admits no extension; it routes those surfaces to confidential UI, withdrawal or named deferral.
   - The trace rows at `:333-334` list only AD-21 and AD-17 for FR-21/FR-22, although AD-23 binds both.
   - The spine is not in the receipt's hash binding, so a direct edit is allowed.
-  - (A6) [_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md:34]
+  - (A6) [_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md:34]
 
 **Rejected (36):**
 - E1/E2/E3/B12 low: the parser's fail-open paths (a non-ID first cell resets headers, indented rows, cell/header count mismatches, unlisted table headers) occur in none of the 11 bound or successor inventories. Story 5.7's `check_rows` requires old and new identity sets to match, so a dropped successor row fails there. The fix would add parser guards.
@@ -181,7 +181,7 @@ Four layers ran: Blind B, Edge E, Verification V and Acceptance A. None failed. 
 - E10 false: AD-23 `:145` states 262145–1048576 first, so "above inclusive 1048576" can only mean more than 1048576. That matches Folders V05 (`folders-migration-inventory-v1.md:297`).
 - E11 false: the PS14 row and the pinned source both list four modes. The current `--resume` is a flag on `--live` (`Program.cs:301`, `:384`), not a fifth mode.
 - E12/B5 false: epic-5-context states that exemption never means automatic census reclassification. The census lists retained surfaces, and withdrawal from migration scope never counts them as retired. The AI.Tools gitlink at HEAD (`17a37d8`) contains `10b709b`.
-- B6 false: the C10 split is tracked at `deferred-work.md:1046`, and FV04 belongs to Story 5.9 (`epics.md:1734`). ChatBot V10's handle resolution is a normative precondition of the adopted decision, which Story 5.10 must apply before any `include`.
+- B6 false: the C10 split is tracked at `deferred-work.md:1046`, and FV04 belongs to Story 5.9 (`../../../archive-v6/epics.md:1734`). ChatBot V10's handle resolution is a normative precondition of the adopted decision, which Story 5.10 must apply before any `include`.
 - B7 false: the spec's Design Notes already skip K11. The class set is closed and bound by the verifier, so no consumer can cite K11.
 - B8 rejected: the spec fixes K10's owner as "McpCli product owner", so the fix would edit the spec.
 - B9 low: the disposition table already maps K12 to `withdraw` from the migration target, and Story 5.8 has applied it. Rewording means approved bytes.
@@ -190,7 +190,7 @@ Four layers ran: Blind B, Edge E, Verification V and Acceptance A. None failed. 
 - B15/A7 false: "approve" is the user's own word, given after the summary named the AI.Tools push as the only remaining separate approval. "merge all changes to main" is the user's own request.
 - B16 low: the receipt is outside the hash binding. Each post-adoption edit only added delivery state, and the verifier still checks the roles and artifacts. Restructuring the evidence goes beyond a direct correction.
 - B17 low: the G4 preconditions are normative in AD-23 `:253-258`, and Story 5.7 applied them. Machine-linking them needs a new approved candidate.
-- B18 low: the stale EventStore Admin index row predates this amendment, and Story 5.11 owns the next plan version (`epics.md:1993`, `:2099`). The named rows identify both tools.
+- B18 low: the stale EventStore Admin index row predates this amendment, and Story 5.11 owns the next plan version (`../../../archive-v6/epics.md:1993`, `:2099`). The named rows identify both tools.
 - B19 false: AD-23 `:233-235` keeps existing approval limits, and the verifier enforces the unchanged `approvalLimit` strings. AD-23 adoption is a separate artifact.
 - B21 false: `git show --stat` for all three story commits lists only `_bmad-output/` paths, so no root file changed.
 - B22/A9 false: `:134`, `:153` and `:180` point at the first row of each contiguous block, and the named rows follow immediately. `:1022` (the heading) and `:1024` (the body) point at the same entry.
@@ -275,10 +275,10 @@ Four layers ran: Blind B, Edge E, Verification V and Acceptance A. None failed. 
   - **Fix:** run the verifier on the verbatim copies, without calling `save()`.
   - (E16) [_bmad-output/implementation-artifacts/evidence/story-5-2/test_verify_class_map.py:566]
 - [x] [Review][Patch] The spine re-dates the 2026-09-27 approved direction (low)
-  - `ARCHITECTURE-SPINE.md:36` changed "Approved ecosystem direction (2026-09-27)" to "(2026-11-12, AD-23)".
+  - `../../../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md:36` changed "Approved ecosystem direction (2026-09-27)" to "(2026-11-12, AD-23)".
   - The paragraph's first three sentences (gateway-only first increment, obsolete proprietary surfaces, no module-specific implementation) still carry the 2026-09-27 approval, so their date is now wrong.
   - **Fix:** use "(2026-09-27; amended 2026-11-12 by AD-23)".
-  - (A6) [_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md:36]
+  - (A6) [_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md:36]
 
 **Rejected (34):**
 - B2 low: `guard-audit.json` and `preservation.json` summarize the parent's audit. The runner reproduces the sweep (this review's fresh run killed 57 of 57). Recapturing the parent's unrecorded commands is more than a direct correction.
@@ -345,12 +345,12 @@ Four layers ran: Blind B, Edge E, Verification V and Acceptance A. None failed. 
     Each asserts exit 1, empty stdout and the exact full `FAIL:` line. Record the four mutants and a fresh sweep in a new `review-pass-3/` packet. Success stdout must stay byte-identical.
   - (B6, V1, V2, V-O2) [_bmad-output/implementation-artifacts/evidence/story-5-2/verify_class_map.py:235]
 - [x] [Review][Patch] The spine's AD-23 Provenance still says the reference gitlinks "remain unchanged" (low)
-  - `ARCHITECTURE-SPINE.md:208` (spine updated 2026-11-15) says "Census baseline and reference gitlink bytes remain unchanged".
+  - `../../../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md:208` (spine updated 2026-11-15) says "Census baseline and reference gitlink bytes remain unchanged".
   - Story commit `28bcbbb` moved nine gitlinks, as the pass-2 dated corrections in `verification.md:39-75` and `review-pass-1/README.md` record. Pass 2 corrected only those two files. The spine is unbound, so it can be edited directly.
   - **Fix:** limit the sentence to the adoption and merge, which changed no census baseline or gitlink bytes. Name `28bcbbb`'s nine moves, kept on `main` by owner decision, and link the dated correction.
-  - (B3, E17, A2) [_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md:208]
+  - (B3, E17, A2) [_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md:208]
 - [x] [Review][Patch] The `review-pass-2/` packet has no secret-scan receipt (low)
-  - MR11 (`epics.md:216`) requires shared secret scanning for committed evidence. Every earlier packet keeps a receipt (`secret-scan*.json`, `review-pass-1/parent-verification/final-secret-scan.json`).
+  - MR11 (`../../../archive-v6/epics.md:216`) requires shared secret scanning for committed evidence. Every earlier packet keeps a receipt (`secret-scan*.json`, `review-pass-1/parent-verification/final-secret-scan.json`).
   - None of the seven `review-pass-2/` files has one, although they hold 116 raw channels and absolute paths.
   - The Acceptance layer ran `scripts/scan-evidence-secrets.py` over the packet into scratch and got 0 findings. Only the receipt is missing.
   - **Fix:** run the shared scanner over `review-pass-2/` and the new pass-3 packet, and keep the receipt in `review-pass-3/`.
@@ -359,10 +359,10 @@ Four layers ran: Blind B, Edge E, Verification V and Acceptance A. None failed. 
   - `review-pass-1/run_guard_removal.py:4` says "Run under run-with-temp", and `--help` prints it. Pass 2 labeled the wrapper local only in the README.
   - **Fix:** say it is the recording workstation's untracked helper, point to the README's portable recipe, and record the new runner hash with the fresh pass-3 sweep.
   - (A6) [_bmad-output/implementation-artifacts/evidence/story-5-2/review-pass-1/run_guard_removal.py:4]
-- [x] [Review][Defer] `epics.md` MR1 still requires a generic catalog/transport extension before Admin retirement, which AD-23 replaces (medium) [_bmad-output/planning-artifacts/epics.md:206] — deferred: the fix edits the planning epics, outside this story's deliverables. Tracked in `deferred-work.md` under the 2026-11-15 Story 5.2 code-review heading.
+- [x] [Review][Defer] `../../../archive-v6/epics.md` MR1 still requires a generic catalog/transport extension before Admin retirement, which AD-23 replaces (medium) [_bmad-output/initiative-mcpcli/archive-v6/epics.md:206] — deferred: the fix edits the planning epics, outside this story's deliverables. Tracked in `../../../deferred-work.md` under the 2026-11-15 Story 5.2 code-review heading.
   - MR1 says that before retiring a surface that exposes infrastructure administration, MCP resources, migration diagnostics or REST/Dapr-only behavior, a generic catalog/transport extension must be approved. It cites the 2026-09-27 Spine Design Paradigm.
   - AD-23 binds MR1 (`AD-23-non-gateway-capability-classes.md:6`) but admits no extension. A1–A4 retire the Admin heads on confidential UI coverage (`:165`, `:249`; Owner Decision 1). Pass 1 updated only the spine's Design Paradigm.
-  - `epics.md:302` applies "MR1–MR9 and MR11 … as written" to Epic 6, so later retirement specs read two conflicting rules.
+  - `../../../archive-v6/epics.md:302` applies "MR1–MR9 and MR11 … as written" to Epic 6, so later retirement specs read two conflicting rules.
   - (A4)
 
 **Rejected (35):**
@@ -373,7 +373,7 @@ Four layers ran: Blind B, Edge E, Verification V and Acceptance A. None failed. 
 - B7 false: pass-2 B9. `requiredRestrictions` can only force a restricted outcome, so a weak anchor cannot admit a row. Rewording anchors means new approved bytes.
 - B8 rejected: pass-1 B8 and pass-2 B10. The spec fixes K10's owner.
 - B9 false: pass-1 E9/B13.
-- B10/E18 false: `final-verification.json` is linked from the same README as the final check. It binds all 12 committed candidate files, including `sprint-status.yaml`, and all 12 match HEAD. The scope receipt is labeled a checkpoint, and a README correction would make that final hash stale.
+- B10/E18 false: `final-verification.json` is linked from the same README as the final check. It binds all 12 committed candidate files, including `../../../archive-v6/sprint-status.yaml`, and all 12 match HEAD. The scope receipt is labeled a checkpoint, and a README correction would make that final hash stale.
 - B11/V4 low: pass-2 B18. The spec's Never rule forbids CI changes, and the downstream 5.7 and 5.8 gates call `verify()` and fail loudly.
 - B12 false: Story 5.7's `verify_amendments.py:128-129` calls `verify()`, and `:216-218` requires each successor row's class and outcome to match the adopted map.
 - B13 low: pass-1 B18 and pass-2 B20. Story 5.11 owns the next plan version.
@@ -454,8 +454,8 @@ A2's `verification.md:254` half is false. The pass-2 correction at the top of th
 ## Implementation Notes
 
 - 2026-11-12: The user approved the specification with "approve and stop". The intent and Owner Decisions D1–D8 are frozen. Implementation has not started. This approves the spec only: AD-23 still needs exact-byte owner approval before adoption, and the AI.Tools push needs its own explicit approval.
-- 2026-11-12 first implementation (archived after review iteration 1): Prepared the proposed [AD-23 decision](../planning-artifacts/architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md), complete 625-row class map (472 classified rows and 153 explicit records), stdlib verifier and 17 passing tests. The [verification packet](evidence/story-5-2/verification.md) and [pending approval receipt](evidence/story-5-2/approval.json) bind the candidate and all eight input inventory hashes. The spine entry is proposed; adoption and its task remain pending exact-byte owner approval with covered roles. The AI.Tools amendment is committed locally at `10b709b86f9c9148e5a18177e8d11fad79ae2c0b`, with successful pinned commitlint evidence; push/merge approval remains pending and exempt surfaces remain frozen. No forbidden path or inventory bytes changed. The evidence records the downstream Parties destructive-label/enrollment conflict and Folders C10's mixed destructive variant; neither is silently resolved by this story. Story status remains in progress for workflow review and owner approval.
-- 2026-11-12 implementation iteration 2: Re-derived the complete map and verifier from the corrected review design. The decision independently binds inventories, sole class outcomes, inherited restrictions, eligible records/governing policy and required approval roles. Parties C03/C04/C05 now inherit the restricted mixed-variant treatment; Parties 1.2.0's existing approval and limited scope are preserved accurately. All 37 subprocess-based tests pass, including each reproduced bypass and adoption by receipt alone with unchanged decision/map bytes. The [verification packet](evidence/story-5-2/verification.md) identifies the exact candidate hashes. The spine entry is prepared as proposed; final adoption and its evidence tasks remain pending exact-byte owner approval, with no post-approval artifact rewrite. The retained AI.Tools commit and commitlint evidence were reused without a recommit or push. No forbidden path, inventory byte or frozen intent changed.
+- 2026-11-12 first implementation (archived after review iteration 1): Prepared the proposed [AD-23 decision](../../../architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md), complete 625-row class map (472 classified rows and 153 explicit records), stdlib verifier and 17 passing tests. The [verification packet](../../../../implementation-artifacts/evidence/story-5-2/verification.md) and [pending approval receipt](../../../../implementation-artifacts/evidence/story-5-2/approval.json) bind the candidate and all eight input inventory hashes. The spine entry is proposed; adoption and its task remain pending exact-byte owner approval with covered roles. The AI.Tools amendment is committed locally at `10b709b86f9c9148e5a18177e8d11fad79ae2c0b`, with successful pinned commitlint evidence; push/merge approval remains pending and exempt surfaces remain frozen. No forbidden path or inventory bytes changed. The evidence records the downstream Parties destructive-label/enrollment conflict and Folders C10's mixed destructive variant; neither is silently resolved by this story. Story status remains in progress for workflow review and owner approval.
+- 2026-11-12 implementation iteration 2: Re-derived the complete map and verifier from the corrected review design. The decision independently binds inventories, sole class outcomes, inherited restrictions, eligible records/governing policy and required approval roles. Parties C03/C04/C05 now inherit the restricted mixed-variant treatment; Parties 1.2.0's existing approval and limited scope are preserved accurately. All 37 subprocess-based tests pass, including each reproduced bypass and adoption by receipt alone with unchanged decision/map bytes. The [verification packet](../../../../implementation-artifacts/evidence/story-5-2/verification.md) identifies the exact candidate hashes. The spine entry is prepared as proposed; final adoption and its evidence tasks remain pending exact-byte owner approval, with no post-approval artifact rewrite. The retained AI.Tools commit and commitlint evidence were reused without a recommit or push. No forbidden path, inventory byte or frozen intent changed.
 
 ## Spec Change Log
 
@@ -509,24 +509,24 @@ All surviving patches from both independent three-layer review passes are applie
 
 ### Owner adoption (2026-11-12)
 
-The user replied **"approve"** directly to the final exact-candidate approval request and confirmation of all listed owner roles. The [approval receipt](evidence/story-5-2/approval.json) records the verbatim response and all twelve decision-bound roles, retaining the existing approver identity with its source reference. It binds the unchanged decision (`f47b64c7772ed9d9763e4438a176cb7bea01e8e0793f7217c6bd1f3274545560`), class map (`21cb3643ef3e652031bf13f02e237b2cfadb2be24bcbf2d02e879a584ac8a4c3`) and eight inventory hashes. The standalone verifier reports effective status `adopted`. Both adoption tasks are complete; the approved decision/map bytes and frozen intent remain unchanged. Earlier pending-adoption notes above are historical.
+The user replied **"approve"** directly to the final exact-candidate approval request and confirmation of all listed owner roles. The [approval receipt](../../../../implementation-artifacts/evidence/story-5-2/approval.json) records the verbatim response and all twelve decision-bound roles, retaining the existing approver identity with its source reference. It binds the unchanged decision (`f47b64c7772ed9d9763e4438a176cb7bea01e8e0793f7217c6bd1f3274545560`), class map (`21cb3643ef3e652031bf13f02e237b2cfadb2be24bcbf2d02e879a584ac8a4c3`) and eight inventory hashes. The standalone verifier reports effective status `adopted`. Both adoption tasks are complete; the approved decision/map bytes and frozen intent remain unchanged. Earlier pending-adoption notes above are historical.
 
 AI.Tools push and merge remain pending separate approval; the locally committed amendment satisfies the specification's allowed pending-amendment completion path, with exempt surfaces still frozen. The separately tracked Parties reconciliation, Folders staging gate and later inventory/exposure/retirement evidence remain open. The build workflow marks this spec done and the sprint story review.
 
 
 ### Upstream push delivery (2026-11-12)
 
-After the adoption summary identified the AI.Tools push as the remaining separate approval, the user replied **"approve"**. The exact approved amendment commit `10b709b86f9c9148e5a18177e8d11fad79ae2c0b` was pushed to `docs/mcpcli-local-tooling-exemptions`; a fresh remote branch read-back matches it. The [delivery record](evidence/story-5-2/upstream-delivery.json) retains the raw response, exact push command/result and remote revision. Earlier pending-push notes are historical. Merge remains pending and exempt surfaces stay frozen. No reference gitlink or approved decision/map/inventory bytes changed, and this approval does not push McpCli's local completion commits.
+After the adoption summary identified the AI.Tools push as the remaining separate approval, the user replied **"approve"**. The exact approved amendment commit `10b709b86f9c9148e5a18177e8d11fad79ae2c0b` was pushed to `docs/mcpcli-local-tooling-exemptions`; a fresh remote branch read-back matches it. The [delivery record](../../../../implementation-artifacts/evidence/story-5-2/upstream-delivery.json) retains the raw response, exact push command/result and remote revision. Earlier pending-push notes are historical. Merge remains pending and exempt surfaces stay frozen. No reference gitlink or approved decision/map/inventory bytes changed, and this approval does not push McpCli's local completion commits.
 
 
 ### Main integration (2026-11-12)
 
-The user requested **"merge all changes to main"**. AI.Tools main was clean and fast-forwarded to the exact approved amendment `10b709b86f9c9148e5a18177e8d11fad79ae2c0b`; its remote main read-back confirms that revision. The [integration record](evidence/story-5-2/main-integration.json) retains the request and successful commands. The amendment merge gate is satisfied; earlier pending-merge notes above are historical. All McpCli story and delivery commits are published together to main under the same request. No approved decision/map/input, census baseline, inventory or reference gitlink bytes changed; remaining Parties, Folders and later release/retirement gates stay open.
+The user requested **"merge all changes to main"**. AI.Tools main was clean and fast-forwarded to the exact approved amendment `10b709b86f9c9148e5a18177e8d11fad79ae2c0b`; its remote main read-back confirms that revision. The [integration record](../../../../implementation-artifacts/evidence/story-5-2/main-integration.json) retains the request and successful commands. The amendment merge gate is satisfied; earlier pending-merge notes above are historical. All McpCli story and delivery commits are published together to main under the same request. No approved decision/map/input, census baseline, inventory or reference gitlink bytes changed; remaining Parties, Folders and later release/retirement gates stay open.
 
 
 ### Review pass 1 implementation (2026-11-15)
 
-All six patch findings above are implemented. The [review-pass-1 packet](evidence/story-5-2/review-pass-1/README.md) records 64 passing process tests, exact full failure-channel assertions, and a reproducible single-removal sweep: all 57 require guards are killed, with zero survivors/errors. The real adopted stdout stays byte-identical. Non-object JSON now uses the FAIL channel; the explicit-record set guard precedes generic missing-row validation to give it a reachable diagnostic. The verification packet retains and labels its approval-time count error, with a dated correction to 525 total identities (372 classified + 153 records), and marks local/pending-merge descriptions as point-in-time history. The unbound spine applies adopted AD-23 in its Design Paradigm and FR-21/FR-22 trace.
+All six patch findings above are implemented. The [review-pass-1 packet](../../../../implementation-artifacts/evidence/story-5-2/review-pass-1/README.md) records 64 passing process tests, exact full failure-channel assertions, and a reproducible single-removal sweep: all 57 require guards are killed, with zero survivors/errors. The real adopted stdout stays byte-identical. Non-object JSON now uses the FAIL channel; the explicit-record set guard precedes generic missing-row validation to give it a reachable diagnostic. The verification packet retains and labels its approval-time count error, with a dated correction to 525 total identities (372 classified + 153 records), and marks local/pending-merge descriptions as point-in-time history. The unbound spine applies adopted AD-23 in its Design Paradigm and FR-21/FR-22 trace.
 
 The approved decision/map/input bytes, approval receipt and frozen intent remain unchanged. This run began at clean `28bcbbb898b6530838a7872f2ba450c34e56cc70`; forbidden-path and all-inventory comparisons use that current-run start because the preserved historical baseline predates unrelated published changes. The evidence captures that historical diff separately without reverting intervening work. No upstream or domain operation ran. Workflow state stays in progress pending the parent workflow's independent review and completion/status synchronization.
 
@@ -551,16 +551,16 @@ The runner findings share the new evidence generator's reliability boundary and 
 
 ### Follow-up completion (2026-11-15)
 
-All six original review patches and all ten findings from the independent follow-up review are resolved. The parent reran all **64 verifier process tests** and **eight runner process controls** successfully. The corrected [guard-removal sweep](evidence/story-5-2/review-pass-1/guard-removal-corrected/results.json) catches all **57 require guards**, with zero survivors and zero test/process errors under the stricter classifier. Controls prove kill, survivor, error, incomplete-run and timeout behavior, raw partial-output retention, and immutable snapshot provenance. The missing-record diagnostic names N1 in its regression, fixtures restore even after failed assertions, and the actual-packet assertion compares raw bytes.
+All six original review patches and all ten findings from the independent follow-up review are resolved. The parent reran all **64 verifier process tests** and **eight runner process controls** successfully. The corrected [guard-removal sweep](../../../../implementation-artifacts/evidence/story-5-2/review-pass-1/guard-removal-corrected/results.json) catches all **57 require guards**, with zero survivors and zero test/process errors under the stricter classifier. Controls prove kill, survivor, error, incomplete-run and timeout behavior, raw partial-output retention, and immutable snapshot provenance. The missing-record diagnostic names N1 in its regression, fixtures restore even after failed assertions, and the actual-packet assertion compares raw bytes.
 
-The parent independently confirms the byte-identical adopted stdout, empty stderr, all ten approved artifact hashes, unchanged approval receipt and frozen intent, empty current-run forbidden-path/inventory diff and clean whitespace. Every frozen matrix scenario has a passing executed process test. The [final evidence packet](evidence/story-5-2/review-pass-1/README.md) distinguishes current proof from historical captures. No new work is deferred; existing Parties reconciliation, Folders staging and later enrollment/retirement gates remain open. Spec status is done and the sprint story returns to review under the build workflow.
+The parent independently confirms the byte-identical adopted stdout, empty stderr, all ten approved artifact hashes, unchanged approval receipt and frozen intent, empty current-run forbidden-path/inventory diff and clean whitespace. Every frozen matrix scenario has a passing executed process test. The [final evidence packet](../../../../implementation-artifacts/evidence/story-5-2/review-pass-1/README.md) distinguishes current proof from historical captures. No new work is deferred; existing Parties reconciliation, Folders staging and later enrollment/retirement gates remain open. Spec status is done and the sprint story returns to review under the build workflow.
 
 Narrow `.gitattributes` entries preserve the hash-bound raw process captures, including unittest-generated trailing whitespace, and JSON receipt bytes. Source and ordinary documentation retain their whitespace checks. The final evidence scan uses a temporary text snapshot and leaves pre-existing generated Python caches untouched.
 
 
 ### Code review pass 2 implementation (2026-11-15)
 
-All seven direct patch items are implemented. The [pass-2 evidence](evidence/story-5-2/review-pass-2/README.md) records 70 passing verifier process tests, eight passing runner controls, six killed sub-condition mutants and byte-identical adopted stdout with empty stderr. The six new cases independently protect restricted deferral, record kind, decision-side source hash/version and duplicate members in policy/receipt. The real-packet success case executes verbatim approved bytes, UTF-8 reads are explicit, and both identified subtest loops restore state in `finally`.
+All seven direct patch items are implemented. The [pass-2 evidence](../../../../implementation-artifacts/evidence/story-5-2/review-pass-2/README.md) records 70 passing verifier process tests, eight passing runner controls, six killed sub-condition mutants and byte-identical adopted stdout with empty stderr. The six new cases independently protect restricted deferral, record kind, decision-side source hash/version and duplicate members in policy/receipt. The real-packet success case executes verbatim approved bytes, UTF-8 reads are explicit, and both identified subtest loops restore state in `finally`.
 
 Dated corrections in the pass-1 README and verification narrative list `28bcbbb`'s nine non-story gitlink moves, acknowledge that AC3 does not hold for that commit, and retain the owner's “Keep pins, align apart” decision. Builds alignment remains a separate `build(deps)` change. The README states the two frozen-block extraction scopes without changing receipts and provides portable reproduction outside the tracked tree. The spine retains the original direction's approval date and identifies the AD-23 amendment separately.
 
@@ -599,7 +599,7 @@ rewrite or new deferral. The original implementation agent applied them.
 ### Pass-2 build completion (2026-11-15)
 
 All seven code-review patches and the five surviving build-review findings are
-resolved. The [complete sweep packet](evidence/story-5-2/review-pass-2/guard-sweep-complete.json)
+resolved. The [complete sweep packet](../../../../implementation-artifacts/evidence/story-5-2/review-pass-2/guard-sweep-complete.json)
 retains its exact receipt and all 116 raw process channels: 57 guards killed,
 zero survivors/errors. All 70 verifier process tests and eight runner controls
 pass, and all six focused sub-condition mutants are killed. The parent checked
@@ -607,7 +607,7 @@ the retained channels against every receipt hash and classification. The
 approved decision/map, ten artifact hashes, approval receipt, frozen intent
 and byte-identical adopted output remain unchanged.
 
-The [final evidence packet](evidence/story-5-2/review-pass-2/README.md) distinguishes
+The [final evidence packet](../../../../implementation-artifacts/evidence/story-5-2/review-pass-2/README.md) distinguishes
 the initial parent checkpoint from the fully retained sweep, records the
 complete candidate scope/whitespace checks and preserves all earlier receipts.
 The final parent verification covers every frozen matrix scenario with a
@@ -617,7 +617,7 @@ existing Parties, Folders, enrollment and retirement gates remain separate.
 
 ### Code review pass 3 patches (2026-11-15)
 
-All five pass-3 patches are applied. The [pass-3 packet](evidence/story-5-2/review-pass-3/README.md) holds the evidence, and the tree is uncommitted at the time of writing.
+All five pass-3 patches are applied. The [pass-3 packet](../../../../implementation-artifacts/evidence/story-5-2/review-pass-3/README.md) holds the evidence, and the tree is uncommitted at the time of writing.
 - **Checks.** Its retained recorder shows that 74 verifier process tests and 8 runner controls pass. The standalone verifier exits 0 with empty stderr and byte-identical adopted stdout.
 - **Mutants.** Each of the four focused sub-condition mutants survives the prior 70-test suite at `55f8a02` and is killed by its new case, with no test errors.
 - **Sweep.** A fresh sweep with the corrected runner kills 57 of 57 guards.

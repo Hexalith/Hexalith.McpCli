@@ -1,11 +1,11 @@
 ---
 title: "Reconciliation review: architecture spine vs brief, brief addendum, PRD addendum"
-subject: _bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md
+subject: _bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md
 sources:
-  - _bmad-output/planning-artifacts/briefs/brief-mcpcli-2026-09-21/brief.md
-  - _bmad-output/planning-artifacts/briefs/brief-mcpcli-2026-09-21/addendum.md
-  - _bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/addendum.md
-  - _bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md (cross-checked where the spine cites an FR)
+  - _bmad-output/initiative-mcpcli/brief-mcpcli-2026-09-21/brief-mcpcli-2026-09-21.md
+  - _bmad-output/initiative-mcpcli/brief-mcpcli-2026-09-21/addendum.md
+  - _bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/addendum.md
+  - _bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md (cross-checked where the spine cites an FR)
   - references/Hexalith.Builds/Props/Directory.Packages.props, references/Hexalith.EventStore, references/Hexalith.Tenants (pins and patterns verified)
 reviewer: reconciliation reviewer (read-only)
 date: 2026-09-22

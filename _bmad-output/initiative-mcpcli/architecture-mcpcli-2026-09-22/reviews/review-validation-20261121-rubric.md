@@ -2,7 +2,7 @@
 
 **2026-11-21 · Needs revision for the Platform integration handoff.** The local CLI and stdio implementation has a buildable common core. Three inherited contracts still allow incompatible implementations in Platform source builds, connected identity and connected discovery. These affect work against Platform now, including stdio.
 
-The reviewed spine has SHA-256 `1b9d55aa46f338978208824857317eb376ff2939d7112ce15f35b7eac5646e68`. Source locators below use `Spine` for the sibling `ARCHITECTURE-SPINE.md`, `PRD` and `Addendum` for `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/{prd,addendum}.md`, and `Platform spine` and `Platform epics` for `architecture/architecture-platform-2026-09-27/ARCHITECTURE-SPINE.md` and `epics.md` under `references/Hexalith.Platform/_bmad-output/planning-artifacts/` at `25887836c2c7`. Code locators are relative to the McpCli root. This review examined the documents and repository sources. It did not exercise a candidate, registry, Gateway or installed tool.
+The reviewed spine has SHA-256 `1b9d55aa46f338978208824857317eb376ff2939d7112ce15f35b7eac5646e68`. Source locators below use `Spine` for the sibling `../architecture-mcpcli-2026-09-22.md`, `PRD` and `Addendum` for `_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/{prd,addendum}.md`, and `Platform spine` and `Platform epics` for `architecture/architecture-platform-2026-09-27/ARCHITECTURE-SPINE.md` and `../../archive-v6/epics.md` under `references/Hexalith.Platform/_bmad-output/planning-artifacts/` at `25887836c2c7`. Code locators are relative to the McpCli root. This review examined the documents and repository sources. It did not exercise a candidate, registry, Gateway or installed tool.
 
 ## High findings
 

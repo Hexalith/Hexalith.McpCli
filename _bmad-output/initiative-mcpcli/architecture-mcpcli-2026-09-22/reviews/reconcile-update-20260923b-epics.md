@@ -1,6 +1,6 @@
 # Epic reconciliation — September 23 architecture update B
 
-Reviewed `epics.md` against the current `ARCHITECTURE-SPINE.md` for VAL-20260923B-01 through VAL-20260923B-06. This is a document reconciliation, not evidence of implemented behavior or completed upstream prerequisites.
+Reviewed `../../archive-v6/epics.md` against the current `../architecture-mcpcli-2026-09-22.md` for VAL-20260923B-01 through VAL-20260923B-06. This is a document reconciliation, not evidence of implemented behavior or completed upstream prerequisites.
 
 **Result: no actionable reconciliation findings.** The changed decisions have corresponding acceptance criteria, and no contradictory earlier wording was found in the affected stories or requirements inventory.
 

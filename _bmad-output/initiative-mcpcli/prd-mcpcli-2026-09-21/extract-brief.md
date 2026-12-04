@@ -10,7 +10,7 @@ extracted: 2026-09-21
 # Brief Extract — source material for PRD
 
 Sources: `brief.md`, `addendum.md`, `.memlog.md`, all in
-`_bmad-output/planning-artifacts/briefs/brief-mcpcli-2026-09-21/`.
+`_bmad-output/initiative-mcpcli/brief-mcpcli-2026-09-21/`.
 
 ## 1. Product statement and problem
 

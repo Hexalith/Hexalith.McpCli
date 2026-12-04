@@ -7,7 +7,7 @@ route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: 'c694bff5a29073bee6848b88c142f7da23efcf85'
 context:
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-4-context.md'
+  - '{project-root}/_bmad-output/initiative-mcpcli/archive-v6/epic-4-context.md'
 ticket: 15
 baseline_revision: c694bff5a29073bee6848b88c142f7da23efcf85
 ---
@@ -56,7 +56,7 @@ baseline_revision: c694bff5a29073bee6848b88c142f7da23efcf85
 - [x] `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md` — verify byte identity; if a change is necessary, edit AGENTS and copy it to both others.
 - [x] `_bmad-output/implementation-artifacts/evidence/story-4-15/` — retain upstream changes, full published revisions, gitlink containment, hashes and exact check results, including synchronization drift in temporary copies.
 - [x] Owning AI.Tools `package.json`, `package-lock.json`, `commitlint.config.mjs`, `README.md` — supply and verify the previously missing pinned commitlint prerequisite for the required upstream commit.
-- [x] This spec and `sprint-status.yaml` — record review, verification and actual completion state; do not close while upstream integration is outstanding.
+- [x] This spec and `../../../archive-v6/sprint-status.yaml` — record review, verification and actual completion state; do not close while upstream integration is outstanding.
 
 **Acceptance Criteria:**
 - Given a new module, when its author follows the baseline, then no new proprietary per-module MCP server, plug-in or CLI is created; decorated Contracts or an approved generic decision provide the path.
@@ -147,7 +147,7 @@ file bytes. The owner has no pinned commitlint setup; cached empty-rule tooling
 does not establish valid commit-message evidence. No candidate message was used.
 No .NET/live run is needed or claimed for documentation. Exact commands, qualified
 results, hashes and remaining requirements are retained in the
-[local implementation packet](evidence/story-4-15/README.md).
+[local implementation packet](../../../../implementation-artifacts/evidence/story-4-15/README.md).
 
 ### Authoritative publication and integration (2026-10-28)
 
@@ -160,7 +160,7 @@ A fresh remote-main observation matches that full revision; its parent is
 not an invented PR merge. The clean root-declared baseline reference was then
 fetched and fast-forwarded to that exact revision. Root README now links the
 published rule and plan. The current
-[publication packet](evidence/story-4-15/parent-final/README.md) supersedes the
+[publication packet](../../../../implementation-artifacts/evidence/story-4-15/parent-final/README.md) supersedes the
 historical local-only observations; final workflow review remains pending.
 
 Post-integration qualification passes all four matrix rows: published main and
@@ -171,13 +171,13 @@ approval limits preserve deferred capabilities. Both paired-publication guards
 still refuse independently. The frozen intent is unchanged. All implementation
 tasks and acceptance criteria are satisfied in the candidate; root commit and
 final workflow review remain next. Exact checks are in
-[qualification.json](evidence/story-4-15/parent-final/qualification.json).
+[qualification.json](../../../../implementation-artifacts/evidence/story-4-15/parent-final/qualification.json).
 
 ### Final review completion (2026-10-28)
 
 The three review layers are complete and all accepted patches are resolved.
 Final publication, committed-file hashes and reference integration are retained
-in [the final receipt](evidence/story-4-15/parent-final/upstream-review-publication.json).
+in [the final receipt](../../../../implementation-artifacts/evidence/story-4-15/parent-final/upstream-review-publication.json).
 The post-review acceptance receipt separates documentary unpublished/open-PR
 policy assessment from executed controls, retains current source fingerprints
 and UTC observations, and checks the current packet manifest. No runtime or
@@ -189,7 +189,7 @@ root publication is not automatic under the Build presentation step.
 
 Code review of the committed story range `c694bff..e6ddf3f` plus the owning AI.Tools commits `3f194e1..5be77fc` (`68e6037`, `5be77fc`; paths prefixed `Hexalith.AI.Tools/` in the diff).
 
-- **Code-only scope:** excludes `_bmad-output/` and the gitlink line, and leaves out the generated `package-lock.json`. 6 file diffs, 211 diff lines, full mode, with `epic-4-context.md` as context.
+- **Code-only scope:** excludes `_bmad-output/` and the gitlink line, and leaves out the generated `package-lock.json`. 6 file diffs, 211 diff lines, full mode, with `../../../archive-v6/epic-4-context.md` as context.
 - **Layers:** Blind Hunter (BH), Edge Case Hunter (EC), Verification Gap (VG) and Acceptance Auditor (AA). No layer failed. The Acceptance Auditor found no blocking AC violation. It confirmed the gitlink, the `68e6037` containment, the passing synchronization script, the inventory counts and both paired-release refusals.
 - **Result:** 27 findings (BH 13, EC 7, VG 1, AA 6). After triage: 1 decision-needed, 4 patch, 3 defer and 15 rejected.
 
@@ -226,9 +226,9 @@ Parent checks during triage:
   - Batch P5 with P1–P4 into one owning AI.Tools commit, validated with the AI.Tools pinned commitlint. Then publish it to AI.Tools `main` and move the `references/Hexalith.AI.Tools` gitlink.
   - Update the two `README.md:44`/`:46` permalinks to the new revision, and record the new revision's evidence (integration, containment, synchronization).
   - Platform `8de9095` keeps `hexalith-module` as its run/debug tool, accepted from 4.35.2 up to (not including) 5.0.0. No Platform, Builds or manifest change is needed.
-- [x] [Review][Defer] W1 — medium. Four of the six indexed inventories pin source revisions that do not exist upstream [_bmad-output/implementation-artifacts/folders-migration-inventory-v1.md:6] (BH1). Deferred: pre-existing from Stories 4.2–4.4. The inventories are immutable, and re-pinning or preserving the objects upstream belongs to the inventory owners. Logged in `deferred-work.md`.
-- [x] [Review][Defer] W2 — medium. AI.Tools has no CI or hook commitlint gate for its new pinned policy [Hexalith.AI.Tools/package.json:6] (VG1, pre-verified; EC4; BH5 enforcement part). Deferred: pre-existing gap in the owning repository. The fix is an upstream AI.Tools caller of the Builds reusable `commitlint.yml`. Logged in `deferred-work.md`.
-- [x] [Review][Defer] W3 — low. Relative links in the packed README break on nuget.org [README.md:46] (EC7, BH10 packaging part). Deferred: pre-existing README pattern (`README.md:130`, `:259`, `:261`, `:269`, `:276`, `:287`). Both packages pack `README.md` as `PackageReadmeFile`. Logged in `deferred-work.md`.
+- [x] [Review][Defer] W1 — medium. Four of the six indexed inventories pin source revisions that do not exist upstream [_bmad-output/implementation-artifacts/folders-migration-inventory-v1.md:6] (BH1). Deferred: pre-existing from Stories 4.2–4.4. The inventories are immutable, and re-pinning or preserving the objects upstream belongs to the inventory owners. Logged in `../../../deferred-work.md`.
+- [x] [Review][Defer] W2 — medium. AI.Tools has no CI or hook commitlint gate for its new pinned policy [Hexalith.AI.Tools/package.json:6] (VG1, pre-verified; EC4; BH5 enforcement part). Deferred: pre-existing gap in the owning repository. The fix is an upstream AI.Tools caller of the Builds reusable `commitlint.yml`. Logged in `../../../deferred-work.md`.
+- [x] [Review][Defer] W3 — low. Relative links in the packed README break on nuget.org [README.md:46] (EC7, BH10 packaging part). Deferred: pre-existing README pattern (`README.md:130`, `:259`, `:261`, `:269`, `:276`, `:287`). Both packages pack `README.md` as `PackageReadmeFile`. Logged in `../../../deferred-work.md`.
 
 #### Rejected (code review, 2026-10-28)
 
@@ -266,7 +266,7 @@ All five patches are applied, and D1 is resolved with option 1.
   - `references/Hexalith.AI.Tools` is fast-forwarded to `70dbf73`, which contains `68e6037` and `5be77fc`. No nested submodule exists.
   - `README.md:44` and `:46` link the `70dbf73` rule and plan 1.1.0, and the new evidence packet.
   - The synchronization script passes, the three entry points are byte-identical, and a temporary-copy drift control fails.
-- **Evidence:** [code-review-20261029](evidence/story-4-15/code-review-20261029/README.md); `evidence/story-4-15/LATEST.md` points to it.
+- **Evidence:** [code-review-20261029](../../../../implementation-artifacts/evidence/story-4-15/code-review-20261029/README.md); `evidence/story-4-15/LATEST.md` points to it.
 
 Not changed: dispositions, inventories, production code, release scripts and the paired-release refusal. No .NET, live or hosted run applies. The McpCli gitlink move, README, evidence, ledger and status edits are uncommitted in the working tree. The containing root baseline reference therefore exists once they are committed.
 

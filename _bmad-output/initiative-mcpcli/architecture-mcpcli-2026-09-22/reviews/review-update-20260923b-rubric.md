@@ -1,12 +1,12 @@
 # Rubric review — architecture update 20260923B
 
-Reviewed 2026-09-23 against the current `ARCHITECTURE-SPINE.md`, using the good-spine checklist in `.agents/skills/bmad-architecture/references/reviewer-gate.md`. This pass checks the whole spine for context and concentrates substantive findings on VAL-20260923B-01 through VAL-20260923B-06.
+Reviewed 2026-09-23 against the current `../architecture-mcpcli-2026-09-22.md`, using the good-spine checklist in `.agents/skills/bmad-architecture/references/reviewer-gate.md`. This pass checks the whole spine for context and concentrates substantive findings on VAL-20260923B-01 through VAL-20260923B-06.
 
 **Verdict: pass for this update. No new critical, high, or medium rubric finding requires another architecture decision before finalization.** AD-13's explicit pending assumption and the recorded upstream readiness gates remain implementation prerequisites; this verdict does not claim that they are satisfied.
 
 ## Deterministic gate
 
-`uv run .agents/skills/bmad-architecture/scripts/lint_spine.py --workspace _bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22` completed successfully with `ok: true`, `total_findings: 0`, and an empty findings array.
+`uv run .agents/skills/bmad-architecture/scripts/lint_spine.py --workspace _bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22` completed successfully with `ok: true`, `total_findings: 0`, and an empty findings array.
 
 ## Rule enforceability
 

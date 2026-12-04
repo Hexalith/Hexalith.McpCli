@@ -6,7 +6,7 @@
 
 ## TECH-001 — High — Registering tools in order does not preserve `tools/list` order
 
-**Binding locations:** `ARCHITECTURE-SPINE.md:126` (AD-12) prescribes fixed-order registration into one `ToolCollection`, built-in list/call dispatch, no custom list handler, and fixed-order assertions; `ARCHITECTURE-SPINE.md:195` requires fixed `tools/list` order. `../../epics.md:881` carries the exact five-tool ordering into Story 3.1.
+**Binding locations:** `../architecture-mcpcli-2026-09-22.md:126` (AD-12) prescribes fixed-order registration into one `ToolCollection`, built-in list/call dispatch, no custom list handler, and fixed-order assertions; `../architecture-mcpcli-2026-09-22.md:195` requires fixed `tools/list` order. `../../archive-v6/epics.md:881` carries the exact five-tool ordering into Story 3.1.
 
 **Primary evidence:** SDK v2.2.0 [McpServerPrimitiveCollection.cs](https://github.com/modelcontextprotocol/csharp-sdk/blob/v2.2.0/src/ModelContextProtocol.Core/Server/McpServerPrimitiveCollection.cs#L11) stores primitives in a `ConcurrentDictionary`; its constructor uses the default comparer (line 25) and `GetEnumerator()` returns dictionary entries directly (lines 212–217). [McpServerImpl.cs](https://github.com/modelcontextprotocol/csharp-sdk/blob/v2.2.0/src/ModelContextProtocol.Core/Server/McpServerImpl.cs#L1377) lists tools by directly iterating the collection and appending them (lines 1377–1384), with no sort.
 
@@ -22,7 +22,7 @@ This is already different from the prescribed sequence. It does not prove that e
 
 ## TECH-002 — Medium — The specified exporter admits a null Payload root
 
-**Binding locations:** `ARCHITECTURE-SPINE.md:90` (AD-6) fixes serializer settings; `:96` (AD-7) specifies exporter transforms but no non-null root rule; `:108` (AD-9) relies on stored-schema validation before request construction. PRD `prd.md:332` requires invalid Payloads to be rejected before Gateway submission.
+**Binding locations:** `../architecture-mcpcli-2026-09-22.md:90` (AD-6) fixes serializer settings; `:96` (AD-7) specifies exporter transforms but no non-null root rule; `:108` (AD-9) relies on stored-schema validation before request construction. PRD `../../prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md:332` requires invalid Payloads to be rejected before Gateway submission.
 
 **Primary evidence:** Microsoft's [JSON schema exporter documentation](https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/extract-schema#configure-the-schema-output) demonstrates a nullable root by default and `TreatNullObliviousAsNonNullable = true` to change it. The checked-in Gateway requires a Command Payload to be an object: `references/Hexalith.EventStore/src/Hexalith.EventStore/Validation/SubmitCommandRequestValidator.cs:77` through `:79`.
 

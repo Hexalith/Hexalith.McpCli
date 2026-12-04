@@ -6,8 +6,8 @@ created: 2026-09-21
 
 # Reconciliation: brief-mcpcli-2026-09-21 → prd-mcpcli-2026-09-21
 
-Source input: `_bmad-output/planning-artifacts/briefs/brief-mcpcli-2026-09-21/brief.md`
-Checked against: `prd.md` and `addendum.md` in this folder.
+Source input: `_bmad-output/initiative-mcpcli/brief-mcpcli-2026-09-21/brief-mcpcli-2026-09-21.md`
+Checked against: `prd-mcpcli-2026-09-21.md` and `addendum.md` in this folder.
 
 ## Coverage table
 

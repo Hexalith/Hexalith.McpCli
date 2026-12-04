@@ -30,7 +30,7 @@ Status terms in this report:
 ### TR-001 — High — MCP tool registration and the custom list handler are not wired to a compatible SDK model
 
 - **Status:** Internally inconsistent with live SDK behavior
-- **Spine:** `ARCHITECTURE-SPINE.md:121-125`, especially line 125
+- **Spine:** `../architecture-mcpcli-2026-09-22.md:121-125`, especially line 125
 - **Disposition:** **Discuss**
 
 AD-12 says five tools are constructed as `McpServerTool` instances and a custom list-tools handler returns their full `Tool` records, omitting `send_command` in Read-only Mode. ModelContextProtocol 2.2.0 does not treat a custom handler as a replacement for a registered `ToolCollection`: it invokes the custom handler and then appends every registered tool to its result. The SDK also uses that collection for call dispatch. See the official 2.2.0 sources for [`McpServerImpl.ConfigureTools`](https://github.com/modelcontextprotocol/csharp-sdk/blob/v2.2.0/src/ModelContextProtocol.Core/Server/McpServerImpl.cs#L1464-L1527), [`McpServerOptions.ToolCollection`](https://github.com/modelcontextprotocol/csharp-sdk/blob/v2.2.0/src/ModelContextProtocol.Core/Server/McpServerOptions.cs#L145-L156), and [`WithListToolsHandler`](https://github.com/modelcontextprotocol/csharp-sdk/blob/v2.2.0/src/ModelContextProtocol/McpServerBuilderExtensions.cs#L600-L630).
@@ -47,7 +47,7 @@ The first is simpler. Add a test that requests `tools/list` in both modes and as
 ### TR-002 — High — AD-9 models only one of the gateway's two extension-validation layers
 
 - **Status:** Stale/incomplete reality model
-- **Spine:** `ARCHITECTURE-SPINE.md:103-107`, especially line 107
+- **Spine:** `../architecture-mcpcli-2026-09-22.md:103-107`, especially line 107
 - **Disposition:** **Discuss**
 
 AD-9 copies the structural `SubmitCommandRequestValidator` limits: 50 entries, 100 characters per key, 1,000 per value, and 65,536 combined UTF-8 bytes. Those constants are real in both the current checkout and the exact `v3.106.0` tag (`references/Hexalith.EventStore/src/Hexalith.EventStore/Validation/SubmitCommandRequestValidator.cs:17-20,81-91`). They are not the complete effective gateway contract.
@@ -59,7 +59,7 @@ Do not describe the structural constants as the complete “pinned Gateway” ru
 ### TR-003 — Medium — EventStore does not establish the claimed case-sensitive PascalCase payload baseline
 
 - **Status:** Internally inconsistent reality rationale
-- **Spine:** `ARCHITECTURE-SPINE.md:85-89`, especially line 89
+- **Spine:** `../architecture-mcpcli-2026-09-22.md:85-89`, especially line 89
 - **Disposition:** **Discuss**
 
 AD-6 may deliberately choose `PropertyNamingPolicy = null`, but the claim that this reflects EventStore writer/reader behavior is too broad. EventStore's shared payload readers use `new JsonSerializerOptions(JsonSerializerDefaults.Web)`, explicitly to accept both PascalCase persisted bytes and camelCase normal API input (`references/Hexalith.EventStore/src/Hexalith.EventStore.Contracts/Serialization/EventStorePayloadSerialization.cs:5-17,30-43`). The generated REST command adapter writes its payload with `JsonSerializerDefaults.Web` (`references/Hexalith.EventStore/src/Hexalith.EventStore.RestApi.Generators/RestApiControllerEmitter.cs:236,266-272`). Other persistence writers use default options and produce PascalCase, so there is no single live EventStore writer convention.
@@ -69,7 +69,7 @@ Retain the case-sensitive PascalCase baseline only as an explicit McpCli wire de
 ### TR-004 — Medium — The Dapr Aspire package version is not the catalog pin
 
 - **Status:** Stale/imprecise version
-- **Spine:** `ARCHITECTURE-SPINE.md:196-212`, especially line 211
+- **Spine:** `../architecture-mcpcli-2026-09-22.md:196-212`, especially line 211
 - **Disposition:** **Autofix**
 
 The Stack says `CommunityToolkit.Aspire.Hosting.Dapr | 13.5.1-beta (catalog pin)`. The checked-in catalog pins `13.5.1-beta.757` at `references/Hexalith.Builds/Props/Directory.Packages.props:151`, and NuGet lists that exact prerelease package ([NuGet](https://www.nuget.org/packages/CommunityToolkit.Aspire.Hosting.Dapr/13.5.1-beta.757)). `13.5.1-beta` is not the exact central pin and is not an independently published version shown by the package catalog.
@@ -79,7 +79,7 @@ Change the Stack entry to `13.5.1-beta.757`. This is a documentation-only correc
 ### TR-005 — Low — The pinned ULID package has no two-argument `TryParse` convenience overload
 
 - **Status:** API notation is underspecified
-- **Spine:** `ARCHITECTURE-SPINE.md:97-101` and `:189`
+- **Spine:** `../architecture-mcpcli-2026-09-22.md:97-101` and `:189`
 - **Disposition:** **Autofix**
 
 ByteAether.Ulid 1.4.1 exists and `Ulid.New()` is valid, but its string parsing shape is `Ulid.TryParse(string?, IFormatProvider?, out Ulid)`, not the common `TryParse(string?, out Ulid)` shape. The official package documentation lists the provider-bearing overload ([ByteAether.Ulid repository](https://github.com/ByteAether/Ulid#parsing), [NuGet 1.4.1](https://www.nuget.org/packages/ByteAether.Ulid/1.4.1)). Local API inspection confirmed it, and a compile probe of the two-argument form failed with `CS1501`.

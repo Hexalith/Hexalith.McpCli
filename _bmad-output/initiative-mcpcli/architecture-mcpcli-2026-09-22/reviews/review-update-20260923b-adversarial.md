@@ -4,7 +4,7 @@
 
 ## Scope and method
 
-Reviewed the current `ARCHITECTURE-SPINE.md`, concentrating on AD-3/7/9/19 property binding and validation, AD-12/13 startup output behavior, AD-16/20 Tenants semantic readiness, and AD-17 release preflight. Checked the PRD attribute table where the spine incorporates its contract. Tried to construct two independent implementations that satisfy every applicable decision yet give different results for the same supported input. The earlier VAL-20260923B-01 through -06 cases were the primary adversarial inputs.
+Reviewed the current `../architecture-mcpcli-2026-09-22.md`, concentrating on AD-3/7/9/19 property binding and validation, AD-12/13 startup output behavior, AD-16/20 Tenants semantic readiness, and AD-17 release preflight. Checked the PRD attribute table where the spine incorporates its contract. Tried to construct two independent implementations that satisfy every applicable decision yet give different results for the same supported input. The earlier VAL-20260923B-01 through -06 cases were the primary adversarial inputs.
 
 ## Attempted counterexamples
 

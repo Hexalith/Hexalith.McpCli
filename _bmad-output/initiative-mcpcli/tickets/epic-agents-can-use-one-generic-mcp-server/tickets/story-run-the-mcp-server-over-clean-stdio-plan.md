@@ -7,7 +7,7 @@ baseline_commit: 1107ea1497b75cbe1a3776c08f3797fdce00a245
 route: 'dispatch'
 review_loop_iteration: 0
 context:
-  - _bmad-output/implementation-artifacts/epic-3-context.md
+  - _bmad-output/initiative-mcpcli/archive-v6/epic-3-context.md
 ticket: 2
 baseline_revision: 1107ea1497b75cbe1a3776c08f3797fdce00a245
 ---
@@ -55,7 +55,7 @@ baseline_revision: 1107ea1497b75cbe1a3776c08f3797fdce00a245
 - [x] `tests/Hexalith.McpCli.Cli.Tests/ConfigCommandTests.cs` — assert full startup documents/channels, option precedence before manifest access, settings and Catalog failures, and revised host lifecycle.
 - [x] `tests/Hexalith.McpCli.Cli.Tests/McpStdioProcessTests.cs` — run SDK stdio clients for both revisions; assert first handshake request, tools/list, offline discovery, profile/environment and format cases, clean channels, and MCP-only errors.
 - [x] `README.md` — document verified stdio, option, and channel behavior.
-- [x] `_bmad-output/implementation-artifacts/deferred-work.md` — resolve the prior version-flow entry with process-test evidence.
+- [x] `_bmad-output/initiative-mcpcli/deferred-work.md` — resolve the prior version-flow entry with process-test evidence.
 
 **Acceptance Criteria:**
 - Given profile or environment settings and a valid Catalog, when an SDK client connects under either revision, then one settings resolution and Catalog build precede parseable stdio discovery without a prompt.

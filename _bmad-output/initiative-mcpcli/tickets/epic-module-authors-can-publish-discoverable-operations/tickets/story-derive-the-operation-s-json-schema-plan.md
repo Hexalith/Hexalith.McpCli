@@ -7,7 +7,7 @@ route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '12c73c562949d7c848cf85479c63135fcaac6d19'
 context:
-  - '_bmad-output/implementation-artifacts/epic-1-context.md'
+  - '_bmad-output/initiative-mcpcli/archive-v6/epic-1-context.md'
 ticket: 3
 baseline_revision: 12c73c562949d7c848cf85479c63135fcaac6d19
 ---
@@ -40,7 +40,7 @@ baseline_revision: 12c73c562949d7c848cf85479c63135fcaac6d19
 
 ## Code Map
 
-- `_bmad-output/planning-artifacts/epics.md:292` and `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md:74` define the requirements and AD-6/7/8 boundaries.
+- `_bmad-output/initiative-mcpcli/archive-v6/epics.md:292` and `_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md:74` define the requirements and AD-6/7/8 boundaries.
 - `src/Hexalith.McpCli.Abstractions/HexalithModuleAttribute.cs`, `HexalithCommandAttribute.cs`, `HexalithQueryAttribute.cs`, `HexalithIdentifierAttribute.cs` expose providers, examples, and CLR roles; keep Abstractions dependency-free.
 - `tests/Hexalith.McpCli.Sample.Contracts/` has converter-backed `SampleItemId`, constructor-bound records, and ignored get-only `AggregateId`.
 - `Hexalith.McpCli.slnx`, `tests/Directory.Build.props` provide project/test conventions; `src/Hexalith.McpCli/` is a manifest-only scaffold.
@@ -106,7 +106,7 @@ Code review of `12c73c5..abc331a` (2026-09-25, round 4). Layers: Blind Hunter, E
 **Rejected (round 4):**
 
 - resolved decision (option 1) — Free-form members (`object`, `JsonElement`, `JsonNode`, and collections of them) are rejected as opaque: the rule is kept, so every Payload must be closable and a free-form member is an invalid declaration that story 1.5 diagnoses; no v1 or sibling Module Command/Query declares one (verified across `references/*/src/*.Contracts`).
-- carried — Validator fail-open when no node carries `Errors`: already deferred in `deferred-work.md`.
+- carried — Validator fail-open when no node carries `Errors`: already deferred in `../../../deferred-work.md`.
 - `low` — Declared attribute `Example`s never validated; Sample `CreateItemCommand`/`GetItemQuery` never derived: probe derives all three Sample operations; reading `Example` belongs to Catalog construction (1.4).
 - reject — Implementation Notes cite superseded Builds commit `3716c34`: the fix edits this spec.
 - reject — Range includes unrelated `pushall` and submodule bumps: informational; the `pushall` defects are already deferred.
@@ -140,7 +140,7 @@ Code review of `12c73c5..365867c` (2026-09-25, round 5). Layers: Blind Hunter, E
 
 **Rejected (round 5):**
 
-- carried: Validator fails open when no node carries `Errors` (BH, EC, AA). Already deferred in `deferred-work.md`.
+- carried: Validator fails open when no node carries `Errors` (BH, EC, AA). Already deferred in `../../../deferred-work.md`.
 - carried: A duplicate property name hides the Schema's other violations (AA). Rejected as R3-BH-03.
 - carried: Declared `Example` values are never validated (AA). Rejected in round 4; this belongs to Catalog construction (story 1.4).
 - carried: `JsonSchema.Net` is missing from the CLAUDE.md allowlist (AA). Already deferred.
@@ -178,7 +178,7 @@ Code review of `12c73c5..365867c` (2026-09-25, round 5). Layers: Blind Hunter, E
 - Validated the exact Builds commit message `build(deps): pin JsonSchema.Net for MCP schema validation` with `node_modules/.bin/commitlint --edit <exact-candidate-file>` using `@commitlint/cli@21.2.2`; exit 0.
 - Review patches registered Core tests in CI, rejected unsupported opaque, extension-data, and polymorphic schemas explicitly, tightened role and identifier validation, and added regression cases. Final local verification: Release solution build with zero warnings; Core 21/21, Abstractions 20/20, Manifest 6/6; `actionlint .github/workflows/ci.yml` and both repositories' whitespace checks passed.
 - Second review patches (10/10): envelope roles now type-checked (`Tenant`/`Actor` `string`; `Correlation`/`IdempotencyKey` `string` or `Ulid`, nullable allowed); envelope `required` stripping and `readOnly`/aggregate marking gated to root properties; opaque collection/dictionary elements get the ULID string schema when `Ulid`/`Ulid?` and are otherwise rejected; nullable converter-backed identifiers probe the underlying type; `[HexalithIdentifier]` read with `Attribute.IsDefined` so overrides inherit it; string payloads parse with `AllowDuplicateProperties = false` and the `JsonElement` overload walks for duplicates, both reporting `/` with the duplicate's pointer in the message. Added regression tests for each plus the non-object Command root, all three invalid provider shapes (emitted into fresh dynamic assemblies to bypass the per-assembly cache), nullable identifiers, and identifier descriptions. The new behavioral tests fail on the pre-patch Core (14 failures) and pass after it. Verification: Release solution build with zero warnings; Core 45/45, Abstractions 20/20, Manifest 6/6; `git diff --check` clean including new files.
-- Round 4 review patches (5/5): the canonical resolver keeps getter-only members whose effective creation handling is `Populate` (property or type level); added regression assertions for non-nullable declared identifiers (`type` `"string"`, `null` reported at the member), a mapped `AggregateId` staying writable and required, a System.Text.Json property-level converter staying non-opaque, and a factory-backed declared identifier. Each new assertion fails when its guarded behavior is mutated. Resolved decision: free-form members stay rejected (follow-up for story 1.5 in `deferred-work.md`). Verification: Release solution build with zero warnings; Core 54/54, Abstractions 20/20, Manifest 6/6; `git diff --check` clean including new files.
+- Round 4 review patches (5/5): the canonical resolver keeps getter-only members whose effective creation handling is `Populate` (property or type level); added regression assertions for non-nullable declared identifiers (`type` `"string"`, `null` reported at the member), a mapped `AggregateId` staying writable and required, a System.Text.Json property-level converter staying non-opaque, and a factory-backed declared identifier. Each new assertion fails when its guarded behavior is mutated. Resolved decision: free-form members stay rejected (follow-up for story 1.5 in `../../../deferred-work.md`). Verification: Release solution build with zero warnings; Core 54/54, Abstractions 20/20, Manifest 6/6; `git diff --check` clean including new files.
 
 ## Spec Change Log
 
@@ -225,7 +225,7 @@ Code review of `12c73c5..365867c` (2026-09-25, round 5). Layers: Blind Hunter, E
 | R3-BH-13: spec records disagree with the diff | reject — the fix edits this build's spec. | reject |
 | R3-BH-14: `using Shouldly;` out of order in `SchemaTests.cs` | low — cosmetic; direct reorder. | patch |
 | R3-BH-15: role binding misses `new`-hidden and non-public `[JsonInclude]` members | low — envelope members are plain public properties; the fix rewrites matching. | reject |
-| R3-EC-01: validator fail-open when no node carries `Errors` (with R3-EC-12) | carried — already deferred by the previous review and recorded in `deferred-work.md`. | reject |
+| R3-EC-01: validator fail-open when no node carries `Errors` (with R3-EC-12) | carried — already deferred by the previous review and recorded in `../../../deferred-work.md`. | reject |
 | R3-EC-02: lone UTF-16 surrogate throws `ArgumentException` | low — probe: `Validate(schema, "{\"Id\":\"\uD800\"}", true)` throws instead of reporting `/`; direct catch-filter fix. | patch |
 | R3-EC-03: primitive Query root with all-null role names throws | medium — probe: `Derive(typeof(string), …, false, {Tenant: null})` throws; a Catalog will pass every role key. | patch |
 | R3-EC-04: undefined `PropertyRole` value accepted | low — caller bug on Core's own enum; a guard adds a branch. | reject |

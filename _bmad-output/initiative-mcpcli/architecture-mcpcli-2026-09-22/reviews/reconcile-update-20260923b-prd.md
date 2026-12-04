@@ -1,6 +1,6 @@
 # PRD reconciliation — architecture update 20260923B
 
-Reviewed 2026-09-23 against the current working copies of `ARCHITECTURE-SPINE.md`, `prd.md`, and the normative PRD `addendum.md`. Scope is VAL-20260923B-01 through VAL-20260923B-06 from `VALIDATION-REPORT-2026-09-23-1241.md`; unrelated inherited issues are outside this review.
+Reviewed 2026-09-23 against the current working copies of `../architecture-mcpcli-2026-09-22.md`, `../../prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md`, and the normative PRD `addendum.md`. Scope is VAL-20260923B-01 through VAL-20260923B-06 from `VALIDATION-REPORT-2026-09-23-1241.md`; unrelated inherited issues are outside this review.
 
 **Verdict: reconciled. No substantive contradictory instruction introduced or left by this update was found between the spine and the PRD package.**
 

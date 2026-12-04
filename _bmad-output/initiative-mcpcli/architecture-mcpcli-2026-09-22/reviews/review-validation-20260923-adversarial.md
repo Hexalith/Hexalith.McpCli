@@ -6,14 +6,14 @@ Severity counts: **0 Critical, 2 High, 1 Medium, 0 Low**. Mechanical lint passed
 
 ## Scope and evidence
 
-Reviewed the current `ARCHITECTURE-SPINE.md` and its resumed `.memlog.md`, the final PRD and addendum, current `epics.md`, the root baseline instructions, and relevant EventStore/Tenants/Parties source. The existing source reconciliations, caller-only idempotency policy, fake/live conformance split, manifest ordering, and explicit upstream readiness prerequisites were treated as settled constraints.
+Reviewed the current `../architecture-mcpcli-2026-09-22.md` and its resumed `.memlog.md`, the final PRD and addendum, current `../../archive-v6/epics.md`, the root baseline instructions, and relevant EventStore/Tenants/Parties source. The existing source reconciliations, caller-only idempotency policy, fake/live conformance split, manifest ordering, and explicit upstream readiness prerequisites were treated as settled constraints.
 
 Path abbreviations below resolve from `/home/administrator/projects/hexalith/mcpcli/`:
 
-- **Spine:** `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md`
-- **PRD:** `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md`
-- **Addendum:** `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/addendum.md`
-- **Epics:** `_bmad-output/planning-artifacts/epics.md`
+- **Spine:** `_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md`
+- **PRD:** `_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md`
+- **Addendum:** `_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/addendum.md`
+- **Epics:** `_bmad-output/initiative-mcpcli/archive-v6/epics.md`
 
 The local .NET runtime is the spine's pinned SDK **10.0.401**, runtime **10.0.12**. Focused scratch probes used that runtime and **JsonSchema.Net 9.4.0**. They are validation evidence, not repository implementation or a claim that a production tool exists.
 

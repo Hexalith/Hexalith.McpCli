@@ -11,7 +11,7 @@ headless: false
 ## Epic summary
 
 - **Selection and completion:** The user selected Epic 4 explicitly (`/bmad-retrospective epic 4`). `detect-epic --epic 4` returned `story_count: 18`, `pending_stories: []`, retro key `epic-4-retrospective` = `optional`.
-- **Declared criteria:** `_bmad-output/planning-artifacts/epics.md:1058-1592` (Stories 4.1–4.18), compiled in `epic-4-context.md`.
+- **Declared criteria:** `_bmad-output/initiative-mcpcli/archive-v6/epics.md:1058-1592` (Stories 4.1–4.18), compiled in `../../archive-v6/epic-4-context.md`.
 - **Inclusive implementation range:** `2d8d4d201e717871e3253cf8d311d35422139851..6173885d0132184a658b39ac421ec16848a3bb15`. Story 4.1 records `2d8d4d2` as its pre-change baseline, so the range includes the first story commit without a parent adjustment. The right endpoint is the final Story 4.18 review commit. `ad7bf9e fix: submodules`, a commit that changes only gitlinks, landed during this retrospective and falls outside the range.
 - **Commit and churn evidence (`git_evidence.py`):** 238 commits, 14 merges (10 measured on the first-parent spine; four were never measured), 12,681 changed paths. Subjects attribute 82 commits to story ids (4.6: 10, 4.12: 9, 4.13: 7, 4.18: 7). The other 156 are `/pushall` syncs, gitlink moves, CI pin alignments and quick-spec work. Churn splits as follows:
   - Evidence artifacts: 12,310 paths, +1,046,235 lines, all under `_bmad-output/implementation-artifacts/evidence/`.
@@ -19,7 +19,7 @@ headless: false
   - Production `src/`: only 15 files, +235/−43 (`git diff --stat 2d8d4d2 6173885 -- src/`).
   - Code growth by area: vectors, plans and fixture JSON +11,123; C# tests +10,452; Python tests +10,216; Python release/topology/conformance implementation +6,103; workflows +924.
 - **Evidence available:**
-  - Epic spec (`epics.md:1058-1592`) and compiled context.
+  - Epic spec (`../../archive-v6/epics.md:1058-1592`) and compiled context.
   - All 18 story specs plus six quick-specs created in range (`spec-add-six-domain-modules.md`, `spec-ci-published-gateway-profile.md`, `spec-preserve-frozen-live-peer-cohort.md`, `spec-resolve-five-deferred-guidance-items.md`, `spec-sync-compatible-tenants-peer.md`, `spec-sync-qualified-dependency-closure.md`).
   - Sprint status and the Epic 3 retrospective (`epic-3-retro-2026-10-16.md`, verdict `rejected`).
   - Deferred-work ledger: Epic 4 added 58 entries under 22 headings, `deferred-work.md:473-794`.
@@ -73,9 +73,9 @@ Sources were gathered by four delegated evidence passes and the review lenses. T
   - It added `PlatformScope` to both Abstractions attributes, and lowercased per-call and session tenants (`src/Hexalith.McpCli.Core/Execution/OperationExecutor.cs:114-118`).
   - It reserved the public tenant `system` (`:125-128`), gave a declared scope precedence over the session tenant (`:316-324`), and added `MCPCLI_HOME` (`Settings/ProfileStore.cs:22-62`).
 - **No plan covers it:**
-  - No Story 2.14 exists (`epics.md` stops at 2.11; sprint status has none).
-  - No planning artifact changed anywhere in the range (`git diff --stat 2d8d4d2 6173885 -- _bmad-output/planning-artifacts/` is empty).
-  - `epics.md:1288` still specifies Tenants with `fixedTenant: system`. Architecture AD-9 says the tenant must *match* the pattern, which means validating it, not normalizing it.
+  - No Story 2.14 exists (`../../archive-v6/epics.md` stops at 2.11; sprint status has none).
+  - No planning artifact changed anywhere in the range (`git diff --stat 2d8d4d2 6173885 -- _bmad-output/initiative-mcpcli/` is empty).
+  - `../../archive-v6/epics.md:1288` still specifies Tenants with `fixedTenant: system`. Architecture AD-9 says the tenant must *match* the pattern, which means validating it, not normalizing it.
   - "AD-27" in the code comment is an EventStore decision, not an McpCli one.
   - `spec-4-18:121` declined to record the change because the spec was frozen, and `spec-4-18:25` forbade production behavior changes, yet 2.0.1 shipped them.
 - **Guidance is now stale:** README documents the behavior (`README.md:417,488,500,502`). The repository's own agent guidance does not: the tenant rule at `AGENTS.md:85` (and `CLAUDE.md`, `.github/copilot-instructions.md`) omits platform-scope precedence and the reserved tenant, and says "used as supplied" for a value that is now lowercased. `AGENTS.md:78` still names ModelContextProtocol 2.2.0 and System.CommandLine 2.0.12, against the pinned 2.3.1 and 2.0.14 (`tools/dependency-policy.json:64,66`).
@@ -106,7 +106,7 @@ Sources were gathered by four delegated evidence passes and the review lenses. T
 
 - **Reproduced in this retrospective:** `tools/live-topology/ci.py` `sanitized("Authorization: Bearer syntheticOpaqueToken123")` and a truncated `-----BEGIN PRIVATE KEY-----` block both come back unchanged (`ci.py:43-45`).
 - The repository is **PUBLIC** (`gh repo view`), so CI logs and uploaded evidence are public.
-- The ledger already holds these as "High" deferrals under the 4.18 heading (`deferred-work.md`, Story 4.18 section: opaque bearer, truncated PEM, malformed XML).
+- The ledger already holds these as "High" deferrals under the 4.18 heading (`../../deferred-work.md`, Story 4.18 section: opaque bearer, truncated PEM, malformed XML).
 - There are five divergent redaction implementations (`ci.py:43-100`, `NativeCatalogDiagnostics.cs:13-34`, `scripts/verify-paired-publication.py:116-209`, `scripts/verify-release-source.py:12-21`, `tools/live-topology/live_plans.py:186-191`). The C# port and the paired verifier already redact to end-of-input; `ci.py` does not.
 - The adversarial lens also reports the test JWT signing key passed on argv, and `DAPR_CERT_KEY` exported to every child process (`tests/Hexalith.McpCli.Integration.Tests/AspireTopologyFixture.cs:34`; `tools/live-topology/run-isolated.py:156-161`).
 - A read-only scan of all committed evidence found **no** real secrets: no bearer tokens, JWT-shaped strings, NuGet keys or GitHub tokens. Its four PEM markers are test fixtures or test names.
@@ -164,9 +164,9 @@ Sources were gathered by four delegated evidence passes and the review lenses. T
 - **Who approved:** every owner approval traces to the requesting user.
   - Stories 4.1–4.4 say so explicitly: "no named signatory or separate external maintainer approval is asserted" (`parties-migration-inventory-v1.md:42-43`; `folders-migration-inventory-v1.md:9`; `projects-…:8-11`).
   - The release inventories label the authority `owning-maintainer` (`tools/inventory-coverage/v1/parties-approved.json:54-55`). The receipt they cite records "The requesting user in this conversation; no separate named or external signatory is asserted" (`evidence/story-4-10/candidate-approval.json:37`).
-- **Where the description reviews live:** Stories 4.8 and 4.10 require them to be "recorded in the Tenants/Parties pull request" (`epics.md:1323`, `:1376`). Both live in McpCli evidence instead. The Tenants decoration went straight to `main` with no PR (`evidence/story-4-8/approvals.md:54-57`: "that pull request does not exist yet"), and Parties PRs #55–#57 contain no review.
+- **Where the description reviews live:** Stories 4.8 and 4.10 require them to be "recorded in the Tenants/Parties pull request" (`../../archive-v6/epics.md:1323`, `:1376`). Both live in McpCli evidence instead. The Tenants decoration went straight to `main` with no PR (`evidence/story-4-8/approvals.md:54-57`: "that pull request does not exist yet"), and Parties PRs #55–#57 contain no review.
 - **How upstream changes landed:** the AI.Tools rule (4.15) also went directly to `main`. `spec-4-15:40` and `:70` record that the agent treated the user's approval as sufficient publication authority.
-- **Instance — decided 2026-11-06:** the owner confirmed in this retrospective that single-maintainer approval is the intended governance model. This is recorded as an **accepted deviation**: requesting-user approval satisfies "owning maintainer", and McpCli evidence satisfies the "recorded in the Tenants/Parties pull request" criteria of Stories 4.8 and 4.10. Later retrospectives should not re-flag it. The wording reconciliation in `epics.md` belongs with item 3's planning update.
+- **Instance — decided 2026-11-06:** the owner confirmed in this retrospective that single-maintainer approval is the intended governance model. This is recorded as an **accepted deviation**: requesting-user approval satisfies "owning maintainer", and McpCli evidence satisfies the "recorded in the Tenants/Parties pull request" criteria of Stories 4.8 and 4.10. Later retrospectives should not re-flag it. The wording reconciliation in `../../archive-v6/epics.md` belongs with item 3's planning update.
 - **Prevention:** declare the approval model (single owner versus separate maintainers) in the PRD, so stories stop narrowing it one at a time.
 
 ### F12 — Deferral handoffs and ledger hygiene (reconcile)
@@ -251,7 +251,7 @@ The private live topology was not started locally. Live semantic acceptance rest
 
 ## Previous-retro follow-through
 
-Scope: every `action_items` entry in `sprint-status.yaml` belonging to an epic before this retrospective that is not `done`. All 18 entries were still `open` in the file, including those Epic 3's retrospective proposed as done, because no transition was confirmed then. On 2026-11-06 the owner confirmed all eleven proposed transitions below: nine to `done` and two to `in-progress`. They are written through `sprint_status.py --set-action-status`. The seven "leave open" entries are unchanged. The legacy upstream-PR tracking item was confirmed as `in-progress`, even though F11 was later accepted. It can be retired with a separate confirmation.
+Scope: every `action_items` entry in `../../archive-v6/sprint-status.yaml` belonging to an epic before this retrospective that is not `done`. All 18 entries were still `open` in the file, including those Epic 3's retrospective proposed as done, because no transition was confirmed then. On 2026-11-06 the owner confirmed all eleven proposed transitions below: nine to `done` and two to `in-progress`. They are written through `sprint_status.py --set-action-status`. The seven "leave open" entries are unchanged. The legacy upstream-PR tracking item was confirmed as `in-progress`, even though F11 was later accepted. It can be retired with a separate confirmation.
 
 | Exact selector | Evidence | Proposed |
 |---|---|---|
@@ -269,7 +269,7 @@ Scope: every `action_items` entry in `sprint-status.yaml` belonging to an epic b
 | `epic-2-retro-item-1-protect-profile-output` | `src/Hexalith.McpCli/Cli/CliOutput.cs` has no profile-store alias guard. No remediation was found. | leave **open** |
 | `epic-2-retro-item-2-anchor-profile-names` | `src/Hexalith.McpCli.Core/Settings/ProfileStore.cs:397` is still `^[a-zA-Z0-9_-]{1,64}$`, ending in `$` rather than `\z`. Ledger DW-1 (`deferred-work.md:423-429`) is still open. | leave **open** |
 | `epic-2-retro-item-3-platform-verification` | Paired staging runs the named Windows ACL and process tests and the complete Core and CLI suites under a private `MCPCLI_HOME`, plus the macOS CLI suite (`release.yml:338-372`; `scripts/run-paired-platform-tests.py:15-21,45`). Staging runs 40885068007 and 42080077255 passed all three OS lanes, and acceptance refuses required skips (`README.md:107`). | **done** |
-| `epic-2-retro-item-4-reconcile-query-spike` | `epics.md:664-667` is unchanged; no planning artifact changed in the range. | leave **open** |
+| `epic-2-retro-item-4-reconcile-query-spike` | `../../archive-v6/epics.md:664-667` is unchanged; no planning artifact changed in the range. | leave **open** |
 | `epic-3-retro-item-1-complete-output-contract` | `src/Hexalith.McpCli.Mcp/` is unchanged across `2d8d4d2..6173885`. | leave **open** (see F10) |
 | `epic-3-retro-item-2-validate-call-envelopes` | Same: no change to `McpCliMcpServiceCollectionExtensions.cs`. | leave **open** |
 | `epic-3-retro-item-3-close-deferral-handoffs` | No change to `McpToolHandlers.cs` parameter guidance. The Epic 3 ledger rows were not reconciled. | leave **open** |
@@ -280,9 +280,9 @@ These are **proposed** work for the normal development loop. This retrospective 
 
 1. **McpCli maintainer — `epic-4-retro-item-1-restore-green-main` (F1, blocking).** Align the Builds pins in `ci.yml` and `commitlint.yml` with the recorded gitlink, then diagnose and fix the all-21-vector live-lane failure on `main`. Make gitlink-moving syncs run the pin-equality test and Manifest.Tests before they commit, and extend the `AGENTS.md` Builds-gitlink pitfall to cover workflow pins.
 2. **McpCli maintainer — `epic-4-retro-item-2-close-bootstrap-line` (F2).** Refuse bootstrap publication once `Hexalith.McpCli` has any published version, independently of the marker tag. Skip that check only for an explicit `--tagged-recovery`, and restrict the `bootstrap` dispatch to tagged historical recovery. Record the owner's decision on the 1.1.0 and 2.0.0 deviations from AD-17.
-3. **Product/architecture owner — `epic-4-retro-item-3-reconcile-platform-scopes` (F3, spec reconciliation).** Through a sprint change proposal, adopt platform scopes, tenant canonicalization, the reserved `system` tenant and `MCPCLI_HOME` into the PRD, the architecture and `epics.md:1288`. Update the tenant rule and the stack versions in `AGENTS.md`, `CLAUDE.md` and `.github/copilot-instructions.md` together.
-4. **McpCli maintainer — `epic-4-retro-item-4-finish-story-4-5` (F4).** Apply the seven open Story 4.5 second-pass review patches, each with exact-diagnostic tests, then reconcile the spec status with sprint status. **Done — 2026-11-06:** all seven patches closed after implementation, independent review and final local verification; [retained evidence](evidence/epic-4-retro-item-4-f4/README.md).
-5. **McpCli maintainer — `epic-4-retro-item-5-harden-ci-redaction` (F6).** Redact opaque bearer values and unterminated PEM blocks in `tools/live-topology/ci.py`, with a malformed-XML fallback. Consolidate the Python redaction helpers, and test direct, escaped and truncated cases in this public repository. **Done — 2026-11-09:** shared CI/release redaction and the separate Story 5.4 evidence secret scanner are covered by direct, escaped, retained-child and cancellation regressions; [verification and scanner-generated receipt](evidence/epic-4-retro-item-5/verification.md). The existing three redactor rows and Story 5.4 prerequisite row were resolved in place. Story 5.4's live CI acceptance, final evidence and owner verdict remain pending.
+3. **Product/architecture owner — `epic-4-retro-item-3-reconcile-platform-scopes` (F3, spec reconciliation).** Through a sprint change proposal, adopt platform scopes, tenant canonicalization, the reserved `system` tenant and `MCPCLI_HOME` into the PRD, the architecture and `../../archive-v6/epics.md:1288`. Update the tenant rule and the stack versions in `AGENTS.md`, `CLAUDE.md` and `.github/copilot-instructions.md` together.
+4. **McpCli maintainer — `epic-4-retro-item-4-finish-story-4-5` (F4).** Apply the seven open Story 4.5 second-pass review patches, each with exact-diagnostic tests, then reconcile the spec status with sprint status. **Done — 2026-11-06:** all seven patches closed after implementation, independent review and final local verification; [retained evidence](../../../implementation-artifacts/evidence/epic-4-retro-item-4-f4/README.md).
+5. **McpCli maintainer — `epic-4-retro-item-5-harden-ci-redaction` (F6).** Redact opaque bearer values and unterminated PEM blocks in `tools/live-topology/ci.py`, with a malformed-XML fallback. Consolidate the Python redaction helpers, and test direct, escaped and truncated cases in this public repository. **Done — 2026-11-09:** shared CI/release redaction and the separate Story 5.4 evidence secret scanner are covered by direct, escaped, retained-child and cancellation regressions; [verification and scanner-generated receipt](../../../implementation-artifacts/evidence/epic-4-retro-item-5/verification.md). The existing three redactor rows and Story 5.4 prerequisite row were resolved in place. Story 5.4's live CI acceptance, final evidence and owner verdict remain pending.
 6. **McpCli maintainer — `epic-4-retro-item-6-bind-release-acceptance` (F5, F15).** Test each `smoke()` refusal, or derive the receipt checks from the checks that executed. Bind the human-validation bypass to a committed version and SHA authorization, or remove it. Move the timing exception out of `_bmad-output/`.
 7. **McpCli maintainer — `epic-4-retro-item-7-reconcile-epic-4-ledger` (F12).** Reconcile the Epic 4 deferred-work rows against delivered evidence, without duplicating entries. Close or reassign the open handoffs: the 4.1 `delete_party` outcome, Parties D4, and the three 4.7 gate deferrals. Settle the status of `spec-add-six-domain-modules.md`.
 8. **Product owner — `epic-4-retro-item-8-gate-on-previous-verdict` (F10, process).** Decide whether Epic 3's §G output-schema gap is accepted for the shipped v1. Do not start Epic 5 stories while the previous retrospective's verdict is `rejected` with no recorded human decision.
@@ -302,7 +302,7 @@ These are **proposed** work for the normal development loop. This retrospective 
 
 ## Acceptance verdict
 
-**Verdict: `rejected`.** The machine verdict was confirmed by the owner's human decision in this interactive run (2026-11-06). The criteria are declared (`epics.md:1058-1592`).
+**Verdict: `rejected`.** The machine verdict was confirmed by the owner's human decision in this interactive run (2026-11-06). The criteria are declared (`../../archive-v6/epics.md:1058-1592`).
 
 All 18 stories are `done`, and most declared criteria are demonstrably met:
 - the dependency gate passes (Manifest.Tests 338);
@@ -315,7 +315,7 @@ All 18 stories are `done`, and most declared criteria are demonstrably met:
 The machine verdict is `rejected` anyway, for three reasons:
 1. **F1:** the epic ends with its own blocking gate red on `main` (run 42191198755: pin equality and 21 of 21 vectors). The capability this epic exists to deliver, maintainers *verifying* v1 coverage, does not currently work on the recorded end state.
 2. **F2:** AD-17's one-time bootstrap and shared-version rule was broken twice. One of the two, 1.1.0, has no recorded human decision. Rule 2 forbids silently accepting a failed criterion.
-3. **F3:** a breaking, unplanned behavior change shipped in v1, and it contradicts `epics.md:1288` and AD-9 with no reconciliation.
+3. **F3:** a breaking, unplanned behavior change shipped in v1, and it contradicts `../../archive-v6/epics.md:1288` and AD-9 with no reconciliation.
 
 F4–F6 and F15 are fix-now items, but none of them alone would force rejection.
 
@@ -333,11 +333,11 @@ The shortest path to `accepted-with-open-items`:
 
 ## F2 resolution follow-up — 2026-11-06
 
-The requesting owner reviewed the per-version evidence and recommendations and instructed “apply recommended.” **Abstractions 1.1.0** and, separately, **Abstractions 2.0.0** are accepted as fixed historical AD-17 process deviations. Neither publication is reclassified as compliant; neither approval grants a future bootstrap exception or changes this retrospective's rejected verdict. The platform-scope decision remains separate from publication authority. [The historical record](../../docs/release/bootstrap-history.md) binds the three original tags to full source SHAs, public nuspec commits, publication runs and observed archive hashes.
+The requesting owner reviewed the per-version evidence and recommendations and instructed “apply recommended.” **Abstractions 1.1.0** and, separately, **Abstractions 2.0.0** are accepted as fixed historical AD-17 process deviations. Neither publication is reclassified as compliant; neither approval grants a future bootstrap exception or changes this retrospective's rejected verdict. The platform-scope decision remains separate from publication authority. [The historical record](../../../../docs/release/bootstrap-history.md) binds the three original tags to full source SHAs, public nuspec commits, publication runs and observed archive hashes.
 
 Item 2's implementation replaces the ambient recovery bypass with an independent public-tool NuGet closure guard, while retaining the existing marker guard after proven tool absence. Ordinary bootstrap dispatch is refused before production approval. Historical recovery is verification-only for the fixed 1.0.0, 1.1.0 and 2.0.0 identities, requires an already-public package, exact local/remote tags, ancestry, clean-source receipts and consumer-content proof, and obtains no publication key or release-write permissions. Current workflow source first passes full paired gates and FR-22 prerequisites; historical source retains independent Bootstrap package/Commitlint push gates.
 
-Item 2 is **done** after its guards and separate owner decisions completed and source `078fd22bbbe591d6b912fa6e33967b174b61379a` passed [CI 42230625514 attempt 2](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/42230625514/attempts/2), [Commitlint 42230625465](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/42230625465) and [Bootstrap package 42230624140](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/42230624140). The live receipt accepts all 21 vectors and smoke. Attempt 1's upstream bootstrap rejection remains tracked once in `deferred-work.md`; the complete unchanged live job passed on the fresh runner, with no deadline or gate relaxation. [Exact-source qualification](evidence/epic-4-retro-item-2-bootstrap/hosted-qualified-078fd22.json) and [the implementation spec](spec-epic-4-retro-item-2-close-bootstrap-line.md) retain the evidence. No package publication, Release dispatch or tag mutation is part of this resolution. The retrospective verdict remains **rejected**.
+Item 2 is **done** after its guards and separate owner decisions completed and source `078fd22bbbe591d6b912fa6e33967b174b61379a` passed [CI 42230625514 attempt 2](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/42230625514/attempts/2), [Commitlint 42230625465](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/42230625465) and [Bootstrap package 42230624140](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/42230624140). The live receipt accepts all 21 vectors and smoke. Attempt 1's upstream bootstrap rejection remains tracked once in `../../deferred-work.md`; the complete unchanged live job passed on the fresh runner, with no deadline or gate relaxation. [Exact-source qualification](../../../implementation-artifacts/evidence/epic-4-retro-item-2-bootstrap/hosted-qualified-078fd22.json) and [the implementation spec](../../../implementation-artifacts/spec-epic-4-retro-item-2-close-bootstrap-line.md) retain the evidence. No package publication, Release dispatch or tag mutation is part of this resolution. The retrospective verdict remains **rejected**.
 
 ## F4 resolution follow-up — 2026-11-06
 
@@ -355,8 +355,8 @@ Fresh solution restore and Release build passed with zero warnings/errors. All
 expected skips. Abstractions, Analyzers, MCP, CLI and Manifest also passed (two
 additional Windows-only CLI skips), as did documentation audit, actionlint,
 workflow input/pin tests, instruction sync and exact-message commitlint.
-[The closure record](spec-4-5-gate-module-coverage-against-the-approved-inventory.md)
-and [retained command/mutation/review evidence](evidence/epic-4-retro-item-4-f4/README.md)
+[The closure record](tickets/story-gate-module-coverage-against-the-approved-inventory-plan.md)
+and [retained command/mutation/review evidence](../../../implementation-artifacts/evidence/epic-4-retro-item-4-f4/README.md)
 record the checks and unchanged guard hash. The named item 1–3 commits and the
 independent remote maintenance commit are preserved. This resolution does not
 change other actions, Epic 5, dependencies, production behavior or this
@@ -364,7 +364,7 @@ retrospective's **rejected** verdict.
 
 ## F10 resolution follow-up — 2026-11-08
 
-The product owner decided item 8 through the [2026-11-08 sprint change proposal](../planning-artifacts/sprint-change-proposal-2026-11-08.md).
+The product owner decided item 8 through the [2026-11-08 sprint change proposal](../../sprint-change-proposal-2026-11-08/sprint-change-proposal-2026-11-08.md).
 
 1. **Epic 3 §G gap: accepted for 2.0.1 only.** The output schemas that the published 2.0.1 package advertises omit the twelve §G semantic constraints recorded in Epic 3 F1 (`epic-3-retro-2026-10-16.md:29-45`). This is accepted as a fixed historical deviation of that package, because its runtime documents conform and only the advertised schemas are looser. §G remains authoritative, and no narrower contract is approved. `epic-3-retro-item-1-complete-output-contract` stays **open** and is now a precondition for every later release: no McpCli version after 2.0.1 is published until that item is **done**.
 2. **Epic 5 gate: opened.** Stories 5.2–5.11 may become `ready-for-dev` while this retrospective's verdict remains **rejected**. The basis is that the verdict's three causes, F1–F3, are resolved by items 1–3. Those are the items "Acceptance verdict" names as the path to `accepted-with-open-items`. For MR10, this decision also covers the rejected Epic 1, 2 and 3 verdicts; their open action items carry forward unchanged. Open items 5, 6 and 9 still bind Epic 5 evidence, release and tenant-isolation claims (MR10, MR11, Story 5.4).

@@ -8,7 +8,7 @@ review_loop_iteration: 0
 baseline_commit: 'f2242b76e117c93f3bcf77320ca5d133a61e9308'
 tenants_baseline_commit: '43786ea8c4a3cdd69562f7eec1109c1b891f6492'
 context:
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-4-context.md'
+  - '{project-root}/_bmad-output/initiative-mcpcli/archive-v6/epic-4-context.md'
 ticket: 8
 baseline_revision: f2242b76e117c93f3bcf77320ca5d133a61e9308
 ---

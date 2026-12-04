@@ -1,6 +1,6 @@
 # Downstream Implementability Recheck — Hexalith.McpCli PRD
 
-- **Reviewed:** latest `prd.md` and `addendum.md`
+- **Reviewed:** latest `prd-mcpcli-2026-09-21.md` and `addendum.md`
 - **Lens:** targeted closure of prior H1, H2, and M1 plus downstream architecture/story usability
 - **Verdict:** Pass
 - **Findings:** 0 critical, 0 high, 0 medium, 0 low
@@ -47,4 +47,3 @@ None.
 - **Discovery:** offline `submittable`, Read-only precedence, lint codes/pointers, aggregate requiredness, and idempotency requiredness are all observable.
 - **Module inventory:** the durable, maintainer-approved FR-21 inventory is compared with public Operation Names and separately with internal decorated types; unapproved omissions or extras fail Gateway readiness.
 - **Architecture handoff:** fixture, dependency, serializer/schema, settings, executor, result-record, and channel changes are each gated before the affected implementation starts; unrelated catalog preparation may continue.
-

@@ -7,8 +7,8 @@ route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '01bd25ded2e1e7bb34aab75a9cfed6f58ee2bb25'
 context:
-  - '_bmad-output/implementation-artifacts/epic-1-context.md'
-  - '_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md'
+  - '_bmad-output/initiative-mcpcli/archive-v6/epic-1-context.md'
+  - '_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md'
 ticket: 2
 baseline_revision: 01bd25ded2e1e7bb34aab75a9cfed6f58ee2bb25
 ---
@@ -40,7 +40,7 @@ baseline_revision: 01bd25ded2e1e7bb34aab75a9cfed6f58ee2bb25
 
 ## Code Map
 
-- `_bmad-output/planning-artifacts/epics.md:262` — Story 1.2 acceptance; `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md:76` — AD-4 target/loader boundary; `_bmad-output/planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md:199` — FR-5 and determinism. The Catalog and loader belong to later stories.
+- `_bmad-output/initiative-mcpcli/archive-v6/epics.md:262` — Story 1.2 acceptance; `_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md:76` — AD-4 target/loader boundary; `_bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md:199` — FR-5 and determinism. The Catalog and loader belong to later stories.
 - `Hexalith.McpCli.slnx`, `Directory.Build.props`, `Directory.Packages.props`, `global.json`, `.editorconfig`, `.gitattributes` — existing solution, SDK/build policy, and C# line endings; extend rather than replace.
 - `tests/Hexalith.McpCli.Sample.Contracts/` — existing decorated sample to pack only for tests; production project must not reference it. `tests/Directory.Build.props` supplies test framework packages for new `*.Tests` projects.
 - `src/Hexalith.McpCli.Abstractions/` — dependency-free decoration package; leave its source and package references unchanged.

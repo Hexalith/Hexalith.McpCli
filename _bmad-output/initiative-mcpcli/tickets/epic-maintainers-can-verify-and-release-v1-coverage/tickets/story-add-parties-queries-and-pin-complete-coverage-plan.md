@@ -123,7 +123,7 @@ Current state: implementation, protected Parties 1.5.1 publication, owning Build
 integration and production enrollment are verified. R14–R17 and all resumed
 independent-review corrections pass final verification. R18/R19 remain existing
 deferred work; this run adds no deferral. The dated sections below retain historical
-decisions and intermediate states; [current verification](evidence/story-4-10/committed-range-review-pass-2-parent/final/verification.md)
+decisions and intermediate states; [current verification](../../../../implementation-artifacts/evidence/story-4-10/committed-range-review-pass-2-parent/final/verification.md)
 records the final build, all six test projects, both sample gates, production
 replay, ten detected removal mutations and protected-input integrity.
 
@@ -138,7 +138,7 @@ their published-artifact acceptance criteria actually pass.
 
 The requesting user replied **"I approve."** directly to the request for approval
 of the exact final candidate, seven vectors and release inventory linked through
-`pending-approval.json`. [Candidate approval](evidence/story-4-10/candidate-approval.json)
+`pending-approval.json`. [Candidate approval](../../../../implementation-artifacts/evidence/story-4-10/candidate-approval.json)
 records that decision, its exact artifact and input hashes, and its limits without
 inventing a separate external signatory. The original pending receipt and inventory
 remain historical inputs. `tools/inventory-coverage/v1/parties-approved.json`
@@ -217,7 +217,7 @@ package versions; no production surface or dependency is added. Keep source
 evaluation accurately described as consumer property fixtures rather than a
 qualification of the tool's generated imports, mapping hash or validation targets.
 
-Focused implementation handoff: [release-readiness evidence](evidence/story-4-10/release-readiness/verification.md)
+Focused implementation handoff: [release-readiness evidence](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/verification.md)
 records 37/37 fitness and 7/7 onboarding guardrails passing after focused Release
 restores/builds. Exactly three isolated files changed; Contracts/vectors,
 historical matrix receipts and reference contents remain unchanged. Parent full
@@ -250,12 +250,12 @@ where the claim, location and implementation still match.
 | EC1: first nested nuspec supplies overrides | Maybe-false, carried from the committed-range nested-nuspec rejection. The selector and claim are unchanged. The new reproduction is a synthetic archive; no affected NuGet-produced Hexalith package was established, which was the prior unresolved condition. The prior rejection for a low-impact hypothetical remains. | Reject carried finding |
 | EC2: deleted CLAUDE opening markers | Medium. Independently reproduces BH1's exact sync failure. The explicit repository synchronization requirement controls this mechanical repair; enrollment-context wording remains deferred under R13. | Same required correction as BH1 |
 | VG1: verifier lint call can be removed undetected | Medium, pre-verified. Removing only `verify()`'s `check_lint` call in an isolated copy leaves all 105 Python tests green. Existing pipeline fixtures report empty lint, and helper-only tests cannot protect candidate acceptance. Add a pipeline rejection test covering failed receipt, removed success hash, blocked replay, and exact-approval success. | Patch |
-| PF1: normalized filename trusts path-bearing identity | Medium. Parent inspection of BH2's patch found that `package_identity` accepts any nonempty ID/version. A disposable reproduction with an absolute ID overwrote a sentinel outside the captured feed before `relative_to` rejected the result; [the failed isolation check](evidence/story-4-10/committed-range-review-parent/filename-traversal-before.json) retains the observation. Require a single safe POSIX/Windows filename before moving the snapshot, and test sentinel preservation and zero subprocesses. | Patch |
+| PF1: normalized filename trusts path-bearing identity | Medium. Parent inspection of BH2's patch found that `package_identity` accepts any nonempty ID/version. A disposable reproduction with an absolute ID overwrote a sentinel outside the captured feed before `relative_to` rejected the result; [the failed isolation check](../../../../implementation-artifacts/evidence/story-4-10/committed-range-review-parent/filename-traversal-before.json) retains the observation. Require a single safe POSIX/Windows filename before moving the snapshot, and test sentinel preservation and zero subprocesses. | Patch |
 
 BH2, VG1 and PF1 are corrected and independently verified. Removing the lint call
 or the filename guard now fails its regression. The parent restored only the
 missing synchronization comments as required by the user's repository guidance.
-[Final resumed-build verification](evidence/story-4-10/committed-range-review-parent/verification.md)
+[Final resumed-build verification](../../../../implementation-artifacts/evidence/story-4-10/committed-range-review-parent/verification.md)
 records both sample gates, 107 Python tests, the clean Release build, all six
 .NET projects (1,348 passed; four existing Windows-only skips), seven-vector
 production replay without overrides, byte-identical reviewed descriptions and
@@ -293,7 +293,7 @@ The patch routes change generic verification and CI evidence handling only.
 Approved Contracts, vector bytes, release inventory and upstream publication
 remain unchanged. All 13 patch findings, including the two parent corrections,
 are resolved; the two low findings retain their dispositions above. No finding
-is deferred. [Final review evidence](evidence/story-4-10/release-readiness/approved-dependency-continuation/final-review/review.json)
+is deferred. [Final review evidence](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/approved-dependency-continuation/final-review/review.json)
 retains the reviewed diff identity, exact protected-input hashes and all ten
 detected guard-removal mutations. Independent parent verification passes both
 sample gates, Release restore/build with zero warnings/errors, all six McpCli
@@ -301,8 +301,8 @@ projects (1,339 passed, zero failed, four existing Windows-only skips), and all
 100 Python regressions. Fresh production verification again passes all seven
 vectors, clean inventory/lint and strict discovery without dependency overrides;
 all seven description documents match the independently reviewed artifact.
-[Exact commands and results](evidence/story-4-10/release-readiness/approved-dependency-continuation/final-review/checks.json)
-and [final integrity audit](evidence/story-4-10/release-readiness/approved-dependency-continuation/final-review/integrity.json)
+[Exact commands and results](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/approved-dependency-continuation/final-review/checks.json)
+and [final integrity audit](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/approved-dependency-continuation/final-review/integrity.json)
 retain those observations. The unchanged upstream tests and source-equivalence
 proof continue to cover every frozen matrix row. New CI evidence upload syntax
 and its pinned action were checked locally; this working tree has not been
@@ -345,7 +345,7 @@ exercises actual enrollment through replay and proves a false semantic assertion
 fails with diagnostics and invalidates stale success. Python regressions protect
 the receipt lifecycle, malformed lint inputs, frozen input hashes and signed
 package hash distinction. The final Catalog-only reviewer reports no remaining
-wording gaps in [the exact seven documents](evidence/story-4-10/description-review-final.json).
+wording gaps in [the exact seven documents](../../../../implementation-artifacts/evidence/story-4-10/description-review-final.json).
 The two low schema findings retain the documented dispositions above. No new
 deferred-work entry was created.
 
@@ -374,7 +374,7 @@ builds, 2,119 domain tests and 66 Sample tests with zero skips. The reviewed
 three-file correction is upstream commit
 `9a4a0657e6c928fbf923fceb9550b28e0b1c571c`, delivered as
 [Parties PR #56](https://github.com/Hexalith/Hexalith.Parties/pull/56).
-[Final prerequisite evidence](evidence/story-4-10/release-readiness/parent-verification.md)
+[Final prerequisite evidence](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/parent-verification.md)
 retains exact commands, integrity checks and successful pinned commitlint validation.
 Approved Contracts/vectors and historical matrix bytes remain unchanged. No new
 deferral was filed. Required remote CI and the separate nine-pointer owner
@@ -386,7 +386,7 @@ The prerequisite PR's build-and-test job passed all 4,846 tests across 14
 projects, plus declaration, accessibility, commitlint, dependency and security
 checks. Its final blocking Aspire job exhausted the existing ten-minute whole-job
 limit: setup/build consumed 470 seconds, and no final TRX was produced before
-GitHub cancelled execution. [Exact timeout evidence](evidence/story-4-10/release-readiness/pr-56-aspire-timeout.json)
+GitHub cancelled execution. [Exact timeout evidence](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/pr-56-aspire-timeout.json)
 retains the job annotation, log and green project results.
 
 Use the pinned reusable workflow's existing `aspire-timeout-minutes: 30` input
@@ -414,7 +414,7 @@ CI on `df8173f04bd65cb86bc0d060dc75914e421f7640`: 4,846 unit/integration tests,
 security, declaration and accessibility checks passed. The normal rebase merge
 produced `fa708d1cdb71a8926c9ed82e2e18a3ce58fd52ef`, with identical source tree
 and both validated full commit messages preserved. No source reference changed.
-[Current evidence](evidence/story-4-10/release-readiness/parent-verification.md)
+[Current evidence](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/parent-verification.md)
 retains the positive results and exact-main push CI, which is running.
 
 The merged-main RC command still returns exit 1 for the same nine exact pointers.
@@ -426,7 +426,7 @@ skips do not extend this story's approval or live qualification claims.
 
 The requesting user replied **"I approve"** to the exact nine-pointer owner
 decision and subsequently instructed **"continue"**. The immutable
-[owner receipt](evidence/story-4-10/release-readiness/gitlink-signoff-approval.json)
+[owner receipt](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/gitlink-signoff-approval.json)
 records `jpiquot`, all nine full revisions and the proposal hashes. This decision
 does not extend to later dependency revisions or a changed Contracts artifact.
 
@@ -444,11 +444,11 @@ revisions. No module source was edited and the pinned-tool source-selection mode
 is unchanged. Both local RC modes and the remote release-candidate gate pass.
 Both full commit messages pass the owning pinned commitlint. The ordinary Release
 restore/build and seven affected test projects pass: 3,690 tests, zero skips.
-[Commands and delivery evidence](evidence/story-4-10/release-readiness/approved-dependency-continuation/continuation.json)
+[Commands and delivery evidence](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/approved-dependency-continuation/continuation.json)
 retain the initial and later source identities and scope.
 
 The current search declaration documents the upstream 512 UTF-16-unit query limit.
-Its [refreshed candidate receipt](evidence/story-4-10/release-readiness/approved-dependency-continuation/refreshed-candidate-pending-approval.json)
+Its [refreshed candidate receipt](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/approved-dependency-continuation/refreshed-candidate-pending-approval.json)
 binds artifact `sha512-KGjggm+dn1aA9S80MM+nXOGzFyqKBXWQVDGWhfHieB+rmbKZAGbOA+2t6TF5vRy5eK5m+RCZSdd2DHVwn+ZIUg==`,
 949 current source inputs, the unchanged seven vectors, release inventory and a
 fresh independent Catalog-only description review. Complete artifact verification
@@ -456,7 +456,7 @@ passes strict discovery, lint, inventory and seven-vector replay. The historical
 candidate approval is preserved. The requesting user approved the refreshed
 artifact, unchanged vectors and release inventory with **"Approve refreshed
 candidate and continue"**; the actual
-[fresh decision](evidence/story-4-10/release-readiness/approved-dependency-continuation/refreshed-candidate-approval.json)
+[fresh decision](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/approved-dependency-continuation/refreshed-candidate-approval.json)
 binds that answer to the pending receipt's exact inputs. Full owning CI,
 protected publication, published-byte validation,
 the owning Builds pin and production enrollment remain open.
@@ -469,8 +469,8 @@ cancelled exact-main CI and reintroduced the incompatible dependency selection.
 The requesting user then confirmed **"Other writes are paused; continue"**.
 The restored release source is `8c88c27acd5ed3ee2d2f2b6f51f3432d536f2021`,
 tree `100ce7c1bdc782473759715ed806fb700806d1a2`, identical to the reviewed
-merged tree. [Source comparison and CI provenance](evidence/story-4-10/release-readiness/approved-dependency-continuation/merged-main-continuation.json)
-and [the exact restoration checks](evidence/story-4-10/release-readiness/approved-dependency-continuation/stable-release-source.json)
+merged tree. [Source comparison and CI provenance](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/approved-dependency-continuation/merged-main-continuation.json)
+and [the exact restoration checks](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/approved-dependency-continuation/stable-release-source.json)
 retain the actual coordination instruction, validated commit message and passing
 RC checks. Required push CI is running for this exact current main source.
 
@@ -490,14 +490,14 @@ passed its source/registry preflight, normal required-reviewer approval by
 `jpiquot`, publication and exact-source publication guard. It published
 [Parties 1.5.1](https://github.com/Hexalith/Hexalith.Parties/releases/tag/v1.5.1)
 from `8c88c27acd5ed3ee2d2f2b6f51f3432d536f2021`; all nine declared packages
-are available from NuGet. [Protected publication evidence](evidence/story-4-10/release-readiness/approved-dependency-continuation/protected-publication/dispatch.json)
+are available from NuGet. [Protected publication evidence](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/approved-dependency-continuation/protected-publication/dispatch.json)
 retains the actual environment approval and completed run.
 
 The public Contracts archive is
 `sha512-ed4HU6YJ2b6zwl0CJ5UbGILqaoi/5GXoVtyqf5YSeCRTbt+F9ozom+jIOdJjE0MjRcUsemeNQNgs2KZkHZgZUw==`.
 Its repository metadata matches that source. The seven copied vectors change
 only `/package/version`; all remaining bytes and semantic assertions are
-preserved. [Publication binding](evidence/story-4-10/release-readiness/approved-dependency-continuation/published-artifact-binding.json)
+preserved. [Publication binding](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/approved-dependency-continuation/published-artifact-binding.json)
 links the actual fresh approval, source equivalence, transformation hashes and
 successful public-byte verification without dependency overrides. All seven
 description documents remain byte-identical to the independently reviewed ones.
@@ -509,7 +509,7 @@ corrected generic guard checks restore assets/cache metadata and independently
 compares exact cached archive bytes with the immutable artifact. A signed-hash
 regression first fails against the old guard, then all 88 Python regressions
 pass; corruption of either archive, sidecar, cache metadata, assets or deps hash
-still fails. [Regression and replay evidence](evidence/story-4-10/release-readiness/approved-dependency-continuation/signed-replay-regression/checks.json)
+still fails. [Regression and replay evidence](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/approved-dependency-continuation/signed-replay-regression/checks.json)
 records the correction and successful full seven-vector replay.
 
 [Builds PR #126](https://github.com/Hexalith/Hexalith.Builds/pull/126) pins
@@ -522,7 +522,7 @@ commitlint. Merge must preserve the audit's exact catalog-source ancestor
 all required checks, including source/package qualification. Normal merge
 `2744d549270298cfe73679f76b477a7368429006` preserves that ancestor and the exact
 tested tree. McpCli's Builds gitlink selects this merged revision.
-[Integration proof](evidence/story-4-10/release-readiness/approved-dependency-continuation/builds-pin/integration.json)
+[Integration proof](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/approved-dependency-continuation/builds-pin/integration.json)
 records tree equality and the preserved validated merge message.
 
 McpCli's fresh Release restore/build and all six projects pass **1,339 tests**,
@@ -531,11 +531,11 @@ with zero failures and four existing Windows-only skips. Both sample gates,
 artifact replay pass. The sample process fixture now explicitly removes inherited
 production flags before selecting its synthetic package; its prior failure and
 corrected positive/negative replay checks are retained.
-[Enrolled verification](evidence/story-4-10/release-readiness/approved-dependency-continuation/enrollment-checks/summary.json)
-and [actual production discovery](evidence/story-4-10/release-readiness/approved-dependency-continuation/production-discovery/checks.json)
+[Enrolled verification](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/approved-dependency-continuation/enrollment-checks/summary.json)
+and [actual production discovery](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/approved-dependency-continuation/production-discovery/checks.json)
 prove the built CLI and stdio MCP expose exactly seven lint-clean Parties
 operations, with checked CLI stdout/stderr and exit codes. All three agent entry
-points remain byte-identical. [Current matrix audit](evidence/story-4-10/release-readiness/approved-dependency-continuation/matrix-test-audit-current.json)
+points remain byte-identical. [Current matrix audit](../../../../implementation-artifacts/evidence/story-4-10/release-readiness/approved-dependency-continuation/matrix-test-audit-current.json)
 ties every frozen scenario to executed passing tests; none of the existing skips
 covers a frozen matrix row. The final merged pin receives another fresh restore
 and Manifest check before independent review.
@@ -550,7 +550,7 @@ same claim and unchanged implementation.
 
 | Finding | Verdict and evidence | Route |
 | --- | --- | --- |
-| BH1: inherited metadata lookup is case-sensitive | Medium. Valid lower-case attribute and child-element forms survive `enroll_fixture`; the verifier repeats the same exact-case lookup. [Reproduction](evidence/story-4-10/committed-range-review-pass-2-parent/casing-before.json) retains the inherited package in both forms. Normalize names in both isolation paths and cover both forms. | Patch, grouped with EC1 |
+| BH1: inherited metadata lookup is case-sensitive | Medium. Valid lower-case attribute and child-element forms survive `enroll_fixture`; the verifier repeats the same exact-case lookup. [Reproduction](../../../../implementation-artifacts/evidence/story-4-10/committed-range-review-pass-2-parent/casing-before.json) retains the inherited package in both forms. Normalize names in both isolation paths and cover both forms. | Patch, grouped with EC1 |
 | BH2: isolated replay omits the combined production graph | Low. One module is enrolled; production restore and the independent dependency gate lock every module to the non-module baseline, and enrolled replay uses the shipped pins. No changed binding is demonstrated. Another combined-host lane or graph-comparison policy is additional orchestration for future multi-module states. | Reject low, nontrivial additional orchestration |
 | BH3: Python enrollment accepts fixture-purpose inventory | Low, carried from the committed-range and published-enrollment reviews. The synthetic process fixture deliberately exercises it; production CI independently requires release purpose through `EnrolledModuleCoverageTests`, and the inventory digest is bound. Changing this means redesigning fixture authority. | Reject carried low, nontrivial fixture redesign |
 | BH4: accepted lint has no approval digest | False, carried from both committed-range reviews. Both gates require exact equality with findings from the hash-bound artifact; an added or removed exception fails as new or stale. Parties has no findings or accepted-lint file. | Reject carried refutation |
@@ -558,11 +558,11 @@ same claim and unchanged implementation.
 | BH6: top-level results omit children when a later package fails | Low, carried from the committed-range evidence-retention finding. The top-level result is failed, child receipts remain available, and one package is enrolled. Incremental result bookkeeping adds branches for a future multi-package failure. | Reject carried low, nontrivial bookkeeping |
 | BH7: nested nuspec / framework dependency selection | Maybe-false, carried from the nested-nuspec/framework-group findings. No affected NuGet-produced Hexalith artifact has been shown; the two overridden dependencies are from single-target packages. An affected producer artifact would settle the claim; its demonstrated impact remains low. | Reject carried unverified low claim |
 | BH8: receipt alone lacks verifier/source revision hashes | Low, carried from resumed review BH6. Git and surrounding evidence identify the source; a standalone provenance manifest adds bookkeeping without a demonstrated incorrect artifact result. | Reject carried low, nontrivial evidence format |
-| BH9: historical vectors lack byte-preservation attributes | Low. A disposable checkout of fourteen actual published/final-review snapshots with `core.autocrlf=true` changes six SHA-256 values; [results](evidence/story-4-10/committed-range-review-pass-2-parent/checkout-before.json) retain each comparison. Broaden the existing story-vector binary attribute without editing approved bytes. | Patch |
+| BH9: historical vectors lack byte-preservation attributes | Low. A disposable checkout of fourteen actual published/final-review snapshots with `core.autocrlf=true` changes six SHA-256 values; [results](../../../../implementation-artifacts/evidence/story-4-10/committed-range-review-pass-2-parent/checkout-before.json) retain each comparison. Broaden the existing story-vector binary attribute without editing approved bytes. | Patch |
 | BH10: ignored archives leave Git snapshot references unresolved | Low. The verifier retains archives locally, but `.nupkg` is ignored by Git. Published package coordinates/hash remain available in receipts. Clarify local output retention versus committed evidence in the verifier README; no storage redesign is needed. | Direct documentation patch |
 | EC1: case-insensitive enrollment disagrees with candidate isolation | Medium. Independently identifies BH1 at `verify_artifact.py:165-166`; the same supported casing can retain a production dependency in a candidate host. | Patch, grouped with BH1 |
 
-All three patch groups are corrected. [Final parent verification](evidence/story-4-10/committed-range-review-pass-2-parent/final/verification.md)
+All three patch groups are corrected. [Final parent verification](../../../../implementation-artifacts/evidence/story-4-10/committed-range-review-pass-2-parent/final/verification.md)
 passes all required checks, ten removal mutations and exact published-artifact
 replay. Approved inputs and reference gitlinks remain unchanged. No new deferral
 is added; R18/R19 retain their prior dispositions.
@@ -579,9 +579,9 @@ is added; R18/R19 retain their prior dispositions.
 ### Local implementation evidence (2026-10-20)
 
 The local candidate, generic coverage/CI checks and dependency-policy reconciliation
-are implemented. [Verification and release prerequisites](evidence/story-4-10/verification.md)
+are implemented. [Verification and release prerequisites](../../../../implementation-artifacts/evidence/story-4-10/verification.md)
 record the exact artifact, source/vector/verifier hashes, executed commands and
-limits; [matrix audit](evidence/story-4-10/matrix-test-audit.md) binds every frozen
+limits; [matrix audit](../../../../implementation-artifacts/evidence/story-4-10/matrix-test-audit.md) binds every frozen
 row to executed passing cases. The story remains `in-progress`: the exact candidate approval is recorded;
 protected publication, published-byte verification and enrollment remain open. Independent code review,
 final Catalog-only description review and final local verification are complete.
@@ -590,19 +590,19 @@ authorized upstream release continuation recorded above.
 
 The pre-review local Contracts artifact was `0.0.0-story410`, with hash
 `sha512-hZfPC0pZaJa/gTFc5EwLInXwFvCrHoqXbTSezEbHkr9ss681wpf1muvcD6ipJ1eezxCyEttwzszSlI/ks9X1og==`.
-The preserved [first review snapshot](evidence/story-4-10/review-pass-1/verification.md)
+The preserved [first review snapshot](../../../../implementation-artifacts/evidence/story-4-10/review-pass-1/verification.md)
 records its clean seven-operation Catalog/descriptions, complete seven-vector
 replay, Contracts/Server/Client 201/315/330 and focused SDK 758/758 passing tests.
 These broad results are historical. The broad domain command had three
 pre-existing configuration fitness failures, with exact commands and baseline
-proof retained in [the failure record](evidence/story-4-10/broad-domain-log.json).
+proof retained in [the failure record](../../../../implementation-artifacts/evidence/story-4-10/broad-domain-log.json).
 That snapshot also records McpCli Release restore/build, each existing test
 project, all 80 Python regressions and both sample gates passing; existing Core
 and CLI skips are reported separately.
 
 The review-patched final candidate retains version `0.0.0-story410` with new hash
 `sha512-+gUcg4QyUd/GldA6JcYdBO8jzyWXavP7hg1fBikv0j6uO62gi3C/hyC9dp+IAQ3KLC8qQXxu726EfA6/NoT5/g==`.
-Its refreshed [pending receipt](evidence/story-4-10/pending-approval.json) binds
+Its refreshed [pending receipt](../../../../implementation-artifacts/evidence/story-4-10/pending-approval.json) binds
 source/vector/verifier byte manifests. Focused patch checks pass Python 20, SDK
 handler class 738, final malformed-payload method 18, and decorations 2; the real
 packaged-sample process fixture passes nonempty enrollment/replay and rejects a
@@ -614,8 +614,8 @@ The first review archive is preserved byte-for-byte and grants no new approval.
 
 ### Independent final verification (2026-10-20)
 
-[Exact final commands and results](evidence/story-4-10/parent-final/checks.json)
-and the [final assessment](evidence/story-4-10/parent-final/verification.md) record
+[Exact final commands and results](../../../../implementation-artifacts/evidence/story-4-10/parent-final/checks.json)
+and the [final assessment](../../../../implementation-artifacts/evidence/story-4-10/parent-final/verification.md) record
 both Release builds passing with zero warnings/errors, all six McpCli projects
 passing (1,338 passed and four existing skips), and Parties Contracts/Server/Client
 passing 201/315/330. The full Parties domain command returned exit 2: 2,064 passed,
@@ -625,10 +625,10 @@ check. A fresh restore preceded the final 103/103 Manifest tests. The production
 enrollment checker passes with zero enrolled packages, which grants no Parties
 release readiness.
 
-[Independent integrity checks](evidence/story-4-10/parent-final/integrity.json)
+[Independent integrity checks](../../../../implementation-artifacts/evidence/story-4-10/parent-final/integrity.json)
 matched all 196 source, seven vector and 30 verifier manifest entries, the exact
 artifact hash, seven final descriptions and original review receipts. The
-[pending approval receipt](evidence/story-4-10/pending-approval.json) also binds
+[pending approval receipt](../../../../implementation-artifacts/evidence/story-4-10/pending-approval.json) also binds
 the authoritative A1 migration inventory (including N01–N04 exclusions), release
 inventory candidate and final description review. Its status remains pending.
 
@@ -678,7 +678,7 @@ and per-subtest stale-success seeds protect the reviewed gates. Temporary roots
 resolve symlinks, hash-bound files have LF checkout rules, and both READMEs match
 the built CLI and verifier options.
 
-[Focused implementation evidence](evidence/story-4-10/committed-range-review-patches/verification.md)
+[Focused implementation evidence](../../../../implementation-artifacts/evidence/story-4-10/committed-range-review-patches/verification.md)
 records 105 Python tests, 14 affected Core cases, a warning-free focused Release
 build, symlinked sample loopback/fixture checks, actual unlisted-candidate restore
 and replay with no inherited Parties package, and unchanged protected inputs.
@@ -742,7 +742,7 @@ now checks that a pending verification has already removed its previous success
 hash. Enrollment recognizes every casing of the MSBuild Contracts metadata name,
 with regressions proving each spelling reaches verification.
 
-[Focused implementation evidence](evidence/story-4-10/code-review-pass-2-patches/verification.md)
+[Focused implementation evidence](../../../../implementation-artifacts/evidence/story-4-10/code-review-pass-2-patches/verification.md)
 records 55 affected Python tests passing and all eight isolated guard-removal
 mutations detected. Approved inputs, upstream source and reference gitlinks are
 unchanged. Parent full verification and independent review remain open; R18/R19

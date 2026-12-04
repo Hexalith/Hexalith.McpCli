@@ -7,7 +7,7 @@ baseline_commit: '979e1e126c6d7010997f4f20b2bb3defae81333e'
 route: 'dispatch'
 review_loop_iteration: 0
 context:
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-5-context.md'
+  - '{project-root}/_bmad-output/initiative-mcpcli/archive-v6/epic-5-context.md'
 story_key: '5-10-refresh-and-re-disposition-chatbot-and-memories-inventories'
 ticket: 10
 baseline_revision: 979e1e126c6d7010997f4f20b2bb3defae81333e
@@ -79,7 +79,7 @@ baseline_revision: 979e1e126c6d7010997f4f20b2bb3defae81333e
   - OpenAPI: status/audit IDs CommandId-only (M11/M12/L11/L12); writes gain 422/409/503 fail-closed (writes, V11); transitions drop `actorId` (M11/L11/V12).
   - V08 concurrency converter is stricter; V11 has three new message codes; `CommandGateway` adds admission-evidence validation.
   - Shifts: `AcceptedCommandDispatcher.cs` −7/−36; compatibility endpoint `:230→:223`; query handlers +4; MCP formatter +3; CLI formatter +3; `README.md:67→:78`, `:81→:92`.
-- Planning: McpCli target `epics.md:30`; Epic 5 stories backlog (`sprint-status.yaml:102-112`); no decorated-Contracts story.
+- Planning: McpCli target `../../../archive-v6/epics.md:30`; Epic 5 stories backlog (`../../../archive-v6/sprint-status.yaml:102-112`); no decorated-Contracts story.
 - Labels PS12/PS13 at `README.md:181-182` ("ChatBot inventory gates"; cite technical 1.0.3 and ChatBot 1.0.0 at McpCli `c70ca978`).
 
 **Memories at `9d87500e`** (ancestor of owner `origin/main` `e4b2b08e`, whose 3 extra commits touch no surface)
@@ -94,7 +94,7 @@ baseline_revision: 979e1e126c6d7010997f4f20b2bb3defae81333e
   - Modes `tools/MigrateEmbeddingVectors/Program.cs:333-336` (exactly one; else exit 2); options `:256-327`; confirmation `:45`, `:47-61`; Redis `:143`, `:223`; Dapr `:142-150`, `:224` (no API token in code).
   - Service `src/Hexalith.Memories.Server/Migration/EmbeddingVectorMigrationService.cs`: `--tenant` required `:98-102`, refusal `:104-107`, dry-run `:149-195`, live `:197-312`, rollback `:314-360`, abort `:362-420`.
   - Exits `EmbeddingMigrationExitCodes.cs:12-21`; runbook `docs/operations/embedding-providers.md:205-209`.
-- Planning: Epic 32 registration hold pending Gateway operations "and the per-user identity path" (`epics.md:914`); R1 unresolved (`implementation-readiness.md:43`).
+- Planning: Epic 32 registration hold pending Gateway operations "and the per-user identity path" (`../../../archive-v6/epics.md:914`); R1 unresolved (`implementation-readiness.md:43`).
 - Labels PS06/PS07/PS14 at `README.md:134-136`.
 
 **Reuse**
@@ -163,7 +163,7 @@ Decisions resolved 2026-11-16. D1 ("Fold into next successor") turns D1a–D1k i
 - [x] [Review][Patch] Delivery guards for the integrated README bytes and inventory-revision ancestry have no negative test [`evidence/story-5-10/test_verify_amendment.py:474`] — Removing `verify_labels.py:47` or `:55` leaves the suite green (pre-verified by the verification-gap layer). [V1]
 - [x] [Review][Patch] General guard-removal control is tautological [`evidence/story-5-10/test_verify_amendment.py:552`] — The test stubs a function and then calls the stub. Replace it with source-removal controls run through the entrypoints (as `:459` does), and correct the claim at `verification.md:148-150`. [A7]
 - [x] [Review][Patch] PASS messages misstate the recorded state [`evidence/story-5-10/verify_amendment.py:211`, `evidence/story-5-10/verify_labels.py:121`] — With the approved receipt, the output still says "owner approval … remain completion gates" and "approval and delivery pending". [A9]
-- [x] [Review][Patch] Recorded state is stale [`deferred-work.md:686`, `evidence/story-5-10/verification.md:176`, `:245`, `sprint-status.yaml:103`]:
+- [x] [Review][Patch] Recorded state is stale [`deferred-work.md:686`, `evidence/story-5-10/verification.md:176`, `:245`, `../../../archive-v6/sprint-status.yaml:103`]:
   - The ledger says delivery authorization and McpCli publication remain pending.
   - verification.md and sprint status say there was no commit or push, but `e2e3db7` and `008d95c` are on McpCli origin/main.
   - AI.Tools `cfd1ebe` supersedes the check.py blocker premise. The checker applies only after CiCd adoption, and McpCli has no `.github/hexalith-ci.json`, so its existing required CI gates apply; main CI is currently red.
@@ -246,7 +246,7 @@ Decision resolved 2026-11-16: D3 ("Section-level check") becomes a patch. Totals
   - Low. [2B5, 2E3]
 - [x] [Review][Patch] Recorded state is stale again after `5008de3` [`evidence/story-5-10/verification.md:7`]
   - The verification.md summary names only `e2e3db7`/`008d95c` and origin/main `119a4b5`.
-  - `verification.md:346-348` and `sprint-status.yaml:103` say no commit or push happened, yet the resumed patches are origin/main as `5008de3`.
+  - `verification.md:346-348` and `../../../archive-v6/sprint-status.yaml:103` say no commit or push happened, yet the resumed patches are origin/main as `5008de3`.
   - `deferred-work.md:686` lists the same two commits and the `119a4b5` run.
   - `deferred-work.md:1192` says the labels "are delivered unchanged", though integration is pending.
   - Fix: record `5008de3` and CI run 43943458640 (same pre-existing failures as `deferred-work.md:1043`), and change the wording to "will be delivered unchanged".
@@ -364,7 +364,7 @@ Decision resolved 2026-11-16: 3D1 ("Check at inventoryRevision") becomes a patch
     - `:1104` cites `:1047`. The Admin/technical entry starts at `:1048`.
   - Low. [3B1, 3A3, 3E27, 3E28, 3E29]
 - [x] [Review][Patch] Recorded state is stale a third time, and verification.md has no current-state summary [`evidence/story-5-10/verification.md:7`]
-  - `verification.md:7-12`, `deferred-work.md:686` and `sprint-status.yaml:103` say publication runs "through `5008de3`", citing CI 43943458640. origin/main is now `ccbdd3e`, and its CI 43957388915 fails in the same five jobs.
+  - `verification.md:7-12`, `deferred-work.md:686` and `../../../archive-v6/sprint-status.yaml:103` say publication runs "through `5008de3`", citing CI 43943458640. origin/main is now `ccbdd3e`, and its CI 43957388915 fails in the same five jobs.
   - `deferred-work.md:686` says the ChatBot pin was "observed equal to its owning `origin/main`". Since pass 2, ChatBot main has been `e2727327`, two commits past the pin.
   - The append-only log says both "in progress" (`:353`) and "in-review" (`:403`, `:432`), with no current summary.
   - Fix: replace the opening paragraph with a dated current-state summary that names no moving tip SHA, and date the ChatBot equality observation. The summary covers approval, authorization, pending labels, the test count, CI by reference to the tracked failures, and spec and sprint state. The preparation table is covered by pass-2 2B12.
@@ -396,7 +396,7 @@ Rejected (38):
 - 3E4 low: the approved receipt makes `build_candidate.py` refuse before any write. An argument parser would add surface with no reachable harm.
 - 3E5 low: the approved receipt closes generation, and atomic writes would add complexity.
 - 3E6 false: rows in both modules map only to K01, K03–K07, K09, K10, K12, K14, K15 and governance. No K08, K13 or A-class row exists.
-- 3E7 false: all nine non-unique needles resolve first to the intended statement: `epics.md` "McpCli", both formatters' `response.OperationId`, `.RecordAdmissionAsync(context`, `--dry-run`, `11.0.100`, `ValidAlgorithms`, and `SOURCE_PUBLICATION_CHANGED` twice. The T02–T04 `--dry-run` documentation issue is already deferred in pass 2.
+- 3E7 false: all nine non-unique needles resolve first to the intended statement: `../../../archive-v6/epics.md` "McpCli", both formatters' `response.OperationId`, `.RecordAdmissionAsync(context`, `--dry-run`, `11.0.100`, `ValidAlgorithms`, and `SOURCE_PUBLICATION_CHANGED` twice. The T02–T04 `--dry-run` documentation issue is already deferred in pass 2.
 - 3E8 false: each block terminator exists exactly once at the pin, and each OpenAPI block holds one operation.
 - 3E9 false: none of the 230 pinned sources contains a form feed, vertical tab, U+0085, U+2028/2029 or lone CR.
 - 3E10 false: all five label rows carry the 1.1.0 citation and their gate text, and none keeps a 1.0.0 citation.
@@ -452,7 +452,7 @@ Rejected (38):
 - 2026-11-16 code review pass 2 patches: all eleven action items are implemented. Delivery validates the authorized compatibility-section swap against each integrated commit's own parent, retains README-only/current-main/ancestry/hash checks, and accepts unrelated parent README changes. Verification reads the three mutable enrollment/dependency authorities from BASELINE Git objects; regeneration still refuses changed working bytes. Exact-stream tests cover delivery authorization words, canonical revisions and commit hashes, pending claims and owner origins, thirteen source-premise faults with actual guard removal, and handled missing/malformed approval documents. Ledger/status corrections record publication through `5008de3`, CI run 43943458640, all 22 doubled-period rows, dropped predecessor obligations and current source/self-anchors.
   - Final validation: all 36 tests pass in 323.163 seconds; all eight checks pass, including both default verifiers, adopted AD-23 and whitespace. Both completion entrypoints return the exact missing-integrated-label refusal, and regeneration refuses the approved packet. Before/after hashes bind the same four final source/test scripts and unchanged protected approved/authorized bytes. Evidence: `evidence/story-5-10/review-pass2-checks.json`, `review-pass2-state.json` and `secret-scan-review-pass2-final.json`. The deliberately interrupted earlier run is separately retained and superseded. The spec stays in-review and sprint stays review pending label integration; no commit, push, enrollment, execution, retirement or upstream checkout change occurred in this pass.
 
-- 2026-11-22 code review pass 3 patches: All eight action items are implemented. Completion checks both enrollment declarations at the recorded inventory revision. The tests isolate regeneration inputs and exercise all three mutable authorities, four uncovered guards, standalone completion triggers and missing generator receipts. The ledger references and current-state summary are corrected. All 39 Story 5.10 tests and both default verifiers pass. Both completion commands refuse the five unintegrated labels. The Story 5.11 verifier and its full suite reproduce the stale deferral audit tracked under 3W1 (65 ledger entries, 56 bound). Its 27 tests reported 12 failures across seven methods. The spec and sprint return to review. [Check results](evidence/story-5-10/review-pass3-checks.json)
+- 2026-11-22 code review pass 3 patches: All eight action items are implemented. Completion checks both enrollment declarations at the recorded inventory revision. The tests isolate regeneration inputs and exercise all three mutable authorities, four uncovered guards, standalone completion triggers and missing generator receipts. The ledger references and current-state summary are corrected. All 39 Story 5.10 tests and both default verifiers pass. Both completion commands refuse the five unintegrated labels. The Story 5.11 verifier and its full suite reproduce the stale deferral audit tracked under 3W1 (65 ledger entries, 56 bound). Its 27 tests reported 12 failures across seven methods. The spec and sprint return to review. [Check results](../../../../implementation-artifacts/evidence/story-5-10/review-pass3-checks.json)
 
 ## Review Triage Log
 
@@ -500,7 +500,7 @@ All three independent layers returned before triage: blind hunter (10), edge cas
 
 Routes after individual verdicts: one test patch (R-V1), two distinct pre-existing approved-byte deferrals (R-B9/R-B10), nine findings rejected from the explicitly separate Story 5.11 work. The eleven earlier user-deferred groups remain tracked at `deferred-work.md:1191`; no approved inventory, receipt, register, authorization or patch is modified.
 
-Resolution: R-V1 is patched. The parent-symlink test checks exact streams and unchanged local/external output bytes, then removes the actual ancestor expansion and demonstrates the redirected write in disposable scratch. Final verification passes all 30 tests in 228.029 seconds, both default verifiers, adopted AD-23, approved regeneration refusal and whitespace; both completion modes still refuse the missing owner-label integration. Evidence: [final checks](evidence/story-5-10/review-final-checks.json), [verification](evidence/story-5-10/verification.md) and [secret scan](evidence/story-5-10/secret-scan-review-complete.json). One earlier harness run timed out at 360 seconds without a test result; the logged final run completed successfully. R-B9/R-B10 are tracked separately under this spec's deferred-work heading. The spec stays in-review and sprint stays review because the completion gate is unsatisfied; approved bytes and authorization remain unchanged. No commit, push or upstream integration was performed.
+Resolution: R-V1 is patched. The parent-symlink test checks exact streams and unchanged local/external output bytes, then removes the actual ancestor expansion and demonstrates the redirected write in disposable scratch. Final verification passes all 30 tests in 228.029 seconds, both default verifiers, adopted AD-23, approved regeneration refusal and whitespace; both completion modes still refuse the missing owner-label integration. Evidence: [final checks](../../../../implementation-artifacts/evidence/story-5-10/review-final-checks.json), [verification](../../../../implementation-artifacts/evidence/story-5-10/verification.md) and [secret scan](../../../../implementation-artifacts/evidence/story-5-10/secret-scan-review-complete.json). One earlier harness run timed out at 360 seconds without a test result; the logged final run completed successfully. R-B9/R-B10 are tracked separately under this spec's deferred-work heading. The spec stays in-review and sprint stays review because the completion gate is unsatisfied; approved bytes and authorization remain unchanged. No commit, push or upstream integration was performed.
 
 ### Build review of pass-2 patches — 2026-11-16
 
@@ -524,7 +524,7 @@ All three independent layers returned before triage: blind hunter (10), edge cas
 
 After individual verdicts: one patch (P2-B2), twelve findings rejected from the explicitly separate Story 5.11 work, including carried prior dispositions. No new deferral or intent/specification loopback is needed. Approved inventories, receipts, register, authorization and patches remain unchanged.
 
-Resolution: P2-B2 is patched by supplying both historical parent README blobs in the existing consumer fixture, without stubbing the real delivery checks. Parent verification passes all 36 Story 5.10 tests and all three affected Story 5.11 lifecycle tests; all nine recorded checks pass, including both default verifiers, unchanged adopted AD-23, exact completion/regeneration refusals and whitespace. The final five source/test hashes and all twelve protected hashes are unchanged across verification. Every frozen matrix case has a covering test recorded as passed. Evidence: [parent verification](evidence/story-5-10/review-pass2-after-review-checks.json), [verification notes](evidence/story-5-10/verification.md) and [final scan](evidence/story-5-10/secret-scan-build-pass2-reviewed.json). The story remains in-review and sprint remains review because upstream labels are unintegrated; existing CI failures and earlier approved-byte deferrals remain open. No commit, push, upstream checkout change, enrollment or retirement occurred in this run.
+Resolution: P2-B2 is patched by supplying both historical parent README blobs in the existing consumer fixture, without stubbing the real delivery checks. Parent verification passes all 36 Story 5.10 tests and all three affected Story 5.11 lifecycle tests; all nine recorded checks pass, including both default verifiers, unchanged adopted AD-23, exact completion/regeneration refusals and whitespace. The final five source/test hashes and all twelve protected hashes are unchanged across verification. Every frozen matrix case has a covering test recorded as passed. Evidence: [parent verification](../../../../implementation-artifacts/evidence/story-5-10/review-pass2-after-review-checks.json), [verification notes](../../../../implementation-artifacts/evidence/story-5-10/verification.md) and [final scan](../../../../implementation-artifacts/evidence/story-5-10/secret-scan-build-pass2-reviewed.json). The story remains in-review and sprint remains review because upstream labels are unintegrated; existing CI failures and earlier approved-byte deferrals remain open. No commit, push, upstream checkout change, enrollment or retirement occurred in this run.
 
 ### Build review of pass-3 fixes, 2026-11-22
 
@@ -552,11 +552,11 @@ The three reviewers examined the eight reopened items against the freshly pulled
 | Verification 2 | Medium | Story 5.11 supplied current enrollment files for its simulated historical commit. Bind both files to historical inputs and exercise the later-enrollment case. |
 | Verification 3 | Medium | The reviewer reproduced the unknown-encoding traceback through the integrated fixture. Cover it with Blind 4. |
 
-All eight pass-3 action items are checked. The final full Story 5.10 suite passed all 39 tests, including the five frozen matrix scenarios. Both candidate verifiers passed. Both completion commands returned the outstanding label-integration diagnostic. All 14 protected file hashes matched. Story 5.11 ran 27 tests on the untouched starting commit and the final build. The same 12 assertions failed across the same seven methods on both checkouts. The Story 5.10 historical-delivery consumer passed with its fixed historical inputs. Story 5.10 remains in review pending the five owner README labels. [Final check record](evidence/story-5-10/review-pass3-after-review-checks.json) · [Evidence scan](evidence/story-5-10/secret-scan-build-pass3-reviewed.json)
+All eight pass-3 action items are checked. The final full Story 5.10 suite passed all 39 tests, including the five frozen matrix scenarios. Both candidate verifiers passed. Both completion commands returned the outstanding label-integration diagnostic. All 14 protected file hashes matched. Story 5.11 ran 27 tests on the untouched starting commit and the final build. The same 12 assertions failed across the same seven methods on both checkouts. The Story 5.10 historical-delivery consumer passed with its fixed historical inputs. Story 5.10 remains in review pending the five owner README labels. [Final check record](../../../../implementation-artifacts/evidence/story-5-10/review-pass3-after-review-checks.json) · [Evidence scan](../../../../implementation-artifacts/evidence/story-5-10/secret-scan-build-pass3-reviewed.json)
 
 ### Owner README delivery on 2026-11-22
 
-ChatBot published PS12 and PS13 in `523dae0f44fded0738d68f019cc5ddedfb8f0456`. Memories published PS06, PS07 and PS14 in `719820dbca5fb95e2f16f796b8a1124b2194d210`. Git readback from both owner main branches confirmed that each commit changed only the authorized README section. The label register binds the commit objects to the approved inventories at McpCli `008d95ccc77d932a372cb6c749d9d1fb1bc1ea57`. This closes Story 5.10's delivery gate. The 39-test result above is from the build preceding delivery. [Integrated label register](evidence/story-5-10/labels.json)
+ChatBot published PS12 and PS13 in `523dae0f44fded0738d68f019cc5ddedfb8f0456`. Memories published PS06, PS07 and PS14 in `719820dbca5fb95e2f16f796b8a1124b2194d210`. Git readback from both owner main branches confirmed that each commit changed only the authorized README section. The label register binds the commit objects to the approved inventories at McpCli `008d95ccc77d932a372cb6c749d9d1fb1bc1ea57`. This closes Story 5.10's delivery gate. The 39-test result above is from the build preceding delivery. [Integrated label register](../../../../implementation-artifacts/evidence/story-5-10/labels.json)
 
 ## Migrated v6 epic acceptance and intent
 

@@ -7,7 +7,7 @@ route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: 'd2501c8d00b336290e15e141ea4d014c856d2c94'
 context:
-  - '_bmad-output/implementation-artifacts/epic-2-context.md'
+  - '_bmad-output/initiative-mcpcli/archive-v6/epic-2-context.md'
 ticket: 2
 baseline_revision: d2501c8d00b336290e15e141ea4d014c856d2c94
 ---
@@ -77,7 +77,7 @@ Code review of story 2.2 (2026-09-29), diff `d2501c8..feeed9d`.
 - false — `config current` routing to presentation mode is unguarded: `CurrentNamesMissingEnvironmentProfileSourceAsync` and `CurrentNamesMissingFlagProfileSourceAsync` pin its missing-profile failure.
 - false — `set` could succeed without writing: `ProfileCommandsRoundTripWithoutExposingTokenAsync` reads `tenant: acme` back through `config current` after `set`.
 - low — Disabling response-file expansion changes execution and MCP parsing, against the frozen "Never": it is recorded in Implementation Notes, it is the fix for a reproduced token leak, and it also makes documented `--payload @file` read the file instead of tokenizing it; the only fix edits the spec.
-- low — Blank names fail as `configuration_invalid` for `add`/`use` but `invalid_arguments` for `set`/`remove`: already in `deferred-work.md` for Story 2.3.
+- low — Blank names fail as `configuration_invalid` for `add`/`use` but `invalid_arguments` for `set`/`remove`: already in `../../../deferred-work.md` for Story 2.3.
 - low — The "exactly once" criterion has no counting test: `ProfileStore` is sealed and has no seam; presentation mode uses a fixed empty snapshot and `list` reads once in its action. Adding a seam is more than a direct correction.
 - low — A version-2 file with new fields reports "malformed" instead of "unsupported version": both are `configuration_invalid`, exit 2, and bytes unchanged; only the message differs.
 - low — A mistyped option such as `--tokn s3cret` gets its value echoed by System.CommandLine's "Unrecognized command or argument": reproduced, but pre-existing, the value is not a recognised token, and redacting parser errors adds a new error path.

@@ -7,7 +7,7 @@ route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '4bc4be5deca889d1594b0d367e313592c9421fe8'
 context:
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-5-context.md'
+  - '{project-root}/_bmad-output/initiative-mcpcli/archive-v6/epic-5-context.md'
 ticket: 3
 baseline_revision: 4bc4be5deca889d1594b0d367e313592c9421fe8
 ---
@@ -42,8 +42,8 @@ baseline_revision: 4bc4be5deca889d1594b0d367e313592c9421fe8
 - Claim parity or retirement.
 
 **Decisions (2026-11-08, user):**
-1. **Single source for URL and token.** The Gateway URL and token must both come from one source: flags, environment, or the selected profile. Any mix fails as `configuration_invalid` before any Gateway call, the same resolver path as an invalid URL. The message names both sources and never the token. A URL with no token stays allowed. This follows Platform `ARCHITECTURE-SPINE.md:182`. Update `ResolvesPrecedenceAndRecordsSources` to this rule.
-2. **`epic-2-retro-item-1-protect-profile-output` stays tracked.** It remains open at `sprint-status.yaml:180` and `deferred-work.md:398`. G6's output-file treatment: no admin `--output` semantics migrate, and McpCli's own output contract stands. Record this in `verification.md`.
+1. **Single source for URL and token.** The Gateway URL and token must both come from one source: flags, environment, or the selected profile. Any mix fails as `configuration_invalid` before any Gateway call, the same resolver path as an invalid URL. The message names both sources and never the token. A URL with no token stays allowed. This follows Platform `../../../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md:182`. Update `ResolvesPrecedenceAndRecordsSources` to this rule.
+2. **`epic-2-retro-item-1-protect-profile-output` stays tracked.** It remains open at `../../../archive-v6/sprint-status.yaml:180` and `deferred-work.md:398`. G6's output-file treatment: no admin `--output` semantics migrate, and McpCli's own output contract stands. Record this in `verification.md`.
 3. **Keep the full spec** at about 2,700 tokens. Do not split it.
 
 ## I/O & Edge-Case Matrix
@@ -100,7 +100,7 @@ baseline_revision: 4bc4be5deca889d1594b0d367e313592c9421fe8
   - Record the C06 resolution with the test anchors and the reliance on upstream query handling.
   - Record C07: legacy root forms are refused, and child IDs are preserved.
   - HALT for exact-byte owner approval.
-- [x] `deferred-work.md` and `sprint-status.yaml` -- add resolution lines at `:476` and `:569`. Grep before adding a Story 5.3 entry for the Gateway query-detail upstream handoff. Close `epic-2-retro-item-2`, and leave item 1 open (decision 2).
+- [x] `../../../deferred-work.md` and `../../../archive-v6/sprint-status.yaml` -- add resolution lines at `:476` and `:569`. Grep before adding a Story 5.3 entry for the Gateway query-detail upstream handoff. Close `epic-2-retro-item-2`, and leave item 1 open (decision 2).
 
 **Acceptance Criteria:**
 - Given the enrolled catalog, when the whole change is built, then `src/` contains no Parties name and no new dependency, and `DependencyPolicyTests`, `EnrolledModuleCoverageTests` and `check_enrolled.py` pass unchanged.

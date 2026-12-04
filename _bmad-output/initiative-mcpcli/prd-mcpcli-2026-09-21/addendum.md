@@ -4,11 +4,11 @@ status: final
 created: 2026-09-21
 updated: 2026-12-03
 changeProposals:
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-06.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-08.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-10.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-10-shape-coverage.md
-  - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-20.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-06/sprint-change-proposal-2026-11-06.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-08/sprint-change-proposal-2026-11-08.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10/sprint-change-proposal-2026-11-10.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10-shape-coverage/sprint-change-proposal-2026-11-10-shape-coverage.md
+  - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-20/sprint-change-proposal-2026-11-20.md
   - platform-story-3-7-slice-1-connected-discovery-2026-12-02
   - platform-story-3-8-slice-1-execution-gating-2026-12-02
 ---
@@ -23,7 +23,7 @@ implementation.
 
 For the full D1–D6 options matrix, including pros and cons, see the brief
 addendum at
-`_bmad-output/planning-artifacts/briefs/brief-mcpcli-2026-09-21/addendum.md`,
+`_bmad-output/initiative-mcpcli/brief-mcpcli-2026-09-21/addendum.md`,
 sections "Options considered" and "Decisions (2026-09-21)". The following
 alternatives were rejected:
 
@@ -100,7 +100,7 @@ alternatives were rejected:
   origin. Forwarding the raw incoming bearer token is prohibited. The Gateway
   receives the exchanged credential. Approval requires
   denial evidence from the selected environment for invalid credentials or
-  spoofed identity. [AD-23 K10](../../architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#deferrals-and-disposition-rules)
+  spoofed identity. [AD-23 K10](../architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#deferrals-and-disposition-rules)
 - Copy the logging setup from `Hexalith.EventStore.Admin.Mcp`; it sends all
   providers to stderr. Do not copy its tool registration. Build the Generic
   Tools at runtime with `McpServerTool.Create`; after settings resolution,
@@ -428,7 +428,7 @@ Setting or clearing `actor` or `surface` is refused with `configuration_invalid`
   Where applicable, prove the fixed or explicit freshness value, defaults,
   supported inputs, filtering before Envelope paging, totals and continuation
   contents. Verify rejection of conflicting, unsupported and out-of-bounds
-  inputs. [AD-23 K03](../../architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md)
+  inputs. [AD-23 K03](../architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md)
 - Query correlation identifier and extensions: not carried by the pinned
   client's query request (§B). Deferred until the client carries them (PRD
   §8.2).
@@ -739,10 +739,10 @@ Expanded from PRD §8.1 for the Module maintainers.
   the Projects and environment owners supply a native host, identity roles and
   synthetic records. FR-20 defines the populated-page, detail and denial checks.
   Record the live verdict under DW-82. The CLI and plug-in retain separate
-  migration gates. [Enrolled Contracts and reads](../../../../README.md#gateway-boundary)
+  migration gates. [Enrolled Contracts and reads](../../../README.md#gateway-boundary)
 - **Folders.** Epic 6 gates enrollment on published eligible Contracts and a
   server-free composition helper. The Folders inventory governs the agent-facing
   subset and the dry-run, redaction and freshness obligations. A separate K12
   decision covers restricted and mixed operations. The Folders owner must
   approve each replacement or withdrawal and its supporting evidence before
-  legacy retirement. [Epic 6](../../epics.md#epic-6-replace-and-retire-the-folders-cli-and-mcp-server)
+  legacy retirement. [Epic 6](../archive-v6/epics.md#epic-6-replace-and-retire-the-folders-cli-and-mcp-server)

@@ -7,7 +7,7 @@ baseline_commit: '2833aafba8ddf49222774a39eea5bf05a744f878'
 route: 'dispatch'
 review_loop_iteration: 0
 context:
-  - '_bmad-output/implementation-artifacts/epic-4-context.md'
+  - '_bmad-output/initiative-mcpcli/archive-v6/epic-4-context.md'
 ticket: 4
 baseline_revision: 2833aafba8ddf49222774a39eea5bf05a744f878
 ---
@@ -99,7 +99,7 @@ Paths below are under `_bmad-output/implementation-artifacts/`.
   identity and administrative boundaries, exclusions and retirement gate.
 - [x] `evidence/story-4-4/verification.md` — preserve repeatable exact source-set,
   row, variant, reference and approval checks, including negative mutations.
-- [x] This spec and `sprint-status.yaml` — synchronize after applicable approval,
+- [x] This spec and `../../../archive-v6/sprint-status.yaml` — synchronize after applicable approval,
   implementation, review and verification gates pass; preserve unrelated work.
 
 **Acceptance Criteria:**
