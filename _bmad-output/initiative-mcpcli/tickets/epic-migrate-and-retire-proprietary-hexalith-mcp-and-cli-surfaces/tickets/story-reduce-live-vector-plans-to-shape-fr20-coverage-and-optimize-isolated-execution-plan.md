@@ -2,7 +2,7 @@
 title: '5.27 Reduce Live Vector Plans to Shape/FR-20 Coverage and Optimize Isolated Execution'
 type: feature
 created: '2026-11-29'
-status: in-review
+status: in-progress
 baseline_commit: 'b82657a2d4323428c529a09dd959e34fbb2f4539'
 story_key: '5-27-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution'
 route: 'dispatch'
@@ -69,6 +69,44 @@ baseline_revision: b82657a2d4323428c529a09dd959e34fbb2f4539
 - Given a clean Release build, when `check_enrolled.py`, `run-vectors.py --preflight-only`, and `Integration.Tests -preEnumerateTheories -list tests` run, then all 25 vectors (26 ops, 8/8 shapes) pass with `fullV1Accepted: true` and live discovery selects exact 8 plans + `boundary` + `smoke`.
 - Given `prepare-ci.sh` followed by `run-ci.sh` (or split `run-boundary`/`run-remaining`), when isolated tests execute, then `preparation.json` seals `nativeCatalogBundle`, each isolated run loads verified owners with 0 per-run builds, and `run-vectors.py` runs up to 2 isolated workers concurrently without lock stalls or receipt races.
 - Given the completed candidate change, when all unit/conformance/topology suites, `check-agent-instructions-sync.sh`, `Hexalith.Builds/check.py`, and the 8+2 live lane run, then every gate passes (~12–18 min live target).
+
+### Review Findings
+
+#### Patch
+- [ ] [Review][Patch] Sequential `stop_owned` starves owned daemons when `child` consumes `STOP_GRACE_SECONDS` (`blind-hunter+edge-case-hunter`, `high`) [tools/live-topology/run-isolated.py:27]
+- [ ] [Review][Patch] `run-isolated.py` `finally` raises `KeyError` on `result['commandExitCode']` if interrupted before `child.wait()` with cleanup errors (`blind-hunter+edge-case-hunter`, `medium`) [tools/live-topology/run-isolated.py:263]
+- [ ] [Review][Patch] Passing runtime-receipt validators fail to reject `cleanupErrors` (and `error`) — `run-vectors.py:run_vector` already fixed on `HEAD`; `ci.py:require_owned` still lacks guard (`verification-gap+edge-case-hunter`, `medium`) [tools/live-topology/ci.py:1401]
+- [ ] [Review][Patch] `run-vectors.py:bounded_child` does not wait for `SIGKILL`-ed surviving group members and checks `cancel`/`remaining` before `child.poll()` (`blind-hunter+edge-case-hunter`, `medium`) [tools/live-topology/run-vectors.py:102]
+- [ ] [Review][Patch] `run-vectors.py` triggers nondeterministic `failFastTriggered` when final concurrent workers finish together (`blind-hunter+edge-case-hunter`, `medium`) [tools/live-topology/run-vectors.py:348]
+- [ ] [Review][Patch] `run-vectors.py` swallows abnormal worker future exceptions and omits `exitCode: 143` on interrupted `running` outcomes (`blind-hunter+edge-case-hunter`, `medium`) [tools/live-topology/run-vectors.py:407]
+- [ ] [Review][Patch] `run-vectors.py` `except BaseException` overwrites prior `failFastReason` and mislabels scheduler exceptions as interruptions (`blind-hunter`, `medium`) [tools/live-topology/run-vectors.py:401]
+- [ ] [Review][Patch] `run-vectors.py` `finally` calls `save()` unconditionally when `args.output.mkdir` fails, masking the original error (`blind-hunter+edge-case-hunter`, `medium`) [tools/live-topology/run-vectors.py:288]
+- [ ] [Review][Patch] `run-vectors.py` can swallow `SIGTERM` arriving between the final `if terminating` check and restoring `previous_handler` (`edge-case-hunter`, `medium`) [tools/live-topology/run-vectors.py:438]
+- [ ] [Review][Patch] `NativeCatalogBundle.PrepareAsync` leaves a partial read-only (`0400`) bundle directory on mid-preparation failure (`blind-hunter+edge-case-hunter`, `medium`) [tests/Hexalith.McpCli.AppHost/NativeCatalogBundle.cs:54]
+- [ ] [Review][Patch] `NativeCatalogBundle.PrepareAsync` mishandles trailing directory separators and filesystem root paths (`blind-hunter+edge-case-hunter`, `low`) [tests/Hexalith.McpCli.AppHost/NativeCatalogBundle.cs:45]
+- [ ] [Review][Patch] `NativeCatalogBundle.Verify` reads `manifest.json` without a size cap and throws non-`InvalidDataException` on malformed schema (`blind-hunter+edge-case-hunter`, `medium`) [tests/Hexalith.McpCli.AppHost/NativeCatalogBundle.cs:150]
+- [ ] [Review][Patch] `NativeCatalogBundle.LoadConfigured` uses null-forgiving `JsonObject.Create(...)!` and unguarded `GetProperty` on `evidence.json` (`edge-case-hunter`, `medium`) [tests/Hexalith.McpCli.AppHost/NativeCatalogBundle.cs:128]
+- [ ] [Review][Patch] Empty regular file contract mismatch between `ci.py:native_catalog_bundle_receipt` (`S_ISREG` allows 0-byte) and `NativeCatalogBundle.Verify` (`Length == 0` rejects) (`blind-hunter+edge-case-hunter`, `medium`) [tools/live-topology/ci.py:214]
+- [ ] [Review][Patch] `ci.py:native_catalog_bundle_receipt` opens bundle files without `O_NOFOLLOW | O_NONBLOCK` + `fstat` and misreports JSON `null` digests as extra files (`blind-hunter`, `medium`) [tools/live-topology/ci.py:217]
+- [ ] [Review][Patch] `ci.py:require_prepared_provenance` does not re-verify `nativeCatalogBundle` between live phases (`blind-hunter`, `low`) [tools/live-topology/ci.py:765]
+- [ ] [Review][Patch] `AppHost` `Program.cs` omits `builder.Environment.IsDevelopment()` check in `prepareNativeCatalog` guard (`blind-hunter+edge-case-hunter`, `medium`) [tests/Hexalith.McpCli.AppHost/Program.cs:60]
+- [ ] [Review][Patch] `AppHost` `Program.cs` checks `Topology:NativeCatalogBundlePath` (without rejecting whitespace) and runs `PrepareAsync` outside the exit-2 `try/catch` (`verification-gap+blind-hunter+edge-case-hunter`, `medium`) [tests/Hexalith.McpCli.AppHost/Program.cs:85]
+- [ ] [Review][Patch] `NativeCatalogEvidence.RequireAsync` does not validate 64-char hex format on non-null `expectedBundleSha256` (`edge-case-hunter`, `low`) [tests/Hexalith.McpCli.Integration.Tests/NativeCatalogEvidence.cs:32]
+- [ ] [Review][Patch] Add test covering 1-argument `NativeCatalogEvidence.RequireAsync(CancellationToken)` env-var forwarding (`verification-gap`, `medium`) [tests/Hexalith.McpCli.Integration.Tests/NativeCatalogEvidence.cs:12]
+- [ ] [Review][Patch] Add test covering `run-isolated.py` exit-code flip from `0` to `1` on wrapper cleanup errors (`verification-gap`, `medium`) [tools/live-topology/run-isolated.py:261]
+- [ ] [Review][Patch] Add unit tests for `NativeCatalogBundleLoadContext` (`requireJsonContracts: true`, `SharedFrameworkRoot`, snapshot `FullName` mismatch) and untested `NativeCatalogBundle` guard branches (`verification-gap+blind-hunter`, `medium`) [tests/Hexalith.McpCli.AppHost/NativeCatalogBundleLoadContext.cs:37]
+- [ ] [Review][Patch] Add executable `TopologyLaunchTests` covering `Topology:PrepareNativeCatalog` invalid boolean and mode-combination refusals (`verification-gap`, `medium`) [tests/Hexalith.McpCli.AppHost/Program.cs:60]
+- [ ] [Review][Patch] Exercise `catalog-bundle-preparation-failure` stub branch and untested `native_catalog_bundle_receipt` guards in `test_ci.py` (`verification-gap+blind-hunter`, `low`) [tools/live-topology/test_ci.py:101]
+- [ ] [Review][Patch] Remove four unused Tenants permissions (`tenants:disable`, `tenants:enable`, `tenants:remove-user`, `tenants:remove-configuration`) from `NativeFixtureIdentity.cs` (`blind-hunter`, `low`) [tests/Hexalith.McpCli.Integration.Tests/NativeFixtureIdentity.cs:22]
+- [ ] [Review][Patch] Update outdated `README.md` reference to `test_live_plans.py` counting `v1-scope.json` `requiredModules` (`acceptance-auditor`, `medium`) [README.md:565]
+- [ ] [Review][Patch] Update `tools/live-topology/README.md` reference from `plans/*.json` to `plans-current/*.json` (`blind-hunter`, `low`) [tools/live-topology/README.md:161]
+
+#### Rejected
+- `acceptance-auditor`: In-place mutation of `approval.json` vs. `epic-5-context.md` immutability — **rejected (user decision)**: Story 5.27's frozen spec authorized in-place rebinding, `authorization.json` remains immutable, and `test_current_cohort.py` enforces the exact 2-vector ULID `idempotencyKey` delta against `<frozen-after-approval>`.
+- `acceptance-auditor`: Measured local live-lane duration (28m 43s) vs. ~12–18 min target — **rejected (user decision)**: accepted the ~5.3× speedup (2h 33m → 28m 43s local) while preserving strict per-vector isolation (`len(runtime/runs) == len(expected) + 2`).
+- `edge-case-hunter`: `NativeCatalogBundleLoadContext.cs:48` `SingleOrDefault` on `Default.Assemblies` — **false**: `AssemblyLoadContext.Default` binds at most one assembly per simple name for `Hexalith.EventStore.*` and JSON contracts in AppHost; failing loudly on duplicates is safer than picking arbitrarily with `FirstOrDefault`.
+- `acceptance-auditor`: Spec frontmatter `status: 'done'` vs `sprint-status.yaml` `review` — **rejected (spec-edit rule)**: fix would edit the spec under review (and was already reconciled to `status: in-review` in the v7 migration).
+- `blind-hunter`: Spec frontmatter `status: 'done'` vs `sprint-status.yaml` `review` — **rejected (spec-edit rule)**: same as above; already reconciled to `status: in-review` in the v7 migration.
 
 ## Implementation Notes
 
