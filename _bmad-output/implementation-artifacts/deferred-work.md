@@ -2142,3 +2142,18 @@ approval-bound rows were not counted as new implementations.
 | Parties C05, raw-string bounds, destructive exposure, and legacy retirement | The qualified fixture lacks the real legacy pre-read host and controlled stale-projection and lifecycle setup. The other gates need approved owner dispositions and releases. |
 | Folders PD10 and K12, ChatBot and Memories successors, census and inventory amendments, and the Story 5.11 audit | The recorded owner approvals, successor releases, or exact-byte evidence bindings are still required. The published Admin and technical successors already correct the status and Folders citation wording without changing the historical ledger approvals. |
 | FrontComposer PS03/PS04 package labels | The established reseal procedure requires a policy-first push and separate activation. This batch made local commits only. |
+
+## Post-audit closures (2026-12-04)
+
+The statuses below apply to the current backlog. The original source rows retain
+the statuses that the exact-byte Story 5.11 audit recorded. Four entries no
+longer need separate work, leaving 40 open. These closures do not change the
+historical audit, approve a new inventory, or close independent release,
+catalog, behavior, or retirement gates.
+
+| Audit entry | Current status | Evidence |
+| --- | --- | --- |
+| `2fa7fa51d2273681` — Platform reference runner mixed credential sources | Closed — implemented | Platform fix `b218fb93c2a9cd8aa2ed6b3eb4158a657e9ace06` is included in the recorded gitlink `96254731bb8f13cd984e4347f37822157ae4aa4c`. The runner passes `EVENTSTORE_URL` and `EVENTSTORE_TOKEN` together and supplies neither on the command line. The 23 reference suite tests passed. |
+| `c63cf08493ba97d3` — Admin and technical inventories still describe approval as pending | Closed — superseded | The [Story 5.11 approval](evidence/story-5-11/approval.json) binds the receipt-based Admin 1.0.3 and technical-tools 1.0.4 successors. Publication `c6a40c10fd6db19cfce4cb0592f3b82bbb853729` and the [owner integration record](evidence/story-5-11/integration.json) cover the successor inventories and label delivery. The immutable predecessors keep their original wording. |
+| `db1d1d8500dc80a8` — Folders builder grammar, anchors, and duplicate guards | Closed — implemented | `fa23449aa1b833e2f7a099e2b50b848c58af5a6e` added the guards and passed 110 historical verifier tests without changing the approved inventory. The [builder verification](spec-deferred-folders-builder-guards.md#implementation-notes) records the results. Delivery with a separately approved K12 successor stays open under `d4221e20a4f7cc10`. |
+| `30a956e497871885` — Technical inventory PS10 and PS11 cite the old Folders revision | Closed — superseded | Published [technical-tools inventory 1.0.4](technical-tools-migration-inventory-v1.0.4.md) cites Folders 1.1.0 for both current rows. The old citation remains explicitly historical. The underlying Folders K12 successor and drift-baseline findings remain open. |
