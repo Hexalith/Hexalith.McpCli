@@ -1,0 +1,174 @@
+---
+title: '5.26 Remove CI-Script Self-Tests and Cold-Cache Rebuilds from Product CI'
+type: feature
+created: '2026-11-29'
+status: in-progress
+baseline_commit: '3a39e29fbea174936690fe05d9de1e37daeec49c'
+story_key: '5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci'
+route: 'dispatch'
+review_loop_iteration: 0
+context:
+  - '{project-root}/_bmad-output/implementation-artifacts/epic-5-context.md'
+ticket: 26
+baseline_revision: 3a39e29fbea174936690fe05d9de1e37daeec49c
+---
+
+<frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
+
+## Intent
+
+**Problem:** `scripts/product_ci.py linux` historically took ~55m 42s due to `tools/live-topology` real-MSBuild self-tests (~29m 23s, already removed from `product_ci.py` in `8b81ee03` but still slow on demand), cold `NUGET_PACKAGES` restores with `-m:1` rebuilds in `run-sample-loopback.sh`, `run_packaged_process_fixture.py`, and `verify_artifact.py` (~13m 36s), and 3 redundant per-module isolated host rebuilds inside `check_enrolled.py` (~9m 11s).
+
+**Approach:** Move the 8 real-MSBuild tests (174 calls) from `tools/live-topology/test_ci.py` into an opt-in local module with fast XML checks retained in `test_ci.py`; reuse the warm NuGet cache read-only via a collision-safe fallback overlay and parallel `dotnet build` (no `-m:1`); and verify enrolled packages in `check_enrolled.py` directly against the pre-built Release `ConformanceHost.dll` + `obj/project.assets.json` before `production_replay`, keeping `verify_artifact.py` intact for standalone candidates.
+
+## Boundaries & Constraints
+
+**Always:**
+- Keep `scripts/product_ci.py` free of `tools/live-topology` unittest discovery while preserving `scripts/tests`, conformance gates, and Story 5.25-2 `--live-preparation` SHA/receipt sealing.
+- Confine isolated restore writes to a private temp `NUGET_PACKAGES` so sample/candidate `.nupkg`s never pollute the warm cache; exclude any warm-cache package colliding with different SHA-512 bytes.
+- Preserve every `check_enrolled.py` check: restored-package integrity (`project.assets.json` + `.nupkg.metadata` + `.nupkg.sha512`), single-read TOCTOU input snapshots, empty `--full-catalog` diagnostics, strict discovery, per-module `describe --lint --strict`, Operation Shapes (`--manifest-catalog`), `--inventory`, non-failing `reported: …`, `v1-scope.json`/`--local`, shared `ConformanceHost` output immutability, and fail-closed `artifact.sha512` + child `result: passed` sealed only after `production_replay` succeeds.
+- Keep standalone `verify_artifact.py` (`--expected-hash`, `--inventory`, `--accepted-lint`, `align_candidate_dependencies=True`) and helper signatures imported by `live_plans.py` / `run_loopback.py` intact, and keep `references/Hexalith.Builds/check.py` passing.
+
+**Never:**
+- Edit `src/**`, `Hexalith.CiCd`-owned files (`.github/workflows/**`, `.github/hexalith-ci.json`, `.github/dependabot.yml`, `references/**`), `scripts/smoke_bootstrap_consumer.py`, or `tests/Hexalith.McpCli.AppHost/NativeCatalogTool.cs`.
+- Mutate repo-root `bin/` or `obj/` during loopback, fixture, enrolled, or standalone artifact runs, or weaken dependency audits, SHA-512 checks, or loopback parity for any approved vector.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|---|---|---|---|
+| Warm fallback, clean | Warm cache has transitives; feed has `Sample.Contracts@1.0.0` | Restores transitives read-only; unpacks feed `.nupkg` only into private `NUGET_PACKAGES` | Missing warm cache falls back to private restore |
+| Warm fallback, same bytes | Warm cache has enrolled `.nupkg` matching feed SHA-512 | Fallback allowed; `restored_package` verifies across `assets['packageFolders']` | Any content/sidecar/archive hash mismatch fails closed |
+| Warm fallback, byte mismatch | Candidate `.nupkg` collides with different warm-cache bytes | Excludes colliding package ID (filtered POSIX symlink dir or cold fallback) so candidate restores from `frozen_feed` | Archive SHA-512 mismatch fails closed |
+| Production-host enrolled check | Pre-built Release `ConformanceHost.dll` + `project.assets.json` + enrolled packages | 0 isolated builds; checks catalog/discovery/lint/shapes/inventory per package, runs `production_replay`, then writes `artifact.sha512` and `passed` | Missing/symlinked host, mutated `bin/`/`obj/`, or any check/replay failure leaves no `artifact.sha512` |
+| Multi-module lint isolation | Combined host with >=2 modules; module B has unapproved lint | Per-package `describe --lint --strict` scopes to `manifest_shapes(..., package_id)` operations | Module B fails `check_lint` without affecting module A |
+| Opt-in real-MSBuild tests | `unittest discover -s tools/live-topology -p 'test_*.py'` vs `msbuild_evaluation_tests.py` | Default runs fast (0 skipped) with XML checks; opt-in runs all 8 real-MSBuild tests (174 calls) | XML or MSBuild drift fails its suite |
+
+</frozen-after-approval>
+
+## Code Map
+
+- `tools/conformance-vectors/v1/verify_artifact.py` (L92–121, L212–316) -- Add collision-safe warm-cache overlay helper (plus CLI helper for bash), drop `-m:1` on `dotnet build`, verify restored artifact via `restored_package` across `assets['packageFolders']`, and extract reusable snapshot/check helpers.
+- `tools/conformance-vectors/v1/check_enrolled.py` (L94–249) -- Replace per-package `verify(...)` builds (L213–216) with pre-built `ConformanceHost.dll` checks + `before`/`after` immutability hashing; run `production_replay` once; seal child `verification.json` (`passed`) and `artifact.sha512` only after replay passes. Keep `live_plans.py` helper signatures unchanged.
+- `tools/conformance-vectors/v1/run-sample-loopback.sh` (L18–25) & `run_packaged_process_fixture.py` (L214–282, L318–337) -- Use warm-cache overlay without blanking warm HTTP cache, drop `-m:1` on `dotnet build`, and assert `productionReplay` / `production-observations` alongside `verified` receipt fields.
+- `tools/live-topology/test_ci.py` (L960–1072, L1386–1553) & `msbuild_evaluation_tests.py` (new) -- Extract non-`TestCase` `_CiHooksBase`; move 8 real-MSBuild tests + `assert_current_source_project_graphs` to opt-in `msbuild_evaluation_tests.py`; add fast XML checks in `test_ci.py`.
+- `tools/conformance-vectors/v1/test_enrolled.py` (L361–764, L1045–1160) & `test_process_fixture.py` -- Update mocks for warm fallback & production-host checks; add guard-removal tests for collision exclusion, lint scoping, immutability, and fail-closed `artifact.sha512`.
+- `scripts/product_ci.py` (L171–190) & `scripts/tests/test_product_ci.py` (L226–262) -- Already omit `tools/live-topology` unittests (`8b81ee03`); verify untouched.
+- `tools/conformance-vectors/v1/README.md` & `tools/live-topology/README.md` -- Document production-host enrolled checks, warm-cache overlay, standalone `verify_artifact.py`, and `msbuild_evaluation_tests.py`.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [x] `tools/conformance-vectors/v1/verify_artifact.py` -- Add collision-safe warm NuGet overlay helper, drop `-m:1` on build, check restored bytes via `restored_package`, and extract snapshot/host-check helpers -- eliminates cold restores while keeping candidate verification byte-safe.
+- [x] `tools/conformance-vectors/v1/check_enrolled.py` -- Verify enrolled packages against pre-built `ConformanceHost.dll` + `project.assets.json`, run `production_replay` once, and seal child `passed`/`artifact.sha512` post-replay -- eliminates 3 CI and 5 fixture isolated builds without weakening checks.
+- [x] `tools/conformance-vectors/v1/run-sample-loopback.sh` & `run_packaged_process_fixture.py` -- Apply warm-cache overlay, drop `-m:1` builds, and check `productionReplay`/`production-observations` -- cuts sample-loopback time with repo `bin/`/`obj/` untouched.
+- [x] `tools/live-topology/test_ci.py` & `tools/live-topology/msbuild_evaluation_tests.py` -- Move 8 real-MSBuild tests to opt-in `msbuild_evaluation_tests.py` via `_CiHooksBase` and add fast XML checks in `test_ci.py` -- removes the real MSBuild evaluations from default discovery.
+- [x] `tools/conformance-vectors/v1/test_enrolled.py` & `test_process_fixture.py` -- Test every I/O Matrix case and guard removal -- protects warm-cache collision and fail-closed receipt invariants.
+- [x] `tools/conformance-vectors/v1/README.md` & `tools/live-topology/README.md` -- Document new behavior and opt-in MSBuild command -- keeps docs accurate.
+
+**Acceptance Criteria:**
+- Given a clean Release build and warm NuGet cache, when `scripts/product_ci.py linux` (or `linux-conformance`) runs, then packaging, sample-validation, sample-loopback, enrolled-coverage (the full approved vector set), and live-preflight pass without mutating repo `bin/`/`obj/` or warm NuGet cache, within the ~4–6 min target.
+- Given `python3 -m unittest discover -v -s tools/live-topology -p 'test_*.py'`, then all tests pass quickly with 0 skipped, and `python3 -m unittest -v tools/live-topology/msbuild_evaluation_tests.py` passes all 8 real-MSBuild tests.
+- Given standalone `verify_artifact.py` with a candidate `.nupkg` (including a byte-mismatching warm-cache collision), then it restores from `frozen_feed` into a private cache and verifies or rejects with exact diagnostics.
+
+### Review Findings (2026-12-02)
+
+Reviewed the story changes through `904d9fa7`, checked the findings on `8520565e`, and applied all five selected patches.
+
+- [x] [Review][Patch] **High** — Protect the build trees before writing or invalidating evidence [`tools/conformance-vectors/v1/verify_artifact.py:194`]. Both verifiers reject destinations in repository build trees. Enrollment checks linked evidence directories before invalidation, and receipt writes replace files atomically without writing through leaf links.
+- [x] [Review][Patch] **High** — Bind the bytes verified and the bytes sealed to the same enrollment run [`tools/conformance-vectors/v1/check_enrolled.py:425`]. Run locks prevent shared-destination interference. Enrollment uses per-run inputs, checks the same vector bytes in validation, Core preflight and replay, and rechecks every retained input before sealing.
+- [x] [Review][Patch] **Medium** — Exclude a warm package when its archive cannot be read [`tools/conformance-vectors/v1/verify_artifact.py:170`]. An unreadable or evicted archive excludes its package ID without blocking private restore.
+- [x] [Review][Patch] **Medium** — Test atomic message-ID registration under replay contention [`tools/conformance-vectors/v1/test_loopback.py:1104`]. The regression forces two workers to contend and fails when the lock is removed.
+- [x] [Review][Patch] **Low** — Correct the sample-validation restore claim [`tools/conformance-vectors/v1/README.md:55`]. The pack reuses existing outputs, but the default POSIX test suite performs two isolated NuGet restores from local feeds.
+- [x] [Review][Defer] **Medium, unverified** — Confirm the integrated runtime target on the final revision [`_bmad-output/implementation-artifacts/spec-5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci.md:68`] — deferred: the recorded integrated run took 13m 18s. Later in-range timings include separately timed phases and do not establish that the exact named entry point on the final revision meets the target. Default topology discovery recorded 18m 21s with no skips and was not timed again here.
+- [x] [Review][Defer] **Medium** — Bind standalone replay reads to the retained vector digests [`tools/conformance-vectors/v1/verify_artifact.py:411`] — deferred: standalone replay already reopened vectors without expected hashes before this story. The enrollment fix does not require extending the standalone interface.
+- [x] [Review][Defer] **Medium** — Recheck the standalone supporting-package closure after the build [`tools/conformance-vectors/v1/verify_artifact.py:399`] — deferred: recording the support inventory before build was pre-existing. Replay independently rechecks the flagged artifact, not every recorded supporting archive.
+
+Before patching, 231 conformance tests, 26 product CI tests, and all 8 opt-in MSBuild tests passed. After patching, sample validation passed all 241 conformance tests and all three sample vector checks. All 173 product script tests passed. Sample loopback passed its sample, combined-package, and negative fixtures. Real production enrollment passed all 25 vectors with complete per-head observations and three sealed child receipts. Live topology preflight and the message-ID lock-removal regression passed. The integrated Linux runtime on the final revision remains unmeasured.
+
+#### Rejected
+
+- **Undeclared sibling dependency in the combined graph** — present in the story diff, resolved on current `main` by `b10fb9ee` and `08dc255d` (already tracked in `deferred-work.md:1899`).
+- **Loss of real MSBuild coverage from default discovery** — the approved story explicitly makes those eight checks opt-in. All eight passed, and the product runner already omitted the default topology discovery.
+- **Combined fixture verifies observation presence rather than full file content** — low. The fixture checks that each required observation exists while the actual replay asserts parity and requests before it passes. Expanding the fixture into a second replay validator is not needed for this change.
+
+## Implementation Notes
+
+- Enrollment uses the shared Release ConformanceHost for package verification and combined replay. Child seals follow replay and scope validation. The standalone verifier performs its isolated candidate build and retains independent replay evidence.
+- Sample packs direct the generated nuspecs into task scratch. The fixtures use private NuGet write caches with the configured global package directory available as a fallback after collision filtering.
+- Loopback replay preflights the entire selection before starting any Gateway. Up to three vectors run concurrently with separate Gateway scripts and evidence. The message ID check covers the entire selection, and the PASS lines follow input order.
+- At the story baseline and verification revision, the full approved set binds 7 Parties, 4 Projects and 14 Tenants vectors. The Catalog contains 26 operations and all 8 Operation Shapes have approved coverage.
+
+## Spec Change Log
+
+- On 2026-11-29, recorded the implemented tasks and measured results. The acceptance check remains open for the frozen vector count and runtime criteria.
+- On 2026-11-29, the user approved expressing acceptance in terms of the full approved vector set. The same vector approvals continue to bind the replay inputs.
+
+## Review Triage Log
+
+| Finding | Verdict | Disposition | Evidence |
+| --- | --- | --- | --- |
+| Blind Hunter, stale Release host | False under the stated precondition | Rejected | The gate explicitly consumes a fresh Release build supplied by its caller. The measured runs restored and built the same checkout before invoking enrollment. |
+| Blind Hunter, retained vector changes before a worker reads it | High | Patched | `check_enrolled.py` passes the approved digests to `run_catalog`, which hashes the actual bytes consumed by each worker. The regression changes retained bytes after Core preflight. |
+| Blind Hunter, invalid neighboring archive | Medium | Patched | An adjacent archive with an unreadable identity forces a private fallback. The selected candidate still has to match its restored archive. |
+| Blind Hunter, closed prompt stderr | Medium | Deferred | The PTY probe reproduced a silently dropped prompt in `ProfileTokenInput.cs:83` from Story 5.16. |
+| Blind Hunter, later package error attributed to earlier packages | Medium | Patched | An earlier package keeps its completed checks and pending seal. A failure during combined replay invalidates every unsealed child. |
+| Blind Hunter, evidence destination overlaps shared build outputs | High | Patched | Enrollment refuses direct and symlink-resolved destinations inside the ConformanceHost output trees before writing evidence. |
+| Blind Hunter, incomplete packaged observations | Medium | Patched | The fixture derives each required observation name from the retained vector inputs. The omission regression removes one head's error evidence for the second vector. |
+| Blind Hunter, cross-vector freshness and worker cleanup | Medium | Patched | The two-vector regression rejects an ID reused across workers. The executor context waits for active workers before the profile context closes. |
+| Blind Hunter, stale enrollment and sample fixture documentation | Medium | Patched | The root README now names the ConformanceHost's actual restore assets. The synchronized agent instructions are deferred separately. |
+| Blind Hunter, timing evidence lacks exact invocation | Medium | Patched | Retained the measured phase arguments, the source revision and the applied conformance patch fingerprint in follow-up verification. |
+| Blind Hunter, review diff omitted the Builds gitlink | Low | Corrected review artifact | The committed gitlink matches Builds v6.11.3. The refreshed snapshot explicitly renders the central gitlink diff in short format. |
+| Edge Case Hunter, replay reopens an approved vector | High | Patched | The batch worker validates the bytes it parses, including when an input changes after preflight. |
+| Edge Case Hunter, enrollment writes into shared outputs before rejecting | High | Patched | The evidence location guard precedes creation and invalidation of receipts. |
+| Edge Case Hunter, non-string restore hash escapes as AttributeError | Medium | Patched | Restore and cache metadata hash type errors now carry the offending source and a structured verification failure. |
+| Edge Case Hunter, combined dependency resolution can mask a package's undeclared reference | Medium | Deferred | Per-package Catalog selection uses the combined Release host's dependency graph. Independent candidate verification remains available for package admission. |
+| Verification Gap, cross-vector duplicate ID survived a guard removal | Medium | Patched | The two-vector test fails if the seen-message set is scoped to a worker. |
+| Verification Gap, warm fallback can disappear without failing checks | Medium | Patched | The real restore fixture provides a dependency only through the fallback and checks that the private cache contains only the candidate. The shell fixture also checks the configured fallback at the sample entry point. |
+| Verification Gap, packing can write a nuspec into shared `obj` | Medium | Patched | The shell entry-point test checks both pack gates, and a disposable guard-removal run showed it catches the shared write. |
+| Verification Gap, cancellation plus terminal cleanup failure has manual coverage only | Medium | Deferred | This concerns Story 5.16's credential entry. Its manual fault-injection evidence remains recorded. |
+| Verification Gap, symlink spelling above a test checkout | Low | Patched | The fingerprint uses the canonical checkout root and still rejects symlinks inside its output trees. |
+| Verification Gap, synchronized agent guidance still requires a post-loopback restore | Low | Deferred | The sample loopback uses a private source copy and leaves the original build graph intact. |
+
+## Verification
+
+**Commands:**
+- `dotnet restore Hexalith.McpCli.slnx && dotnet build Hexalith.McpCli.slnx --no-restore --configuration Release -warnaserror` -- expected: exit 0.
+- `python3 -m unittest discover -v -s tools/conformance-vectors/v1 -p 'test_*.py'` & `python3 -m unittest discover -v -s scripts/tests -p 'test_*.py'` -- expected: all pass.
+- `python3 -m unittest discover -v -s tools/live-topology -p 'test_*.py'` -- expected: fast pass, 0 skipped.
+- `python3 -m unittest -v tools/live-topology/msbuild_evaluation_tests.py` -- expected: all 8 pass.
+- `bash tools/conformance-vectors/v1/run-sample-validation.sh Release && time bash tools/conformance-vectors/v1/run-sample-loopback.sh` -- expected: exit 0, repo `bin/`/`obj/` unchanged.
+- `time python3 tools/conformance-vectors/v1/check_enrolled.py --output /tmp/mcpcli-526-enrolled` -- expected: exit 0, `fullV1Accepted: true`.
+- `time env HEXALITH_CI_PYTHON="$(which python3)" python3 scripts/product_ci.py linux` -- expected: exit 0 (~4–6 min target).
+- `python3 references/Hexalith.Builds/check.py` -- expected: exit 0.
+
+**Results, 2026-11-29**
+
+- In a disposable checkout, candidate `c35131d0a3dcbff811409a3414b0e1a9b41f7f2f` on `0a6711ef286fb812fb4df27e990f5930937d7186` passed Release restore and build, Linux packaging, and `scripts/product_ci.py linux-conformance`. The conformance lane passed sample validation, sample loopback, enrollment and live preflight in 13m 09s. The approved 25-vector replay returned `fullV1Accepted: true` across 3 packages, 26 Catalog operations and 8 Operation Shapes. The `src` and `tests` build-output fingerprints matched before and after conformance. The whole-cache comparison was inconclusive because concurrent FrontComposer package installs changed the shared cache.
+- The Python conformance suite passed 219 tests and the product script suite passed 153. Default live-topology discovery passed 318 tests with zero skips in 28m 39s. The 8 opt-in MSBuild tests passed in 2m 55s. The local timings leave the speed criteria open.
+- The real standalone candidate collision check passed and preserved the conflicting warm archive byte for byte. Guard-removal checks failed as expected for collision exclusion, restored archive matching, lint scoping, build immutability and sealing after replay.
+- `python3 references/Hexalith.Builds/check.py` passed in the aligned disposable checkout, including the CI/CD guard and all six ordinary .NET test projects.
+
+**Follow-up verification, 2026-11-29**
+
+- On committed `c85cf691e9be065a9505f328387ebe74bf59c90f`, Linux packaging passed in 18.49s and `scripts/product_ci.py linux-conformance` passed in 13m 18s. The conformance gate preserved the Release build outputs and the warm package cache fingerprints.
+- The three-vector batches passed all five conformance phases in 6m 59s while a separate product benchmark and topology checks were running. The build output and warm package cache fingerprints matched. Enrollment passed all 25 approved vectors, 26 Catalog operations and eight Operation Shapes. Live preflight and Integration.Tests discovery agreed on 22 plan-backed vectors. Discovery also found the independent smoke and boundary cases.
+- A repeat with one product benchmark running passed the five conformance phases in 5m 41s. The 7,198 Release output and warm package cache files had identical before-and-after SHA-256 fingerprints. All three enrolled child receipts sealed after production replay returned full-v1 acceptance.
+- Standalone verification restored an exact sample candidate and replayed its three vectors with a byte-mismatching archive cached under the same identity. The conflicting warm archive retained its SHA-512. The shared Builds checker passed all six ordinary .NET test projects on the committed revision. The opt-in MSBuild suite passed all eight tests in 2m 44s.
+- Default topology discovery passed 318 tests with zero skips in 18m 21s, down from the previously recorded 28m 39s. The shell-hook fixtures reuse preparations across independent execution refusals and avoid redundant interpreter starts for unchanged synthetic executables.
+- The post-review run on `c85cf691e9be065a9505f328387ebe74bf59c90f` applied the conformance patch with SHA-256 `d21c94aaa65ec5b81af1386351a4413482f7a2fb2e3468a07e134b76f0b3499a`. Release restore and build passed. The five `linux-conformance` phase commands ran individually in order from the updated worktree and took 5m 25s in total. All 7,198 build output and warm package cache fingerprints matched. The run passed 153 product script tests, 228 conformance tests, all real sample and candidate checks, 25-vector production replay, and live preflight for 22 approved selections. All 14 enrolled coverage tests and the 105 affected live-topology checks also passed.
+- Disposable guard removals triggered the new tests for evidence destinations, retained vector hashes, cross-vector message IDs, fallback-only dependencies, private pack outputs, and complete replay observations.
+
+**Integrated verification, 2026-12-02**
+
+- On `383a7e9f6583539d9239a0fdf8a411923ec01531`, the exact `scripts/product_ci.py linux-conformance` command passed in 7m 09s after a fresh Release restore and build with a private warm NuGet cache. SHA-256 fingerprints matched for all 3,145 build-output and 4,408 cache files. The run passed 173 product script tests, 241 conformance tests, the real sample and combined-package fixtures, full enrollment of all 25 approved vectors (26 operations, eight shapes and three sealed receipts), and live preflight for all eight plans. The runtime target remains open. Sample loopback took 209s and enrollment took 120s, together accounting for 77% of the run.
+- The aligned Hexalith.Builds v6.13.0 checker passed its ownership guard, Release build and all six ordinary unit suites on the same revision.
+
+## Migrated v6 epic acceptance and intent
+
+As a McpCli maintainer, I need `scripts/product_ci.py linux` to finish in ~4–6 minutes instead of ~55 minutes by stopping CI-script self-tests in the blocking product gate and eliminating redundant empty-cache NuGet downloads and single-threaded rebuilds. McpCli owns `scripts/product_ci.py` and the conformance-vector scripts. [AD-16, NFR-7, AGENTS.md CI policy](../../../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md)
+
+- Remove the `tools/live-topology` Python `unittest` suite (~29.5 min) from `scripts/product_ci.py linux` so blocking product CI checks product behavior rather than CI scripts themselves (per `AGENTS.md` / `hexalith-llm-instructions.md`). Refactor the slow `dotnet msbuild` subprocess cases in `tools/live-topology/test_ci.py` to mock MSBuild or separate into an opt-in local suite so on-demand execution runs quickly.
+- Eliminate empty temporary `NUGET_PACKAGES` cold restores and redundant `-m:1` rebuilds in `tools/conformance-vectors/v1/run-sample-loopback.sh`, `run_packaged_process_fixture.py`, and `check_enrolled.py` / `verify_artifact.py`: reuse the warm runner NuGet package cache (read-only / isolated feed overlay for local sample packages) and the already-built Release outputs without mutating shared `bin/` or `obj/` assets.
+- Avoid redundant per-module isolated host rebuilds in `check_enrolled.py` where restored-package integrity (`project.assets.json` + archive SHA-512), inventory coverage, shape coverage, and `production_replay` already verify the exact restored production graph, while keeping `verify_artifact.py` available for standalone candidate-package verification.
+- Verify `scripts/product_ci.py linux` completes with all package, sample-validation, sample-loopback, enrolled-coverage, and live-preflight checks passing and records its wall-clock reduction.

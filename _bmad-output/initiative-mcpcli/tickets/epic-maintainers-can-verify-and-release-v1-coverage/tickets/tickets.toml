@@ -1,0 +1,218 @@
+# V6 stories retain original IDs, build order and tracking keys.
+next_id = 19
+
+[[entry]]
+id = 1
+type = "story"
+title = "Approve the Parties Migration Inventory"
+description = "As a McpCli maintainer,\nI want an approved inventory of every Parties Legacy Server operation,\nSo that v1 coverage can be checked against an explicit replacement scope.\n\n**Requirements:** FR21\n\n**Acceptance Criteria:**\n\n**Given** the current `Hexalith.Parties.Mcp` surface,\n**When** its tools and resources are inventoried,\n**Then** every legacy operation has a versioned row outside `src/` marked `replace`, `withdraw`, or `defer`,\n**And** each row records its rationale and the Parties maintainer's approval reference.\n\n**Given** an included Parties write or read,\n**When** its row is reviewed,\n**Then** it names the intended canonical Operation Name and decorated Contracts type,\n**And** an included read identifies the Query contract needed to replace its Legacy Server behavior.\n\n**Given** erasure, key rotation, or another excluded legacy behavior,\n**When** the inventory is approved,\n**Then** its exclusion has a specific rationale rather than being omitted,\n**And** the inventory remains a migration and test artifact rather than runtime configuration.\n\n**Given** the open Parties routing decision,\n**When** decoration work begins,\n**Then** the maintainer records whether Commands retain attribute routing with full-type-name Wire Types or adopt `ICommandContract`,\n**And** any wire-breaking choice is explicit before the Contracts package is published."
+verify = "Confirm every legacy operation has a versioned row outside `src/` marked `replace`, `withdraw`, or `defer`."
+covers = ["R5"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-1-approve-the-parties-migration-inventory"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Approve the Folders Migration Inventory"
+description = "As a McpCli maintainer,\nI want the Folders server and Frozen CLI mapped to Gateway-ready Operations,\nSo that its large REST surface has an agreed migration scope.\n\n**Requirements:** FR21\n\n**Acceptance Criteria:**\n\n**Given** the Folders Legacy Server's 49 tools and the Folders Frozen CLI,\n**When** their agent-facing operations are inventoried,\n**Then** every operation has a versioned replace, withdraw, or defer row with rationale and Folders maintainer approval,\n**And** included rows name a canonical Operation and intended decorated Command or Query type.\n\n**Given** an operation with dry-run, redaction, freshness, or another REST-only behavior,\n**When** the row is classified,\n**Then** inclusion identifies where equivalent behavior will live in Gateway handlers, or exclusion records the lost behavior and reason,\n**And** the inventory does not claim parity merely because a name matches.\n\n**Given** a tool or resource whose effect is not a Gateway Command or Query,\n**When** it is reviewed,\n**Then** the row explicitly excludes it or records the future Gateway prerequisite,\n**And** the generic McpCli runtime gains no Folders-specific branch.\n\n**Given** the approved inventory,\n**When** migration readiness is reported,\n**Then** Folders remains a post-v1 addition until its Contracts package satisfies the dependency allowlist and its included Operations pass Gateway coverage,\n**And** its Legacy Server and Frozen CLI are not marked deletable early."
+verify = "Confirm every operation has a versioned replace, withdraw, or defer row with rationale and Folders maintainer approval."
+covers = ["R5"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-2-approve-the-folders-migration-inventory"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Approve Projects and FrontComposer Migration Inventories"
+description = "As a McpCli maintainer,\nI want the FrontComposer host and Projects plug-in inventoried together,\nSo that their shared deletion gate is based on agreed Operation coverage.\n\n**Requirements:** FR21\n\n**Acceptance Criteria:**\n\n**Given** `Hexalith.FrontComposer.Mcp`, its Projects plug-in, and their Frozen CLIs,\n**When** the surfaces are inventoried,\n**Then** each legacy operation has a versioned replace, withdraw, or defer row with rationale, intended canonical Operation and decorated type when gateway-ready, and the owning maintainer's approval reference,\n**And** the inventories distinguish host behavior from Projects business Operations.\n\n**Given** the Projects server's resource reads, including its 11 known resources,\n**When** an included row is defined,\n**Then** it identifies the Query contract and Gateway semantics needed for parity,\n**And** a stream, file, or deferred search/freshness variant has an approved exclusion row.\n\n**Given** Projects task and actor context or its current server-side Tenant guard,\n**When** a row is approved,\n**Then** it records whether context becomes ordinary Payload, `actorProperty`, or allowed Envelope extensions and where the Tenant guard moves for direct Gateway submission,\n**And** no Projects-specific behavior is assigned to generic McpCli code.\n\n**Given** the approved inventories,\n**When** deletion readiness is evaluated,\n**Then** FrontComposer's host and the Projects plug-in are marked deletable only together after Projects is Gateway-ready and passes coverage,\n**And** Projects' dependency-heavy Contracts package must first be slimmed to the allowlist."
+verify = "Confirm each legacy operation has a versioned replace, withdraw, or defer row with rationale, intended canonical Operation and decorated type when gateway-ready, and the owning maintainer's approval reference."
+covers = ["R5"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-3-approve-projects-and-frontcomposer-migration-inventories"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Approve ChatBot and Memories Migration Inventories"
+description = "As a McpCli maintainer,\nI want the remaining legacy agent surfaces inventoried,\nSo that their later replacement preserves the behavior and identity guarantees users depend on.\n\n**Requirements:** FR21\n\n**Acceptance Criteria:**\n\n**Given** the ChatBot and Memories Legacy Servers and Frozen CLIs,\n**When** their operations are inventoried,\n**Then** every agent-facing operation has a versioned replace, withdraw, or defer row with rationale, intended canonical Operation and decorated type when gateway-ready, and maintainer approval,\n**And** the rows remain outside runtime source and configuration.\n\n**Given** ChatBot task, actor, Tenant, or correlation context,\n**When** an included row is reviewed,\n**Then** it states how that context will travel as Payload, an allowed Envelope field, or an operator setting,\n**And** the generic executor gains no ChatBot-specific path.\n\n**Given** a Memories operation that currently depends on per-user JWT identity,\n**When** its migration status is assessed,\n**Then** the inventory records that identity requirement and the Gateway-ready replacement path,\n**And** the Memories Legacy Server is not marked deletable before the HTTP release supports forwarded per-user identity.\n\n**Given** a legacy resource or behavior outside v1's Gateway Command and Query contract,\n**When** the inventory is approved,\n**Then** it has an explicit exclusion with rationale,\n**And** no missing row is treated as implicit parity."
+verify = "Confirm every agent-facing operation has a versioned replace, withdraw, or defer row with rationale, intended canonical Operation and decorated type when gateway-ready, and maintainer approval."
+covers = ["R5"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-4-approve-chatbot-and-memories-migration-inventories"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Gate Module Coverage Against the Approved Inventory"
+description = "As a McpCli maintainer,\nI want an automated comparison between approved legacy inventories and the built Catalog,\nSo that a release cannot silently omit or misidentify an Operation.\n\n**Requirements:** FR20, FR21\n\n**Acceptance Criteria:**\n\n**Given** a versioned approved inventory with replacement, withdrawal and deferral dispositions,\n**When** the generic coverage check runs for a Module,\n**Then** every included replacement appears exactly once and maps to its approved decorated CLR contract type,\n**And** the CLR type names stay internal.\n\n**Given** a missing, duplicated or incorrectly mapped replacement, or an exclusion without approval and rationale,\n**When** the check runs,\n**Then** it fails with the row and mismatch. Catalog operations absent from the inventory are reported.\nOperation Shape coverage remains an independent conformance gate.\n\n**Given** a synthetic approved inventory and matching Catalog fixture,\n**When** the generic coverage gate runs,\n**Then** its include, exclude, duplicate, and CLR-type checks pass or fail as specified without requiring a future Parties package,\n**And** the gate can be applied to Parties once its decorated Contracts release is available.\n\n**Given** the inventory files and the generic runner,\n**When** production code is inspected,\n**Then** inventories are consumed only by planning and tests,\n**And** no Module Name, CLR type name, or per-Module branch from an inventory is embedded in runtime configuration or source."
+verify = "Confirm every included replacement appears exactly once and maps to its approved decorated CLR contract type."
+covers = ["R4", "R5"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-5-gate-module-coverage-against-the-approved-inventory"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Publish the Bootstrap Decoration Package"
+description = "As a Module maintainer,\nI want a validated `Hexalith.McpCli.Abstractions` package available before decorating upstream Contracts,\nSo that Tenants and Parties can adopt the common declarations without waiting for the full tool release.\n\n**Requirements:** FR1, FR20, NFR6\n\n**Acceptance Criteria:**\n\n**Given** the completed Abstractions project and author-time tests,\n**When** the one-time bootstrap CI gate runs,\n**Then** it builds and packs only `Hexalith.McpCli.Abstractions` at the chosen version and verifies its exact package ID, version, analyzer contents when present, and zero consumer-visible package-reference closure,\n**And** decorated Contracts pins, the unreleased tool, and the Aspire tier are not required for this bootstrap gate.\n\n**Given** the bootstrap release workflow,\n**When** publication is requested,\n**Then** it checks a green source SHA, an available version, credentials, and validated staged package contents before pushing,\n**And** only the validated Abstractions package is published from that phase.\n\n**Given** upstream Hexalith.Builds version management,\n**When** the package version is introduced,\n**Then** the `HexalithMcpCliVersion` property is added in the owning Builds repository for later paired releases,\n**And** this repository's read-only `references/` checkout is not edited as the upstream change.\n\n**Given** the published Decoration Package,\n**When** Tenants or Parties begins decoration,\n**Then** its Contracts library can take one exact package reference,\n**And** no per-Module MCP server or CLI implementation is needed for the declaration itself."
+verify = "Confirm it builds and packs only `Hexalith.McpCli.Abstractions` at the chosen version and verifies its exact package ID, version, analyzer contents when present, and zero consumer-visible package-reference closure."
+covers = ["R1", "R4", "R9"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-6-publish-the-bootstrap-decoration-package"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Enforce the Production Dependency Boundary"
+description = "As a McpCli maintainer,\nI want a restored-assets gate for the dependency allowlist,\nSo that adding a Module cannot pull server or UI packages into the global tool.\n\n**Requirements:** FR20, NFR6\n\n**Acceptance Criteria:**\n\n**Given** the tool's restored assets,\n**When** the dependency gate runs,\n**Then** it permits only the first-party Decoration Package, the pinned EventStore client, flagged exposed `*.Contracts` packages, and the named pinned Stack packages as direct production roots,\n**And** it verifies the exact approved transitive identities and versions from the EventStore and Stack baseline.\n\n**Given** an exposed Contracts package that adds another package identity, a forbidden framework reference, or a Module aggregate, projection, handler, client, or server project reference,\n**When** the gate runs,\n**Then** it fails with the offending dependency path,\n**And** it does not widen the allowlist without a PRD change.\n\n**Given** the approved test projects,\n**When** the same policy is evaluated,\n**Then** their named EventStore testing and Aspire composition dependencies plus the synthetic sample Contracts fixture are allowed only in tests,\n**And** the production tool never references the sample fixture.\n\n**Given** a candidate `Hexalith.Projects.Contracts` pin with its current web and UI closure,\n**When** the gate evaluates it,\n**Then** it fails and leaves Projects outside the tool until the upstream Contracts package is slimmed,\n**And** Tenants and Parties can be admitted when their exact decorated pins pass the same gate."
+verify = "Confirm it permits only the first-party Decoration Package, the pinned EventStore client, flagged exposed `*.Contracts` packages, and the named pinned Stack packages as direct production roots."
+covers = ["R4", "R9"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-7-enforce-the-production-dependency-boundary"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Make Tenants Gateway-ready for v1"
+description = "As a Tenants maintainer,\nI want its supported Commands and Queries declared in the published Contracts package,\nSo that the generic tool can expose tenant operations without Tenants-specific code.\n\n**Requirements:** FR3, FR20, NFR8\n\n**Vector prerequisite:** Complete Story 1.8 and use its approved contract and shared validator before authoring Tenants vectors.\n\n**Acceptance Criteria:**\n\n**Given** the published Decoration Package,\n**When** the Tenants Contracts library is updated in its owning repository,\n**Then** its Module marker declares `name: tenants`, `identifierKind: String`, and no `FixedTenant`; current Tenants 7.0.4 Commands and cross-tenant reads declare `platform:tenants`, while single-tenant reads use the selected matching public tenant and managed-tenant aggregate identifier,\n**And** every v1 agent-facing Command and Query has a reviewed description, valid example, and stable canonical Operation Name.\n\n**Given** per-tenant and list-style Tenants Queries,\n**When** they are decorated,\n**Then** per-tenant reads declare an aggregate identifier property and list reads declare a Gateway-valid aggregate identifier constant,\n**And** exposed paged handlers consume `QueryEnvelope.Paging`; retained legacy Payload paging members cannot govern generic requests even when their lint findings are accepted.\n\n**Given** audit entries that differ in time and category,\n**When** a live conformance scenario sends non-default `From`, `To`, and `Category` using the contract's effective serialized names,\n**Then** the upstream handler returns the expected filtered records,\n**And** successful status alone cannot pass the audit-filter readiness gate.\n\n**Given** sufficient records for multiple pages,\n**When** a live scenario requests a non-default page size and then the returned continuation cursor through Envelope paging,\n**Then** the actual page sizes and contents match the vector's expectations,\n**And** Gateway-ready acceptance remains blocked until both handler migrations and these semantic vectors pass against the decorated Contracts release and matching live handler source.\n\n**Given** Tenants' global-administrator Commands,\n**When** v1 scope is checked,\n**Then** those Commands remain outside the decorated v1 Catalog as specified by the PRD,\n**And** the included Operations use their contract interface routing without redundant attribute values.\n\n**Given** the first approved decorated Tenants Contracts release,\n**When** its exact package version is flagged in the tool,\n**Then** `list_operations tenants` exposes every decorated Operation and the dependency gate passes,\n**And** adding the Module required only the package pin and rebuild in this repository.\n\n**Given** each exposed Tenants Operation,\n**When** its owning-repository conformance vector is reviewed,\n**Then** the vector has valid Payload, Envelope, prerequisites, and semantic assertions with maintainer approval,\n**And** no Operation lacks a versioned vector validated against the McpCli-owned contract approved before upstream authoring.\n\n**Given** the generated Tenants Catalog dump,\n**When** someone unfamiliar with its source reviews descriptions,\n**Then** every exposed description is understandable without source context and the review and owning-maintainer approval are recorded in the Tenants pull request or versioned McpCli evidence under the single-maintainer model accepted in retrospective F11 on 2026-11-06,\n**And** hollow-description lint findings are resolved or explicitly tracked before release.\n\n**Given** current Tenants 7.0.4 declarations and the built tool,\n**When** cross-tenant and single-tenant Operations are described and executed through their existing conformance gates,\n**Then** Commands, `tenants.list-tenants` and `tenants.get-user-tenants` use exact `platform:tenants`, while `tenants.get-tenant`, `tenants.get-tenant-users` and `tenants.get-tenant-audit` use the selected matching public tenant,\n**And** no module fixed `system` scope or module-specific generic executor branch is introduced; all artifact, inventory, audit/paging, vector and live acceptance gates remain required."
+verify = "Confirm its Module marker declares `name: tenants`, `identifierKind: String`, and no `FixedTenant`; current Tenants 7.0.4 Commands and cross-tenant reads declare `platform:tenants`, while single-tenant reads use the selected matching public tenant and managed-tenant aggregate identifier."
+covers = ["R2", "R4", "R11"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-8-make-tenants-gateway-ready-for-v1"
+
+[[entry]]
+id = 9
+type = "story"
+title = "Declare Parties Commands for the Gateway"
+description = "As a Parties maintainer,\nI want the approved write operations decorated in Contracts,\nSo that the generic Catalog can expose them with correct Gateway routing.\n\n**Requirements:** FR20, FR21, NFR8\n\n**Vector prerequisite:** Complete Story 1.8 and use its approved contract and shared validator before authoring Parties Command vectors.\n\n**Acceptance Criteria:**\n\n**Given** the approved Parties inventory and Decoration Package,\n**When** Parties Command contracts are decorated in their owning repository,\n**Then** every included write has a reviewed description, valid example, stable canonical Operation Name, and `String`-kind Module marker,\n**And** excluded writes remain documented in the inventory rather than silently disappearing.\n\n**Given** the maintainer's recorded routing choice,\n**When** the Catalog builds Parties Command descriptors,\n**Then** it resolves domain, Wire Type, and aggregate identifier source from the chosen attribute or `ICommandContract` path,\n**And** current full-type-name Wire Types stay stable unless the approved choice explicitly includes a breaking wire migration.\n\n**Given** an attribute-routed Parties Command,\n**When** its aggregate identifier is read,\n**Then** the declared `PartyId` property supplies the identifier and passes `String`-kind and Gateway pattern validation,\n**And** the Envelope Tenant is resolved by the generic executor rather than from Payload.\n\n**Given** each included Parties Command,\n**When** its versioned conformance vector is reviewed,\n**Then** it contains valid Payload and Envelope inputs, prerequisite calls, and semantic success assertions with maintainer approval,\n**And** it passes the same McpCli-owned vector validator as Tenants before approval, while the command set can be inspected by `CatalogBuilder` without Parties-specific runtime code."
+verify = "Confirm every included write has a reviewed description, valid example, stable canonical Operation Name, and `String`-kind Module marker."
+covers = ["R4", "R5", "R11"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-9-declare-parties-commands-for-the-gateway"
+
+[[entry]]
+id = 10
+type = "story"
+title = "Add Parties Queries and Pin Complete Coverage"
+description = "As a Parties maintainer,\nI want each approved read represented by a decorated Query in a published Contracts package,\nSo that v1 can expose the full approved Parties surface through the Gateway.\n\n**Requirements:** FR20, FR21, NFR8\n\n**Vector prerequisite:** Complete Story 1.8 and use its approved contract and shared validator before authoring Parties Query vectors.\n\n**Acceptance Criteria:**\n\n**Given** each included Parties read in the approved inventory,\n**When** a Query contract is added,\n**Then** it declares its description, valid example, Gateway domain and Wire Type, projection type, and `projectionActorType` where the named actor serves the projection,\n**And** list-style reads use the existing Gateway-valid `parties` aggregate identifier constant.\n\n**Given** each new Parties Query,\n**When** its versioned conformance vector is reviewed,\n**Then** it supplies valid Payload and Envelope values, generic prerequisites, and semantic Query assertions with maintainer approval,\n**And** it passes the same McpCli-owned vector validator as Tenants before approval, while the Query is accepted by the Gateway without a Parties-specific McpCli path.\n\n**Given** the complete decorated Parties Contracts release,\n**When** its exact version is flagged in the tool project,\n**Then** the dependency closure gate passes and `list_operations parties` exposes every decorated write and read,\n**And** no unapproved package identity or Module server/client reference is introduced.\n\n**Given** the approved Parties inventory and built Catalog,\n**When** the generic inventory gate runs,\n**Then** every included canonical name and decorated CLR type matches exactly once, every exclusion remains approved, and no extra Parties Operation appears,\n**And** this gate blocks the v1 release on mismatch.\n\n**Given** the generated Parties Catalog dump,\n**When** someone unfamiliar with its source reviews descriptions,\n**Then** every exposed Command and Query description is understandable without source context and the review and owning-maintainer approval are recorded in the Parties pull request or versioned McpCli evidence under the single-maintainer model accepted in retrospective F11 on 2026-11-06,\n**And** hollow-description lint findings are resolved or explicitly tracked before release."
+verify = "Confirm it declares its description, valid example, Gateway domain and Wire Type, projection type, and `projectionActorType` where the named actor serves the projection."
+covers = ["R4", "R5", "R11"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-10-add-parties-queries-and-pin-complete-coverage"
+
+[[entry]]
+id = 11
+type = "story"
+title = "Prove Both Heads Agree Against a Loopback Gateway"
+description = "As a McpCli maintainer,\nI want deterministic out-of-process parity evidence for every exposed Operation,\nSo that the CLI and MCP server cannot ship different behavior for the same call.\n\n**Requirements:** FR11, FR20, NFR1, NFR3, NFR7\n\n**Dependencies:** Story 1.8's approved vector contract and validator, both implemented Heads, and the decorated Contracts releases and approved vectors from Stories 4.8–4.10.\n\n**Acceptance Criteria:**\n\n**Given** the built production Catalog and approved Module-owned conformance vectors,\n**When** the generic runner starts,\n**Then** it reuses Story 1.8's contract and shared validator, rechecks each vector's Contracts package ID and exact version against the flagged restored package, and rejects missing, duplicate, stale, or incompatible vectors for any listed Operation,\n**And** it contains no Module-specific setup branch or production test hook.\n\n**Given** a vector's valid inputs and reset scripted loopback Gateway responses,\n**When** the runner drives the CLI process and MCP stdio client separately,\n**Then** discovery, success, and error documents are equal after canonical serialization, masking only generated message and correlation identifiers,\n**And** caller-supplied idempotency keys remain unmasked, equal, and present or absent in both results as supplied.\n\n**Given** the requests captured from both Heads,\n**When** the runner compares them,\n**Then** method, path, routing, Envelope, Payload, and paging match each other and the vector's expected inputs after the same limited identifier masking,\n**And** the loopback script resets between Head runs.\n\n**Given** benchmark Catalog construction,\n**When** CI measures the v1 Modules plus exactly one declared synthetic sample Module on `ubuntu-latest`,\n**Then** the build completes within NFR1's 500 ms limit,\n**And** the other Identifier Kind is tested by isolated Catalog construction rather than a second production-like Module."
+verify = "Confirm it reuses Story 1.8's contract and shared validator, rechecks each vector's Contracts package ID and exact version against the flagged restored package, and rejects missing, duplicate, stale, or incompatible vectors for any listed Operation."
+covers = ["R3", "R4", "R7", "R8", "R10"]
+after = ["1.8", 8, 9, 10]
+hitl = false
+risk = "low"
+v6_key = "4-11-prove-both-heads-agree-against-a-loopback-gateway"
+
+[[entry]]
+id = 12
+type = "story"
+title = "Compose the v1 Live Test Topology"
+description = "As a test maintainer,\nI want a repeatable EventStore, Tenants, and Parties topology,\nSo that approved Operations can be checked against a real Gateway.\n\n**Requirements:** FR20, NFR7\n\n**Acceptance Criteria:**\n\n**Given** the Parties repository,\n**When** its maintainer publishes `Hexalith.Parties.Aspire`,\n**Then** the helper has an exact version and no server package dependency, and locates its server source through root-declared workspace checkouts,\n**And** the helper is changed in its owning repository rather than inside this repository's `references/` checkout.\n\n**Given** published EventStore, Tenants, and Parties Aspire helpers,\n**When** `tests/Hexalith.McpCli.AppHost` starts,\n**Then** it composes the v1 Gateway and domain services through those helpers,\n**And** the test project does not reference a Module aggregate, projection, handler, client, or server package.\n\n**Given** the integration test fixture,\n**When** it starts the AppHost,\n**Then** it uses `AspireTopologyFixtureBase` and the standard Dapr prerequisite check to wait for usable resources,\n**And** the topology can serve a bounded Gateway smoke request before the full vector lane runs.\n\n**Given** workspace submodules,\n**When** the topology locates Module server source,\n**Then** it uses only root-declared `references/` checkouts,\n**And** no nested or recursive submodule initialization is needed."
+verify = "Confirm the helper has an exact version and no server package dependency, and locates its server source through root-declared workspace checkouts."
+covers = ["R4", "R10"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-12-compose-the-v1-live-test-topology"
+
+[[entry]]
+id = 13
+type = "story"
+title = "Test Every Vector Against Live Gateway Semantics"
+description = "As a test maintainer,\nI want each approved vector exercised once against live EventStore,\nSo that a matching JSON shape alone cannot pass a broken business Operation.\n\n**Requirements:** FR20, NFR7\n\n**Acceptance Criteria:**\n\n**Given** approved Tenants and Parties vectors and the v1 AppHost,\n**When** the live integration lane runs,\n**Then** it executes each vector once with its generic prerequisite Operation calls, asserts Command acceptance or a returned Query document, and checks the vector's semantic effects,\n**And** no live Command is submitted twice merely to compare the two Heads.\n\n**Given** the live test project,\n**When** it runs against the v1 AppHost,\n**Then** topology tests carry the integration trait, use the Microsoft.Testing.Platform runner and standard Dapr prerequisite check, and report the failing Operation on a vector or semantic mismatch,\n**And** the test code contains no per-Module setup branch."
+verify = "Confirm it executes each vector once with its generic prerequisite Operation calls, asserts Command acceptance or a returned Query document, and checks the vector's semantic effects."
+covers = ["R4", "R10"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-13-test-every-vector-against-live-gateway-semantics"
+
+[[entry]]
+id = 14
+type = "story"
+title = "Make the Live Semantic Lane Blocking in CI"
+description = "As a release maintainer,\nI want the live vector tests to be a blocking CI gate,\nSo that a v1 release cannot bypass an unbuildable or failing Aspire topology.\n\n**Requirements:** FR20, NFR7\n\n**Acceptance Criteria:**\n\n**Given** the Hexalith.Builds `domain-ci.yml` workflow,\n**When** the v1 CI job runs,\n**Then** an upstream bounded source-build seam or helper-managed source build makes root-declared Module server sources available before Aspire tests,\n**And** the owning Builds repository contains the upstream change rather than a local edit inside `references/`.\n\n**Given** this repository's CI workflow,\n**When** it calls `domain-ci.yml`,\n**Then** `aspire-test-project` names the integration project, `test-platform` is `microsoft-testing-platform`, and `aspire-continue-on-error` is `false`,\n**And** Dapr initialization and the focused Release build and test lanes run before the live tier.\n\n**Given** a missing helper, failed source build, failed vector, or failed semantic assertion,\n**When** CI completes,\n**Then** the v1 release remains blocked with the specific prerequisite or Operation reported,\n**And** the gate is not weakened or marked optional."
+verify = "Confirm an upstream bounded source-build seam or helper-managed source build makes root-declared Module server sources available before Aspire tests."
+covers = ["R4", "R10"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-14-make-the-live-semantic-lane-blocking-in-ci"
+
+[[entry]]
+id = 15
+type = "story"
+title = "Publish the No-new-server Rule"
+description = "As a Hexalith Module author,\nI want one authoritative rule for new agent surfaces,\nSo that new Modules use decorated Contracts instead of creating another server or CLI.\n\n**Requirements:** FR22\n\n**Acceptance Criteria:**\n\n**Given** the Hexalith.AI.Tools instruction baseline,\n**When** the rule is updated in its owning repository,\n**Then** it states that no new proprietary per-Module MCP server, plug-in, or CLI is created,\n**And** `Hexalith.McpCli` is the Hexalith-owned CLI/MCP surface, with decorated Contracts for gateway-ready Operations and a separately approved generic decision for other capability classes.\n\n**Given** the existing Frozen CLIs,\n**When** the rule is reviewed,\n**Then** it limits existing proprietary MCP/CLI implementations to safety and continuity fixes and points to the versioned migration plan listing them,\n**And** it does not treat those CLIs as a template for new Modules.\n\n**Given** a proposed instruction change,\n**When** completion and paired v1 release readiness are assessed,\n**Then** the authoritative upstream rule has been merged, not merely proposed in a pull request,\n**And** evidence records the merge, the root-declared baseline reference containing it, byte-identical local `AGENTS.md`, `CLAUDE.md`, and `.github/copilot-instructions.md`, and a successful `scripts/check-agent-instructions-sync.sh`; an open pull request cannot unblock paired publication, while the Abstractions-only bootstrap is exempt."
+verify = "Confirm it states that no new proprietary per-Module MCP server, plug-in, or CLI is created."
+covers = ["R6"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-15-publish-the-no-new-server-rule"
+
+[[entry]]
+id = 16
+type = "story"
+title = "Stage and Validate the Paired Packages"
+description = "As a release maintainer,\nI want validated package artifacts for one shared version,\nSo that publication can use exactly the tool and Decoration Package that passed the gates.\n\n**Requirements:** FR20, NFR3, NFR6\n\n**Acceptance Criteria:**\n\n**Given** a green `main` source SHA and completed dependency, inventory, loopback, live semantic, and instruction gates, including recorded FR-22 merge/baseline/synchronization evidence,\n**When** the paired release workflow runs,\n**Then** semantic-release selects one version and packs exactly `Hexalith.McpCli.Abstractions` and `Hexalith.McpCli` from `tools/release-packages.json` into a clean staging directory,\n**And** the staged packages have the exact IDs and shared version before any publication.\n\n**Given** the staged tool package,\n**When** release validation inspects and installs it from an isolated local source,\n**Then** it verifies NuGet structure, the marked Contracts assemblies, `hexalith --version`, and offline discovery and config smoke commands,\n**And** the tool is framework-dependent, untrimmed, and uses `ToolCommandName=hexalith`.\n\n**Given** Linux, Windows, and macOS installation checks,\n**When** the staged .NET 10 tool is installed,\n**Then** it runs without native dependencies or hosted v1 infrastructure,\n**And** stdout and stderr retain their CLI and MCP channel contracts while Catalog discovery JSON stays byte-identical for the same build across operating systems,\n**And** the Windows check also runs the Core and CLI test suites with a home override that Windows honors, so Story 2.3's Windows-only ACL tests and its Windows-skipped process tests execute there."
+verify = "Confirm semantic-release selects one version and packs exactly `Hexalith.McpCli.Abstractions` and `Hexalith.McpCli` from `tools/release-packages.json` into a clean staging directory."
+covers = ["R4", "R8", "R9"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-16-stage-and-validate-the-paired-packages"
+
+[[entry]]
+id = 17
+type = "story"
+title = "Verify the Operator Setup Experience"
+description = "As an agent operator,\nI want clear setup instructions verified in common MCP clients,\nSo that I can reach a cross-Module action with one installed tool.\n\n**Requirements:** FR20, NFR6\n\n**Acceptance Criteria:**\n\n**Given** the staged tool and README,\n**When** an operator follows setup in Claude Code, Claude Desktop, and VS Code,\n**Then** initialization, discovery, and an approved cross-Module task are recorded in the release checklist,\n**And** no per-Module server or prompt is needed.\n\n**Given** a new operator using only the README,\n**When** a timed session starts from tool installation,\n**Then** it records whether a successful `send_command` occurs within the 15-minute target,\n**And** any missed target is reported as a measured result rather than hidden by the release workflow."
+verify = "Confirm initialization, discovery, and an approved cross-Module task are recorded in the release checklist."
+covers = ["R4", "R9"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-17-verify-the-operator-setup-experience"
+
+[[entry]]
+id = 18
+type = "story"
+title = "Publish the Validated Package Pair"
+description = "As a release maintainer,\nI want the validated packages published together from a green source SHA,\nSo that operators can install the exact pair proven by CI and smoke checks.\n\n**Requirements:** FR20, NFR6\n\n**Acceptance Criteria:**\n\n**Given** the staged artifacts, completed client checklist, publication credentials, and an available version,\n**When** the release preflight runs,\n**Then** it confirms the exact green source SHA, package IDs, shared version, and all blocking gates before any push,\n**And** a failed preflight prevents either paired package from being published.\n\n**Given** a successful preflight,\n**When** the release publishes to nuget.org,\n**Then** it pushes only the validated Abstractions and tool packages and records their resulting versions,\n**And** the packages share the version selected by semantic-release."
+verify = "Confirm it confirms the exact green source SHA, package IDs, shared version, and all blocking gates before any push."
+covers = ["R4", "R9"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "4-18-publish-the-validated-package-pair"

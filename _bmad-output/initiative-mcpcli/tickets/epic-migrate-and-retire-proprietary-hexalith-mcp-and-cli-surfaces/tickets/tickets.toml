@@ -1,0 +1,338 @@
+# V6 stories retain original IDs, build order and tracking keys.
+next_id = 29
+
+[[entry]]
+id = 1
+type = "story"
+title = "Inventory EventStore Admin and Technical-Tool Operations"
+description = "As a McpCli migration owner, I want a versioned operation inventory for EventStore Admin and technical-module tools so that no infrastructure or migration capability disappears during cutover.\n\n**Requirements:** FR21. **Dependencies:** Epic 4 inventory format and EventStore/FrontComposer owner review.\n\n**Acceptance Criteria:**\n\n- Every `Hexalith.EventStore.Admin.Cli` and `.Admin.Mcp` operation, FrontComposer `inspect`/`migrate` command, MCP resource, skill resource, and lifecycle call has an owner-approved `replace`, `withdraw`, or `defer` row with security class, current transport, expected behavior, and replacement gap.\n- Destructive and confirmation-required operations are called out separately; an inventory row alone cannot authorize them through McpCli.\n- The inventory also identifies remaining proprietary CLI/MCP packages in other technical or domain modules and records their owning maintainer."
+verify = "Every `Hexalith.EventStore.Admin.Cli` and `.Admin.Mcp` operation, FrontComposer `inspect`/`migrate` command, MCP resource, skill resource, and lifecycle call has an owner-approved `replace`, `withdraw`, or `defer` row with security class, current transport, expected behavior, and replacement gap."
+covers = ["R12"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-1-inventory-eventstore-admin-and-technical-tool-operations"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Decide Generic Non-Gateway Capability Contracts"
+description = "As a McpCli solution architect,\nI want one approved decision for every capability class that the inventories cannot migrate as v1 gateway Commands and Queries,\nSo that each class gains a generic McpCli path, an explicit withdrawal, or a named retention, with no module-specific branch.\n\n**Requirements:** FR21, FR22; MR1, MR2, MR3, MR9. **Dependencies:** Story 5.1 (Admin inventory G2/G3, technical inventory G2); the Folders inventory 1.0.0 classes V01, V02, V04, V05, R01, R02 and G6, raised by Hexalith.Folders on 2026-11-10 (`sprint-change-proposal-2026-11-10.md` at Folders `4af40367`, Section 5, R1); the Epic 5 entry gate (MR10).\n\n**Acceptance Criteria:**\n\n**Given** the gap classes recorded by the EventStore Admin 1.0.1, technical-tools 1.0.2, and Epic 4 inventories (Epic 5 Baseline Facts),\n**When** the decision is adopted as a McpCli architecture decision,\n**Then** each class has exactly one outcome — decorated Gateway contract, named generic authenticated transport, exempt local tooling, confidential UI only, withdrawal, or continued deferral with a named gap — and every inventory row maps to exactly one class,\n**And** each admitted class defines versioned declaration, discovery, execution, error documents, authorization class, audit, and conformance evidence without a module-specific runtime branch.\n\n**Given** the four Folders classes raised on 2026-11-10 against inventory 1.0.0: content above the inclusive 262144-byte inline boundary, up to the inclusive 1048576-byte per-file maximum, that requires out-of-band staging and `PutFileStream` (V04, V05); the R01 `audit-trail` and R02 `folder-tree` MCP resources; provider egress before external effects (G6); and per-operation freshness (V01) with paging and filter inputs (V02) mapped onto the Query envelope,\n**When** the decision is adopted,\n**Then** each of the four classes has exactly one outcome from the list above, within the binding limits: McpCli never calls a Module's REST or Dapr API (PRD §8.3), paging stays envelope-only (AD-20), and a resource, stream, freshness argument or filter argument is admitted only with the PRD change the next criterion requires,\n**And** the decision records that inline content up to 262144 bytes is an ordinary decorated Command Payload that needs no new class, and for each class it names the Folders inventory rows the class governs and the positive and negative evidence that the Folders parity proof collects.\n\n**Given** a Folders class whose outcome is continued deferral,\n**When** the decision records it,\n**Then** it names the gap and its owning role, and every row the class governs stays `defer`,\n**And** those rows keep the Folders retirement gate (Folders node EXT-MCPCLI-FOLDERS-RETIREMENT-GATE) closed until the class is decided or the Folders owner withdraws them; McpCli gains no legacy fallback and no module-specific path.\n\n**Given** an outcome that admits any capability to the McpCli `agent` surface beyond v1 decorated Commands and Queries,\n**When** the decision is proposed for adoption,\n**Then** it is adopted only after the Platform AD that admits it under AD-14 is merged in Hexalith.Platform and the PRD change it needs, such as resource or stream reads beyond PRD §8.2, is approved through a change proposal,\n**And** a decision that admits nothing new records that no Platform or PRD change is required.\n\n**Given** the UI-only, confirmation-required, and destructive operations AC13, AC20, AC21, AC25, AC28, AM01, AM03, AM06, AM12–AM15, FC02, and the PS14 live, rollback, and abort modes,\n**When** their treatment is decided,\n**Then** each is assigned to a confidential UI, owner-held local tooling, or withdrawal, and none becomes executable through McpCli on a caller-supplied confirmation,\n**And** the decision names the negative evidence that any later parity proof for these classes collects.\n\n**Given** a class decided as exempt local tooling, such as the FrontComposer compiler CLI,\n**When** the exemption is recorded,\n**Then** it is published as a versioned amendment to the Hexalith.AI.Tools ownership rule and migration plan beside the existing Hexalith.Builds exemptions,\n**And** the surface remains a frozen compatibility source in the census until that amendment merges.\n\n**Given** the decision is not yet adopted,\n**When** McpCli CI and the inventory gates run,\n**Then** production `src/` gains no MCP resource, prompt, stream reader, executor retry, plug-in loader, module-specific adapter, or new production dependency,\n**And** no inventory row is re-dispositioned on the strength of a draft decision."
+verify = "Confirm each class has exactly one outcome — decorated Gateway contract, named generic authenticated transport, exempt local tooling, confidential UI only, withdrawal, or continued deferral with a named gap — and every inventory row maps to exactly one class."
+covers = ["R12", "R13"]
+after = [1]
+hitl = false
+risk = "low"
+v6_key = "5-2-decide-generic-non-gateway-capability-contracts"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Enroll Replacement Contracts and Profiles"
+description = "As a Parties maintainer,\nI want the enrolled Parties replacement contracts to close the compatibility gates the inventory left open and McpCli profiles to bind to one environment,\nSo that `Parties.Mcp` callers can move to McpCli without losing error privacy, legacy-identifier reach, or credential safety.\n\n**Requirements:** FR16, FR18, FR20, FR21; MR3, MR5. **Dependencies:** Story 5.1; Parties inventory gates C06–C07; Admin inventory G6.\n\n**Acceptance Criteria:**\n\n**Given** Parties gate C06,\n**When** a Parties Operation fails at the Gateway or downstream through either head,\n**Then** the public error document carries only the sanitized message that an upstream Parties/Gateway release returns, and McpCli adds no module-specific error mapping,\n**And** a guard test fails if raw downstream detail reaches stdout, stderr, or the MCP result.\n\n**Given** Parties gate C07 and legacy Party IDs in support-safe string or braced, parenthesized, or X-format GUID forms,\n**When** a caller addresses such a party through either head,\n**Then** the Operation reaches it under the Module's String identifier kind, or an owner-approved conversion with migration evidence is recorded,\n**And** no silent ULID conversion or McpCli validator change is introduced.\n\n**Given** the open ledger entries `deferred-work.md:476` (no expected outcome for deleting a missing or erased party) and `deferred-work.md:569` (inventory eligibility wording contradicts enrollment),\n**When** the Parties inventory is amended,\n**Then** a versioned, owner-approved Parties inventory defines those delete outcomes as vector oracles and corrects the eligibility wording,\n**And** both ledger entries record their resolution.\n\n**Given** an upstream Parties Contracts release that closes C06 or C07,\n**When** McpCli enrolls it,\n**Then** the exact version, dependency policy, release inventory, vectors, approval hashes, and companion live plans update together under the README enrollment rules,\n**And** the coverage and enrolled-replay gates pass.\n\n**Given** Admin inventory G6,\n**When** an operator moves from `eventstore-admin` or `Parties.Mcp` to McpCli,\n**Then** McpCli never reads or imports `~/.eventstore/profiles.json` or the admin CLI environment, each Profile binds one Gateway URL, token, and tenant, and a Payload tenant or actor that disagrees with the resolved Envelope fails closed with zero Gateway calls (FR16; AD-22 for tenant),\n**And** README documents the manual profile setup."
+verify = "Confirm the public error document carries only the sanitized message that an upstream Parties/Gateway release returns, and McpCli adds no module-specific error mapping."
+covers = ["R8", "R10", "R11", "R12"]
+after = [1]
+hitl = false
+risk = "low"
+v6_key = "5-3-enroll-replacement-contracts-and-profiles"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Prove Shared-Head Parity and Safety"
+description = "As a Parties release owner,\nI want positive and negative evidence that McpCli covers every `Parties.Mcp` operation on the selected environment,\nSo that retiring the legacy server neither breaks supported access nor weakens authorization.\n\n**Requirements:** FR20, FR21; NFR5, NFR7; MR2, MR6, MR10, MR11. **Dependencies:** Story 5.3.\n\n**Acceptance Criteria:**\n\n**Given** the owner-named selected environment and the approved Parties vectors,\n**When** the evidence runs,\n**Then** every Parties `replace` row succeeds through the CLI head against that environment with its semantic checks, and both heads produce equal canonical documents and captured requests against the reset loopback Gateway,\n**And** live MCP-head execution is included, or the owner re-accepts and records the Epic 4 deviation (CLI-only live lane, loopback parity) for this retirement.\n\n**Given** the legacy behavior variants and compatibility obligations C01–C08 recorded in the Parties inventory,\n**When** the evidence is reviewed,\n**Then** each variant, including redaction, task context, actor attribution, paging, freshness, token-budget, and idempotency semantics where the legacy surface has them, is preserved or matches an owner-approved change recorded in the Parties inventory,\n**And** an unrecorded behavior difference blocks retirement.\n\n**Given** the legacy weaknesses recorded by Parties gate C08,\n**When** negative cases run,\n**Then** missing or invalid credentials, an unauthorized principal, a disallowed tenant override, a platform scope requested through a tenant input, reserved public `system`, and non-ASCII look-alike tenant input each fail closed with the documented error document and no Gateway mutation,\n**And** while Epic 4 retro item 9 is open, the owner records explicit acceptance of the F7 limitation or the story stays blocked.\n\n**Given** the EventStore Admin and technical-tools inventory rows,\n**When** McpCli discovery and execution are probed,\n**Then** no Admin, UI-only, or confirmation-required operation appears in `list_operations` or can be submitted, including with a caller-supplied `confirm: true`,\n**And** no parity is claimed from operation-name matching alone.\n\n**Given** the evidence set,\n**When** it is committed,\n**Then** it passes the shared redactor and secret scan and binds the exact McpCli candidate, Parties Contracts version, Catalog digest, environment, vectors, and companion live plans by hash,\n**And** the Parties owning maintainer approves it under the single-maintainer model (Epic 4 retro F11)."
+verify = "Confirm every Parties `replace` row succeeds through the CLI head against that environment with its semantic checks, and both heads produce equal canonical documents and captured requests against the reset loopback Gateway."
+covers = ["R11", "R12", "R14", "R16"]
+after = [3]
+hitl = false
+risk = "low"
+v6_key = "5-4-prove-shared-head-parity-and-safety"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Retire Legacy Packages and Platform Routes"
+description = "As a platform maintainer,\nI want `Parties.Mcp` removed from every publication and routing point once its replacement is proven, and every retained surface labeled with its removal gate,\nSo that McpCli becomes the supported Parties path and no remaining legacy binary is mistaken for a supported or retired surface.\n\n**Requirements:** FR21, FR22; MR6, MR8. **Dependencies:** Story 5.4.\n\n**Acceptance Criteria:**\n\n**Given** Story 5.4's approved evidence,\n**When** Parties retires its legacy server,\n**Then** a merged upstream Parties release no longer routes or advertises `Parties.Mcp` from its AppHost reference, `parties-mcp` container publication, startup, samples, or operator documentation,\n**And** the release records a rollback path to the last legacy version and whether its date meets SM-3 (MR8).\n\n**Given** a release candidate that still routes `Parties.Mcp` from any routing point listed in technical inventory G4 or found by source search,\n**When** retirement is verified,\n**Then** verification fails and names that routing point.\n\n**Given** every surface still inventoried as `defer` (PS01–PS04 and PS06–PS14),\n**When** this story completes,\n**Then** each is labeled in its upstream README or package description as a versioned compatibility binary with the removal gate from its latest approved inventory version when this story completes, stays outside every Platform composition, and is not counted as retired,\n**And** the Memories label states that forwarded per-user identity is necessary but not sufficient, and the FrontComposer host and Projects plug-in labels state that they retire together."
+verify = "Confirm a merged upstream Parties release no longer routes or advertises `Parties.Mcp` from its AppHost reference, `parties-mcp` container publication, startup, samples, or operator documentation."
+covers = ["R12", "R13"]
+after = [4]
+hitl = false
+risk = "low"
+v6_key = "5-5-retire-legacy-packages-and-platform-routes"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Reject New Proprietary Surfaces in CI"
+description = "As a McpCli maintainer,\nI want CI to fail when a root-declared reference adds a proprietary MCP server, plug-in, or CLI absent from the approved census,\nSo that SM-C1 holds without relying on review alone.\n\n**Requirements:** FR22; MR11. **Dependencies:** Story 5.1 census (technical inventory PS, PE, and PN rows; G5).\n\n**Acceptance Criteria:**\n\n**Given** the approved census as a versioned baseline data file outside `src/`,\n**When** the generic census check runs in McpCli CI over every root-declared reference at its gitlink, including paths beyond `src/`,\n**Then** a project, tool package, container, or release entry exposing an MCP server, plug-in, or CLI that is not in the baseline fails with its repository, path, and detection signal,\n**And** the exempt classes recorded in the PE rows pass.\n\n**Given** a migration exception,\n**When** it names an owner, a reason, and an expiry date,\n**Then** the check accepts the surface until the expiry and fails after it, evaluated in code against the run date,\n**And** an exception without an owner or expiry fails.\n\n**Given** a surface removed from a reference,\n**When** the check runs,\n**Then** it reports the stale baseline entry,\n**And** the baseline changes only through a versioned census amendment.\n\n**Given** the check implementation,\n**When** it is inspected,\n**Then** it contains no module name, path, or count literal outside its baseline data and reads only root-declared references without initializing nested submodules,\n**And** tests flag a synthetic new surface, an expired exception, and a missing exception owner, and removing each guard makes its test fail."
+verify = "Confirm a project, tool package, container, or release entry exposing an MCP server, plug-in, or CLI that is not in the baseline fails with its repository, path, and detection signal."
+covers = ["R13"]
+after = [1]
+hitl = false
+risk = "low"
+v6_key = "5-6-reject-new-proprietary-surfaces-in-ci"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Re-disposition EventStore Admin and Technical-Tool Inventories"
+description = "As the EventStore and platform/operator owner,\nI want the EventStore Admin and technical-tools inventories amended with the Story 5.2 outcomes,\nSo that every administration, diagnostic, documentation, lifecycle, and tooling row has a current approved disposition.\n\n**Requirements:** FR21; MR3, MR5, MR7. **Dependencies:** Story 5.2.\n\n**Acceptance Criteria:**\n\n**Given** the adopted Story 5.2 decision,\n**When** the Admin 1.0.2 and technical-tools 1.0.3 amendments are produced,\n**Then** every row carries its class outcome: `replace` with exact contract and eligibility, `withdraw` with owner rationale, or `defer` with its remaining gap,\n**And** prior versions are preserved byte-for-byte with hash-chained approval records.\n\n**Given** the stale technical-inventory references (PS01 and PS02 cite Admin 1.0.0; a summary lists 65 rows against 68),\n**When** the amendment is produced,\n**Then** the new version corrects them,\n**And** the approved prior bytes remain unchanged.\n\n**Given** any Admin row re-dispositioned to `replace`,\n**When** it is recorded,\n**Then** it names Admin inventory G4's upstream fixes (AV10, AV11, token display, and URL disclosure) as preconditions of its parity evidence.\n\n**Given** a removal gate that an amendment changes,\n**When** the amendment is approved,\n**Then** if Story 5.5 has already labeled the affected surface, that compatibility label is updated upstream before the amendment counts as complete,\n**And** otherwise the amendment completes without a label change, and Story 5.5 labels the surface from the latest approved inventory version.\n\n**Given** the Story 5.1 static gate,\n**When** it runs against the amendments,\n**Then** its row, destructive-set, confirmation, anchor, and approval checks pass,\n**And** it rejects damaged inputs extended for each new disposition value.\n\n**Given** owner approval,\n**When** it is recorded,\n**Then** it names the roles it covers under the single-maintainer model,\n**And** it grants no execution, enrollment, or retirement authority beyond the recorded dispositions."
+verify = "Confirm every row carries its class outcome: `replace` with exact contract and eligibility, `withdraw` with owner rationale, or `defer` with its remaining gap."
+covers = ["R12"]
+after = [2]
+hitl = false
+risk = "low"
+v6_key = "5-7-re-disposition-eventstore-admin-and-technical-tool-inventori"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Refresh and Re-disposition the Folders Inventory"
+description = "As the Folders owner,\nI want the Folders inventory re-pinned to current source and amended with the Story 5.2 outcomes, the Folders owner's eligibility decisions and named decorated types, and an explicit owner approval,\nSo that every Folders tool, resource, CLI leaf, and variant has a current disposition before any replacement or retirement is planned.\n\n**Requirements:** FR21; MR3, MR4, MR5, MR6, MR7. **Dependencies:** Story 5.2; Hexalith.Folders Story 5.12 (cross-repository prerequisite): the owner-recorded eligibility decision for each candidate, the decorated types merged on Folders `main`, and the accepted behavior losses.\n\n**Acceptance Criteria:**\n\n**Given** the Folders 1.0.0 inventory and the drift recorded by technical inventory G3 (PS10),\n**When** it is re-pinned to its current root-declared reference at a Folders revision that contains the Hexalith.Folders Story 5.12 types,\n**Then** a new version records every added, removed, or changed tool, resource, CLI leaf, and variant with anchors at the new pin,\n**And** unchanged rows say so explicitly.\n\n**Given** the Story 5.2 outcomes, the 48 roadmap candidates C01–C13 and Q01–Q35, and Hexalith.Folders Story 5.12's eligibility record,\n**When** rows are re-dispositioned,\n**Then** each eligible candidate becomes `replace` with its decorated CLR type as merged at the re-pin, the explicit `Hexalith.Folders.Commands.*` wire name for a Command, its exact Gateway route, and its eligibility, and each other candidate becomes `withdraw` with owner rationale or `defer` with a named gap,\n**And** `include` appears only with `replace`, and a candidate counts as `replace` only once its decorated type exists in Folders source at the re-pin; a type named only in a plan or a draft does not count.\n\n**Given** Folders legacy lowercase identifiers, `sha256` idempotency keys, and the `taskId` extension,\n**When** their treatment is recorded,\n**Then** envelope correlation and idempotency keys follow McpCli's canonical uppercase ULID rule, payload identifiers follow the Module's declared Identifier Kind, and task context travels only as Payload properties, through `actorProperty`, or in allowed Envelope extensions,\n**And** any legacy format the target cannot accept stays a named gap or an owner-approved change with migration evidence, never a silent conversion.\n\n**Given** the behavior losses the Folders owner accepted through Hexalith.Folders Story 5.12, which are V04 local-file input (`--file` path and stdin), V07 `--allow-auto-key`, V09 credential precedence, and the R01 and R02 resources under the Story 5.2 resource outcome,\n**When** the amendment records them,\n**Then** each loss is an owner-approved variant change that names its rationale, the replacement experience, and the rows it affects, and the rest of V09 (legacy exit codes 64–77 and human output) is either accepted the same way or kept as a named gap,\n**And** a loss the owner has not accepted keeps its variant and rows `defer`.\n\n**Given** gaps G1–G6,\n**When** the amendment is produced,\n**Then** each names its owning Hexalith.Folders story (G1: 5.12; G2 and G3: 5.13; G4 and G5: 5.14; G6: 5.10) and its status at the re-pin,\n**And** an open gap does not prevent `replace`, which records intended scope (migration plan \"Approval limits\"); G1–G5 remain enrollment prerequisites for the rows they govern, and G6 remains a retirement prerequisite, because Hexalith.Folders Story 5.10 proves it through the enrolled McpCli.\n\n**Given** Story 5.11 has already published a plan version that indexes Folders 1.0.0,\n**When** this amendment is approved,\n**Then** a new AI.Tools `plan_version` indexes it with a moved `inventory_revision` (MR7),\n**And** otherwise Story 5.11 indexes it.\n\n**Given** a removal gate that the amendment changes,\n**When** the amendment is approved,\n**Then** if Story 5.5 has already labeled the affected surface, that compatibility label is updated upstream before the amendment counts as complete,\n**And** otherwise the amendment completes without a label change, and Story 5.5 labels the surface from the latest approved inventory version.\n\n**Given** owner approval,\n**When** it is recorded,\n**Then** it names the Folders roles it covers under the single-maintainer model and supersedes the 1.0.0 session approval,\n**And** this story enrolls nothing, so a machine-readable release inventory arrives only with a later enrollment."
+verify = "Confirm a new version records every added, removed, or changed tool, resource, CLI leaf, and variant with anchors at the new pin."
+covers = ["R12"]
+after = [2]
+hitl = false
+risk = "low"
+v6_key = "5-8-refresh-and-re-disposition-the-folders-inventory"
+
+[[entry]]
+id = 9
+type = "story"
+title = "Refresh and Re-disposition Projects and FrontComposer Inventories"
+description = "As the Projects and FrontComposer owner,\nI want their inventories re-pinned to current source and amended with the Story 5.2 outcomes and an explicit owner approval,\nSo that every legacy operation in these Modules has a current disposition and the coupled host and plug-in retirement has a defined gate.\n\n**Requirements:** FR21; MR3, MR4, MR5, MR6, MR7. **Dependencies:** Story 5.2.\n\n**Acceptance Criteria:**\n\n**Given** the Projects and FrontComposer 1.0.0 inventories and the drift recorded by technical inventory G3 (FK01),\n**When** each is re-pinned to its current root-declared reference,\n**Then** a new version records every added, removed, or changed tool, resource, CLI leaf, and variant with anchors at the new pin,\n**And** unchanged rows say so explicitly.\n\n**Given** the Story 5.2 outcomes,\n**When** rows are re-dispositioned,\n**Then** each becomes `replace` with decorated contract type, exact Gateway route, and eligibility, `withdraw` with owner rationale, or `defer` with a named gap,\n**And** `include` appears only with `replace`, and a Projects row becomes `replace` only with a decorated Contracts package that satisfies the dependency allowlist.\n\n**Given** Projects task and actor context, including variant V09's `taskId` extension and Query reads that have no extension channel,\n**When** the affected rows are re-dispositioned,\n**Then** that context travels only as Payload properties, through `actorProperty`, or in allowed Envelope extensions,\n**And** a read that needs context without such a channel stays `defer` with that gap.\n\n**Given** the FrontComposer host consumers FK01–FK04, including the `Parties.UI` package dependency and the Counter.Web `/mcp` sample,\n**When** the coupled retirement gate is recorded,\n**Then** the amendments name every consumer that must move before the host and the Projects plug-in retire together,\n**And** they record the compiler CLI's separate treatment.\n\n**Given** a FrontComposer row re-dispositioned to `replace`,\n**When** it is recorded,\n**Then** it carries the FV04 and FV08 machine-result and exit-code parity clarifications from `evidence/story-5-1/verification.md:1471-1503`.\n\n**Given** a removal gate that an amendment changes,\n**When** the amendment is approved,\n**Then** if Story 5.5 has already labeled the affected surface, that compatibility label is updated upstream before the amendment counts as complete,\n**And** otherwise the amendment completes without a label change, and Story 5.5 labels the surface from the latest approved inventory version.\n\n**Given** owner approval,\n**When** it is recorded,\n**Then** it replaces `external_maintainer_approval: unasserted` with an approval naming the roles it covers under the single-maintainer model,\n**And** this story enrolls nothing, so machine-readable release inventories arrive only with a later enrollment."
+verify = "Confirm a new version records every added, removed, or changed tool, resource, CLI leaf, and variant with anchors at the new pin."
+covers = ["R12"]
+after = [2]
+hitl = false
+risk = "low"
+v6_key = "5-9-refresh-and-re-disposition-projects-and-frontcomposer-invent"
+
+[[entry]]
+id = 10
+type = "story"
+title = "Refresh and Re-disposition ChatBot and Memories Inventories"
+description = "As the ChatBot and Memories owner,\nI want their inventories re-pinned, the Memories operator CLI inventoried, and every row amended with the Story 5.2 outcomes,\nSo that governed workflows and identity-dependent operations keep accurate dispositions and removal gates.\n\n**Requirements:** FR21; MR3, MR4, MR5, MR6, MR9. **Dependencies:** Story 5.2.\n\n**Acceptance Criteria:**\n\n**Given** the ChatBot and Memories 1.0.0 inventories and the drift recorded by technical inventory G3 (PS06, PS07, PS12),\n**When** each is re-pinned to its current root-declared reference,\n**Then** a new version records every changed surface with anchors at the new pin.\n\n**Given** the `tools/MigrateEmbeddingVectors` operator CLI (PS14),\n**When** the Memories amendment is produced,\n**Then** it inventories the dry-run, live, rollback, and abort modes with security class, the `--tenant` and `--yes` or interactive confirmation requirements, and direct Redis/Dapr access,\n**And** it assigns them the Story 5.2 outcome for destructive, confirmation-required local operator tooling.\n\n**Given** Memories rows that depend on forwarded per-user identity,\n**When** they are re-dispositioned,\n**Then** they remain `defer` with the HTTP release recorded as a necessary but insufficient prerequisite alongside tenant and user authorization, administrative scope, semantic behavior, and release and rollback evidence.\n\n**Given** ChatBot's governed workflows,\n**When** they are re-dispositioned,\n**Then** plain Commands and REST DTOs do not count as decorated Gateway readiness,\n**And** task and correlation context use only Payload properties, `actorProperty`, or allowed Envelope extensions.\n\n**Given** a removal gate that an amendment changes,\n**When** the amendment is approved,\n**Then** if Story 5.5 has already labeled the affected surface, that compatibility label is updated upstream before the amendment counts as complete,\n**And** otherwise the amendment completes without a label change, and Story 5.5 labels the surface from the latest approved inventory version.\n\n**Given** owner approval,\n**When** it is recorded,\n**Then** it replaces `external_maintainer_approval: unasserted` with an approval naming the roles it covers under the single-maintainer model,\n**And** this story enrolls nothing."
+verify = "Confirm a new version records every changed surface with anchors at the new pin."
+covers = ["R12"]
+after = [2]
+hitl = false
+risk = "low"
+v6_key = "5-10-refresh-and-re-disposition-chatbot-and-memories-inventories"
+
+[[entry]]
+id = 11
+type = "story"
+title = "Reconcile Product Claims and the Migration Plan"
+description = "As a product owner,\nI want the authoritative migration plan, module plans, and release notes to describe the actual shared surface and remaining compatibility binaries,\nSo that users and release gates do not assume migrations or adapters that do not exist.\n\n**Requirements:** FR21, FR22; MR7, MR8. **Dependencies:** Stories 5.2–5.7, 5.9 and 5.10; Story 5.8 when it is done (it waits on Hexalith.Folders Story 5.12).\n\n**Acceptance Criteria:**\n\n**Given** the current inventory versions and the Parties retirement outcome,\n**When** the Hexalith.AI.Tools migration plan is updated,\n**Then** it is published under a new `plan_version` with a moved `inventory_revision`, indexes the Story 5.1 inventories and every amended inventory, keeps Folders 1.0.0 indexed with its pending amendment named when Story 5.8 is not yet done, and records `Parties.Mcp` as retired or states why SM-3 slipped,\n**And** this repository's root-declared Hexalith.AI.Tools reference contains the merged revision and `scripts/check-agent-instructions-sync.sh` passes.\n\n**Given** every active Hexalith module PRD and architecture topic about proprietary MCP or CLI surfaces,\n**When** it is reviewed,\n**Then** it names `Hexalith.McpCli` as the target and labels historical component names as migration sources,\n**And** module MVP gates and machine-facing flows name the available operations, setup through `hexalith` and the stdio server, and safe refusal or UI handoff for restricted actions.\n\n**Given** `deferred-work.md:143-145` and every Epic 5 intra-epic deferral,\n**When** the epic closes,\n**Then** each has a recorded disposition — resolved, already tracked, or accepted (Epic 4 retro F12).\n\n**Given** any McpCli release during Epic 5,\n**When** its release notes are published,\n**Then** they distinguish the gateway-only increment from completed retirements and list remaining compatibility binaries with their removal gates,\n**And** they do not claim that ecosystem migration is finished."
+verify = "Confirm it is published under a new `plan_version` with a moved `inventory_revision`, indexes the Story 5.1 inventories and every amended inventory, keeps Folders 1.0.0 indexed with its pending amendment named when Story 5.8 is not yet done, and records `Parties.Mcp` as retired or states why SM-3 slipped."
+covers = ["R12", "R13"]
+after = [2, 3, 4, 5, 6, 7, 8, 9, 10]
+hitl = false
+risk = "low"
+v6_key = "5-11-reconcile-product-claims-and-the-migration-plan"
+
+[[entry]]
+id = 12
+type = "story"
+title = "Gate Enrolled Modules by Operation Shape"
+description = "As a McpCli maintainer,\nI want enrollment gates that cover each operation shape once, report operations that no inventory row mentions, and treat a Contracts version change that alters no vector as informational,\nSo that a module can add or release decorated operations without a lockstep McpCli change while McpCli's generic translation stays proven.\n\n**Requirements:** FR1, FR20, FR21; NFR7; SM-4; AD-16 and AD-21 as amended on 2026-11-10. **Dependencies:** none. Story 6.1 waits on this story. Approval of `sprint-change-proposal-2026-11-10-shape-coverage.md` is the MR10 product-owner decision that lets this story become `ready-for-dev`.\n\n**Acceptance Criteria:**\n\n**Given** the enrolled production Catalog,\n**When** the shape-coverage gate runs,\n**Then** it derives each Operation Shape from Catalog descriptors (kind, Identifier Kind, Wire Type convention, tenant source as exact `platformScope`, Module `fixedTenant` or public, aggregate-identifier source as property, constant or none, query projection selector as `projectionType`, `projectionActorType` or none, and required idempotency key) and fails, naming every shape that has no approved vector,\n**And** with the existing Parties and Tenants vectors it reports the computed shapes (six expected from the 2026-11-10 survey) as covered and passes, and removing the only vector of one shape fails with that shape named.\n\n**Given** an enrolled module and its release inventory,\n**When** the inventory gate runs,\n**Then** every `include` row still appears exactly once publicly and internally with its recorded contract type, every `withdraw` or `defer` row's name and type stays absent, and a cataloged operation that no row mentions produces a reported finding that does not fail,\n**And** tests fail when either remaining guard is removed, asserting the complete finding text.\n\n**Given** a vector whose recorded package version differs from the restored package,\n**When** `check_enrolled.py`, `verify_artifact.py` and the live preflight run,\n**Then** the difference is reported and the vector still runs, `approval.json` binds the inventory and vector hashes but no artifact hash, and re-approval is needed only when vector bytes or the inventory change,\n**And** restored-package integrity checks (NuGet content hash against `project.assets.json`) and the AD-17 release package validation are unchanged.\n\n**Given** the live lane,\n**When** a module is enrolled after this story,\n**Then** the gate requires at least one approved live vector, with a companion plan, for each Operation kind it declares, and the vector README's approval rules require its live Command vector to create an aggregate in a prerequisite, then submit a second Command to it with a caller-supplied idempotency key and read the effect back with a postcondition Query,\n**And** the existing Parties and Tenants vectors, plans and inventories keep running unchanged; none is deleted. Adopting the keyed scenario for them is recorded as one deferred entry, to be picked up at their next vector amendment.\n\n**Given** the `HexalithCommandAttribute` and `HexalithQueryAttribute` XML documentation and the README \"Gateway boundary\" section,\n**When** a module author reads them,\n**Then** both state that decorating a type is the owning maintainer's consent to expose it to agents and operators through the Gateway without human confirmation, and that UI-only and confirmation-required operations are never decorated.\n\n**Given** the README, `tools/conformance-vectors/v1/README.md`, `tools/inventory-coverage/v1/README.md` and `AGENTS.md`,\n**When** the change lands,\n**Then** they describe shape coverage, reported uninventoried operations and informational vector versions, and `CLAUDE.md` and `.github/copilot-instructions.md` stay byte-identical to `AGENTS.md` with `scripts/check-agent-instructions-sync.sh` passing,\n**And** the Release build, the Core and Manifest tests, the conformance-vector and live-topology Python suites, `check_enrolled.py`, the live preflight and CI's `topology-vector-discovery` job pass."
+verify = "Confirm it derives each Operation Shape from Catalog descriptors (kind, Identifier Kind, Wire Type convention, tenant source as exact `platformScope`, Module `fixedTenant` or public, aggregate-identifier source as property, constant or none, query projection selector as `projectionType`, `projectionActorType` or none, and required idempotency key) and fails, naming every shape that has no approved vector."
+covers = ["R1", "R11", "R12", "R16"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-12-gate-enrolled-modules-by-operation-shape"
+
+[[entry]]
+id = 13
+type = "story"
+title = "Restore the native dependency audit and live CI"
+description = "As a maintainer, I need the native restore to use verifiable, current advisory data so a green run qualifies the release candidate. McpCli owns the fixture audit. Hexalith.CiCd owns any required shared pipeline change.\n\n- Capture the advisory page identity, retrieval time and semantic difference for the restored cache and official feed. Distinguish confirmed feed rotation from unavailable data, a persistent mismatch or a real advisory affecting the restored graph.\n- If rotation is confirmed, restore into a fresh isolated cache and audit that restore and its artifacts against the new snapshot. Bound recovery to one new attempt. Test a stable feed, rotation, persistent mismatch, unavailable feed and a policy-violating dependency. Only a fully verified restore passes.\n- Run the full Linux lane on the candidate SHA and record the actual outcomes of every active approved companion-plan live vector and both independent cases (22 plus two at the 2026-11-20 audit baseline; reduced to 8 plus two once Story 5.27 lands). Require passing Windows and macOS product jobs on that SHA. A discovery or preflight receipt alone cannot satisfy this story."
+verify = "Capture the advisory page identity, retrieval time and semantic difference for the restored cache and official feed. Distinguish confirmed feed rotation from unavailable data, a persistent mismatch or a real advisory affecting the restored graph."
+covers = ["R11", "R16"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-13-restore-the-native-dependency-audit-and-live-ci"
+
+[[entry]]
+id = 14
+type = "story"
+title = "Restore the proprietary surface census gate"
+description = "As a migration owner, I need CI to detect new proprietary CLI and MCP surfaces across the committed direct references. This follows Story 5.6. McpCli owns the checker, each reference owner owns its classifications, and Hexalith.CiCd owns shared gate policy.\n\n- Triage each rejected surface, stale entry and scanner error at the candidate gitlinks, including the new CiCd root. Correct scanner errors and classify real changes with the affected owners. Bind each amendment to the reviewed evidence and retain the existing approval chain.\n- Run the census unit tests and the committed-tree checker over all direct roots with nested checkout disabled. The reviewed revision must pass. A fixture introducing an unapproved proprietary surface and a fixture with stale evidence must still fail.\n- Verify the checker actually executes in the product gate on a hosted candidate. Use the supported custom action and obtain a CiCd decision if central policy or delivery must change. Capture the check outcome on the candidate SHA."
+verify = "Triage each rejected surface, stale entry and scanner error at the candidate gitlinks, including the new CiCd root. Correct scanner errors and classify real changes with the affected owners. Bind each amendment to the reviewed evidence and retain the existing approval chain."
+covers = ["R13", "R16"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-14-restore-the-proprietary-surface-census-gate"
+
+[[entry]]
+id = 15
+type = "story"
+title = "Bind paired release acceptance to the published candidates"
+description = "As a release operator, I need one current procedure that identifies the pair the central release will publish and the evidence that qualifies it. McpCli and Hexalith.CiCd share this follow-up to Stories 4.16–4.18 and retrospective item 6.\n\n- Trace the central nightly or authorized delivered-SHA route from exact-commit CI through packaging, approval and publication. Correct the README's operator path and clearly label historical staging and recovery material. Check the documented dispatch parameters against the delivered workflow.\n- With the release owners, decide where the final archives receive platform checks and how operator acceptance binds to their version, source SHA and hashes. Record any decision that supersedes a historical requirement and its owner. Separate CI fixture hashes from final package hashes.\n- Rehearse the selected path without publishing. Verify both final archives against the manifest, Windows and macOS checks, and the agreed acceptance record. A changed package digest, wrong source or missing required acceptance must stop promotion. Record the result against retrospective item 6."
+verify = "Trace the central nightly or authorized delivered-SHA route from exact-commit CI through packaging, approval and publication. Correct the README's operator path and clearly label historical staging and recovery material. Check the documented dispatch parameters against the delivered workflow."
+covers = ["R11", "R15", "R16"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-15-bind-paired-release-acceptance-to-the-published-candidates"
+
+[[entry]]
+id = 16
+type = "story"
+title = "Protect profile credential entry and transport"
+description = "As an operator, I need to enter or rotate a token privately through the CLI and send it only to an appropriate Gateway. McpCli owns the CLI, shared settings and operator guide. This follows the Story 2.3 credential deferral.\n\n- Provide an explicit token-input mode for profile creation and rotation, with a non-echoing terminal prompt and an opt-in stdin path for automation. Keep token bytes out of arguments, stdout, stderr and diagnostics on this path. Use the existing locked private-file transaction, preserve unrelated settings on rotation, and prevent conflicting token sources. Ordinary commands and MCP stdio must keep control of their input.\n- Require HTTPS for a bearer token sent to a non-loopback Gateway. Validate the effective URL/token pair for both heads before transport and reject unsafe stored combinations on profile mutation. Cover HTTPS, remote HTTP rejection with zero requests, and the documented private loopback port-forward. Preserve the existing URL/token source-pairing rule.\n- Replace the README procedures that put the token in a process argument or edit the private file externally. Exercise both new entry paths with a synthetic token, including cancellation or empty input, and verify the original profile and its permissions survive a failed rotation."
+verify = "Provide an explicit token-input mode for profile creation and rotation, with a non-echoing terminal prompt and an opt-in stdin path for automation. Keep token bytes out of arguments, stdout, stderr and diagnostics on this path. Use the existing locked private-file transaction, preserve unrelated settings on rotation, and prevent conflicting token sources. Ordinary commands and MCP stdio must keep control of their input."
+covers = ["R5", "R10", "R14"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-16-protect-profile-credential-entry-and-transport"
+
+[[entry]]
+id = 17
+type = "story"
+title = "Validate Gateway command acknowledgments"
+description = "As a caller, I need a trackable identifier when either head reports an accepted Command. McpCli Core owns the mapping. This follows FR-17 and the Story 2.7 deferred acknowledgment decision.\n\n- Retain the submitted canonical identifier when the Gateway omits its message ID or returns null. Return a valid canonical Gateway ID when supplied, including a valid ID different from the submitted one.\n- Treat a present empty, whitespace or noncanonical ID on HTTP success as a malformed acknowledgment. Return a stable `gateway_error` with the submitted correlation ID and communicate that submission may have succeeded. Preserve the actual HTTP status if the client exposes it.\n- Exercise all cases through CLI and MCP against a loopback Gateway. Check result schema, CLI exit and MCP error status, correlation and exactly one submission in every case."
+verify = "Retain the submitted canonical identifier when the Gateway omits its message ID or returns null. Return a valid canonical Gateway ID when supplied, including a valid ID different from the submitted one."
+covers = ["R4", "R9"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-17-validate-gateway-command-acknowledgments"
+
+[[entry]]
+id = 18
+type = "story"
+title = "Reject non-ASCII public tenant input before normalization"
+description = "As an operator, I need my public tenant selection to have the same meaning in McpCli and EventStore. The EventStore owner leads, followed by McpCli, under `epic-4-retro-item-9-ascii-tenant-input`.\n\n- Land and identify the upstream canonicalizer change, then mirror the check before invariant lowercasing of public tenant input used for selection or comparison. Preserve valid uppercase ASCII, reserved-tenant refusal, declared platform and fixed scopes, and the existing per-call override rules.\n- Update the F7 compatibility test with the upstream revision recorded. Exercise session and per-call inputs through both heads as applicable. A non-ASCII alias must fail at `/tenant` with zero Gateway calls. Exercise ordinary uppercase ASCII and the declared-scope and override controls as positive regressions."
+verify = "Land and identify the upstream canonicalizer change, then mirror the check before invariant lowercasing of public tenant input used for selection or comparison. Preserve valid uppercase ASCII, reserved-tenant refusal, declared platform and fixed scopes, and the existing per-call override rules."
+covers = ["R7", "R8"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-18-reject-non-ascii-public-tenant-input-before-normalization"
+
+[[entry]]
+id = 19
+type = "story"
+title = "Enforce the profile size limit before replacement"
+description = "As an operator, I need every successful profile change to leave a file that the next CLI invocation can read. McpCli owns the store and the shared private-file transaction.\n\n- Apply the reader's 1,048,576-byte limit to the actual serialized UTF-8 bytes before atomic replacement. Report an actionable configuration error on overflow and keep the original bytes, active profile and private permissions intact. Clean up the temporary file.\n- With synthetic profiles, test a final size exactly at the limit and one byte over it, including escaped or multibyte values. Reopen the file after success and refusal. Cover initial creation and updates, with the transaction checks on Linux and Windows."
+verify = "Apply the reader's 1,048,576-byte limit to the actual serialized UTF-8 bytes before atomic replacement. Report an actionable configuration error on overflow and keep the original bytes, active profile and private permissions intact. Clean up the temporary file."
+covers = ["R10", "R14"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-19-enforce-the-profile-size-limit-before-replacement"
+
+[[entry]]
+id = 20
+type = "story"
+title = "Detect unsupported Linux process supervision"
+description = "As a maintainer, I need a timed-out product check to reap its own descendants or report that safe supervision is unavailable. McpCli owns the product-check supervisor.\n\n- Before launching a check, establish that descendant ownership can be observed in the current Linux environment. If those facilities are unavailable, refuse before launch with an actionable diagnostic unless a tested ownership-preserving fallback is available. Report loss of ownership visibility during cleanup as a failure.\n- Exercise the ordinary Linux case with an inert detached grandchild and an unrelated process. Check that the descendant is reaped and the unrelated process survives. Exercise the unavailable-child-list case deterministically and verify no child was launched or orphaned. Retain the normal timeout and exit-status tests."
+verify = "Before launching a check, establish that descendant ownership can be observed in the current Linux environment. If those facilities are unavailable, refuse before launch with an actionable diagnostic unless a tested ownership-preserving fallback is available. Report loss of ownership visibility during cleanup as a failure."
+covers = ["R16"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-20-detect-unsupported-linux-process-supervision"
+
+[[entry]]
+id = 21
+type = "story"
+title = "Qualify populated Projects reads and access denial"
+description = "As the Projects owner, I need evidence for the data and access behavior of the enrolled read surface. Track native host qualification through DW-82. The Projects and environment owners supply a suitable host and controlled seed data. McpCli supplies the two heads and generic harness.\n\n- Record the host revision, enrolled Contracts version (2.0.0 at baseline), test identity roles and synthetic seed IDs. Resolve the Payload versus Envelope paging contract with Projects and EventStore under AD-20 and the Story 5.9 deferral. Test against the agreed contract.\n- Prove a populated list and a subsequent cursor page through CLI and MCP, checking expected IDs, order and page boundaries. Exercise an authorized populated detail read, the insufficient-permission response with no protected data, and the existing empty or Unavailable case.\n- Record live evidence and the owners' verdict under DW-82. Keep qualification and any later decision to retire a legacy Projects surface distinct. Use the existing generic execution path."
+verify = "Record the host revision, enrolled Contracts version (2.0.0 at baseline), test identity roles and synthetic seed IDs. Resolve the Payload versus Envelope paging contract with Projects and EventStore under AD-20 and the Story 5.9 deferral. Test against the agreed contract."
+covers = ["R11", "R12"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-21-qualify-populated-projects-reads-and-access-denial"
+
+[[entry]]
+id = 22
+type = "story"
+title = "Validate Gateway query paging in both heads"
+description = "As a caller, I need a successful Query to return paging that matches the advertised schema, so I can use the result from either head. McpCli owns Core, the CLI and MCP fixtures. McpCli and EventStore own the response boundary that retains the HTTP status. [AD-5, AD-12 and AD-20](../../../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md)\n\n- Omit `paging` when metadata or paging is absent or null. For a present object, require a positive decoded integer `pageSize`, including valid values above the request limit of 200. Accept the Gateway client's supported signed and zero-padded numeric strings. Omit null optional members, preserve zero offsets and counts and preserve `hasMore: false`. Check that counts and offsets are nonnegative, a supplied `nextCursor` is nonempty and a supplied `hasMore` is boolean.\n- Return one §G `gateway_error` with the actual HTTP status and bounded detail if decoding fails or the decoded object is invalid. Exercise an empty object and missing, zero and negative page sizes on a 2xx response. Each invocation sends one Query. The CLI exits 2 and MCP sets `isError: true`.\n- Correct the packaged loopback fixture. For each success and refusal, compare actual CLI JSON with MCP structured content and validate both against the output schema advertised by that MCP session. [Normative result fields](../../../prd-mcpcli-2026-09-21/addendum.md)"
+verify = "Omit `paging` when metadata or paging is absent or null. For a present object, require a positive decoded integer `pageSize`, including valid values above the request limit of 200. Accept the Gateway client's supported signed and zero-padded numeric strings. Omit null optional members, preserve zero offsets and counts and preserve `hasMore: false`. Check that counts and offsets are nonnegative, a supplied `nextCursor` is nonempty and a supplied `hasMore` is boolean."
+covers = ["R4", "R9"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-22-validate-gateway-query-paging-in-both-heads"
+
+[[entry]]
+id = 23
+type = "story"
+title = "Protect profile files from CLI result output"
+description = "As an operator, I need a mistaken `--output` destination to leave my profiles readable and my selection intact. McpCli owns the CLI result writer and profile store. This addresses the profile overwrite recorded during Story 2.11. [AD-14](../../../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md) · [Deferred-work ledger](../../../deferred-work.md)\n\n- For every CLI verb that writes results to a file, reserve the selected profile path, its lock and its transaction temporary paths. Compare resolved paths for missing destinations and filesystem identities for existing files, including hard links.\n- Refuse a collision before a profile mutation, Gateway submission or result write. Verify the actual write still targets an allowed file if the destination changes after preflight. A collision produces the ordinary `internal_error` document on stdout and exit code 2.\n- Reproduce the collision with an isolated profile store. Exercise direct paths, aliases and a destination changed after preflight. Verify preflight refusals cause zero Gateway submissions and no profile mutation. Reopen the store and confirm its bytes, selected profile and permissions survived. An ordinary output destination must still receive the result."
+verify = "For every CLI verb that writes results to a file, reserve the selected profile path, its lock and its transaction temporary paths. Compare resolved paths for missing destinations and filesystem identities for existing files, including hard links."
+covers = ["R6", "R10", "R14"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-23-protect-profile-files-from-cli-result-output"
+
+[[entry]]
+id = 24
+type = "story"
+title = "Reject invalid default query IDs at catalog admission"
+description = "As a module author, I need discovery to advertise only Query defaults the executor can use, so a caller can safely omit an optional aggregate ID. McpCli Core owns Catalog admission and the execution checks. [AD-8 and AD-19](../../../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md)\n\n- Check for conflicting declarations first. A Query with both `aggregateIdProperty` and an `aggregateId` constant is excluded with `ambiguous_aggregate_id`, even if its constant is malformed.\n- For a sole constant, apply both the Gateway syntax and the Module's Identifier Kind using the same rules as execution. Exclude an invalid default with `invalid_routing_value`. Cover a Gateway-valid string such as `routing-list` in a Module with `IdentifierKind.Ulid`, an invalid Gateway identifier in a Module with `IdentifierKind.String`, and valid defaults for both kinds.\n- Through CLI and stdio MCP, verify discovery marks the aggregate ID optional for an admitted default and a Query that omits it sends that default to the Gateway. Verify a valid explicit ID overrides the constant. A Query with neither declaration remains discoverable with `aggregateIdRequired: true`."
+verify = "Check for conflicting declarations first. A Query with both `aggregateIdProperty` and an `aggregateId` constant is excluded with `ambiguous_aggregate_id`, even if its constant is malformed."
+covers = ["R2", "R3", "R7"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-24-reject-invalid-default-query-ids-at-catalog-admission"
+
+[[entry]]
+id = 25
+type = "story"
+title = "Fail Fast and Reorder Product CI Gates"
+description = "As a McpCli maintainer, I need CI to surface live-topology and packaging failures within ~15 minutes instead of waiting 60+ minutes or looping for 3+ hours on broken runs. McpCli owns `.github/actions/after-unit-tests/action.yml`, `tools/live-topology/run-vectors.py`, and `tests/Hexalith.McpCli.Integration.Tests/AspireTopologyFixture.cs`. [AD-16, NFR-7](../../../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md)\n\n- Reorder `.github/actions/after-unit-tests/action.yml` so fast package staging/validation/smoke runs first (~25s), followed by `prepare-ci.sh` and the `boundary` live gate before slower conformance and live-vector loops, while keeping all existing artifact uploads (`mcpcli-product-packages`, `mcpcli-linux-product-diagnostics`).\n- Add bounded fail-fast to `tools/live-topology/run-vectors.py` (default `--max-failures 2`, and immediate abort on infrastructure/timeout exit code `124` or fixture initialization failure), marking remaining vectors `skipped-fail-fast` in `live-lane.json` so full live acceptance remains `false` and the run terminates in minutes instead of looping up to the 3h 08m cap.\n- Update `AspireTopologyFixture.cs` to observe Aspire resource terminal failure states (`FailedToStart`, `Exited`) during startup/readiness waiting and fail immediately with the crashed resource's identity instead of waiting out 2-minute readiness or 15-minute command timeouts.\n- Cover fail-fast termination, `skipped-fail-fast` receipt status, and early crashed-host detection with focused unit/runner tests; verify no test weakens `fullLiveAccepted` or masks failures."
+verify = "Reorder `.github/actions/after-unit-tests/action.yml` so fast package staging/validation/smoke runs first (~25s), followed by `prepare-ci.sh` and the `boundary` live gate before slower conformance and live-vector loops, while keeping all existing artifact uploads (`mcpcli-product-packages`, `mcpcli-linux-product-diagnostics`)."
+covers = ["R11", "R16"]
+after = []
+hitl = false
+risk = "low"
+v6_key = "5-25-fail-fast-and-reorder-product-ci-gates"
+
+[[entry]]
+id = 26
+type = "story"
+title = "Remove CI-Script Self-Tests and Cold-Cache Rebuilds from Product CI"
+description = "As a McpCli maintainer, I need `scripts/product_ci.py linux` to finish in ~4–6 minutes instead of ~55 minutes by stopping CI-script self-tests in the blocking product gate and eliminating redundant empty-cache NuGet downloads and single-threaded rebuilds. McpCli owns `scripts/product_ci.py` and the conformance-vector scripts. [AD-16, NFR-7, AGENTS.md CI policy](../../../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md)\n\n- Remove the `tools/live-topology` Python `unittest` suite (~29.5 min) from `scripts/product_ci.py linux` so blocking product CI checks product behavior rather than CI scripts themselves (per `AGENTS.md` / `hexalith-llm-instructions.md`). Refactor the slow `dotnet msbuild` subprocess cases in `tools/live-topology/test_ci.py` to mock MSBuild or separate into an opt-in local suite so on-demand execution runs quickly.\n- Eliminate empty temporary `NUGET_PACKAGES` cold restores and redundant `-m:1` rebuilds in `tools/conformance-vectors/v1/run-sample-loopback.sh`, `run_packaged_process_fixture.py`, and `check_enrolled.py` / `verify_artifact.py`: reuse the warm runner NuGet package cache (read-only / isolated feed overlay for local sample packages) and the already-built Release outputs without mutating shared `bin/` or `obj/` assets.\n- Avoid redundant per-module isolated host rebuilds in `check_enrolled.py` where restored-package integrity (`project.assets.json` + archive SHA-512), inventory coverage, shape coverage, and `production_replay` already verify the exact restored production graph, while keeping `verify_artifact.py` available for standalone candidate-package verification.\n- Verify `scripts/product_ci.py linux` completes with all package, sample-validation, sample-loopback, enrolled-coverage, and live-preflight checks passing and records its wall-clock reduction."
+verify = "Remove the `tools/live-topology` Python `unittest` suite (~29.5 min) from `scripts/product_ci.py linux` so blocking product CI checks product behavior rather than CI scripts themselves (per `AGENTS.md` / `hexalith-llm-instructions.md`). Refactor the slow `dotnet msbuild` subprocess cases in `tools/live-topology/test_ci.py` to mock MSBuild or separate into an opt-in local suite so on-demand execution runs quickly."
+covers = ["R11", "R16"]
+after = []
+hitl = false
+risk = "medium"
+v6_key = "5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci"
+
+[[entry]]
+id = 27
+type = "story"
+title = "Reduce Live Vector Plans to Shape/FR-20 Coverage and Optimize Isolated Execution"
+description = "As a McpCli maintainer, I need the blocking live Aspire lane to run in ~12–18 minutes instead of 2h 33m while keeping 100% of Operation Shapes, declared Operation kinds, FR-20 Tenants audit/paging proofs, and all 26 loopback parity vectors covered. McpCli owns `tools/live-topology/` and `tests/Hexalith.McpCli.{AppHost,Integration.Tests}`. [FR-20, NFR-7, AD-16](../../../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md)\n\n- Trim `tools/live-topology/plans-current/` from 22 plans to the 8 shape- and FR-20-covering plans: Tenants (`tenants.update-tenant`, `tenants.get-tenant-audit`, `tenants.list-tenants`, `tenants.get-tenant`), Parties (`parties.update-party`, `parties.get-party`, `parties.list-parties`), and Projects (`projects.list`). Retain all 26 conformance vectors unchanged in `tools/conformance-vectors/v1/current/modules/` so the 14 de-planned operations continue running in loopback parity. Upgrade `tenants.update-tenant` and `parties.update-party` live vectors/plans to include a caller-supplied idempotency key per AD-16/P6 (closing the Story 5.12 deferred keying follow-up).\n- Pre-prepare `PrepareEventStoreDevelopmentOwnerAsync` owner metadata (`tenants` and `projects`) and Platform `CatalogBuilder` output **once** during `tools/live-topology/prepare-ci.sh`, hash-bind the prepared bundle in `preparation.json`, and consume it in `NativeCatalogRuntime.cs` instead of running 2× `dotnet build` + CatalogBuilder inside every isolated test run.\n- Add bounded parallel isolated-namespace execution (`--max-workers 2`, default 2 on ≥4-vCPU Linux runners, configurable to 1) in `tools/live-topology/run-vectors.py` — leveraging `run-isolated.py`'s existing `unshare --user --net --pid --mount` isolation — and/or reuse a verified clean isolated topology per module when private state reset and owned cleanup receipts remain verified.\n- Update `tools/live-topology/README.md`, `tools/conformance-vectors/v1/README.md`, `README.md`, and `AGENTS.md` (+ byte-identical `CLAUDE.md` and `.github/copilot-instructions.md` via `scripts/check-agent-instructions-sync.sh`). Verify `topology-vector-discovery`, `check_enrolled.py`, preflight, and a full green live CI run on the candidate SHA."
+verify = "Trim `tools/live-topology/plans-current/` from 22 plans to the 8 shape- and FR-20-covering plans: Tenants (`tenants.update-tenant`, `tenants.get-tenant-audit`, `tenants.list-tenants`, `tenants.get-tenant`), Parties (`parties.update-party`, `parties.get-party`, `parties.list-parties`), and Projects (`projects.list`). Retain all 26 conformance vectors unchanged in `tools/conformance-vectors/v1/current/modules/` so the 14 de-planned operations continue running in loopback parity. Upgrade `tenants.update-tenant` and `parties.update-party` live vectors/plans to include a caller-supplied idempotency key per AD-16/P6 (closing the Story 5.12 deferred keying follow-up)."
+covers = ["R11", "R16"]
+after = []
+hitl = false
+risk = "medium"
+v6_key = "5-27-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution"
+
+[[entry]]
+id = 28
+type = "story"
+title = "Propose Upstream Hexalith.CiCd Job Split for Parallel Product, Live, and Platform Lanes"
+description = "As a McpCli maintainer, I want `Hexalith.CiCd` to parallelize Linux conformance checks, the live Aspire lane, and Windows/macOS product jobs so platform regressions surface in ~10 minutes instead of waiting behind the entire live lane. `Hexalith.CiCd` owns `.github/workflows/ci.yml` and `.github/hexalith-ci.json`; McpCli owns the proposal and module-side hook split. [AD-16, AGENTS.md Hexalith.CiCd ownership](../../../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md)\n\n- Author and submit an upstream change proposal/PR to `Hexalith.CiCd` (making zero local edits to owned `.github/workflows/**` or `.github/hexalith-ci.json` in McpCli) that:\n  1. Allows `windows-windows-product` and `windows-macos-product` to depend on a fast package-staging job/output rather than blocking on the full Linux live Aspire lane.\n  2. Allows Linux product conformance (`product_ci.py`) and Linux live Aspire (`prepare-ci.sh` + `run-ci.sh`) to execute as parallel jobs consuming the shared Release build / staged package artifact.\n- Record the upstream `Hexalith.CiCd` tracking reference and adopt the delivered workflow once `Hexalith.CiCd` rolls it out to McpCli, keeping `python3 references/Hexalith.Builds/check.py` passing."
+verify = "Author and submit an upstream change proposal/PR to `Hexalith.CiCd` (making zero local edits to owned `.github/workflows/**` or `.github/hexalith-ci.json` in McpCli) that:"
+covers = ["R16"]
+after = []
+hitl = false
+risk = "medium"
+v6_key = "5-28-propose-upstream-hexalith-cicd-job-split-for-parallel-lanes"

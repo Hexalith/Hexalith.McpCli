@@ -1,0 +1,42 @@
+# Epic breakdown. Original IDs and sequence are retained.
+next_id = 7
+
+[[epic]]
+id = 1
+slug = "epic-module-authors-can-publish-discoverable-operations"
+title = "Module Authors Can Publish Discoverable Operations"
+covers = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R20"]
+
+[[epic]]
+id = 2
+slug = "epic-operators-can-configure-and-run-operations-from-the-terminal"
+title = "Operators Can Configure and Run Operations from the Terminal"
+covers = ["R11", "R12", "R13", "R14", "R15", "R16", "R17", "R18", "R19"]
+after = [{ epic = 1, needs = "Catalog and operation schemas" }]
+
+[[epic]]
+id = 3
+slug = "epic-agents-can-use-one-generic-mcp-server"
+title = "Agents Can Use One Generic MCP Server"
+covers = ["R9", "R10", "R11", "R12", "R19"]
+after = [{ epic = 2, needs = "shared executor, CLI binding, and result records" }]
+
+[[epic]]
+id = 4
+slug = "epic-maintainers-can-verify-and-release-v1-coverage"
+title = "Maintainers Can Verify and Release v1 Coverage"
+covers = ["R20", "R21", "R22"]
+after = [{ epic = 3, needs = "both implemented Heads for parity and v1 release" }]
+
+[[epic]]
+id = 5
+slug = "epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces"
+title = "Migrate and Retire Proprietary Hexalith MCP and CLI Surfaces"
+covers = ["R20", "R21", "R22"]
+after = [{ epic = 4, needs = "v1 release and approved migration inventory" }]
+
+[[epic]]
+id = 6
+slug = "epic-replace-and-retire-the-folders-cli-and-mcp-server"
+title = "Replace and Retire the Folders CLI and MCP Server"
+covers = ["R20", "R21"]
