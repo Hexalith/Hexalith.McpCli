@@ -679,6 +679,8 @@ status: resolved (2026-11-23) in `spec-close-cli-mcp-execution-deferrals.md`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-9-declare-parties-commands-for-the-gateway.md`
   summary: Parties CI never builds McpCli's Catalog over `Hexalith.Parties.Contracts`, so a declaration McpCli rejects can ship with Parties CI green.
   evidence: Medium. `/home/administrator/projects/hexalith/parties/tests/Hexalith.Parties.Contracts.Tests/McpCliDecorationTests.cs:42` checks examples only with STJ deserialization, whose enum read ignores case, while `src/Hexalith.McpCli.Core/Catalog/CatalogBuilder.cs:217-229` validates them against the case-sensitive derived schema. An example with `"Type":"person"` would pass Parties CI and fail McpCli discovery with `invalid_example`. The Parties `tests/conformance-vectors/mcpcli-v1/*.json` files are not run by any Parties workflow, and Story 4.9 checked the Catalog once, by hand (`_bmad-output/implementation-artifacts/evidence/story-4-9/catalog-checks.json`). Story 4.10 rebinds the vectors to the complete artifact, so add an automated Catalog, lint and vector gate there or in Parties CI.
+  status: done 2026-12-04
+  resolution: The existing Linux Contracts suite now runs the pinned McpCli Catalog, lint, and both-head loopback against freshly packed producer Contracts and all seven approved current Parties vectors. It also checks the historical owner vectors without changing their bytes. Release build, 11 focused xUnit tests, and two approval tests passed. Negative controls rejected the lower-case enum example, malformed historical vector, and unapproved receipt. Standalone Parties commit `2ecd1ae16967cd41a97495416168da8f0172d11d` is local. Hosted CI and live behavior were not run.
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-9-declare-parties-commands-for-the-gateway.md`
   summary: `update-party` and `deactivate-party` change a party that was never created when its stream holds only rejection events.
   status: done 2026-12-04
@@ -715,7 +717,9 @@ status: resolved (2026-11-23) in `spec-close-cli-mcp-execution-deferrals.md`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-11-prove-both-heads-agree-against-a-loopback-gateway.md`
   summary: The 500 ms first-construction limit also runs in the ordinary parallel unit tier and may flake under CI CPU contention.
   evidence: Unverified (`maybe-false`); medium if true. `tests/Hexalith.McpCli.Core.Tests/CatalogPerformanceTests.cs:15` is a plain `[Fact]`. Core.Tests is in the `ci` job's unit list (`.github/workflows/ci.yml:25`). `LimitViolation` applies without `MCPCLI_BENCHMARK_REQUIRE_V1` (`CatalogPerformanceTests.cs:76`). The child therefore competes with Core.Tests' parallel classes for ubuntu-latest CPU. Two local 14-core parallel runs measured 146.3 and 124.9 ms; the dedicated Ubuntu step measured 194.5 and 242.6 ms. To settle it, record the unit-tier child's `elapsedMilliseconds` across several ubuntu-latest `ci` runs. If the margin is thin, enforce the limit only in the dedicated `enrolled-module-conformance` step, or put the class in a non-parallel collection.
-  status: resolved before this batch. `CatalogPerformanceTests` measures in a fresh child process inside a collection with parallelization disabled.
+  status: open; reopened on 2026-12-04 after the cold Catalog measurement exceeded 500 ms in the ordinary Release Core suite.
+  prior_status: resolved before this batch. `CatalogPerformanceTests` measures in a fresh child process inside a collection with parallelization disabled.
+  followup_evidence: `FirstConstructionStaysWithinFiveHundredMilliseconds` measured 762.193 ms at `8a4003f1f9e2fd353278ffb865b4fa1f8ac1c47b` despite the existing isolation. A focused rerun measured 713.2362 ms. The limit and benchmark were left unchanged.
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-11-prove-both-heads-agree-against-a-loopback-gateway.md`
   summary: The agent instructions still present the ConformanceHost as the way to reproduce isolated-module or empty-catalog behavior.
   evidence: Low. `AGENTS.md:119` is byte-identical in `CLAUDE.md` and `.github/copilot-instructions.md`. `tests/Hexalith.McpCli.ConformanceHost/Hexalith.McpCli.ConformanceHost.csproj:6` now defaults to `ConformanceProduction=true`, which loads the production manifest without the sample. Only `-p:ConformanceProduction=false` restores the isolated sample host (`tools/conformance-vectors/v1/run-sample-loopback.sh:18-20`). An agent that follows the line reproduces against Parties and Tenants instead of an isolated module. Correct this in the next bmad-project-context refresh, together with the open enrollment-wording entry under the Story 4.10 heading. Then copy `AGENTS.md` to the other two entry points and run `scripts/check-agent-instructions-sync.sh`.
@@ -843,6 +847,8 @@ status: resolved (2026-11-23) in `spec-close-cli-mcp-execution-deferrals.md`.
     - The only evidence the policy works is the one-time `_bmad-output/implementation-artifacts/evidence/story-4-15/parent-final/commitlint.json`. A dropped `extends`, an empty-rules regression or a non-conventional message would therefore reach AI.Tools `main` unchecked.
     - Fix upstream: add a pull-request/push caller of `Hexalith/Hexalith.Builds/.github/workflows/commitlint.yml@<pinned sha>` to AI.Tools.
     - The ledger had no equivalent entry.
+  status: done 2026-12-04
+  resolution: AI.Tools already has blocking shared Builds validation in CI. The standalone owner commit `191957ac2f5d05435fb6896f5d99d005801d2f8a` adds an opt-in local commit-message hook and manual validator using the committed Builds policy. Seven disposable Git tests passed, and the real v6.13.1 guard accepted a valid commit and rejected a CI-skip marker. The owner commit is local and no hook was installed in the working checkout.
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-15-publish-the-no-new-server-rule.md`
   summary: Relative links in the root README break on nuget.org, which renders that README for both packages.
   status: Resolved in Story 4.18 local implementation (2026-11-01); every repository link is absolute, verified by the README local-check receipt under evidence/story-4-18/local-implementation-20261101/readme/receipt.json. Fresh packing/publication remains pending.
@@ -2116,3 +2122,23 @@ required the dependencies below or had been superseded. The ledger has
   evidence: Medium, pre-existing. `tools/live-topology/run_live.py:185-189` replaces only the current live token before writing `live-result.tmp` and replacing `live-result.json`. The receipt retains CLI and MCP response documents and diagnostics, and an interrupted rewrite can leave the temporary file. The generation redactor deliberately does not rewrite these structured leaves. Use the shared credential redactor before either path can contain the evidence.
   status: done 2026-12-03
   resolution: The producer redacts decoded snapshots before writing either receipt path and keeps opaque failure text out of retained observations. Redaction cannot silently change the semantic proof and still yield success. All 34 live runner tests passed, including completed and interrupted writes. [Verification](spec-deferred-live-checkpoint-redaction.md#implementation-notes).
+
+## Deferred-work follow-up (2026-12-04)
+
+Two new implementations carry separate owner-repository commits at their original
+entries. There were 45 open ledger entries before this pass. Closing two and
+reopening the existing cold Catalog benchmark finding leaves 44 open, including
+the partial Linux ARM qualification. Already-implemented findings and
+approval-bound rows were not counted as new implementations.
+
+| Skipped findings | Reason |
+| --- | --- |
+| First-time operator timing | The approved measurement requires an independent first-time operator. |
+| Platform reference credentials, Tenants blank setting keys, Folders builder guards | Existing fixes `b218fb93c2a9cd8aa2ed6b3eb4158a657e9ace06`, `6e2e2055cdd2b440d2f4452318f9fd1b178d8af5`, and `fa23449aa1b833e2f7a099e2b50b848c58af5a6e` were not counted again. The Platform fix is in the recorded gitlink. The Tenants fix is not in the McpCli pin, and Folders successor delivery remains open. |
+| EventStore Query privacy | EventStore source already contains `a318c0d8ff045ed2721a7eec3749d0af60ba3d15`. The pinned Gateway 5.7.1 does not contain it. Closure needs a release with the fix and a qualified native cohort. |
+| Integrated Linux conformance timing | The exact command passed in 12m 10s with identical build-output and package-cache fingerprints, but missed the 4–6 minute target. See the [timing evidence](spec-deferred-integrated-linux-timing.md#implementation-notes). |
+| Profile identity inheritance, uncertain Command tracking, Tenants audit stream selection | These need product or owner decisions on connection precedence, the public failure contract, and which audit owner to expose. The separate Tenants global audit route is REST-only today. |
+| Linux ARM output qualification and release environment reviewer | These require the qualifying CI runners or action from the release environment owners. |
+| Parties C05, raw-string bounds, destructive exposure, and legacy retirement | The qualified fixture lacks the real legacy pre-read host and controlled stale-projection and lifecycle setup. The other gates need approved owner dispositions and releases. |
+| Folders PD10 and K12, ChatBot and Memories successors, census and inventory amendments, and the Story 5.11 audit | The recorded owner approvals, successor releases, or exact-byte evidence bindings are still required. The published Admin and technical successors already correct the status and Folders citation wording without changing the historical ledger approvals. |
+| FrontComposer PS03/PS04 package labels | The established reseal procedure requires a policy-first push and separate activation. This batch made local commits only. |

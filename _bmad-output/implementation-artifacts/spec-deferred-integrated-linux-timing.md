@@ -17,3 +17,8 @@ route: 'oneshot'
 </frozen-after-approval>
 
 ## Implementation Notes
+
+- On `8a4003f1f9e2fd353278ffb865b4fa1f8ac1c47b`, a fresh Release restore and build succeeded with zero warnings and errors in a disposable checkout. The named `python3 scripts/product_ci.py linux-conformance` command exited 0 in 729.83 seconds (12m 10s) with a private warm NuGet cache.
+- The run passed the script suite (204 cases, eight skips), 252 vector-tool tests, sample loopback, all 25 enrolled vectors (three packages, eight shapes), and live preflight. It did not start live topology resources.
+- SHA-256 fingerprints were unchanged for all 3,145 build-output and 4,408 warm package-cache files. The unchanged product gate exceeded the 4–6 minute target, so the deferred item remains open.
+- After the timed gate, the six ordinary Release suites ran sequentially. The baseline had 2,869 passes, 28 skips and one failure in the cold Catalog benchmark, which exceeded 500 ms in both the suite and the focused rerun. The earlier ledger entry now records the recurrence separately from integrated conformance timing.
