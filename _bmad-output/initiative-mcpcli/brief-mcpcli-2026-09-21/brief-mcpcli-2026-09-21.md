@@ -3,6 +3,7 @@ title: "Product Brief: Hexalith MCP Server & CLI"
 status: ready-for-review
 created: 2026-09-21
 updated: 2026-09-21
+type: product-brief
 ---
 
 # Product Brief: Hexalith MCP Server & CLI

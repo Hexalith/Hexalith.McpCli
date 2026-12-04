@@ -40,6 +40,7 @@ sources:
   - references/Hexalith.Parties
   - references/Hexalith.Projects
 companions: []
+title: Architecture Spine — Hexalith.McpCli
 ---
 
 # Architecture Spine — Hexalith.McpCli

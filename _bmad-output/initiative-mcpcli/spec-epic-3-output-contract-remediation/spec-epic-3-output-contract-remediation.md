@@ -11,6 +11,8 @@ companions:
   - ../../planning-artifacts/prds/prd-mcpcli-2026-09-21/addendum.md
   - ../../planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md
 sources: []
+type: spec
+title: Remediate the Epic 3 MCP output contract
 ---
 
 > **Canonical contract.** This SPEC and its companions define what to build and verify. The PRD addendum §G is normative; the companions identify the remediation scope and required evidence.

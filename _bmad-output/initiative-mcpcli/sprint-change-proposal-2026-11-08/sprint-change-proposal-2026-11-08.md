@@ -6,6 +6,7 @@ review_mode: batch
 source_action: epic-4-retro-item-8-gate-on-previous-verdict
 baseline: aac815ed7423ea1f674a4e47cdfa79a13aaadf3d
 approval: 'Product owner approved P1–P4 in conversation on 2026-11-08'
+type: sprint-change-proposal
 ---
 
 # Sprint Change Proposal: Epic 5 Entry Gate and Label Ordering

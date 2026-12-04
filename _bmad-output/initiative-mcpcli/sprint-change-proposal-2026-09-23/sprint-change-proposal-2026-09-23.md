@@ -1,3 +1,9 @@
+---
+type: sprint-change-proposal
+title: Sprint Change Proposal — Readiness-Gate Story Criteria
+created: '2026-09-23'
+---
+
 # Sprint Change Proposal — Readiness-Gate Story Criteria
 
 **Date:** 2026-09-23  

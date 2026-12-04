@@ -5,6 +5,7 @@ status: applied
 review_mode: batch
 source_action: epic-4-retro-item-3-reconcile-platform-scopes
 approval: 'Product/architecture owner approved P1–P8 in conversation on 2026-11-06'
+type: sprint-change-proposal
 ---
 
 # Sprint Change Proposal — Platform Scopes and Profile Homes

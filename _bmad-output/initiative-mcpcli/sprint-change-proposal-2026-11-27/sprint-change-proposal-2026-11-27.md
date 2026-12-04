@@ -7,6 +7,7 @@ scope: sprint plan, PRD FR-20/NFR-7, Architecture AD-16, and upstream Hexalith.C
 baseline: bb11083c084b926e80aebb09ba42366284e4a405
 source_action: 'User investigated 3.5+ hour CI run 45982074357 on 2026-11-27, identified CI harness overengineering and slow failure feedback, and invoked /bmad-correct-course to apply all six recommended optimizations.'
 approval: 'Administrator explicitly approved ("approve") on 2026-11-27; C1–C7 applied to prd.md, ARCHITECTURE-SPINE.md, epics.md, and sprint-status.yaml.'
+type: sprint-change-proposal
 ---
 
 # Sprint Change Proposal: Reduce CI/CD Duration, Remove Harness Overengineering, and Fail Fast

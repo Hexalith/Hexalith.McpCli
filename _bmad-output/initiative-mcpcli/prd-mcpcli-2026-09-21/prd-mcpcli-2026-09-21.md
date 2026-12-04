@@ -10,6 +10,7 @@ changeProposals:
   - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-10-shape-coverage.md
   - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-20.md
   - _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-27.md
+type: prd
 ---
 
 # PRD: Hexalith.McpCli

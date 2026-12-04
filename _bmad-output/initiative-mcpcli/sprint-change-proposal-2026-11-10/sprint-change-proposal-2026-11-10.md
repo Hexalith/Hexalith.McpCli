@@ -6,6 +6,7 @@ review_mode: incremental
 source_action: 'Hexalith.Folders requests R1–R4 (Folders sprint-change-proposal-2026-11-10.md, Section 5, at Folders 4af40367d597d8f9b51a229401693401300e3f3d)'
 baseline: 24ae42e6bbd37129c76d3932260539d985b1027d
 approval: 'Product owner approved P1–P8 individually in conversation on 2026-11-10, including the P3 correction made while drafting P4, then approved the complete proposal ("yes")'
+type: sprint-change-proposal
 ---
 
 # Sprint Change Proposal: Folders Enrollment, Parity and Retirement in McpCli

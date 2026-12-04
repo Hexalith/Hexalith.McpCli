@@ -6,6 +6,7 @@ review_mode: batch
 source_action: 'Product-owner question on 2026-11-10 ("is this over-engineered? It creates a dependency between mcpcli and all other modules. Does this requirement give a real ROI?"), refined in party mode and advanced elicitation (P1–P6 applied by the product owner); correct-course invoked with "apply recommended"'
 baseline: d6f7ffb
 approval: 'Product owner, 2026-11-10, verbatim: I approve _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-10-shape-coverage.md for implementation ("yes", 2026-11-10). This approval is also the MR10 product-owner decision for Story 5.12. Keep both P6 refinements: (1) query projection selector in the shape tuple, (2) the keyed second-Command live vector authoring rule for new enrollments.'
+type: sprint-change-proposal
 ---
 
 # Sprint Change Proposal: Cover Enrolled Modules by Operation Shape
