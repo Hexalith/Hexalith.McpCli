@@ -169,6 +169,20 @@ public sealed class AspireTopologyFixture : IsolatedTopologyLifecycle<Projects.H
     /// <summary>Creates the boundary owner's exact two-tenant credential without expanding vector/smoke grants.</summary>
     internal string CreateBoundaryAuthorizedIdentity() => CreateIdentity(false, live: true, boundaryAuthority: true);
 
+    /// <summary>Signs the private UI-surface credential used to seed a processing restriction for C05.</summary>
+    internal string CreatePartiesRestrictionSeederIdentity()
+    {
+        long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var claims = new Dictionary<string, object>(NativeFixtureIdentity.CreateClaims(now, live: true))
+        {
+            ["eventstore:surface"] = "ui",
+            ["eventstore:tenant"] = "tenant-b",
+            ["eventstore:domain"] = "party",
+            ["eventstore:permission"] = new[] { "command:submit", "party:restrict-processing" },
+        };
+        return Sign(claims);
+    }
+
     /// <summary>Creates exact negative-control grants without a global-administrator bypass.</summary>
     internal string CreateBoundaryIdentity(bool nonmember = false, bool invalidSignature = false)
         => CreateIdentity(invalidSignature, live: true, boundary: true, nonmember: nonmember);

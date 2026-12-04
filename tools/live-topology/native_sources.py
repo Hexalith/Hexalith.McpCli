@@ -12,6 +12,8 @@ HOST_PROJECTS = {
     'Hexalith.Projects': 'src/Hexalith.Projects.Server/Hexalith.Projects.Server.csproj',
 }
 PROJECTS_WORKER = 'src/Hexalith.Projects.Workers/Hexalith.Projects.Workers.csproj'
+PARTIES_LEGACY_HOST = 'src/Hexalith.Parties.Mcp/Hexalith.Parties.Mcp.csproj'
+PARTIES_LEGACY_OUTPUT = 'src/Hexalith.Parties.Mcp/bin/Release/net11.0/Hexalith.Parties.Mcp'
 
 
 def host_project(module: str) -> str:
@@ -25,7 +27,7 @@ def files(checkout: Path) -> dict:
     paths = subprocess.check_output(['git', 'ls-files', '-z'], cwd=checkout, timeout=10).decode().split('\0')
     regular = [checkout / path for path in paths if path and (checkout / path).is_file()]
     for project in ('Hexalith.Tenants', 'Hexalith.Parties', 'Hexalith.Parties.EventStoreExtensions',
-                    'Hexalith.Projects.Server', 'Hexalith.Projects.Workers'):
+                    'Hexalith.Parties.Mcp', 'Hexalith.Projects.Server', 'Hexalith.Projects.Workers'):
         directory = checkout / 'src' / project
         regular.extend(path for path in (directory / 'bin/Release').rglob('*') if path.is_file())
         assets = directory / 'obj/project.assets.json'
@@ -33,6 +35,14 @@ def files(checkout: Path) -> dict:
     if any(path.is_symlink() for path in regular):
         raise ValueError('Private source fixture files must not be symbolic links.')
     return {str(path.relative_to(checkout)): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(set(regular))}
+
+
+def require_parties_legacy_host(proof: dict) -> None:
+    entry = proof['modules']['Hexalith.Parties']
+    required = {PARTIES_LEGACY_HOST, 'src/Hexalith.Parties.Mcp/obj/project.assets.json',
+                *(PARTIES_LEGACY_OUTPUT + suffix for suffix in ('.dll', '.deps.json', '.runtimeconfig.json'))}
+    if proof['result'] != 'prepared' or not required <= entry['files'].keys():
+        raise ValueError('C05 qualification requires the real, separately built and sealed Parties MCP host.')
 
 
 def create(root: Path, destination: Path, selection: dict, evidence: Path, bounded) -> dict:

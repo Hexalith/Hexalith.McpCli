@@ -23,6 +23,10 @@ class NativeSourceTests(unittest.TestCase):
             project = checkout / 'src' / module / (module + '.csproj')
             project.parent.mkdir(parents=True)
             project.write_text('<Project/>')
+            if module == 'Hexalith.Parties':
+                legacy = checkout / native_sources.PARTIES_LEGACY_HOST
+                legacy.parent.mkdir(parents=True)
+                legacy.write_text('<Project/>')
             (checkout / '.gitignore').write_text('bin/\nobj/\n')
             subprocess.run(['git', 'add', '.'], cwd=checkout, check=True)
             subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
@@ -69,6 +73,27 @@ class NativeSourceTests(unittest.TestCase):
         project.write_text('<Changed/>')
         with self.assertRaisesRegex(ValueError, 'source identity'):
             native_sources.seal(proof)
+
+    def test_parties_legacy_qualification_requires_and_seals_the_complete_host(self):
+        proof = self.create()
+        entry = proof['modules']['Hexalith.Parties']
+        checkout = Path(entry['path'])
+        with self.assertRaisesRegex(ValueError, 'real, separately built and sealed'):
+            native_sources.require_parties_legacy_host(native_sources.seal(proof))
+        assets = checkout / 'src/Hexalith.Parties.Mcp/obj/project.assets.json'
+        assets.parent.mkdir(parents=True)
+        assets.write_text('{}')
+        for suffix in ('.dll', '.deps.json', '.runtimeconfig.json'):
+            output = checkout / (native_sources.PARTIES_LEGACY_OUTPUT + suffix)
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(suffix)
+        native_sources.seal(proof)
+        self.assertIn(str(output.relative_to(checkout)), entry['files'])
+        native_sources.require_parties_legacy_host(proof)
+        native_sources.require(proof)
+        output.write_text('mutated runtime configuration')
+        with self.assertRaisesRegex(ValueError, 'bytes changed'):
+            native_sources.require(proof)
 
     def test_nested_builds_and_in_place_source_fixtures_are_rejected(self):
         with self.assertRaisesRegex(ValueError, 'outside'):

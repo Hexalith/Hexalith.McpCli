@@ -846,7 +846,10 @@ def require_prepared_provenance(prepared: dict, evidence: Path) -> dict:
         source_path = Path(source_proof['path'])
         if hashlib.sha256(source_path.read_bytes()).hexdigest() != source_proof['sha256']:
             raise ValueError('The private source fixture receipt changed after preparation.')
-        native_sources.require(json.loads(source_path.read_text()))
+        fixtures = json.loads(source_path.read_text())
+        native_sources.require(fixtures)
+        if prepared.get('partiesC05Qualification'):
+            native_sources.require_parties_legacy_host(fixtures)
     actual = gateway_package_provenance(Path(prepared['sourceFixtureRoot']) if 'sourceFixtureRoot' in prepared else None)
     if prepared.get('gateway') != actual:
         def first_difference(expected: object, observed: object, path: str = 'gateway') -> str:
@@ -902,6 +905,8 @@ def prepare(evidence: Path) -> None:
     save(evidence / 'preparation.json', receipt)
     save_live_report(evidence, {'result': 'not-run', 'fullLiveAccepted': False})
     try:
+        if os.environ.get('MCPCLI_QUALIFY_PARTIES_C05') == '1':
+            receipt['partiesC05Qualification'] = True
         require_contract()
         if sys.version_info < (3, 11, 4) or platform.system() != 'Linux' or platform.machine() != 'x86_64':
             raise RuntimeError('Live CI requires Linux amd64 and Python 3.11.4 or later.')
@@ -1202,6 +1207,8 @@ def prepare(evidence: Path) -> None:
                         'src/Hexalith.Parties.EventStoreExtensions/Hexalith.Parties.EventStoreExtensions.csproj',
                         'parties-adapter-restore', working, ['-p:CopyLocalLockFileAssemblies=true', *properties],
                     )
+                    if receipt.get('partiesC05Qualification'):
+                        run_restore(native_sources.PARTIES_LEGACY_HOST, 'parties-legacy-mcp-restore', working, properties)
                 if module == 'Hexalith.Projects':
                     run_restore(native_sources.PROJECTS_WORKER, 'projects-workers-restore', working, properties)
 
@@ -1294,6 +1301,11 @@ def prepare(evidence: Path) -> None:
                          '--no-restore', '--configuration', 'Release', '-warnaserror', '-m:1', '-p:CopyLocalLockFileAssemblies=true', *properties],
                         300, evidence / 'parties-adapter-build', cwd=working, environment=source_environment,
                         require_complete_stdout=False)
+                if receipt.get('partiesC05Qualification'):
+                    bounded(['dotnet', 'build', native_sources.PARTIES_LEGACY_HOST, '--no-restore',
+                             '--configuration', 'Release', '-warnaserror', '-m:1', *properties], 300,
+                            evidence / 'parties-legacy-mcp-build', cwd=working, environment=source_environment,
+                            require_complete_stdout=False)
             if module == 'Hexalith.Projects':
                 bounded(['dotnet', 'build', native_sources.PROJECTS_WORKER, '--no-restore',
                          '--configuration', 'Release', '-warnaserror', '-m:1', *properties],
@@ -1306,7 +1318,10 @@ def prepare(evidence: Path) -> None:
                 receipt['advisoryDiagnostics']['sourcePostBuild'] = str(post_build_diagnostic)
                 raise
         source_path = evidence / 'native-source-fixtures.json'
-        save(source_path, native_sources.seal(source_proof))
+        native_sources.seal(source_proof)
+        if receipt.get('partiesC05Qualification'):
+            native_sources.require_parties_legacy_host(source_proof)
+        save(source_path, source_proof)
         receipt['sourceFixtures'] = {'path': str(source_path.resolve()), 'sha256': hashlib.sha256(source_path.read_bytes()).hexdigest()}
         receipt['gateway'] = gateway_package_provenance(fixture_root)
         audit_path = evidence / 'native-reader-audit.json'
@@ -1721,7 +1736,7 @@ def load_prepared_context(evidence: Path) -> tuple[dict, Path, Path, dict[str, s
             raise ValueError(f'Prepared NuGet {label} cache is invalid or differs from the verified restore attempt.')
     environment = os.environ.copy()
     for key in list(environment):
-        if key.startswith(('MCPCLI_LIVE_', 'EVENTSTORE_')):
+        if key == 'MCPCLI_QUALIFY_PARTIES_C05' or key.startswith(('MCPCLI_LIVE_', 'EVENTSTORE_')):
             del environment[key]
     environment.update(McpCliCurrentNativeProfile='true', MCPCLI_ISOLATED_RUNTIME_DIR=str(prepared_runtime),
                        NUGET_PACKAGES=str(nuget_packages),
@@ -1764,7 +1779,8 @@ def execute_independent_cases(cases, *, evidence: Path, generation: Path, output
             require_prepared_provenance(prepared, evidence)
             bounded([str(python), str(ROOT / 'tools/live-topology/run-isolated.py'), '--', 'dotnet', str(TESTS),
                      '-class', class_name, '-failSkips', '-result-xml', str(case / 'tests.xml')],
-                    INDEPENDENT_CASE_TIMEOUT, case / 'process', environment={**environment, 'MCPCLI_LIVE_OUTPUT': str(case)})
+                    INDEPENDENT_CASE_TIMEOUT, case / 'process', environment={**environment, 'MCPCLI_LIVE_OUTPUT': str(case),
+                        **({'MCPCLI_QUALIFY_PARTIES_C05': '1'} if name == 'boundary' and prepared.get('partiesC05Qualification') else {})})
             require_independent_case(case / 'tests.xml', class_name, method)
             lines = (case / 'process.stdout.txt').read_text().splitlines()
             runs = [Path(line.removeprefix('Isolated run: ')) for line in lines if line.startswith('Isolated run: ')]

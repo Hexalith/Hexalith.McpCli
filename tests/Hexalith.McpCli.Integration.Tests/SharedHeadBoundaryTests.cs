@@ -165,11 +165,25 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
             long sequence = await PersistedPartyEvents.RequireOneDeactivationAsync(persistedState, "tenant-b", Party, cancellation);
             receipts.Add(new { scenario = "C05-concurrent-repeat", accepted = 2, distinctMessageIds = messageIds,
                 persistedDeactivationEvents = 1, sequence, persistedAfterSha256 = Hash(inactive) });
+            object partiesC05 = new { result = "unresolved", reason = "Supplemental real legacy host and lifecycle qualification was not requested." };
+            object partiesCompositeBounds = new { result = "unresolved", reason = "Supplemental real legacy host and bounds qualification was not requested." };
+            if (Environment.GetEnvironmentVariable("MCPCLI_QUALIFY_PARTIES_C05") == "1")
+            {
+                await using LegacyPartiesMcpHost legacy = await LegacyPartiesMcpHost.StartAsync(forwarder.Url, cancellation);
+                partiesC05 = await C05DeleteQualification.ExecuteAsync(fixture, forwarder, legacy, persistedState, authorizedToken,
+                    CreateForSupplementAsync, ReadAsync,
+                    (mcp, operation, id) => InvokeAsync(mcp, true, operation, Payload(id), "tenant-b", authorizedToken), cancellation);
+                partiesCompositeBounds = await CompositeBoundsQualification.ExecuteAsync(legacy, forwarder, persistedState, authorizedToken,
+                    CreateForSupplementAsync, ReadAsync, RequireAbsentAsync,
+                    (mcp, operation, payload) => InvokeAsync(mcp, true, operation, payload, "tenant-b", authorizedToken), cancellation);
+            }
             string output = Environment.GetEnvironmentVariable("MCPCLI_LIVE_OUTPUT")
                 ?? throw new InvalidOperationException("The isolated boundary case needs its evidence output directory.");
             await File.WriteAllTextAsync(Path.Combine(output, "boundary-result.json"), JsonSerializer.Serialize(new
-            { result = "passed", identityAuthority = "Gateway checks exact signed tenant grants; administrator bootstrap independently reads persisted membership.", cases = receipts },
+            { result = "passed", identityAuthority = "Gateway checks exact signed tenant grants; administrator bootstrap independently reads persisted membership.", cases = receipts, partiesC05, partiesCompositeBounds },
                 new JsonSerializerOptions { WriteIndented = true }), cancellation);
+
+            async Task CreateForSupplementAsync(string id) => _ = await CreateAndProveActorAsync(mcp: false, id);
 
             async Task<JsonElement> CreateAndProveActorAsync(bool mcp, string target)
             {
@@ -289,7 +303,8 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
             violations = new[] { new { path = "/tenant", message } } } }), isError: true);
         HeadDiagnostics.AssertNoGateway(result, process: true);
     }
-    private static void AssertGatewayRefusal(HeadResult result, LiveGatewayForwarder forwarder, int before,
+    /// <summary>Checks an exact public denial against the real Gateway response and head diagnostics.</summary>
+    internal static void AssertGatewayRefusal(HeadResult result, LiveGatewayForwarder forwarder, int before,
         int status, string? reason, string operation)
     {
         forwarder.PostRequests.Count.ShouldBe(before + 1);

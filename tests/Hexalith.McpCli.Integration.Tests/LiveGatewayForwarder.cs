@@ -73,8 +73,9 @@ internal sealed class LiveGatewayForwarder : IAsyncDisposable
         {
             request.Content = new StringContent(captured.Body, Encoding.UTF8, "application/json");
         }
-        if (captured.Headers.TryGetValue("Authorization", out string? authorization))
-            request.Headers.TryAddWithoutValidation("Authorization", authorization);
+        foreach (string header in new[] { "Authorization", "X-Tenant-Id", "X-User-Id" })
+            if (captured.Headers.TryGetValue(header, out string? value))
+                request.Headers.TryAddWithoutValidation(header, value);
         using HttpResponseMessage response = await _http.SendAsync(request, TestContext.Current.CancellationToken);
         string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         _responses.Enqueue((captured, (int)response.StatusCode, body));

@@ -66,7 +66,8 @@ internal static class PersistedPartyEvents
         return http;
     }
 
-    private static Task<IReadOnlyList<(long Sequence, string Type)>> ReadEventTypesAsync(
+    /// <summary>Reads the ordered persisted event types, without payload or actor details.</summary>
+    internal static Task<IReadOnlyList<(long Sequence, string Type)>> ReadEventTypesAsync(
         HttpClient http, string tenant, string party, CancellationToken cancellationToken)
         => ReadAsync(http, tenant, party,
             static (sequence, envelope) => (sequence, Property(envelope, "eventTypeName").GetString()!), cancellationToken);

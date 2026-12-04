@@ -682,15 +682,19 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         def located(node):
             return any(isinstance(item, ast.Name) and item.id in ('__file__', 'ROOT', 'TESTS', 'NATIVE_SELECTION')
                        for item in ast.walk(node))
+
+        def import_time_nodes(node):
+            yield node
+            # Class bodies and function defaults evaluate at import, but function bodies do not.
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                for child in ast.iter_child_nodes(node):
+                    yield from import_time_nodes(child)
+
         bindings = set()
-        for statement in tree.body:
-            if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            for node in ast.walk(statement):
-                if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None and located(node.value):
-                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                    bindings.update(target.id if isinstance(target, ast.Name) else ast.unparse(target) for target in targets)
-        for node in ast.walk(tree):
+        for node in import_time_nodes(tree):
+            if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None and located(node.value):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                bindings.update(target.id if isinstance(target, ast.Name) else ast.unparse(target) for target in targets)
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
                 name = '<lambda>' if isinstance(node, ast.Lambda) else node.name
                 for argument, default in zip(node.args.kwonlyargs, node.args.kw_defaults):

@@ -429,6 +429,34 @@ ASPIRE_EVIDENCE_PATH=TestResults/live-ci bash tools/live-topology/prepare-ci.sh
 ASPIRE_EVIDENCE_PATH=TestResults/live-ci bash tools/live-topology/run-ci.sh
 ```
 
+For the supplemental, pre-exposure Parties C03–C05 qualification, set
+`MCPCLI_QUALIFY_PARTIES_C05=1` on `prepare-ci.sh` and use the same evidence
+directory for `run-ci.sh`. Preparation builds the legacy Parties HTTP MCP
+host from the selected private owner checkout and seals its outputs along
+with the current SDK. Execution enables the supplemental cases only for the
+boundary run, from the sealed preparation selection. The legacy tool and
+both generic heads go through the same real Gateway. The test restores a
+previously persisted detail snapshot for a dedicated synthetic party in the
+private Dapr store and separately reads the aggregate event stream. It never
+rewrites aggregate state or synthesizes a Gateway reply.
+
+See the `partiesC05` and `partiesCompositeBounds` sections in
+`boundary-result.json`. The delete journal records actual legacy Query
+dispatch, Command disposition and event deltas. An accepted stale-active
+Command must reach terminal completion with zero events before it is counted
+as a NoOp. C05 remains `partial` until the erased-detail case has a qualified
+persisted erasure fixture.
+
+For each composite, the bounds journal compares raw 512/513-unit values
+across both generic heads and the equivalent whitespace-padded legacy
+arguments. It separately exercises the typed 4096/4097-unit payloads, with
+repeated nested entries and update removal IDs. The legacy flat arguments
+cannot represent that typed payload. A rejected write must preserve the
+business projection and may only append the validation rejection event.
+Both sections are `unresolved` when the supplemental run is not selected.
+These observations do not approve the bounds difference, close C05, or
+change exposure or retirement.
+
 The preparation hook has a 2280-second outer deadline.
 Its prepared runtime must
 have no previous runs and still contain the qualified binaries. The standalone
