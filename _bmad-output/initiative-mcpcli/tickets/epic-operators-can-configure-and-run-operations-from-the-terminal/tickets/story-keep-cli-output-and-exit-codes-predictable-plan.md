@@ -609,6 +609,8 @@ The Core executor performs catalog lookup, availability checks, payload and enve
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R5 (FR-12), R6 (FR-13), R7 (FR-14), R13 (NFR-4).
+
 As a shell user,
 I want a stable output and exit-code contract across verbs,
 So that scripts can distinguish results, lint findings, and failures.

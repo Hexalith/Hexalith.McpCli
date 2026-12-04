@@ -833,6 +833,8 @@ R20–R22 are applied. `InventoryCoverageFindingsFailEnrollment` covers the gate
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R4 (FR-20), R5 (FR-21), R11 (NFR-8).
+
 As a Parties maintainer,
 I want each approved read represented by a decorated Query in a published Contracts package,
 So that v1 can expose the full approved Parties surface through the Gateway.

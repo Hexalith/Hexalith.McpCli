@@ -124,6 +124,8 @@ Rejected:
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R1 (FR-9), R6 (FR-19), R7 (NFR-2).
+
 As an LLM agent,
 I want a small, stable set of discovery tools,
 So that I can understand available Modules and Operations without a tool per Operation.

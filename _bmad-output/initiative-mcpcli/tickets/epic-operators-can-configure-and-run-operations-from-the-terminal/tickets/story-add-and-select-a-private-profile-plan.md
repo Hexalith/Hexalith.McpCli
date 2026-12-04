@@ -132,6 +132,8 @@ Presentation-only mode: management verbs render with format flag → `EVENTSTORE
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R11 (FR-18), R14 (NFR-5).
+
 As an operator,
 I want to add, list, and select Gateway Profiles,
 So that I can switch environments without exposing credentials or editing JSON by hand.

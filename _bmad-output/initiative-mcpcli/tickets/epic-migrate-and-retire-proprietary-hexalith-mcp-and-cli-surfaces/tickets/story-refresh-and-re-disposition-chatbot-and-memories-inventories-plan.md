@@ -560,6 +560,8 @@ ChatBot published PS12 and PS13 in `523dae0f44fded0738d68f019cc5ddedfb8f0456`. M
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R12 (FR-21).
+
 As the ChatBot and Memories owner,
 I want their inventories re-pinned, the Memories operator CLI inventoried, and every row amended with the Story 5.2 outcomes,
 So that governed workflows and identity-dependent operations keep accurate dispositions and removal gates.

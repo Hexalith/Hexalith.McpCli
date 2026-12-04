@@ -492,6 +492,8 @@ Parent checks during triage:
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R4 (FR-20), R10 (NFR-7).
+
 As a test maintainer,
 I want each approved vector exercised once against live EventStore,
 So that a matching JSON shape alone cannot pass a broken business Operation.

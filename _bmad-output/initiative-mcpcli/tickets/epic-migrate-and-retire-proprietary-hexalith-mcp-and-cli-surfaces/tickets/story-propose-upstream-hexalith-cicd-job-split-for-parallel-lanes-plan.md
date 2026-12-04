@@ -139,6 +139,8 @@ baseline_revision: bb1cf41bd8cb736965d4b1ccedcd3f3ebd57d933
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R16 (NFR-7).
+
 As a McpCli maintainer, I want `Hexalith.CiCd` to parallelize Linux conformance checks, the live Aspire lane, and Windows/macOS product jobs so platform regressions surface in ~10 minutes instead of waiting behind the entire live lane. `Hexalith.CiCd` owns `.github/workflows/ci.yml` and `.github/hexalith-ci.json`; McpCli owns the proposal and module-side hook split. [AD-16, AGENTS.md Hexalith.CiCd ownership](../../../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md)
 
 - Author and submit an upstream change proposal/PR to `Hexalith.CiCd` (making zero local edits to owned `.github/workflows/**` or `.github/hexalith-ci.json` in McpCli) that:

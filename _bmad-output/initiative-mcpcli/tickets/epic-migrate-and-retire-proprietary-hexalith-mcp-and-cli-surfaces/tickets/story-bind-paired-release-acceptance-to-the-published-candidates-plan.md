@@ -735,6 +735,8 @@ Rejected:
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R11 (FR-20), R15 (NFR-6), R16 (NFR-7).
+
 As a release operator, I need one current procedure that identifies the pair the central release will publish and the evidence that qualifies it. McpCli and Hexalith.CiCd share this follow-up to Stories 4.16–4.18 and retrospective item 6.
 
 - Trace the central nightly or authorized delivered-SHA route from exact-commit CI through packaging, approval and publication. Correct the README's operator path and clearly label historical staging and recovery material. Check the documented dispatch parameters against the delivered workflow.

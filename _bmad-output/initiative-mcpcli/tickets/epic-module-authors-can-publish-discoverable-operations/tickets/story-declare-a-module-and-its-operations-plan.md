@@ -144,6 +144,8 @@ All 8 patches applied and reverified on 2026-09-23: Release solution build with 
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R1 (FR-1), R3 (FR-3), R8 (FR-8).
+
 As a Module author,
 I want a buildable Decoration Package with attributes for my Contracts Library,
 So that I can declare agent-facing Commands and Queries without adding a per-Module server.

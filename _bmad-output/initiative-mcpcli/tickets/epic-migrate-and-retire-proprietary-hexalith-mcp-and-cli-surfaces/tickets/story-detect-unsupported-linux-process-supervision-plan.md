@@ -76,6 +76,8 @@ All nine patches were applied. The 165 script tests passed directly and through 
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R16 (NFR-7).
+
 As a maintainer, I need a timed-out product check to reap its own descendants or report that safe supervision is unavailable. McpCli owns the product-check supervisor.
 
 - Before launching a check, establish that descendant ownership can be observed in the current Linux environment. If those facilities are unavailable, refuse before launch with an actionable diagnostic unless a tested ownership-preserving fallback is available. Report loss of ownership visibility during cleanup as a failure.

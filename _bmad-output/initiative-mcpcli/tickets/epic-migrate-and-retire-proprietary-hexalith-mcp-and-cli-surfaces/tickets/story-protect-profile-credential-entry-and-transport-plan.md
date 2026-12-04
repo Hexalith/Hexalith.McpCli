@@ -191,6 +191,8 @@ Rejected:
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R5 (FR-13), R10 (FR-18), R14 (NFR-5).
+
 As an operator, I need to enter or rotate a token privately through the CLI and send it only to an appropriate Gateway. McpCli owns the CLI, shared settings and operator guide. This follows the Story 2.3 credential deferral.
 
 - Provide an explicit token-input mode for profile creation and rotation, with a non-echoing terminal prompt and an opt-in stdin path for automation. Keep token bytes out of arguments, stdout, stderr and diagnostics on this path. Use the existing locked private-file transaction, preserve unrelated settings on rotation, and prevent conflicting token sources. Ordinary commands and MCP stdio must keep control of their input.

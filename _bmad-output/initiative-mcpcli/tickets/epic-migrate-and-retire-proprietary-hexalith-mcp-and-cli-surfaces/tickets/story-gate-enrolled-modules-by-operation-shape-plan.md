@@ -341,6 +341,8 @@ Layers: Blind Hunter (BH), Edge Case Hunter (ECH) and Verification Gap (VG). The
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R1 (FR-1), R11 (FR-20), R12 (FR-21), R16 (NFR-7).
+
 As a McpCli maintainer,
 I want enrollment gates that cover each operation shape once, report operations that no inventory row mentions, and treat a Contracts version change that alters no vector as informational,
 So that a module can add or release decorated operations without a lockstep McpCli change while McpCli's generic translation stays proven.

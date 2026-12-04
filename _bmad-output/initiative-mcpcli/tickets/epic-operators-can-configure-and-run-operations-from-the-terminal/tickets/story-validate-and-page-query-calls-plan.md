@@ -176,6 +176,8 @@ All six patches are complete. Parent inspected every patch against the previousl
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R1 (FR-4), R8 (FR-15), R9 (FR-16), R10 (FR-17).
+
 As a shell user,
 I want invalid Query inputs rejected before submission and paging handled in the Envelope,
 So that a failed call is actionable and a successful read preserves Gateway paging.

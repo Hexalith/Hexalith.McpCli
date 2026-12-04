@@ -251,6 +251,8 @@ no new deferred work.
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R5 (FR-21).
+
 As a McpCli maintainer,
 I want the remaining legacy agent surfaces inventoried,
 So that their later replacement preserves the behavior and identity guarantees users depend on.

@@ -206,6 +206,8 @@ Code review 2026-10-16 (Blind Hunter, Edge Case Hunter, Verification Gap, Accept
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R5 (FR-21).
+
 As a McpCli maintainer,
 I want the Folders server and Frozen CLI mapped to Gateway-ready Operations,
 So that its large REST surface has an agreed migration scope.

@@ -192,6 +192,8 @@ Retain the established current-document compatibility shape: flat resolved value
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R6 (FR-13), R11 (FR-18), R14 (NFR-5).
+
 As an operator,
 I want the CLI to resolve and show the settings it will use,
 So that I can verify the Gateway target and execution context before submitting an Operation.

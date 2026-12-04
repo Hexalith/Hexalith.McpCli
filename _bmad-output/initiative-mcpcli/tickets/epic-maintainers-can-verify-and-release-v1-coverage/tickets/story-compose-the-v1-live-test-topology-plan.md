@@ -956,6 +956,8 @@ Layers: Blind Hunter, Edge Case Hunter, Verification Gap, and Acceptance Auditor
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R4 (FR-20), R10 (NFR-7).
+
 As a test maintainer,
 I want a repeatable EventStore, Tenants, and Parties topology,
 So that approved Operations can be checked against a real Gateway.

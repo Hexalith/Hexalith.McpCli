@@ -114,6 +114,8 @@ baseline_revision: e8d59420ae8a1a34f5685ef32bc1c4d851836781
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R1 (FR-1), R2 (FR-2), R6 (FR-6).
+
 As a Module author,
 I want clear, deterministic diagnostics for declarations the Catalog cannot expose,
 So that I can fix gaps before agents rely on them.

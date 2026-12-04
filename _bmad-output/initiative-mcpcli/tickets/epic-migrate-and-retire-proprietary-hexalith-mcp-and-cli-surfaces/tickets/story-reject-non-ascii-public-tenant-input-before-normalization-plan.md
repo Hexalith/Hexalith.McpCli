@@ -251,6 +251,8 @@ Rejected:
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R7 (FR-15), R8 (FR-16).
+
 As an operator, I need my public tenant selection to have the same meaning in McpCli and EventStore. The EventStore owner leads, followed by McpCli, under `epic-4-retro-item-9-ascii-tenant-input`.
 
 - Land and identify the upstream canonicalizer change, then mirror the check before invariant lowercasing of public tenant input used for selection or comparison. Preserve valid uppercase ASCII, reserved-tenant refusal, declared platform and fixed scopes, and the existing per-call override rules.

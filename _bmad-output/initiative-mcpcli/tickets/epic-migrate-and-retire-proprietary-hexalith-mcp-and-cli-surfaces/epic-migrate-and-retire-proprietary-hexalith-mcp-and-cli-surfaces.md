@@ -6,6 +6,9 @@ covers:
 - R20
 - R21
 - R22
+- R27
+- R28
+- R29
 sources:
 - _bmad-output/initiative-mcpcli/archive-v6/epics.md
 companions:

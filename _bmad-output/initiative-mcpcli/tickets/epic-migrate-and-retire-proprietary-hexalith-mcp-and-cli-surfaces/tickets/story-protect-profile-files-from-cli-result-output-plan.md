@@ -186,6 +186,8 @@ baseline_revision: d92d6db08fe3e62221cf04c027f4c34c2de2ee55
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R6 (FR-14), R10 (FR-18), R14 (NFR-5).
+
 As an operator, I need a mistaken `--output` destination to leave my profiles readable and my selection intact. McpCli owns the CLI result writer and profile store. This addresses the profile overwrite recorded during Story 2.11. [AD-14](../../../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md) · [Deferred-work ledger](../../../deferred-work.md)
 
 - For every CLI verb that writes results to a file, reserve the selected profile path, its lock and its transaction temporary paths. Compare resolved paths for missing destinations and filesystem identities for existing files, including hard links.

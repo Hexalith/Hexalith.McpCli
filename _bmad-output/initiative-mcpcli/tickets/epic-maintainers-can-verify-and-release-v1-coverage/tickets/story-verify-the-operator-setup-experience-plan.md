@@ -377,6 +377,8 @@ All ten items (nine patches plus the resolved decision) are applied in the ownin
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R4 (FR-20), R9 (NFR-6).
+
 As an agent operator,
 I want clear setup instructions verified in common MCP clients,
 So that I can reach a cross-Module action with one installed tool.

@@ -7,9 +7,9 @@ created: '2026-10-16'
 companions:
   - output-contract.md
   - verification.md
-  - ../../planning-artifacts/prds/prd-mcpcli-2026-09-21/prd.md
-  - ../../planning-artifacts/prds/prd-mcpcli-2026-09-21/addendum.md
-  - ../../planning-artifacts/architecture/architecture-mcpcli-2026-09-22/ARCHITECTURE-SPINE.md
+  - "../prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md"
+  - "../prd-mcpcli-2026-09-21/addendum.md"
+  - "../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md"
 sources: []
 type: spec
 title: Remediate the Epic 3 MCP output contract

@@ -785,6 +785,8 @@ open. [Verification](../../../../implementation-artifacts/evidence/story-5-11/ve
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R12 (FR-21), R13 (FR-22).
+
 As a product owner,
 I want the authoritative migration plan, module plans, and release notes to describe the actual shared surface and remaining compatibility binaries,
 So that users and release gates do not assume migrations or adapters that do not exist.

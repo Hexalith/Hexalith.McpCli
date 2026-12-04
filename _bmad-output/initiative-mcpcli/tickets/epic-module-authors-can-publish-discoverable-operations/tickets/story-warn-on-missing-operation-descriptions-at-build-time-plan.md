@@ -199,6 +199,8 @@ Use a semantic attribute match to avoid warning on an unrelated type with the sa
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R1 (FR-1).
+
 As a Module author,
 I want a compiler warning when I leave a Command or Query description blank,
 So that I can fix the declaration before the Catalog excludes it at startup.

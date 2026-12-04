@@ -178,6 +178,8 @@ All story acceptance criteria are satisfied. Existing Windows-only ACL tests cou
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R5 (FR-12), R8 (FR-15), R9 (FR-16), R10 (FR-17).
+
 As a shell user,
 I want `hexalith query` to submit a decorated Query through the shared executor,
 So that I can read business data with the same routing the agent will use.

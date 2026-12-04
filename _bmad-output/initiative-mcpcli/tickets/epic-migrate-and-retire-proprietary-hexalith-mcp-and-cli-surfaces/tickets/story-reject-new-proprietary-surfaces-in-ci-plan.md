@@ -903,6 +903,8 @@ staged, committed and pushed nothing.
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R13 (FR-22).
+
 As a McpCli maintainer,
 I want CI to fail when a root-declared reference adds a proprietary MCP server, plug-in, or CLI absent from the approved census,
 So that SM-C1 holds without relying on review alone.

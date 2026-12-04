@@ -304,6 +304,8 @@ Run focused new classes first; inspect XML and changed C# CRLF checks.
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R4 (FR-11), R7 (FR-14), R14 (NFR-5).
+
 As a shell user,
 I want each failed call to return a structured error with useful details,
 So that a script or agent can decide what to fix or inspect next.

@@ -98,7 +98,7 @@ baseline_revision: f4bb819925d4fac5fa5afd262341692296a52042
 ## Tasks & Acceptance
 
 **Execution:**
-- [x] `_bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md` -- write the decision. It covers:
+- [x] `_bmad-output/planning-artifacts/architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md` -- write the decision. It covers:
   - the class table and its outcomes;
   - the one-class precedence rule;
   - each admitted class's declaration, discovery, execution, errors, authorization, audit and conformance;
@@ -454,7 +454,7 @@ A2's `verification.md:254` half is false. The pass-2 correction at the top of th
 ## Implementation Notes
 
 - 2026-11-12: The user approved the specification with "approve and stop". The intent and Owner Decisions D1–D8 are frozen. Implementation has not started. This approves the spec only: AD-23 still needs exact-byte owner approval before adoption, and the AI.Tools push needs its own explicit approval.
-- 2026-11-12 first implementation (archived after review iteration 1): Prepared the proposed [AD-23 decision](../../../architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md), complete 625-row class map (472 classified rows and 153 explicit records), stdlib verifier and 17 passing tests. The [verification packet](../../../../implementation-artifacts/evidence/story-5-2/verification.md) and [pending approval receipt](../../../../implementation-artifacts/evidence/story-5-2/approval.json) bind the candidate and all eight input inventory hashes. The spine entry is proposed; adoption and its task remain pending exact-byte owner approval with covered roles. The AI.Tools amendment is committed locally at `10b709b86f9c9148e5a18177e8d11fad79ae2c0b`, with successful pinned commitlint evidence; push/merge approval remains pending and exempt surfaces remain frozen. No forbidden path or inventory bytes changed. The evidence records the downstream Parties destructive-label/enrollment conflict and Folders C10's mixed destructive variant; neither is silently resolved by this story. Story status remains in progress for workflow review and owner approval.
+- 2026-11-12 first implementation (archived after review iteration 1): Prepared the proposed [AD-23 decision](../../../../planning-artifacts/architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md), complete 625-row class map (472 classified rows and 153 explicit records), stdlib verifier and 17 passing tests. The [verification packet](../../../../implementation-artifacts/evidence/story-5-2/verification.md) and [pending approval receipt](../../../../implementation-artifacts/evidence/story-5-2/approval.json) bind the candidate and all eight input inventory hashes. The spine entry is proposed; adoption and its task remain pending exact-byte owner approval with covered roles. The AI.Tools amendment is committed locally at `10b709b86f9c9148e5a18177e8d11fad79ae2c0b`, with successful pinned commitlint evidence; push/merge approval remains pending and exempt surfaces remain frozen. No forbidden path or inventory bytes changed. The evidence records the downstream Parties destructive-label/enrollment conflict and Folders C10's mixed destructive variant; neither is silently resolved by this story. Story status remains in progress for workflow review and owner approval.
 - 2026-11-12 implementation iteration 2: Re-derived the complete map and verifier from the corrected review design. The decision independently binds inventories, sole class outcomes, inherited restrictions, eligible records/governing policy and required approval roles. Parties C03/C04/C05 now inherit the restricted mixed-variant treatment; Parties 1.2.0's existing approval and limited scope are preserved accurately. All 37 subprocess-based tests pass, including each reproduced bypass and adoption by receipt alone with unchanged decision/map bytes. The [verification packet](../../../../implementation-artifacts/evidence/story-5-2/verification.md) identifies the exact candidate hashes. The spine entry is prepared as proposed; final adoption and its evidence tasks remain pending exact-byte owner approval, with no post-approval artifact rewrite. The retained AI.Tools commit and commitlint evidence were reused without a recommit or push. No forbidden path, inventory byte or frozen intent changed.
 
 ## Spec Change Log
@@ -631,6 +631,8 @@ The approved decision (`f47b64c7…`), class map (`21cb3643…`), approval recei
 The MR1 reconciliation is deferred to the ledger. `main` CI still waits on the separate Builds `build(deps)` alignment.
 
 ## Migrated v6 epic acceptance and intent
+
+Epic requirement trace: R12 (FR-21), R13 (FR-22).
 
 As a McpCli solution architect,
 I want one approved decision for every capability class that the inventories cannot migrate as v1 gateway Commands and Queries,

@@ -637,6 +637,8 @@ Code review 2026-10-18, fifth pass (range `04178de..c25e214`, code only: `_bmad-
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R1 (FR-1), R4 (FR-20), R9 (NFR-6).
+
 As a Module maintainer,
 I want a validated `Hexalith.McpCli.Abstractions` package available before decorating upstream Contracts,
 So that Tenants and Parties can adopt the common declarations without waiting for the full tool release.

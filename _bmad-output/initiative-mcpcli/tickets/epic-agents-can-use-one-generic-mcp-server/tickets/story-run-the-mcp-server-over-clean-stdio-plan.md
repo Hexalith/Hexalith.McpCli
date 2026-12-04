@@ -178,6 +178,8 @@ All three review layers completed before triage. Edge Case Hunter returned no fi
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R2 (FR-10), R5 (FR-14), R8 (NFR-4).
+
 As an agent operator,
 I want `hexalith mcp` to start as a local stdio server without a prompt,
 So that an MCP client can connect reliably and parse every response.

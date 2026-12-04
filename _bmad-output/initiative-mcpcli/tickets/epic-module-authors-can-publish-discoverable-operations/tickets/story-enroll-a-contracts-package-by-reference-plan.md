@@ -160,6 +160,8 @@ Keep package resolution in the build target. The generated type should expose as
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R5 (FR-5), R10 (NFR-3).
+
 As a tool maintainer,
 I want the build to generate its Contracts assembly manifest from flagged package references,
 So that adding a Module requires a package reference and rebuild rather than a source-maintained scan list.

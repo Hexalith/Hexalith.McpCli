@@ -166,6 +166,8 @@ Before patching, 231 conformance tests, 26 product CI tests, and all 8 opt-in MS
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R11 (FR-20), R16 (NFR-7).
+
 As a McpCli maintainer, I need `scripts/product_ci.py linux` to finish in ~4–6 minutes instead of ~55 minutes by stopping CI-script self-tests in the blocking product gate and eliminating redundant empty-cache NuGet downloads and single-threaded rebuilds. McpCli owns `scripts/product_ci.py` and the conformance-vector scripts. [AD-16, NFR-7, AGENTS.md CI policy](../../../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md)
 
 - Remove the `tools/live-topology` Python `unittest` suite (~29.5 min) from `scripts/product_ci.py linux` so blocking product CI checks product behavior rather than CI scripts themselves (per `AGENTS.md` / `hexalith-llm-instructions.md`). Refactor the slow `dotnet msbuild` subprocess cases in `tools/live-topology/test_ci.py` to mock MSBuild or separate into an opt-in local suite so on-demand execution runs quickly.

@@ -156,6 +156,8 @@ The PRD and addendum define `hollow_description` only for the Operation; the arc
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R4 (FR-4), R12 (NFR-8).
+
 As a Module author,
 I want actionable lint findings beside each Operation's Schema,
 So that I can improve descriptions before publishing a Contracts package.

@@ -238,6 +238,8 @@ The applied patches change catalog text that the NFR-8 review and `evidence/stor
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R2 (FR-3), R4 (FR-20), R11 (NFR-8).
+
 As a Tenants maintainer,
 I want its supported Commands and Queries declared in the published Contracts package,
 So that the generic tool can expose tenant operations without Tenants-specific code.

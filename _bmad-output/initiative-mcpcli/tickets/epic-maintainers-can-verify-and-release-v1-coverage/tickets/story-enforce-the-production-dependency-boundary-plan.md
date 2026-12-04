@@ -305,6 +305,8 @@ Code review 2026-10-18 (range `3cd4d33..447085c`, code-only scope excluding `_bm
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R4 (FR-20), R9 (NFR-6).
+
 As a McpCli maintainer,
 I want a restored-assets gate for the dependency allowlist,
 So that adding a Module cannot pull server or UI packages into the global tool.

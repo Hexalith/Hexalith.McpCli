@@ -267,6 +267,8 @@ Pass 4, 2026-11-08 (post-approval amendment). All three layers reviewed the full
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R12 (FR-21).
+
 As a McpCli migration owner, I want a versioned operation inventory for EventStore Admin and technical-module tools so that no infrastructure or migration capability disappears during cutover.
 
 **Requirements:** FR21. **Dependencies:** Epic 4 inventory format and EventStore/FrontComposer owner review.

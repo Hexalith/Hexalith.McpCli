@@ -191,6 +191,8 @@ All three independent layers completed. The edge-case layer returned no findings
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R9 (FR-20), R11 (NFR-7).
+
 As a Module author,
 I want an approved vector format and a shared validator before I author conformance evidence,
 So that my Contracts release can supply compatible inputs and semantic expectations for the generic test runners.

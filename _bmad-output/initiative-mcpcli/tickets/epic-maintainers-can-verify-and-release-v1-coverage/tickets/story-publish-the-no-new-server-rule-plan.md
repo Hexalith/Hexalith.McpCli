@@ -272,6 +272,8 @@ Not changed: dispositions, inventories, production code, release scripts and the
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R6 (FR-22).
+
 As a Hexalith Module author,
 I want one authoritative rule for new agent surfaces,
 So that new Modules use decorated Contracts instead of creating another server or CLI.

@@ -135,6 +135,8 @@ Layers: Blind Hunter (BH1–BH13), Verification Gap (VG1–VG6, VGO1), Edge Case
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R13 (FR-22), R16 (NFR-7).
+
 As a migration owner, I need CI to detect new proprietary CLI and MCP surfaces across the committed direct references. This follows Story 5.6. McpCli owns the checker, each reference owner owns its classifications, and Hexalith.CiCd owns shared gate policy.
 
 - Triage each rejected surface, stale entry and scanner error at the candidate gitlinks, including the new CiCd root. Correct scanner errors and classify real changes with the affected owners. Bind each amendment to the reviewed evidence and retain the existing approval chain.

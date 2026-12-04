@@ -12,6 +12,8 @@ The v6 sprint tracker records `done`, but no matching build record was found. Th
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R4 (FR-11), R9 (FR-17).
+
 As a caller, I need a successful Query to return paging that matches the advertised schema, so I can use the result from either head. McpCli owns Core, the CLI and MCP fixtures. McpCli and EventStore own the response boundary that retains the HTTP status. [AD-5, AD-12 and AD-20](../../../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md)
 
 - Omit `paging` when metadata or paging is absent or null. For a present object, require a positive decoded integer `pageSize`, including valid values above the request limit of 200. Accept the Gateway client's supported signed and zero-padded numeric strings. Omit null optional members, preserve zero offsets and counts and preserve `hasMore: false`. Check that counts and offsets are nonnegative, a supplied `nextCursor` is nonempty and a supplied `hasMore` is boolean.

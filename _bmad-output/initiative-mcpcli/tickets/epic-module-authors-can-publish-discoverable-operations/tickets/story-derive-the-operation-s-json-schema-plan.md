@@ -251,6 +251,8 @@ Pass resolved serialized roles into the Schema transform. Catalog later owns inv
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R1 (FR-1), R7 (FR-7).
+
 As a Module author,
 I want each decorated Payload type to produce a Schema that matches its JSON serialization,
 So that agents can prepare valid arguments without knowing the CLR type.

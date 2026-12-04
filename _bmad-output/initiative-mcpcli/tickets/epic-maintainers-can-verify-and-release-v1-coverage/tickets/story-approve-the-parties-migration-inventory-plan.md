@@ -207,6 +207,8 @@ again, confirmed frozen intent remained unchanged, and found no incomplete tasks
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R5 (FR-21).
+
 As a McpCli maintainer,
 I want an approved inventory of every Parties Legacy Server operation,
 So that v1 coverage can be checked against an explicit replacement scope.

@@ -5,8 +5,12 @@ sources:
   - _bmad-output/initiative-mcpcli/brief-mcpcli-2026-09-21/brief-mcpcli-2026-09-21.md
   - _bmad-output/initiative-mcpcli/brief-mcpcli-2026-09-21/addendum.md
   - _bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/addendum.md
-  - _bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md (cross-checked where the spine cites an FR)
-  - references/Hexalith.Builds/Props/Directory.Packages.props, references/Hexalith.EventStore, references/Hexalith.Tenants (pins and patterns verified)
+  - _bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md
+    # Cross-checked where the spine cites an FR.
+  # Pins and patterns verified in these sources.
+  - references/Hexalith.Builds/Props/Directory.Packages.props
+  - references/Hexalith.EventStore
+  - references/Hexalith.Tenants
 reviewer: reconciliation reviewer (read-only)
 date: 2026-09-22
 verdict: not reconciled

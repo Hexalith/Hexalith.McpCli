@@ -38,7 +38,7 @@ None.
 
 The addendum directs implementers to reuse the Parties handler, which copies the incoming bearer token. Adopted decision K10 requires token exchange and attestation of the actor and effective origin for a shared HTTP service. The issue concerns the proposed HTTP design. The shipped service uses stdio.
 
-**Correction.** Revise OQ-1 and the transport handoff to require token exchange, issuer and audience checks, attestation, and denial evidence. Identify the Parties handler as historical context. [AD-23-non-gateway-capability-classes.md, line 233](../architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#L233)
+**Correction.** Revise OQ-1 and the transport handoff to require token exchange, issuer and audience checks, attestation, and denial evidence. Identify the Parties handler as historical context. [AD-23-non-gateway-capability-classes.md, line 233](../../planning-artifacts/architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#L233)
 
 #### The main agent journey uses a write with disputed eligibility
 
@@ -46,7 +46,7 @@ The addendum directs implementers to reuse the Parties handler, which copies the
 
 UJ-1 treats a successful parties.create-party call as the normal outcome. It is target T04, one of three enrolled Parties commands whose public-agent exposure conflicts with the inventory’s restricted classification. Discovery or a successful test invocation cannot settle that decision.
 
-**Correction.** Use an operation cleared for the intended surface in SM-2, or mark the write scenario as conditional on the Parties and McpCli owners resolving the restriction. Keep the separate authorization and effects checks. [AD-23-non-gateway-capability-classes.md, line 178](../architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#L178)
+**Correction.** Use an operation cleared for the intended surface in SM-2, or mark the write scenario as conditional on the Parties and McpCli owners resolving the restriction. Keep the separate authorization and effects checks. [AD-23-non-gateway-capability-classes.md, line 178](../../planning-artifacts/architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#L178)
 
 #### A CLI command can exit 2 after the Gateway accepts it
 
@@ -80,7 +80,7 @@ The text says publication after 2.0.1 requires resolution of the Epic 3 output-c
 
 Section F can be read as waiving search, filtering, ordering and freshness during parity checks. K03 still requires proof for approved module-specific behavior, including filtering before paging.
 
-**Correction.** Limit the exclusion to generic query arguments and HTTP features. Preserve the evidence required for each approved replacement’s payload and handler semantics. [AD-23-non-gateway-capability-classes.md, line 127](../architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#L127)
+**Correction.** Limit the exclusion to generic query arguments and HTTP features. Preserve the evidence required for each approved replacement’s payload and handler semantics. [AD-23-non-gateway-capability-classes.md, line 127](../../planning-artifacts/architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#L127)
 
 #### Successful commands return the submitted correlation ID
 

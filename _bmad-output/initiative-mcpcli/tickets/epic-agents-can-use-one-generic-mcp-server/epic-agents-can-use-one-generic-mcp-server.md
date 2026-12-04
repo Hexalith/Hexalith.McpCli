@@ -8,9 +8,13 @@ covers:
 - R11
 - R12
 - R19
+- R24
+- R26
+- R29
 sources:
 - _bmad-output/initiative-mcpcli/archive-v6/epics.md
 companions:
+- _bmad-output/initiative-mcpcli/spec-epic-3-output-contract-remediation/SPEC.md
 - _bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md
 risk: medium
 status: done

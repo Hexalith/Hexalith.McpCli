@@ -129,6 +129,8 @@ Code review 2026-10-02 of `dbc10bb..954a426` (excluding `_bmad-output/`); layers
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R5 (FR-12), R8 (FR-15), R9 (FR-16), R10 (FR-17).
+
 As a shell user,
 I want `hexalith send` to submit a decorated Command and return traceable identifiers,
 So that I can perform a business action and inspect its accepted result.

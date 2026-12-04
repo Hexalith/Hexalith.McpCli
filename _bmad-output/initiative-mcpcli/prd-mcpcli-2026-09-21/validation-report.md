@@ -56,7 +56,7 @@ McpCli AD-17 and §7 specify a shared-version package pair. Platform AD-11 reser
 
 UJ-1 now uses two authorized reads. SM-6 separately times the first successful `send_command` using the README, whose procedure directs the operator to `parties.create-party` (T04). Per-run operator approval does not resolve the separate K12 owner decision on agent eligibility.
 
-**Correction.** Choose a preauthorized, agent-eligible Command for the timed exercise, or defer that measurement until the Parties and McpCli owners resolve T04. [Operator procedure, line 453](../../../README.md#L453) · [Parties restriction, line 178](../architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#L178)
+**Correction.** Choose a preauthorized, agent-eligible Command for the timed exercise, or defer that measurement until the Parties and McpCli owners resolve T04. [Operator procedure, line 453](../../../README.md#L453) · [Parties restriction, line 178](../../planning-artifacts/architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#L178)
 
 #### A valid Query example can invalidate the describe result
 

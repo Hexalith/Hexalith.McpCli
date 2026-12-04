@@ -210,6 +210,8 @@ Pass 1, 2026-11-08. Layers: blind (BH), edge case (EC), verification gap (VG; no
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R8 (FR-16), R10 (FR-18), R11 (FR-20), R12 (FR-21).
+
 As a Parties maintainer,
 I want the enrolled Parties replacement contracts to close the compatibility gates the inventory left open and McpCli profiles to bind to one environment,
 So that `Parties.Mcp` callers can move to McpCli without losing error privacy, legacy-identifier reach, or credential safety.

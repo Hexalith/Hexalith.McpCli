@@ -393,6 +393,8 @@ Restored package Hexalith.EventStore.Contracts/3.113.0 is outside the exact depe
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R12 (FR-19).
+
 As an operator,
 I want a Read-only session that refuses Command submission,
 So that exploration cannot accidentally change business state.

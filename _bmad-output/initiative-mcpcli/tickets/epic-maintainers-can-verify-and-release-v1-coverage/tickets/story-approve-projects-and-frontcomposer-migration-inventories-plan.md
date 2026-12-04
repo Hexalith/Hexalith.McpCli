@@ -202,6 +202,8 @@ Code review 2026-10-16 (Blind Hunter, Edge Case Hunter, Verification Gap, Accept
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R5 (FR-21).
+
 As a McpCli maintainer,
 I want the FrontComposer host and Projects plug-in inventoried together,
 So that their shared deletion gate is based on agreed Operation coverage.

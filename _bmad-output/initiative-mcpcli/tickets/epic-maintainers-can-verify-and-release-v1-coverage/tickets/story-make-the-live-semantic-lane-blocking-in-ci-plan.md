@@ -767,6 +767,8 @@ Verification:
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R4 (FR-20), R10 (NFR-7).
+
 As a release maintainer,
 I want the live vector tests to be a blocking CI gate,
 So that a v1 release cannot bypass an unbuildable or failing Aspire topology.

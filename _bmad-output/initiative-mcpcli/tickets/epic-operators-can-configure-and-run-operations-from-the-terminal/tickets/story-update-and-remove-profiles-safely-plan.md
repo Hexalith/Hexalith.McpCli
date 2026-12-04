@@ -681,6 +681,8 @@ Post-ACL code review (2026-10-01) of `6fe785e..c8b5890` (`src`, `tests`, `README
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R11 (FR-18), R14 (NFR-5).
+
 As an operator,
 I want to change execution context fields and remove obsolete Profiles,
 So that my CLI configuration stays accurate without losing concurrent edits.

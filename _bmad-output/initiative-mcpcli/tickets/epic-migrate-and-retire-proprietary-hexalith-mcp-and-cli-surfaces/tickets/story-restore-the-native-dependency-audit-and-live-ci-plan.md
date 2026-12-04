@@ -149,6 +149,8 @@ The Windows and macOS product jobs both passed on the same candidate. [Windows j
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R11 (FR-20), R16 (NFR-7).
+
 As a maintainer, I need the native restore to use verifiable, current advisory data so a green run qualifies the release candidate. McpCli owns the fixture audit. Hexalith.CiCd owns any required shared pipeline change.
 
 - Capture the advisory page identity, retrieval time and semantic difference for the restored cache and official feed. Distinguish confirmed feed rotation from unavailable data, a persistent mismatch or a real advisory affecting the restored graph.

@@ -31,6 +31,8 @@ The final change keeps attribution metadata checks specific to creation. The per
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R11 (FR-20), R12 (FR-21), R14 (NFR-5), R16 (NFR-7).
+
 As a Parties release owner,
 I want positive and negative evidence that McpCli covers every `Parties.Mcp` operation on the selected environment,
 So that retiring the legacy server neither breaks supported access nor weakens authorization.
@@ -66,6 +68,8 @@ So that retiring the legacy server neither breaks supported access nor weakens a
 
 
 ## Prior builds
+
+The [v6 actor-attribution build](../../../archive-v6/spec-5-4-prove-persisted-actor-attribution.md) is the source of the surviving build body. Its history remains at `a8c6b340` under the v6 source path. It records no primary baseline. The earlier parity plan below retains its own baseline.
 
 Original: _bmad-output/initiative-mcpcli/archive-v6/spec-5-4-prove-shared-head-parity-and-safety.md (recorded baseline `f6c8e0e3a2105f555e6eec3c667b088085c47fc4`).
 

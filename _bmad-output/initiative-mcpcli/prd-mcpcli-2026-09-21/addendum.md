@@ -100,7 +100,7 @@ alternatives were rejected:
   origin. Forwarding the raw incoming bearer token is prohibited. The Gateway
   receives the exchanged credential. Approval requires
   denial evidence from the selected environment for invalid credentials or
-  spoofed identity. [AD-23 K10](../architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#deferrals-and-disposition-rules)
+  spoofed identity. [AD-23 K10](../../planning-artifacts/architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md#deferrals-and-disposition-rules)
 - Copy the logging setup from `Hexalith.EventStore.Admin.Mcp`; it sends all
   providers to stderr. Do not copy its tool registration. Build the Generic
   Tools at runtime with `McpServerTool.Create`; after settings resolution,
@@ -428,7 +428,7 @@ Setting or clearing `actor` or `surface` is refused with `configuration_invalid`
   Where applicable, prove the fixed or explicit freshness value, defaults,
   supported inputs, filtering before Envelope paging, totals and continuation
   contents. Verify rejection of conflicting, unsupported and out-of-bounds
-  inputs. [AD-23 K03](../architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md)
+  inputs. [AD-23 K03](../../planning-artifacts/architecture/architecture-mcpcli-2026-09-22/AD-23-non-gateway-capability-classes.md)
 - Query correlation identifier and extensions: not carried by the pinned
   client's query request (§B). Deferred until the client carries them (PRD
   §8.2).

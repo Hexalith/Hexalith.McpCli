@@ -381,6 +381,8 @@ Fresh verification on 2026-11-04 is retained in [the current qualification recei
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R4 (FR-20), R9 (NFR-6).
+
 As a release maintainer,
 I want the validated packages published together from a green source SHA,
 So that operators can install the exact pair proven by CI and smoke checks.

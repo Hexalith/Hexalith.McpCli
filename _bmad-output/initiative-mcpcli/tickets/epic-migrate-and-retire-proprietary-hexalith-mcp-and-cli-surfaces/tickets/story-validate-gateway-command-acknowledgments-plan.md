@@ -12,6 +12,8 @@ The v6 sprint tracker records `done`, but no matching build record was found. Th
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R4 (FR-11), R9 (FR-17).
+
 As a caller, I need a trackable identifier when either head reports an accepted Command. McpCli Core owns the mapping. This follows FR-17 and the Story 2.7 deferred acknowledgment decision.
 
 - Retain the submitted canonical identifier when the Gateway omits its message ID or returns null. Return a valid canonical Gateway ID when supplied, including a valid ID different from the submitted one.

@@ -728,6 +728,8 @@ The working tree also held another session's uncommitted envelope value-object c
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R3 (FR-11), R4 (FR-20), R7 (NFR-1), R8 (NFR-3), R10 (NFR-7).
+
 As a McpCli maintainer,
 I want deterministic out-of-process parity evidence for every exposed Operation,
 So that the CLI and MCP server cannot ship different behavior for the same call.

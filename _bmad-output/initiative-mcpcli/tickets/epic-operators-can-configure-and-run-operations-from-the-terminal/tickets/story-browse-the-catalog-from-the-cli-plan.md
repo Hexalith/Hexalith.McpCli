@@ -135,6 +135,8 @@ Edge-case-hunter returned no findings. Verification-gap returned no verification
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R1 (FR-4), R2 (FR-5), R3 (FR-6), R4 (FR-11), R5 (FR-12), R7 (FR-14).
+
 As a shell user,
 I want to list Modules and Operations and describe one Operation without a Gateway connection,
 So that I can choose a valid call and inspect its Schema before executing it.

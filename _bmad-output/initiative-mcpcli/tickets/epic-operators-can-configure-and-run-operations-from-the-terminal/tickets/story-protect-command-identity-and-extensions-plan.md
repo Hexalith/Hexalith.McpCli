@@ -558,6 +558,8 @@ Completion commit validation: `npx --no -- commitlint --edit /tmp/mcpcli-story-2
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R8 (FR-15), R9 (FR-16), R10 (FR-17), R14 (NFR-5).
+
 As an operator,
 I want Command identity fields and extensions resolved under my session policy,
 So that an agent cannot silently impersonate an Actor or change the Tenant.

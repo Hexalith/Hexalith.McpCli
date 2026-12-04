@@ -68,6 +68,8 @@ Rejected:
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R10 (FR-18), R14 (NFR-5).
+
 As an operator, I need every successful profile change to leave a file that the next CLI invocation can read. McpCli owns the store and the shared private-file transaction.
 
 - Apply the reader's 1,048,576-byte limit to the actual serialized UTF-8 bytes before atomic replacement. Report an actionable configuration error on overflow and keep the original bytes, active profile and private permissions intact. Clean up the temporary file.

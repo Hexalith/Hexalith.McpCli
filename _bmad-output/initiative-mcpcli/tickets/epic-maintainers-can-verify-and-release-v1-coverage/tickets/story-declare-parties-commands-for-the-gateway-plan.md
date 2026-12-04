@@ -392,6 +392,8 @@ Concurrent Parties working-tree changes from DW-77 were left untouched.
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R4 (FR-20), R5 (FR-21), R11 (NFR-8).
+
 As a Parties maintainer,
 I want the approved write operations decorated in Contracts,
 So that the generic Catalog can expose them with correct Gateway routing.

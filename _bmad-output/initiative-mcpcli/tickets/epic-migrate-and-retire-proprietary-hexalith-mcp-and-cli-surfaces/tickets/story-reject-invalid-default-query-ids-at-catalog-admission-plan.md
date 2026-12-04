@@ -80,6 +80,8 @@ Review on 2026-11-27 of `95a4329a..bcf8cf5d`, with later fixes checked on `main`
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R2 (FR-2), R3 (FR-6), R7 (FR-15).
+
 As a module author, I need discovery to advertise only Query defaults the executor can use, so a caller can safely omit an optional aggregate ID. McpCli Core owns Catalog admission and the execution checks. [AD-8 and AD-19](../../../architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md)
 
 - Check for conflicting declarations first. A Query with both `aggregateIdProperty` and an `aggregateId` constant is excluded with `ambiguous_aggregate_id`, even if its constant is malformed.

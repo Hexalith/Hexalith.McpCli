@@ -1340,6 +1340,8 @@ The final [command manifest](../../../../implementation-artifacts/evidence/story
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R12 (FR-21).
+
 As the Folders owner,
 I want the Folders inventory re-pinned to current source and amended with the Story 5.2 outcomes, the Folders owner's eligibility decisions and named decorated types, and an explicit owner approval,
 So that every Folders tool, resource, CLI leaf, and variant has a current disposition before any replacement or retirement is planned.

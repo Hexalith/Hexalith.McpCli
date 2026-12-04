@@ -127,6 +127,8 @@ baseline_revision: dc0bb3c5fee0db6372f64c9dffa8bdf23cbff20f
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R11 (FR-20), R12 (FR-21).
+
 As the Projects owner, I need evidence for the data and access behavior of the enrolled read surface. Track native host qualification through DW-82. The Projects and environment owners supply a suitable host and controlled seed data. McpCli supplies the two heads and generic harness.
 
 - Record the host revision, enrolled Contracts version (2.0.0 at baseline), test identity roles and synthetic seed IDs. Resolve the Payload versus Envelope paging contract with Projects and EventStore under AD-20 and the Story 5.9 deferral. Test against the agreed contract.

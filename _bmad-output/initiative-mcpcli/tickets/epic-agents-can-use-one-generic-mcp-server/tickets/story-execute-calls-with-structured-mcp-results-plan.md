@@ -148,6 +148,8 @@ Code review of `e8b7ed8..HEAD` (2026-10-16), four layers.
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R1 (FR-9), R3 (FR-11), R4 (FR-12), R9 (NFR-7).
+
 As an LLM agent,
 I want Command and Query calls to return the same structured documents as the CLI,
 So that I can reason about results and failures without a separate MCP dialect.

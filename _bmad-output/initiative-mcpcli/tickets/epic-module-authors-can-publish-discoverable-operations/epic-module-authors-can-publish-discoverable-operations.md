@@ -12,6 +12,9 @@ covers:
 - R7
 - R8
 - R20
+- R25
+- R29
+- R30
 sources:
 - _bmad-output/initiative-mcpcli/archive-v6/epics.md
 companions:

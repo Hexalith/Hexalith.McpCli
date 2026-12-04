@@ -247,6 +247,8 @@ Review pass 1 (2026-11-16), all three layers completed before triage. Individual
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R12 (FR-21).
+
 As the Projects and FrontComposer owner,
 I want their inventories re-pinned to current source and amended with the Story 5.2 outcomes and an explicit owner approval,
 So that every legacy operation in these Modules has a current disposition and the coupled host and plug-in retirement has a defined gate.

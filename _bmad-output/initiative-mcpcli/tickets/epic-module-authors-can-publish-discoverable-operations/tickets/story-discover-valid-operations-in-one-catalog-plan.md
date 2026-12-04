@@ -161,6 +161,8 @@ The accessor receives the rebuilt, finally validated Payload. A property source 
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R2 (FR-2), R3 (FR-3), R5 (FR-5), R8 (FR-8), R10 (NFR-3).
+
 As a Module author,
 I want the tool to build a Catalog from my decorated Contracts assembly,
 So that both Heads can discover the same stable Operations and routing details.

@@ -354,6 +354,8 @@ Pin the inventory links to McpCli commit `c70ca9784da393cb1929741c6a6c9564717eac
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R12 (FR-21), R13 (FR-22).
+
 As a platform maintainer,
 I want `Parties.Mcp` removed from every publication and routing point once its replacement is proven, and every retained surface labeled with its removal gate,
 So that McpCli becomes the supported Parties path and no remaining legacy binary is mistaken for a supported or retired surface.

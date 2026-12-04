@@ -362,6 +362,8 @@ identifier and final source SHA are reported in the completion response.
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R4 (FR-20), R5 (FR-21).
+
 As a McpCli maintainer,
 I want an automated comparison between approved legacy inventories and the built Catalog,
 So that a release cannot silently omit or misidentify an Operation.

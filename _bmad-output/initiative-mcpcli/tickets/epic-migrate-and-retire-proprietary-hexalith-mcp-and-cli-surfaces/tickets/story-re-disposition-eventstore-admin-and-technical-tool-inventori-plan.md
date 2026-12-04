@@ -425,6 +425,8 @@ All nine regression findings are patched through isolated cases, including missi
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R12 (FR-21).
+
 As the EventStore and platform/operator owner,
 I want the EventStore Admin and technical-tools inventories amended with the Story 5.2 outcomes,
 So that every administration, diagnostic, documentation, lifecycle, and tooling row has a current approved disposition.

@@ -185,6 +185,8 @@ Code review of `9ba8e5b..9199391` (code only; `_bmad-output/` and `references/` 
 
 ## Migrated v6 epic acceptance and intent
 
+Epic requirement trace: R4 (FR-20), R8 (NFR-3), R9 (NFR-6).
+
 As a release maintainer,
 I want validated package artifacts for one shared version,
 So that publication can use exactly the tool and Decoration Package that passed the gates.
