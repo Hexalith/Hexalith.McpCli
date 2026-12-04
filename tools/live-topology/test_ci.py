@@ -3849,8 +3849,10 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
         with patch.dict(os.environ, {**self.env, 'HEXALITH_CI_PYTHON': sys.executable}, clear=True), \
                 patch.object(sys, 'argv', argv), patch.object(product_ci, 'ROOT', self.root), \
                 patch.object(product_ci.signal, 'signal'), patch('importlib.metadata.version', return_value='4.26.0'), \
-                patch.object(product_ci, 'execute') as conformance:
+                patch.object(product_ci, 'execute') as conformance, \
+                patch.object(product_ci, 'run_catalog_benchmark') as benchmark:
             self.assertEqual(0, product_ci.main())
+        benchmark.assert_called_once_with(json.loads((self.evidence / "preparation.json").read_text())["source_sha"])
         self.assertEqual(5, conformance.call_count)
         self.assertIn('--preflight-only', conformance.call_args.args[0])
 

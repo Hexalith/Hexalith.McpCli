@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 from product_process import run as run_owned
-from evidence_redaction import require_evidence_credentials
+from evidence_redaction import require_evidence_credentials, sanitized_values
 from product_packages import (canonical_digest, check_prepared_with_digest, digest, failure_detail, git, packages, read_json,
                               read_json_with_digest, require_unchanged_preparation, source_changes, source_sha,
                               validate_version, write_new)
@@ -189,6 +189,57 @@ def sealed_live_source(preparation_path: Path) -> tuple[dict, tuple[str, str, st
     return preparation, (preparation_sha256, boundary_sha256, report_sha256)
 
 
+def run_catalog_benchmark(source: str) -> None:
+    staging = staging_root()
+    staging.mkdir(parents=True, exist_ok=True)
+    diagnostics = staging / 'diagnostics'
+    diagnostics.mkdir(exist_ok=True)
+    # Failed or interrupted writes may include exception text. Only the redacted,
+    # qualifying receipt leaves this private directory.
+    with tempfile.TemporaryDirectory(prefix='catalog-', dir=staging) as private:
+        evidence = Path(private) / 'catalog-benchmark.json'
+        environment = dict(os.environ, MCPCLI_BENCHMARK_REQUIRE_V1='true', MCPCLI_BENCHMARK_OUTPUT=str(evidence))
+        environment.pop('MCPCLI_BENCHMARK_PROBE', None)
+        execute(['dotnet', ROOT / 'tests/Hexalith.McpCli.Core.Tests/bin/Release/net11.0/Hexalith.McpCli.Core.Tests.dll',
+                 '-method', 'Hexalith.McpCli.Core.Tests.CatalogPerformanceTests.ColdConstructionProducesValidCatalogAndEnforcesSelectedBudget',
+                 '-failSkips'], timeout=120, environment=environment)
+        # A filter matching zero tests can exit successfully. Require brand-new evidence.
+        if not evidence.is_file():
+            raise ValueError('The cold Catalog benchmark did not produce its acceptance receipt.')
+        receipt = read_json(evidence)
+        elapsed = receipt.get('elapsedMilliseconds')
+        process_id = receipt.get('processId')
+        assembly_names, packages, modules = (receipt.get(name) for name in ('assemblies', 'productionPackages', 'modules'))
+        if (receipt.get('result') != 'passed' or receipt.get('fullV1Accepted') is not True
+                or type(elapsed) not in (int, float) or not 0 <= elapsed <= 500
+                or receipt.get('limitMilliseconds') != 500
+                or type(process_id) is not int or process_id <= 0
+                or any(receipt.get(name) != [] for name in ('failures', 'diagnostics', 'missingRequiredModules'))
+                or not all(isinstance(value, list) for value in (assembly_names, packages, modules))
+                or len(assembly_names) != len(packages) + 1 or len(modules) != len(assembly_names)):
+            raise ValueError('The cold Catalog benchmark receipt did not establish strict v1 acceptance.')
+        publication = {
+            'source_sha': source,
+            'runner': {'os': platform.system(), 'architecture': platform.machine()},
+            'result': receipt['result'],
+            'fullV1Accepted': receipt['fullV1Accepted'],
+            'elapsedMilliseconds': elapsed,
+            'limitMilliseconds': receipt['limitMilliseconds'],
+            'processId': process_id,
+            'assemblies': assembly_names,
+            'productionPackages': packages,
+            'modules': modules,
+            'missingRequiredModules': [],
+            'diagnostics': [],
+            'failures': [],
+        }
+        sanitized = sanitized_values(publication, environment=environment)
+        if sanitized != publication:
+            raise ValueError('The cold Catalog benchmark receipt could not be retained without changing its acceptance evidence.')
+        published = Path(tempfile.mkdtemp(prefix='catalog-', dir=diagnostics)) / evidence.name
+        write_new(published, sanitized)
+
+
 def linux_conformance(live_preparation: Path | None = None) -> None:
     if live_preparation is None:
         source = {'source_sha': source_sha(cwd=ROOT)}
@@ -196,6 +247,7 @@ def linux_conformance(live_preparation: Path | None = None) -> None:
         live_preparation = ROOT / live_preparation
         source, sealed_evidence = sealed_live_source(live_preparation)
     require_source(source)
+    run_catalog_benchmark(source['source_sha'])
     # Unit tests start without the variables that locate the runner's workflow command files.
     execute(['env', '-u', 'GITHUB_ENV', '-u', 'GITHUB_PATH', '-u', 'GITHUB_OUTPUT', '-u', 'GITHUB_STATE',
              '-u', 'GITHUB_STEP_SUMMARY', sys.executable, '-m', 'unittest', 'discover', '-v', '-s', 'scripts/tests',

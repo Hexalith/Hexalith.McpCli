@@ -434,8 +434,8 @@ Its prepared runtime must
 have no previous runs and still contain the qualified binaries. The standalone
 `run-ci.sh` (`ci.py run`) hook has a 13800-second outer deadline, giving
 `run-vectors.py` the outer budget minus 960 seconds for each independent case and
-600 seconds of provenance/cleanup headroom (10320 seconds). In the currently
-delivered monolithic `after-unit-tests` hook, `ci.py run-boundary` runs first
+600 seconds of provenance/cleanup headroom (10320 seconds). In the retained monolithic
+`after-unit-tests` hook, which is not the active split CI workflow, `ci.py run-boundary` runs first
 (1080-second outer deadline, writing
 hash-bound `boundary-receipt.json` with `fullLiveAccepted: false`) ahead of
 `product_ci.py linux-conformance --live-preparation TestResults/live-ci/preparation.json`
@@ -478,7 +478,10 @@ of setup, inner deadlines, and 30-second kill graces.
 
 `custom-linux-conformance` runs `linux-census` (900 seconds) and
 `linux-conformance` (3300 seconds against clean `HEAD`, without a
-`--live-preparation` receipt) in its own 90-minute job. `custom-linux-packages`
+`--live-preparation` receipt) in its own 90-minute job. Conformance runs the
+strict 500 ms cold Catalog benchmark before the remaining checks and retains its
+source-bound acceptance receipt under the diagnostic upload. On failure it
+retains redacted test output without publishing a timing acceptance receipt. `custom-linux-packages`
 runs `linux-packages` (300 seconds) in its own 20-minute job. Their diagnostic
 artifacts are `mcpcli-linux-conformance-diagnostics` and
 `mcpcli-linux-packages-diagnostics`. The live job uploads

@@ -383,11 +383,11 @@ else:
         for phase, expected in (
                 ('linux-packages', ['stage_packages', 'package_checks']),
                 ('linux-census', ['init_submodules', 'execute:proprietary-surfaces/v1/check.py']),
-                ('linux-conformance', ['execute:scripts/tests', 'execute:run-sample-validation.sh',
+                ('linux-conformance', ['catalog_benchmark', 'execute:scripts/tests', 'execute:run-sample-validation.sh',
                                        'execute:run-sample-loopback.sh', 'execute:check_enrolled.py',
                                        'execute:run-vectors.py']),
                 ('linux', ['stage_packages', 'package_checks', 'init_submodules',
-                           'execute:proprietary-surfaces/v1/check.py', 'execute:scripts/tests',
+                           'execute:proprietary-surfaces/v1/check.py', 'catalog_benchmark', 'execute:scripts/tests',
                            'execute:run-sample-validation.sh', 'execute:run-sample-loopback.sh',
                            'execute:check_enrolled.py', 'execute:run-vectors.py'])):
             events = []
@@ -412,9 +412,95 @@ else:
                     patch.object(product_ci, 'package_checks', side_effect=lambda: events.append('package_checks')), \
                     patch.object(product_ci, 'initialize_direct_submodules', side_effect=lambda **_: events.append('init_submodules') or []), \
                     patch.object(product_ci, 'execute', side_effect=record_execute), \
+                    patch.object(product_ci, 'run_catalog_benchmark', side_effect=lambda source: events.append('catalog_benchmark') if source == SHA else self.fail(source)), \
                     contextlib.redirect_stderr(io.StringIO()) as stderr:
                 self.assertEqual(0, product_ci.main(), stderr.getvalue())
                 self.assertEqual(expected, events)
+
+    def test_catalog_benchmark_requires_a_fresh_strict_acceptance_receipt(self):
+        valid = {'result': 'passed', 'fullV1Accepted': True, 'elapsedMilliseconds': 500, 'limitMilliseconds': 500,
+                 'processId': 4321, 'assemblies': ['Module.Contracts', 'Sample.Contracts'], 'productionPackages': ['Module.Contracts'],
+                 'modules': [{'name': 'module', 'identifierKind': 'String', 'operationCount': 1},
+                             {'name': 'sample', 'identifierKind': 'Ulid', 'operationCount': 2}],
+                 'failures': [], 'diagnostics': [], 'missingRequiredModules': []}
+        rejected = 'did not establish strict v1 acceptance'
+        for change, error in (
+                ({}, None),
+                ({'elapsedMilliseconds': 319.25}, None),
+                ({'result': 'verified', 'fullV1Accepted': False}, rejected),
+                ({'fullV1Accepted': 1}, rejected),
+                ({'elapsedMilliseconds': 500.001}, rejected),
+                ({'elapsedMilliseconds': -1}, rejected),
+                ({'elapsedMilliseconds': float('nan')}, rejected),
+                ({'elapsedMilliseconds': True}, rejected),
+                ({'elapsedMilliseconds': '100'}, rejected),
+                ({'limitMilliseconds': 501}, rejected),
+                ({'processId': 0}, rejected),
+                ({'failures': ['failure']}, rejected),
+                ({'diagnostics': ['diagnostic']}, rejected),
+                ({'missingRequiredModules': ['tenant']}, rejected),
+                ({'modules': []}, rejected),
+                ({'assemblies': ['private-token-alpha', 'Sample.Contracts']}, 'without changing its acceptance evidence'),
+                (None, 'did not produce its acceptance receipt')):
+            def execute(command, *, timeout, environment):
+                self.assertEqual('dotnet', command[0])
+                self.assertEqual(('net11.0', 'Hexalith.McpCli.Core.Tests.dll'), Path(command[1]).parts[-2:])
+                self.assertEqual(['-method',
+                                  'Hexalith.McpCli.Core.Tests.CatalogPerformanceTests.ColdConstructionProducesValidCatalogAndEnforcesSelectedBudget',
+                                  '-failSkips'], command[2:])
+                self.assertEqual(120, timeout)
+                self.assertEqual('true', environment['MCPCLI_BENCHMARK_REQUIRE_V1'])
+                self.assertNotIn('MCPCLI_BENCHMARK_PROBE', environment)
+                path = Path(environment['MCPCLI_BENCHMARK_OUTPUT'])
+                self.assertEqual(self.root, path.parent.parent)
+                self.assertFalse(path.is_relative_to(self.root / 'diagnostics'))
+                self.assertFalse(path.exists())
+                if change is not None:
+                    path.write_text(json.dumps({**valid, **change, 'unexpected': 'private raw field'}))
+
+            before = set((self.root / 'diagnostics').glob('catalog-*/catalog-benchmark.json'))
+            with self.subTest(change=change), \
+                    patch.dict(os.environ, {'MCPCLI_BENCHMARK_PROBE': '1', 'EVENTSTORE_TOKEN': 'private-token-alpha'}), \
+                    patch.object(product_ci, 'staging_root', return_value=self.root), \
+                    patch.object(product_ci, 'execute', side_effect=execute):
+                if error is None:
+                    product_ci.run_catalog_benchmark(SHA)
+                    created = set((self.root / 'diagnostics').glob('catalog-*/catalog-benchmark.json')) - before
+                    self.assertEqual(1, len(created))
+                    published = json.loads(created.pop().read_text())
+                    self.assertEqual(SHA, published['source_sha'])
+                    self.assertIn('runner', published)
+                    self.assertNotIn('unexpected', published)
+                    self.assertEqual(change.get('elapsedMilliseconds', 500), published['elapsedMilliseconds'])
+                    self.assertTrue(published['fullV1Accepted'])
+                else:
+                    with self.assertRaisesRegex(ValueError, error):
+                        product_ci.run_catalog_benchmark(SHA)
+                    self.assertEqual(before, set((self.root / 'diagnostics').glob('catalog-*/catalog-benchmark.json')))
+                self.assertEqual([], list(self.root.glob('catalog-*')))
+
+    def test_failing_catalog_benchmark_does_not_publish_its_raw_receipt(self):
+        def execute(command, *, environment, **_):
+            path = Path(environment['MCPCLI_BENCHMARK_OUTPUT'])
+            path.write_text('{"error":"private test output"}')
+            raise subprocess.CalledProcessError(1, command)
+
+        with patch.object(product_ci, 'staging_root', return_value=self.root), \
+                patch.object(product_ci, 'execute', side_effect=execute):
+            with self.assertRaises(subprocess.CalledProcessError):
+                product_ci.run_catalog_benchmark(SHA)
+        self.assertEqual([], list(self.root.rglob('catalog-benchmark.json')))
+
+    def test_linux_conformance_stops_when_the_strict_catalog_benchmark_fails(self):
+        failure = subprocess.CalledProcessError(1, ['dotnet'])
+        with patch.object(product_ci, 'require_source'), \
+                patch.object(product_ci, 'source_sha', return_value=SHA), \
+                patch.object(product_ci, 'run_catalog_benchmark', side_effect=failure), \
+                patch.object(product_ci, 'execute') as execute:
+            with self.assertRaises(subprocess.CalledProcessError) as raised:
+                product_ci.linux_conformance()
+            self.assertIs(failure, raised.exception)
+            execute.assert_not_called()
 
     def test_linux_census_initializes_only_missing_direct_roots_non_recursively_and_propagates_failure(self):
         sha_a, sha_b, sha_c = 'a' * 40, 'b' * 40, 'c' * 40
@@ -597,7 +683,8 @@ else:
             calls += 1
             return subprocess.CompletedProcess(command, 0, stdout='', stderr='')
         with patch.object(product_ci, 'source_changes', side_effect=['', '?? drifted.txt']), \
-                patch.object(product_ci, 'execute', side_effect=drift_during_run):
+                patch.object(product_ci, 'execute', side_effect=drift_during_run), \
+                patch.object(product_ci, 'run_catalog_benchmark'):
             with self.assertRaisesRegex(ValueError, 'exact clean checkout SHA'):
                 product_ci.linux_conformance()
         self.assertGreater(calls, 0)
@@ -725,6 +812,7 @@ else:
                         patch.object(product_ci, 'source_sha', side_effect=heads), \
                         patch.object(product_ci, 'source_changes', side_effect=changes), \
                         patch.object(product_ci, 'execute', side_effect=execute) as child, \
+                        patch.object(product_ci, 'run_catalog_benchmark'), \
                         contextlib.redirect_stderr(io.StringIO()) as stderr:
                     error = int(bool(message))
                     self.assertEqual(error, product_ci.main(), stderr.getvalue())
@@ -769,6 +857,7 @@ else:
                 patch('importlib.metadata.version', return_value='4.26.0'), \
                 patch.object(product_ci.signal, 'signal'), \
                 patch.object(product_ci, 'execute') as child, \
+                patch.object(product_ci, 'run_catalog_benchmark'), \
                 contextlib.redirect_stderr(io.StringIO()) as stderr:
             self.assertEqual(0, product_ci.main(), stderr.getvalue())
             self.assertEqual('', stderr.getvalue())
@@ -881,7 +970,8 @@ else:
 
             sha_cwds.clear()
             change_cwds.clear()
-            with patch.object(product_ci, 'execute', return_value=subprocess.CompletedProcess([], 0)):
+            with patch.object(product_ci, 'execute', return_value=subprocess.CompletedProcess([], 0)), \
+                    patch.object(product_ci, 'run_catalog_benchmark'):
                 product_ci.linux_conformance()
             self.assertEqual([self.fixture.root] * 3, sha_cwds)
             self.assertEqual([self.fixture.root] * 2, change_cwds)

@@ -259,7 +259,7 @@ dotnet build Hexalith.McpCli.slnx --no-restore --configuration Release -warnaser
 python3 tools/conformance-vectors/v1/check_enrolled.py --output /tmp/mcpcli-story411-evidence
 MCPCLI_BENCHMARK_REQUIRE_V1=true MCPCLI_BENCHMARK_OUTPUT=/tmp/mcpcli-story411-evidence/catalog-benchmark.json \
   dotnet tests/Hexalith.McpCli.Core.Tests/bin/Release/net11.0/Hexalith.McpCli.Core.Tests.dll \
-  -class Hexalith.McpCli.Core.Tests.CatalogPerformanceTests
+  -method Hexalith.McpCli.Core.Tests.CatalogPerformanceTests.ColdConstructionProducesValidCatalogAndEnforcesSelectedBudget
 ```
 
 `check_enrolled.py` uses the already-built Release ConformanceHost and its
@@ -303,9 +303,12 @@ applicable scope checks pass.
 the default production replay command and the strict benchmark even if all
 available packages pass. `check_enrolled.py --local --output <directory>` collects
 available-package evidence with `result: local-only` and `fullV1Accepted: false`.
-Omitting `MCPCLI_BENCHMARK_REQUIRE_V1` similarly measures the local population and
-records missing modules without claiming full acceptance. CI on `ubuntu-latest`
-runs both strict gates and always uploads their evidence. Each `fullV1Accepted` flag
+Omitting `MCPCLI_BENCHMARK_REQUIRE_V1` measures the local population and records
+missing modules without enforcing the 500 ms budget or claiming full acceptance.
+Hosted unit tests still verify fresh Catalog construction, required scope and
+declaration diagnostics. Failures surface through the test runner without a timing
+acceptance receipt. The isolated `ubuntu-latest` conformance job runs both strict
+gates and retains the source-bound benchmark receipt on success. Each `fullV1Accepted` flag
 in `enrolled.json` and `catalog-benchmark.json` covers only that file's replay or
 construction gate. Full-v1 acceptance requires both flags to be `true` and the
 enclosing CI job to pass for the same source SHA.

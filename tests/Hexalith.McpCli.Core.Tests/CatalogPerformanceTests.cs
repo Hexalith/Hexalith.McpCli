@@ -26,19 +26,13 @@ public sealed class CatalogPerformanceTests
         definition.DisableParallelization.ShouldBeTrue();
     }
 
-    /// <summary>Runs the measurement in its own process so other tests cannot warm Catalog caches.</summary>
+    /// <summary>Exercises cold Catalog construction and enforces the timing budget when explicitly selected.</summary>
     [Fact]
-    public async Task FirstConstructionStaysWithinFiveHundredMilliseconds()
+    public async Task ColdConstructionProducesValidCatalogAndEnforcesSelectedBudget()
     {
-        bool hosted = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true";
-        bool requireV1 = hosted || Environment.GetEnvironmentVariable("MCPCLI_BENCHMARK_REQUIRE_V1") == "true";
+        bool enforceBudget = StrictBenchmarkSelected();
+        bool requireV1 = RequireV1Scope(enforceBudget);
         string? configuredOutput = Environment.GetEnvironmentVariable("MCPCLI_BENCHMARK_OUTPUT");
-        if (configuredOutput is null && hosted)
-        {
-            string workspace = Environment.GetEnvironmentVariable("GITHUB_WORKSPACE")
-                ?? throw new InvalidOperationException("GITHUB_WORKSPACE is required to retain the CI catalog benchmark receipt.");
-            configuredOutput = Path.Combine(workspace, "TestResults", "shared-ci", "catalog-benchmark.json");
-        }
 
         string output = configuredOutput
             ?? Path.Combine(Path.GetTempPath(), "mcpcli-catalog-" + Path.GetRandomFileName() + ".json");
@@ -56,13 +50,13 @@ public sealed class CatalogPerformanceTests
             start.ArgumentList.Add(typeof(CatalogPerformanceTests).FullName + "." + nameof(MeasureFirstConstruction));
             start.Environment["MCPCLI_BENCHMARK_PROBE"] = "1";
             start.Environment["MCPCLI_BENCHMARK_OUTPUT"] = output;
-            start.Environment["MCPCLI_BENCHMARK_REQUIRE_V1"] = requireV1 ? "true" : "false";
+            start.Environment["MCPCLI_BENCHMARK_REQUIRE_V1"] = enforceBudget ? "true" : "false";
             using Process process = Process.Start(start)!;
             Task<string> stdout = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
             Task<string> stderr = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
             await process.WaitForExitAsync(TestContext.Current.CancellationToken);
             process.ExitCode.ShouldBe(0, await stdout + await stderr + (File.Exists(output) ? File.ReadAllText(output) : "Missing benchmark evidence."));
-            AssertCompletedEvidence(File.ReadAllText(output), requireV1, Environment.ProcessId);
+            AssertCompletedEvidence(File.ReadAllText(output), requireV1, enforceBudget, Environment.ProcessId);
         }
         catch (Exception exception)
         {
@@ -100,9 +94,18 @@ public sealed class CatalogPerformanceTests
             sample.GetCustomAttribute<HexalithModuleAttribute>()!.IdentifierKind.ShouldBe(IdentifierKind.Ulid);
             using JsonDocument scope = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "conformance", "v1-scope.json")));
             string[] required = scope.RootElement.GetProperty("requiredModules").EnumerateArray().Select(value => value.GetString()!).ToArray();
-            bool requireV1 = Environment.GetEnvironmentVariable("MCPCLI_BENCHMARK_REQUIRE_V1") == "true";
-            var outcome = ConstructionOutcome(catalog.Diagnostics.Select(diagnostic => diagnostic.Message), clock.Elapsed.TotalMilliseconds,
-                required, catalog.Modules.Select(module => module.Name), requireV1);
+            bool enforceBudget = StrictBenchmarkSelected();
+            bool requireV1 = RequireV1Scope(enforceBudget);
+            string[] discovered = catalog.Modules.Select(module => module.Name).ToArray();
+            string[] expected = assemblies.Select(assembly => assembly.GetCustomAttribute<HexalithModuleAttribute>()?.Name ?? string.Empty)
+                .Order(StringComparer.Ordinal).ToArray();
+            IEnumerable<string> diagnostics = catalog.Diagnostics.Select(diagnostic => diagnostic.Message);
+            if (!discovered.SequenceEqual(expected, StringComparer.Ordinal))
+            {
+                diagnostics = diagnostics.Append("The cold Catalog does not contain exactly the marked manifest modules and the sample.");
+            }
+
+            var outcome = ConstructionOutcome(diagnostics, clock.Elapsed.TotalMilliseconds, required, discovered, requireV1, enforceBudget);
             string evidence = JsonSerializer.Serialize(new
             {
                 result = outcome.Result,
@@ -194,70 +197,87 @@ public sealed class CatalogPerformanceTests
 
     /// <summary>Completion requires actual child measurements with the requested acceptance mode.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void CompletedChildEvidenceRequiresTheRequestedMode(bool requireV1)
+    [InlineData(true, true, "passed", 500)]
+    [InlineData(true, false, "verified", 750)]
+    [InlineData(false, false, "local-only", 750)]
+    public void CompletedChildEvidenceRequiresTheRequestedMode(bool requireV1, bool enforceBudget, string expected, double elapsed)
     {
-        string expected = requireV1 ? "passed" : "local-only";
-        string wrong = requireV1 ? "local-only" : "passed";
-        AssertCompletedEvidence(JsonSerializer.Serialize(new { result = expected, elapsedMilliseconds = 500, processId = 2 }), requireV1, 1);
+        bool fullV1Accepted = requireV1 && enforceBudget;
+        AssertCompletedEvidence(JsonSerializer.Serialize(new { result = expected, fullV1Accepted, elapsedMilliseconds = elapsed, processId = 2 }),
+            requireV1, enforceBudget, 1);
         Should.Throw<ShouldAssertException>(() => AssertCompletedEvidence(
-            JsonSerializer.Serialize(new { result = wrong, elapsedMilliseconds = 100, processId = 2 }), requireV1, 1));
+            JsonSerializer.Serialize(new { result = expected, fullV1Accepted = !fullV1Accepted, elapsedMilliseconds = 100, processId = 2 }),
+            requireV1, enforceBudget, 1));
+        Should.Throw<ShouldAssertException>(() => AssertCompletedEvidence(
+            JsonSerializer.Serialize(new { result = expected == "passed" ? "verified" : "passed", fullV1Accepted, elapsedMilliseconds = 100, processId = 2 }),
+            requireV1, enforceBudget, 1));
     }
 
     /// <summary>Zero-exit no-ops, invalid measurements and parent-process evidence cannot pass.</summary>
     [Theory]
-    [InlineData("{\"result\":\"pending\"}")]
-    [InlineData("{\"result\":\"passed\",\"processId\":2}")]
-    [InlineData("{\"result\":\"passed\",\"elapsedMilliseconds\":null,\"processId\":2}")]
-    [InlineData("{\"result\":\"passed\",\"elapsedMilliseconds\":\"100\",\"processId\":2}")]
-    [InlineData("{\"result\":\"passed\",\"elapsedMilliseconds\":500.0001,\"processId\":2}")]
-    [InlineData("{\"result\":\"passed\",\"elapsedMilliseconds\":100,\"processId\":1}")]
+    [InlineData("""{"result":"pending","fullV1Accepted":false}""")]
+    [InlineData("""{"result":"passed","fullV1Accepted":true,"processId":2}""")]
+    [InlineData("""{"result":"passed","fullV1Accepted":true,"elapsedMilliseconds":null,"processId":2}""")]
+    [InlineData("""{"result":"passed","fullV1Accepted":true,"elapsedMilliseconds":"100","processId":2}""")]
+    [InlineData("""{"result":"passed","fullV1Accepted":true,"elapsedMilliseconds":500.0001,"processId":2}""")]
+    [InlineData("""{"result":"passed","fullV1Accepted":true,"elapsedMilliseconds":100,"processId":1}""")]
     public void IncompleteChildEvidenceCannotPassAsAMeasurement(string evidence)
-    {
-        Should.Throw<ShouldAssertException>(() => AssertCompletedEvidence(evidence, true, 1));
-    }
+        => Should.Throw<ShouldAssertException>(() => AssertCompletedEvidence(evidence, true, true, 1));
 
     /// <summary>Budget, diagnostics and strict scope violations compose into the recorded acceptance result.</summary>
     [Theory]
-    [InlineData(500.0001, true, true, null, "failed", false, "First Catalog construction exceeded 500 ms.")]
-    [InlineData(100, true, false, null, "failed", false, "Full-v1 gate: missing required production module(s): tenants")]
-    [InlineData(100, false, false, null, "local-only", false, null)]
-    [InlineData(500, true, true, null, "passed", true, null)]
-    [InlineData(100, false, true, null, "local-only", false, null)]
-    [InlineData(100, true, true, "Invalid contract", "failed", false, "Invalid contract")]
-    public void ConstructionOutcomeRequiresBudgetScopeAndNoDiagnostics(double elapsed, bool requireV1, bool hasTenants,
-        string? diagnostic, string result, bool accepted, string? failure)
+    [InlineData(500.0001, true, true, true, null, "failed", false, "First Catalog construction exceeded 500 ms.")]
+    [InlineData(100, true, true, false, null, "failed", false, "Full-v1 gate: missing required production module(s): tenants")]
+    [InlineData(100, true, false, false, null, "failed", false, "Full-v1 gate: missing required production module(s): tenants")]
+    [InlineData(750, false, false, false, null, "local-only", false, null)]
+    [InlineData(500, true, true, true, null, "passed", true, null)]
+    [InlineData(750, true, false, true, null, "verified", false, null)]
+    [InlineData(100, true, true, true, "Invalid contract", "failed", false, "Invalid contract")]
+    [InlineData(100, true, false, true, "Invalid contract", "failed", false, "Invalid contract")]
+    public void ConstructionOutcomeRequiresSelectedBudgetScopeAndNoDiagnostics(double elapsed, bool requireV1, bool enforceBudget,
+        bool hasTenants, string? diagnostic, string result, bool accepted, string? failure)
     {
         var outcome = ConstructionOutcome(diagnostic is null ? [] : [diagnostic], elapsed,
-            ["parties", "tenants"], hasTenants ? ["parties", "tenants", "sample"] : ["parties", "sample"], requireV1);
+            ["parties", "tenants"], hasTenants ? ["parties", "tenants", "sample"] : ["parties", "sample"], requireV1, enforceBudget);
         outcome.Result.ShouldBe(result);
         outcome.FullV1Accepted.ShouldBe(accepted);
         outcome.Failures.ShouldBe(failure is null ? [] : [failure]);
         outcome.Missing.ShouldBe(hasTenants ? [] : ["tenants"]);
     }
 
-    private static void AssertCompletedEvidence(string evidence, bool requireV1, int parentProcessId)
+    private static void AssertCompletedEvidence(string evidence, bool requireV1, bool enforceBudget, int parentProcessId)
     {
         using JsonDocument document = JsonDocument.Parse(evidence);
         JsonElement root = document.RootElement;
-        root.GetProperty("result").GetString().ShouldBe(requireV1 ? "passed" : "local-only", evidence);
+        root.GetProperty("result").GetString().ShouldBe(SuccessfulResult(requireV1, enforceBudget), evidence);
+        root.GetProperty("fullV1Accepted").GetBoolean().ShouldBe(requireV1 && enforceBudget, evidence);
         (root.TryGetProperty("elapsedMilliseconds", out JsonElement elapsed) && elapsed.ValueKind == JsonValueKind.Number
-            && elapsed.TryGetDouble(out double milliseconds) && double.IsFinite(milliseconds) && milliseconds >= 0 && milliseconds <= ConstructionLimitMilliseconds).ShouldBeTrue(evidence);
+            && elapsed.TryGetDouble(out double milliseconds) && double.IsFinite(milliseconds) && milliseconds >= 0
+            && (!enforceBudget || LimitViolation(milliseconds) is null)).ShouldBeTrue(evidence);
         root.GetProperty("processId").GetInt32().ShouldNotBe(parentProcessId, evidence);
     }
 
     private static (string[] Failures, string Result, bool FullV1Accepted, string[] Missing) ConstructionOutcome(
-        IEnumerable<string> diagnostics, double elapsed, IEnumerable<string> required, IEnumerable<string> discovered, bool requireV1)
+        IEnumerable<string> diagnostics, double elapsed, IEnumerable<string> required, IEnumerable<string> discovered, bool requireV1, bool enforceBudget)
     {
         string[] missing = required.Except(discovered, StringComparer.Ordinal).ToArray();
         string[] failures = [
             .. diagnostics,
-            .. (LimitViolation(elapsed) is { } violation ? new[] { violation } : []),
+            .. (enforceBudget && LimitViolation(elapsed) is { } violation ? new[] { violation } : []),
             .. (requireV1 && missing.Length > 0 ? new[] { "Full-v1 gate: missing required production module(s): " + string.Join(", ", missing) } : []),
         ];
-        return (failures, failures.Length == 0 ? (requireV1 ? "passed" : "local-only") : "failed", requireV1 && failures.Length == 0, missing);
+        return (failures, failures.Length == 0 ? SuccessfulResult(requireV1, enforceBudget) : "failed",
+            requireV1 && enforceBudget && failures.Length == 0, missing);
     }
+
+    private static bool StrictBenchmarkSelected()
+        => Environment.GetEnvironmentVariable("MCPCLI_BENCHMARK_REQUIRE_V1") == "true";
+
+    private static bool RequireV1Scope(bool enforceBudget)
+        => enforceBudget || Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true";
+
+    private static string SuccessfulResult(bool requireV1, bool enforceBudget)
+        => requireV1 ? enforceBudget ? "passed" : "verified" : "local-only";
 
     private static string? LimitViolation(double elapsed)
         => elapsed > ConstructionLimitMilliseconds ? $"First Catalog construction exceeded {ConstructionLimitMilliseconds} ms." : null;
