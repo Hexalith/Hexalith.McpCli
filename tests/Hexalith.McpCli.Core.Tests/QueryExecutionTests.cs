@@ -46,6 +46,23 @@ public sealed class QueryExecutionTests
         AssertResult(outcome, operation, tenant, "{\"items\":[]}");
     }
 
+    /// <summary>A valid required String identifier is forwarded without trimming or character normalization.</summary>
+    [Fact]
+    public async Task RequiredStringIdentifierKeepsItsExactPayloadValueAsync()
+    {
+        const string operation = "string-fixture.required-subject";
+        const string wireType = "Catalog.String.Contracts.RequiredSubjectQuery";
+        const string subject = " 研究/abc ";
+        IEventStoreGatewayClient gateway = CreateGateway();
+        OperationOutcome outcome = await Create(gateway).ExecuteAsync(
+            new RunQueryArguments(operation, JsonSerializer.Serialize(new { subject })), Context("session-tenant"),
+            TestContext.Current.CancellationToken);
+
+        AssertRequest(gateway, new SubmitQueryRequest("fixed-tenant", "string-fixture", "items-index",
+            wireType, "string-items", JsonSerializer.SerializeToElement(new { subject })));
+        AssertResult(outcome, operation, "fixed-tenant", """{"items":[]}""");
+    }
+
     /// <summary>Conflicting explicit/accessor values and missing aggregate sources fail before submission.</summary>
     [Theory]
     [InlineData("routing-fixture.interface-item", "{\"ItemId\":\"01ARZ3NDEKTSV4RRFFQ69G5FAV\"}", OtherId)]

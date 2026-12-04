@@ -17,11 +17,15 @@ public static class SchemaDeriver
     /// <summary>The JSON Schema pattern for a canonical uppercase 26-character ULID string.</summary>
     public const string UlidPattern = "^[0-7][0-9A-HJKMNP-TV-Z]{25}$";
 
+    // Match at least one character outside the Unicode White_Space set. An explicit ECMA-262
+    // character class agrees with .NET whitespace classification without relying on dialect-specific \s.
+    private const string NonblankStringPattern = """[^\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]""";
+
     /// <summary>Derives one reusable schema from canonical module payload options.</summary>
     /// <param name="payloadType">The decorated payload type.</param>
     /// <param name="options">The cached module payload options.</param>
     /// <param name="identifierKind">The module's declared identifier kind.</param>
-    /// <param name="isCommand">Whether to enforce a non-null object root.</param>
+    /// <param name="isCommand">Whether to enforce a non-null object root unconditionally.</param>
     /// <param name="roleNames">Declared roles mapped to exact top-level CLR property names.</param>
     /// <returns>The schema and its effective property bindings.</returns>
     /// <exception cref="ContractDeclarationException">The payload contract or a property role cannot be exposed as declared.</exception>
@@ -84,6 +88,11 @@ public static class SchemaDeriver
             {
                 properties[binding.SerializedName] = EnvelopeValueSchema(binding.Metadata, binding.Role);
             }
+
+            if (!isCommand && identifierKind == IdentifierKind.String && exported["required"] is JsonArray required)
+            {
+                ConstrainRequiredQueryStringIdentifiers(typeInfo, exported, properties, required);
+            }
         }
 
         if (isCommand)
@@ -98,6 +107,32 @@ public static class SchemaDeriver
         }
 
         return new DerivedSchema(schemaNode, bindings);
+    }
+
+    private static void ConstrainRequiredQueryStringIdentifiers(
+        JsonTypeInfo typeInfo,
+        JsonObject root,
+        JsonObject properties,
+        JsonArray required)
+    {
+        foreach (JsonPropertyInfo property in typeInfo.Properties)
+        {
+            if (property.PropertyType != typeof(string) || property.IsGetNullable || property.IsSetNullable
+                || property.AttributeProvider is not PropertyInfo clrProperty
+                || !clrProperty.IsDefined(typeof(HexalithIdentifierAttribute), inherit: true)
+                || !clrProperty.IsDefined(typeof(JsonRequiredAttribute), inherit: true)
+                // Envelope-filled members are no longer in the exported required array.
+                || !required.Any(member => string.Equals(member?.GetValue<string>(), property.Name, StringComparison.Ordinal))
+                || properties[property.Name] is not JsonObject memberSchema)
+            {
+                continue;
+            }
+
+            // JSON Schema required only applies to objects. A nullable root would bypass it.
+            root["type"] = "object";
+            memberSchema["type"] = "string";
+            memberSchema["pattern"] = NonblankStringPattern;
+        }
     }
 
     private static IReadOnlyDictionary<PropertyRole, PropertyBinding> ResolveBindings(

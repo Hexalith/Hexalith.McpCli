@@ -14,6 +14,7 @@ public static class StringCatalogDeclarations
         Create("string-fixture-escaped-key", "query", "string-fixture", typeof(EscapedKeyQuery).FullName!),
         Create("string-fixture-list-items", "query", "string-fixture", "list-items-wire"),
         Create("string-fixture-lookup", "query", "string-fixture", typeof(LookupQuery).FullName!),
+        Create("string-fixture-required-subject", "query", "string-fixture", typeof(RequiredSubjectQuery).FullName!),
     ];
 
     private static RouteOperationContract Create(string routeId, string kind, string domain, string messageType)

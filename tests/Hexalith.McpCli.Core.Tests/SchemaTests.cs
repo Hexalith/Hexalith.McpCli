@@ -7,6 +7,7 @@ using Hexalith.McpCli.Core.Serialization;
 using Hexalith.McpCli.Sample.Contracts;
 using Json.Schema;
 using Shouldly;
+using StringContracts = global::Catalog.String.Contracts;
 
 namespace Hexalith.McpCli.Core.Tests;
 
@@ -89,6 +90,73 @@ public sealed class SchemaTests
         properties["ExternalId"]!["pattern"].ShouldBeNull();
         Should.Throw<ContractDeclarationException>(() => SchemaDeriver.Derive(typeof(InvalidIdentifierCommand), TestOptions(), kind, true))
             .Category.ShouldBe("invalid_identifier_type");
+    }
+
+    /// <summary>Explicit required String query members constrain the serialized property and the object root.</summary>
+    [Fact]
+    public void RequiredStringQueryIdentifierRejectsMissingNullAndBlankValues()
+    {
+        CatalogSnapshot catalog = CatalogBuilder.Build([typeof(StringContracts.RequiredSubjectQuery).Assembly]);
+        catalog.Diagnostics.ShouldBeEmpty();
+        OperationDescriptor operation = catalog.Modules.Single().Operations
+            .Single(item => item.ContractType == typeof(StringContracts.RequiredSubjectQuery));
+        DerivedSchema schema = operation.Schema;
+
+        schema.Node["type"]!.GetValue<string>().ShouldBe("object");
+        schema.Node["required"]!.AsArray().Select(member => member!.GetValue<string>()).ShouldBe(["subject"]);
+        schema.Node["properties"]!["subject"]!["description"]!.GetValue<string>()
+            .ShouldBe("The subject identifier issued by the identity provider.");
+        schema.Node["properties"]!["subject"]!["type"]!.GetValue<string>().ShouldBe("string");
+        schema.Node["properties"]!["OptionalKey"]!["pattern"].ShouldBeNull();
+
+        foreach (string payload in new[] { "null", "[]", "{}", """{"Subject":"subject-1"}""", """{"subject":null}""" })
+        {
+            PayloadValidator.Validate(schema, payload, isCommand: false).IsValid.ShouldBeFalse(payload);
+        }
+
+        IEnumerable<string> blanks = Enumerable.Range(0, char.MaxValue + 1)
+            .Select(value => (char)value).Where(char.IsWhiteSpace).Select(value => value.ToString()).Prepend(string.Empty);
+        foreach (string blank in blanks)
+        {
+            string payload = JsonSerializer.Serialize(new { subject = blank });
+            PayloadValidator.Validate(schema, payload, isCommand: false).Violations
+                .ShouldContain(violation => violation.Path == "/subject");
+        }
+
+        PayloadValidator.Validate(schema, """{"subject":" 研究/abc ","OptionalKey":""}""", isCommand: false).IsValid.ShouldBeTrue();
+        PayloadValidator.Validate(schema, """{"subject":"index","OptionalKey":null}""", isCommand: false).IsValid.ShouldBeTrue();
+    }
+
+    /// <summary>Optional query roots and envelope-filled identifiers do not opt in.</summary>
+    [Fact]
+    public void QueryIdentifierRefinementLeavesOptionalAndEnvelopeRequirementsUnchanged()
+    {
+        DerivedSchema optional = SchemaDeriver.Derive(typeof(StringContracts.ListItemsQuery),
+            McpCliJson.Payload, IdentifierKind.String, isCommand: false);
+        PayloadValidator.Validate(optional, "null", isCommand: false).IsValid.ShouldBeTrue();
+
+        DerivedSchema nullable = SchemaDeriver.Derive(typeof(NullableRequiredStringQuery),
+            McpCliJson.Payload, IdentifierKind.String, isCommand: false);
+        nullable.Node["properties"]!["Subject"]!["pattern"].ShouldBeNull();
+        PayloadValidator.Validate(nullable, "null", isCommand: false).IsValid.ShouldBeTrue();
+        PayloadValidator.Validate(nullable, """{"Subject":null}""", isCommand: false).IsValid.ShouldBeTrue();
+        PayloadValidator.Validate(nullable, "{}", isCommand: false).IsValid.ShouldBeFalse();
+
+        DerivedSchema envelope = SchemaDeriver.Derive(typeof(StringContracts.RequiredSubjectQuery),
+            McpCliJson.Payload, IdentifierKind.String, isCommand: false,
+            new Dictionary<PropertyRole, string?> { [PropertyRole.Tenant] = nameof(StringContracts.RequiredSubjectQuery.Subject) });
+        envelope.Node["properties"]!["subject"]!["readOnly"]!.GetValue<bool>().ShouldBeTrue();
+        envelope.Node["properties"]!["subject"]!["pattern"].ShouldBeNull();
+        PayloadValidator.Validate(envelope, "null", isCommand: false).IsValid.ShouldBeTrue();
+
+        DerivedSchema command = SchemaDeriver.Derive(typeof(StringContracts.RequiredSubjectQuery),
+            McpCliJson.Payload, IdentifierKind.String, isCommand: true);
+        command.Node["properties"]!["subject"]!["pattern"].ShouldBeNull();
+
+        DerivedSchema ulid = SchemaDeriver.Derive(typeof(StringContracts.RequiredSubjectQuery),
+            McpCliJson.Payload, IdentifierKind.Ulid, isCommand: false);
+        ulid.Node["properties"]!["subject"]!["pattern"]!.GetValue<string>().ShouldBe(SchemaDeriver.UlidPattern);
+        PayloadValidator.Validate(ulid, "null", isCommand: false).IsValid.ShouldBeTrue();
     }
 
     /// <summary>Rejects opaque converters that emit numbers for declared identifiers.</summary>
