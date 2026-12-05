@@ -76,14 +76,15 @@ public sealed class NativeCatalogEvidenceTests : IDisposable
     [InlineData("missing")]
     [InlineData("mismatched")]
     [InlineData("matching")]
+    [InlineData("invalid-format")]
     public async Task NativeAcceptanceRequiresConfiguredBundleDigest(string proof)
     {
         string coordinates = Path.Combine(_root, "native-catalog-coordinates.json");
-        string expectedDigest = new('a', 64);
+        string expectedDigest = proof == "invalid-format" ? new('z', 64) : new('a', 64);
         if (proof != "missing")
         {
             JsonNode document = JsonNode.Parse(File.ReadAllText(coordinates))!;
-            document["inputs"]!["nativeCatalogBundleSha256"] = proof == "matching" ? expectedDigest : new string('b', 64);
+            document["inputs"]!["nativeCatalogBundleSha256"] = proof == "mismatched" ? new string('b', 64) : expectedDigest;
             File.WriteAllText(coordinates, document.ToJsonString());
         }
         if (proof == "matching")
@@ -97,8 +98,37 @@ public sealed class NativeCatalogEvidenceTests : IDisposable
             File.WriteAllText(Evidence, "stale success");
             InvalidDataException error = await Assert.ThrowsAsync<InvalidDataException>(() =>
                 NativeCatalogEvidence.RequireAsync(Receipt, TestContext.Current.CancellationToken, expectedDigest));
-            Assert.Equal("Native catalog evidence does not identify the prepared bundle manifest.", error.Message);
+            Assert.Equal(proof == "invalid-format" ? "Native catalog evidence requires a valid prepared bundle SHA-256."
+                : "Native catalog evidence does not identify the prepared bundle manifest.", error.Message);
             Assert.False(File.Exists(Evidence));
+        }
+    }
+
+    /// <summary>The live entry point takes both the genesis receipt path and the manifest digest from the environment.</summary>
+    [Fact]
+    public async Task LiveEntryPointForwardsPreparedManifestDigest()
+    {
+        const string backupVariable = "MCPCLI_ISOLATED_REDIS_BACKUP_RECEIPT";
+        const string bundleVariable = "MCPCLI_NATIVE_CATALOG_BUNDLE_SHA256";
+        string? backup = Environment.GetEnvironmentVariable(backupVariable);
+        string? bundle = Environment.GetEnvironmentVariable(bundleVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(backupVariable, Receipt);
+            Environment.SetEnvironmentVariable(bundleVariable, new string('a', 64));
+            InvalidDataException failure = await Assert.ThrowsAsync<InvalidDataException>(() =>
+                NativeCatalogEvidence.RequireAsync(TestContext.Current.CancellationToken));
+            Assert.Equal("Native catalog evidence does not identify the prepared bundle manifest.", failure.Message);
+            Assert.False(File.Exists(Evidence));
+
+            Environment.SetEnvironmentVariable(bundleVariable, null);
+            await NativeCatalogEvidence.RequireAsync(TestContext.Current.CancellationToken);
+            Assert.True(File.Exists(Evidence));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(backupVariable, backup);
+            Environment.SetEnvironmentVariable(bundleVariable, bundle);
         }
     }
 

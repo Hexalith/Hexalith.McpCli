@@ -784,7 +784,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                          [row.attrib for row in ET.parse(overlay).getroot().iter('PackageVersion')])
         overlay_xml = ET.parse(overlay).getroot()
         self.assertEqual(['PropertyGroup', 'Import', 'ItemGroup'], [child.tag for child in overlay_xml])
-        self.assertEqual([('HexalithTenantsVersion', {}, '8.1.1')],
+        self.assertEqual([('HexalithTenantsVersion', {}, '8.1.1'), ('HexalithFoldersVersion', {}, '2.3.2')],
                          [(row.tag, row.attrib, row.text) for row in overlay_xml.find('./PropertyGroup')])
         overrides = Path(prepared['privateDirectory']) / 'source-runtime-overrides.targets'
         self.assertIn('Update="Hexalith.McpCli.Abstractions" Version="4.0.2"', overrides.read_text())
@@ -909,6 +909,26 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertEqual([receipt] * 4, inherited)
         self.assertEqual(1, sum('--Topology:PrepareNativeCatalog=true' in call for call in self.calls()
                                 if call[0] == 'dotnet'))
+
+    def test_owner_preparation_failure_never_seals_a_bundle(self):
+        result = self.invoke('prepare-ci.sh', 'catalog-bundle-preparation-failure')
+        self.assertNotEqual(0, result.returncode)
+        receipt = json.loads((self.evidence / 'preparation.json').read_text())
+        self.assertEqual('failed', receipt['result'])
+        self.assertNotIn('nativeCatalogBundle', receipt)
+        self.assertIn('exited 23', receipt['error'])
+        self.assertIn('selected owner preparation refused',
+                      (self.evidence / 'native-catalog-preparation.stderr.txt').read_text())
+
+    def test_bundle_drift_after_vectors_blocks_remaining_independent_cases(self):
+        self.prepare()
+        result = self.invoke('run-ci.sh', 'bundle-before-independent-cases')
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('The prepared native catalog bundle no longer matches its preparation receipt.', result.stderr)
+        self.assertEqual(2, len((self.root / 'runner-catalog-bundle.jsonl').read_text().splitlines()))
+        receipt = json.loads((self.evidence / 'ci-live.json').read_text())
+        self.assertFalse(receipt['fullLiveAccepted'])
+        self.assertEqual('passed', receipt['vectors']['result'])
 
     def test_tampered_manifest_or_bundle_tree_refuses_before_a_live_child(self):
         prepared = self.prepare()
@@ -3446,7 +3466,8 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         mutations = [('namespaces', 'user', None), ('namespaces', 'user', 'arbitrary-string'),
                      ('ownedInfrastructureStopped', 'redis', '0'), ('ownedInfrastructureStopped', 'redis', False),
                      ('ownedInfrastructureStopped', 'redis', 9999), (None, 'supervisorPid', 2),
-                     (None, 'supervisorPid', '1'), (None, 'supervisorPid', True), (None, 'commandExitCode', False)]
+                     (None, 'supervisorPid', '1'), (None, 'supervisorPid', True), (None, 'commandExitCode', False),
+                     (None, 'error', None), (None, 'cleanupErrors', {})]
         for section, key, value in mutations:
             with self.subTest(section=section, key=key, value=value):
                 document = json.loads(json.dumps(baseline))
@@ -5164,6 +5185,75 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
 
 
 class IndependentCaseTests(unittest.TestCase):
+    def test_bundle_verification_refuses_incomplete_or_invalid_file_inventories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = root / 'bundle'
+            asset = bundle / 'tenants/owner.dll'
+            manifest = bundle / 'manifest.json'
+            hashes = {}
+            for entry in ('tenants/owner.dll', 'tenants/other.dll', 'projects/owner.dll', 'parties/owner.dll', 'evidence.json'):
+                path = bundle / entry
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'bytes')
+                hashes[entry] = hashlib.sha256(b'bytes').hexdigest()
+
+            def seal(files):
+                manifest.write_text(json.dumps({'schemaVersion': 1, 'files': files}))
+
+            seal(hashes)
+            self.assertEqual(str(bundle), ci.native_catalog_bundle_receipt(bundle)['path'])
+            for relative, error in [
+                ('tenants/owner.dll', 'must use existing unlinked directories'),
+                ('duplicate', 'duplicate keys'),
+                ('wrong-schema', 'manifest schema is invalid'),
+                ('missing-owner', 'missing required owners or evidence'),
+                ('null', 'invalid file SHA-256'),
+                ('empty', 'file is empty or non-regular'),
+                ('missing-file', 'missing files from its manifest'),
+                ('empty-directory', 'unsealed empty directory'),
+                ('special-file', 'linked or non-regular entry'),
+            ]:
+                with self.subTest(relative=relative):
+                    target = bundle
+                    if relative == 'tenants/owner.dll':
+                        target = Path(directory) / 'linked'
+                        target.symlink_to(bundle, target_is_directory=True)
+                    if relative == 'duplicate':
+                        manifest.write_text('{"schemaVersion":1,"schemaVersion":1,"files":{}}')
+                    if relative == 'wrong-schema':
+                        manifest.write_text('{"schemaVersion":true,"files":{}}')
+                    if relative == 'missing-owner':
+                        seal({name: digest for name, digest in hashes.items() if not name.startswith('tenants/')})
+                    if relative == 'null':
+                        seal({**hashes, 'tenants/owner.dll': None})
+                    if relative == 'empty':
+                        asset.write_bytes(b'')
+                        seal({**hashes, 'tenants/owner.dll': hashlib.sha256(b'').hexdigest()})
+                    if relative == 'missing-file':
+                        asset.unlink()
+                    if relative == 'empty-directory':
+                        (bundle / 'empty').mkdir()
+                    if relative == 'special-file':
+                        os.mkfifo(bundle / 'fifo')
+                    with self.assertRaisesRegex(ValueError, error):
+                        ci.native_catalog_bundle_receipt(target)
+                    (bundle / 'fifo').unlink(missing_ok=True)
+                    if (bundle / 'empty').is_dir():
+                        (bundle / 'empty').rmdir()
+                    asset.write_bytes(b'bytes')
+                    seal(hashes)
+
+            original_open = os.open
+            observed = []
+            def safe_open(path, flags, *args, **kwargs):
+                if Path(path) == asset:
+                    observed.append(flags & (os.O_NOFOLLOW | os.O_NONBLOCK))
+                return original_open(path, flags, *args, **kwargs)
+
+            with patch.object(ci.os, 'open', side_effect=safe_open):
+                ci.native_catalog_bundle_receipt(bundle)
+            self.assertEqual([os.O_NOFOLLOW | os.O_NONBLOCK], observed)
     def run_bounded_fifo(self, action, description: str):
         outcome: list[object] = []
 

@@ -23,6 +23,9 @@ internal static class NativeCatalogEvidence
         string backupReference = TopologyConfiguration.VerifyFreshBackup(backup);
         string run = Path.GetDirectoryName(backup)!;
         File.Delete(Path.Combine(run, "native-catalog.json"));
+        if (expectedBundleSha256 is not null && (expectedBundleSha256.Length != 64
+                || !expectedBundleSha256.All(value => value is >= '0' and <= '9' or >= 'a' and <= 'f')))
+            throw new InvalidDataException("Native catalog evidence requires a valid prepared bundle SHA-256.");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(60));
         string coordinatesPath = Path.Combine(run, "native-catalog-coordinates.json");

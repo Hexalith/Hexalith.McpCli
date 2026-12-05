@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 
 using Hexalith.EventStore.Aspire;
 using Hexalith.EventStore.Contracts.Queries;
+using Hexalith.McpCli.AppHost;
 using Hexalith.McpCli.Cli.Tests;
 
 using ModelContextProtocol.Protocol;
@@ -393,7 +394,10 @@ public sealed class ProjectsReadQualificationTests(AspireTopologyFixture fixture
         int beforeResponses = forwarder.PostResponses.Count;
         var environment = new Dictionary<string, string?>
         {
-            ["EVENTSTORE_URL"] = forwarder.Url,
+            ["EVENTSTORE_GATEWAY"] = forwarder.Url,
+            ["EVENTSTORE_ISSUER"] = TopologyConfiguration.NativeFixtureIssuer,
+            ["EVENTSTORE_AUDIENCE"] = TopologyConfiguration.NativeFixtureAudience,
+            ["EVENTSTORE_TOKEN_SOURCE"] = "bearer-env",
             ["EVENTSTORE_TOKEN"] = token,
         };
         var globals = new List<string> { "--tenant", NativeProjectsQualificationSetup.TenantId };

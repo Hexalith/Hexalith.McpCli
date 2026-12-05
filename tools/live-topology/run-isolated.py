@@ -24,20 +24,20 @@ def namespaces() -> dict[str, str]:
     return {name: os.readlink('/proc/self/ns/' + name) for name in ('user', 'pid', 'net', 'mnt')}
 
 
+def signal_owned(process: subprocess.Popen, signum: int) -> None:
+    if process.poll() is None:
+        try:
+            os.killpg(process.pid, signum)
+        except ProcessLookupError:
+            pass
+
+
 def stop_owned(process: subprocess.Popen, term_deadline: float) -> None:
     if process.poll() is None:
         try:
-            os.killpg(process.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            process.wait(timeout=max(0, term_deadline + 5 - time.monotonic()))
-            return
-        try:
             process.wait(timeout=max(0, term_deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            signal_owned(process, signal.SIGKILL)
             process.wait(timeout=max(0, term_deadline + 5 - time.monotonic()))
 
 
@@ -148,6 +148,7 @@ def inside(run_dir: Path, command: list[str]) -> int:
     child = None
     logs = []
     result = {'namespaces': current, 'supervisorPid': os.getpid(), 'services': {}, 'command': command,
+              'commandExitCode': 1,
               'environmentOverrides': {key: environment[key] for key in environment if key in (
                   'MCPCLI_ISOLATED_TOPOLOGY', 'GOMAXPROCS', 'DOTNET_PROCESSOR_COUNT', 'HEXALITH_EVENTSTORE_TEST_REDIS_PORT',
                   'HEXALITH_EVENTSTORE_TEST_PLACEMENT_PORT',
@@ -251,10 +252,14 @@ def inside(run_dir: Path, command: list[str]) -> int:
 
         for private_key in certificate_dir.glob('*.key'):
             cleanup(private_key.name, private_key.unlink, missing_ok=True)
-        term_deadline = time.monotonic() + STOP_GRACE_SECONDS
+        owned = list(reversed(list(processes.items())))
         if child is not None:
-            cleanup('command', stop_owned, child, term_deadline)
-        for name, process in reversed(list(processes.items())):
+            owned.insert(0, ('command', child))
+        # Give every group the full grace window, even if the command ignores TERM.
+        term_deadline = time.monotonic() + STOP_GRACE_SECONDS
+        for name, process in owned:
+            cleanup(name + ':signal', signal_owned, process, signal.SIGTERM)
+        for name, process in owned:
             cleanup(name, stop_owned, process, term_deadline)
         for log in logs:
             cleanup(Path(log.name).name, log.close)

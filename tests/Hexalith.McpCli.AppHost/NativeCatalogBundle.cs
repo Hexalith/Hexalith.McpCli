@@ -17,6 +17,8 @@ internal sealed class NativeCatalogBundle(
 {
     private const string ManifestName = "manifest.json";
     private const string EvidenceName = "evidence.json";
+    private const int JsonLimit = 4 * 1024 * 1024;
+    private static readonly JsonDocumentOptions StrictJson = new() { AllowDuplicateProperties = false };
 
     /// <summary>The verified Tenant owner bound to the launched Aspire resource.</summary>
     internal DevelopmentRouteCatalogOwner Tenants => tenants;
@@ -37,23 +39,20 @@ internal sealed class NativeCatalogBundle(
     internal JsonElement PartyArtifacts => partyArtifacts;
 
     /// <summary>Uses the existing source and audit checks once before sealing the exact metadata files.</summary>
-    internal static async Task PrepareAsync(IDistributedApplicationBuilder builder, IResourceBuilder<ProjectResource> tenants,
-        IResourceBuilder<ProjectResource> projects, string path)
+    internal static Task PrepareAsync(IDistributedApplicationBuilder builder, IResourceBuilder<ProjectResource> tenants,
+        IResourceBuilder<ProjectResource> projects, string path) =>
+        WritePreparedBundleAsync(path, async destination =>
     {
-        if (!Path.IsPathFullyQualified(path))
-            throw new InvalidDataException("Native catalog bundle preparation requires an absolute output directory.");
-        RequireUnlinkedAncestors(new DirectoryInfo(Path.GetDirectoryName(path)!));
         string owner = Guid.NewGuid().ToString("N");
-        string reader = Path.Combine(Path.GetDirectoryName(path)!, "native-catalog-reader-" + owner);
+        string reader = Path.Combine(Path.GetDirectoryName(destination)!, "native-catalog-reader-" + owner);
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(8));
         Exception? failure = null;
         try
         {
             await using NativeCatalogPreparation preparation = await NativeCatalogPreparation.CreateAsync(
                 builder, tenants, projects, reader, owner, deadline.Token).ConfigureAwait(false);
-            NativeCatalogTool.CreatePrivateDirectory(path);
-            CopyTree(Path.Combine(preparation.Tenants.Directory, "metadata"), Path.Combine(path, "tenants"));
-            string parties = Path.Combine(path, "parties");
+            CopyTree(Path.Combine(preparation.Tenants.Directory, "metadata"), Path.Combine(destination, "tenants"));
+            string parties = Path.Combine(destination, "parties");
             CopyTree(preparation.PartyOutput, parties);
             // CatalogBuilder can resolve these contracts directly from the framework.
             // Keep the actual images in the bundle so the isolated loader can verify them.
@@ -68,8 +67,8 @@ internal sealed class NativeCatalogBundle(
                     FreezeFile(target);
                 }
             }
-            CopyTree(Path.Combine(preparation.Projects!.Directory, "metadata"), Path.Combine(path, "projects"));
-            string evidencePath = Path.Combine(path, EvidenceName);
+            CopyTree(Path.Combine(preparation.Projects!.Directory, "metadata"), Path.Combine(destination, "projects"));
+            string evidencePath = Path.Combine(destination, EvidenceName);
             File.WriteAllBytes(evidencePath, JsonSerializer.SerializeToUtf8Bytes(new
             {
                 preparations = preparation.CaptureEvidence(),
@@ -77,8 +76,8 @@ internal sealed class NativeCatalogBundle(
             }));
             FreezeFile(evidencePath);
             var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
-            VisitTree(path, (relative, file) => files.Add(relative, Digest(file)));
-            string manifest = Path.Combine(path, ManifestName);
+            VisitTree(destination, (relative, file) => files.Add(relative, Digest(file)));
+            string manifest = Path.Combine(destination, ManifestName);
             File.WriteAllBytes(manifest, JsonSerializer.SerializeToUtf8Bytes(new { schemaVersion = 1, files }));
             FreezeFile(manifest);
         }
@@ -96,6 +95,35 @@ internal sealed class NativeCatalogBundle(
                     return ValueTask.CompletedTask;
                 }).ConfigureAwait(false);
         }
+    });
+
+    /// <summary>Publishes the prepared directory only after all writes and preparation cleanup succeed.</summary>
+    internal static async Task WritePreparedBundleAsync(string path, Func<string, Task> write)
+    {
+        if (!Path.IsPathFullyQualified(path))
+            throw new InvalidDataException("Native catalog bundle preparation requires an absolute output directory.");
+        path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        if (Path.GetDirectoryName(path) is not string parent)
+            throw new InvalidDataException("Native catalog bundle preparation requires a non-root output directory.");
+        RequireUnlinkedAncestors(new DirectoryInfo(parent));
+        if (Path.Exists(path) || new DirectoryInfo(path).LinkTarget is not null)
+            throw new InvalidDataException("A catalog preparation directory is already occupied.");
+        string staged = Path.Combine(parent, ".native-catalog-bundle-" + Guid.NewGuid().ToString("N"));
+        NativeCatalogTool.CreatePrivateDirectory(staged);
+        try
+        {
+            await write(staged).ConfigureAwait(false);
+            Directory.Move(staged, path);
+        }
+        catch (Exception failure)
+        {
+            await NativeCatalogCleanup.RunAsync(failure, () =>
+            {
+                Directory.Delete(staged, recursive: true);
+                return ValueTask.CompletedTask;
+            }).ConfigureAwait(false);
+            throw;
+        }
     }
 
     /// <summary>Falls back only when both inputs are absent. Invalid supplied input never starts preparation.</summary>
@@ -106,7 +134,14 @@ internal sealed class NativeCatalogBundle(
         if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(digest) || projects is null)
             throw new InvalidDataException("The current native catalog bundle requires both path and SHA-256 settings and all selected owners.");
         string verifiedDigest = Verify(path, digest);
-        using JsonDocument evidence = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(path, EvidenceName)));
+        using JsonDocument evidence = ParseBundleJson(ReadJsonFile(Path.Combine(path, EvidenceName)), "evidence");
+        JsonElement fields = evidence.RootElement;
+        if (fields.ValueKind != JsonValueKind.Object || fields.EnumerateObject().Count() != 2
+            || !fields.TryGetProperty("preparations", out JsonElement preparationFields) || preparationFields.ValueKind != JsonValueKind.Object
+            || !fields.TryGetProperty("partyArtifacts", out JsonElement artifacts) || artifacts.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("The native catalog bundle evidence schema is invalid.");
+        JsonObject evidencePreparations = JsonObject.Create(preparationFields.Clone())
+            ?? throw new InvalidDataException("The native catalog bundle evidence schema is invalid.");
         var contexts = new List<NativeCatalogBundleLoadContext>();
         try
         {
@@ -122,8 +157,7 @@ internal sealed class NativeCatalogBundle(
                 Load(tenants, "tenants", "Hexalith.Tenants.Contracts", "Hexalith.Tenants.Server", true),
                 Load(parties, "parties", "Hexalith.Parties.Contracts", "Hexalith.Parties.EventStoreExtensions", true),
                 Load(projects, "projects", "Hexalith.Projects.Contracts", "Hexalith.Projects.EventStoreExtensions", true),
-                JsonObject.Create(evidence.RootElement.GetProperty("preparations").Clone())!,
-                evidence.RootElement.GetProperty("partyArtifacts").Clone(), verifiedDigest);
+                evidencePreparations, artifacts.Clone(), verifiedDigest);
         }
         catch
         {
@@ -135,7 +169,7 @@ internal sealed class NativeCatalogBundle(
     /// <summary>Verifies exact manifest bytes, a closed file tree, and every content digest before loading code.</summary>
     internal static string Verify(string path, string digest)
     {
-        if (!Path.IsPathFullyQualified(path) || digest.Length != 64)
+        if (!Path.IsPathFullyQualified(path) || !IsManifestDigest(digest))
             throw new InvalidDataException("Native catalog bundle coordinates are invalid.");
         RequireUnlinkedAncestors(new DirectoryInfo(path));
         string manifest = Path.Combine(path, ManifestName);
@@ -144,16 +178,24 @@ internal sealed class NativeCatalogBundle(
             throw new InvalidDataException("The native catalog bundle manifest is missing or linked.");
         if (manifestFile.Length == 0)
             throw new InvalidDataException("The native catalog bundle manifest is empty or not a regular file.");
-        byte[] bytes = File.ReadAllBytes(manifest);
+        byte[] bytes = ReadJsonFile(manifest);
         string actualDigest = Convert.ToHexStringLower(SHA256.HashData(bytes));
         if (actualDigest != digest)
             throw new InvalidDataException("The native catalog bundle manifest SHA-256 differs from the preparation receipt.");
-        using JsonDocument document = JsonDocument.Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        using JsonDocument document = ParseBundleJson(bytes, "manifest");
         JsonElement root = document.RootElement;
-        if (root.EnumerateObject().Count() != 2 || root.GetProperty("schemaVersion").GetInt32() != 1)
+        if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 2
+            || !root.TryGetProperty("schemaVersion", out JsonElement schema) || schema.ValueKind != JsonValueKind.Number
+            || !schema.TryGetInt32(out int version) || version != 1
+            || !root.TryGetProperty("files", out JsonElement inventory) || inventory.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("The native catalog bundle manifest schema is invalid.");
-        var files = root.GetProperty("files").EnumerateObject().ToDictionary(file => file.Name,
-            file => file.Value.GetString(), StringComparer.Ordinal);
+        var files = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (JsonProperty file in inventory.EnumerateObject())
+        {
+            if (file.Value.ValueKind != JsonValueKind.String || file.Value.GetString() is not string hash || !IsManifestDigest(hash))
+                throw new InvalidDataException("The native catalog bundle manifest contains an invalid file SHA-256.");
+            files.Add(file.Name, hash);
+        }
         if (!files.ContainsKey(EvidenceName) || !new[] { "tenants/", "parties/", "projects/" }.All(prefix =>
                 files.Keys.Any(name => name.StartsWith(prefix, StringComparison.Ordinal))))
             throw new InvalidDataException("The native catalog bundle manifest is missing required owners or evidence.");
@@ -170,6 +212,31 @@ internal sealed class NativeCatalogBundle(
         });
         if (files.Count != 0) throw new InvalidDataException("The native catalog bundle is missing files from its manifest.");
         return actualDigest;
+    }
+
+    private static bool IsManifestDigest(string digest) => digest.Length == 64
+        && digest.All(value => value is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    private static byte[] ReadJsonFile(string path)
+    {
+        var file = new FileInfo(path);
+        if (file.Length is <= 0 or > JsonLimit)
+            throw new InvalidDataException($"The native catalog bundle {file.Name} is empty, non-regular or exceeds {JsonLimit} bytes.");
+        using FileStream stream = File.OpenRead(path);
+        byte[] bytes = new byte[file.Length];
+        stream.ReadExactly(bytes);
+        if (stream.ReadByte() != -1)
+            throw new InvalidDataException($"The native catalog bundle {file.Name} changed while being read.");
+        return bytes;
+    }
+
+    private static JsonDocument ParseBundleJson(byte[] bytes, string kind)
+    {
+        try { return JsonDocument.Parse(bytes, StrictJson); }
+        catch (JsonException error)
+        {
+            throw new InvalidDataException($"The native catalog bundle {kind} schema is invalid.", error);
+        }
     }
 
     /// <inheritdoc />

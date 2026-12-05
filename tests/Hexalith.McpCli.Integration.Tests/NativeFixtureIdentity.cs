@@ -19,8 +19,7 @@ internal static class NativeFixtureIdentity
                 "vector-list-a", "vector-list-b", "vector-list-c", NativeAdministratorBoundary.TargetTenant } : Array.Empty<string>(),
             ["eventstore:domain"] = live ? new[] { "tenants", "party", "global-administrators" } : new[] { "tenants" },
             ["eventstore:permission"] = live ? new[] { "command:submit", "query:read", "tenants:read", "global-administrators:read",
-                "tenants:create", "tenants:update", "tenants:disable", "tenants:enable", "tenants:add-user", "tenants:remove-user",
-                "tenants:change-user-role", "tenants:set-configuration", "tenants:remove-configuration" }
+                "tenants:create", "tenants:update", "tenants:add-user", "tenants:change-user-role", "tenants:set-configuration" }
                 : new[] { "query:read", "tenants:read" },
             ["iat"] = now, ["nbf"] = now - 30, ["exp"] = now + (live ? 600 : 300),
         };

@@ -116,6 +116,11 @@ public sealed class NativeCatalogRuntimeTests : IDisposable
     [InlineData("missing-manifest", "manifest is missing or linked")]
     [InlineData("manifest-hash", "manifest SHA-256 differs")]
     [InlineData("empty-manifest", "manifest is empty or not a regular file")]
+    [InlineData("oversized-manifest", "exceeds 4194304 bytes")]
+    [InlineData("malformed-manifest", "manifest schema is invalid")]
+    [InlineData("duplicate-manifest", "manifest schema is invalid")]
+    [InlineData("null-file-hash", "invalid file SHA-256")]
+    [InlineData("missing-owner", "missing required owners or evidence")]
     [InlineData("empty-file", "file 'tenants/owner.dll' is empty or not a regular file")]
     [InlineData("configured-file-hash", "file 'tenants/owner.dll' SHA-256 differs")]
     [InlineData("file-hash", "file 'tenants/owner.dll' SHA-256 differs")]
@@ -124,6 +129,9 @@ public sealed class NativeCatalogRuntimeTests : IDisposable
     [InlineData("empty-directory", "contains an unsealed empty directory")]
     [InlineData("linked-file", "contains a symbolic link")]
     [InlineData("linked-directory", "contains a symbolic link")]
+    [InlineData("configured-bad-evidence", "evidence schema is invalid")]
+    [InlineData("configured-missing-preparations", "evidence schema is invalid")]
+    [InlineData("configured-invalid-party-artifacts", "evidence schema is invalid")]
     public void BundleVerificationRequiresExactRegularFiles(string change, string? message)
     {
         string bundle = Path.Combine(_root, "bundle");
@@ -136,11 +144,26 @@ public sealed class NativeCatalogRuntimeTests : IDisposable
             if (change == "empty-file" && name == "tenants/owner.dll")
                 File.WriteAllBytes(path, []);
             else
-                File.WriteAllText(path, name);
+                File.WriteAllText(path, name == "evidence.json" ? change switch
+                {
+                    "configured-bad-evidence" => "{",
+                    "configured-missing-preparations" => """{"partyArtifacts":[],"other":{}}""",
+                    "configured-invalid-party-artifacts" => """{"preparations":{},"partyArtifacts":{}}""",
+                    _ => """{"preparations":{},"partyArtifacts":[]}""",
+                } : name);
             files.Add(name, Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path))));
         }
         string manifest = Path.Combine(bundle, "manifest.json");
-        File.WriteAllBytes(manifest, JsonSerializer.SerializeToUtf8Bytes(new { schemaVersion = 1, files }));
+        if (change == "null-file-hash") files["tenants/owner.dll"] = null!;
+        if (change == "missing-owner") files.Remove("tenants/owner.dll");
+        if (change == "oversized-manifest")
+        {
+            using FileStream stream = File.Create(manifest);
+            stream.SetLength(4 * 1024 * 1024 + 1);
+        }
+        else if (change == "malformed-manifest") File.WriteAllText(manifest, "[]");
+        else if (change == "duplicate-manifest") File.WriteAllText(manifest, """{"schemaVersion":1,"schemaVersion":1,"files":{}}""");
+        else File.WriteAllBytes(manifest, JsonSerializer.SerializeToUtf8Bytes(new { schemaVersion = 1, files }));
         string digest = NativeCatalogBundle.Digest(manifest);
         string tenant = Path.Combine(bundle, "tenants", "owner.dll");
         if (change == "missing-manifest") File.Delete(manifest);
@@ -157,7 +180,7 @@ public sealed class NativeCatalogRuntimeTests : IDisposable
         if (change == "linked-file") File.CreateSymbolicLink(Path.Combine(bundle, "linked"), tenant);
         if (change == "linked-directory") Directory.CreateSymbolicLink(Path.Combine(bundle, "linked"), Path.GetDirectoryName(tenant)!);
 
-        if (change == "configured-file-hash")
+        if (change.StartsWith("configured-", StringComparison.Ordinal))
         {
             IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder(
                 new DistributedApplicationOptions { DisableDashboard = true });
@@ -170,6 +193,72 @@ public sealed class NativeCatalogRuntimeTests : IDisposable
         }
         else if (message is null) Assert.Equal(digest, NativeCatalogBundle.Verify(bundle, digest));
         else Assert.Contains(message, Assert.Throws<InvalidDataException>(() => NativeCatalogBundle.Verify(bundle, digest)).Message);
+    }
+
+    /// <summary>A failed write cannot publish a partial bundle or leave its private staging directory behind.</summary>
+    [Fact]
+    public async Task BundlePreparationOnlyPublishesAfterSuccess()
+    {
+        string target = Path.Combine(_root, "bundle") + Path.DirectorySeparatorChar;
+        var partial = new IOException("Synthetic failure after the first artifact.");
+        Assert.Same(partial, await Assert.ThrowsAsync<IOException>(() => NativeCatalogBundle.WritePreparedBundleAsync(target, stage =>
+        {
+            string artifact = Path.Combine(stage, "read-only.dll");
+            File.WriteAllText(artifact, "partial");
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(artifact, UnixFileMode.UserRead);
+            Assert.False(Directory.Exists(target));
+            throw partial;
+        })));
+        Assert.Equal([ProjectPath], Directory.EnumerateFileSystemEntries(_root));
+        await NativeCatalogBundle.WritePreparedBundleAsync(target, stage => File.WriteAllTextAsync(
+            Path.Combine(stage, "manifest.json"), "complete", TestContext.Current.CancellationToken));
+        Assert.Equal("complete", File.ReadAllText(Path.Combine(target, "manifest.json")));
+        var occupied = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            NativeCatalogBundle.WritePreparedBundleAsync(target, _ => throw new InvalidOperationException("must not write")));
+        Assert.Contains("already occupied", occupied.Message);
+        var filesystemRoot = await Assert.ThrowsAsync<InvalidDataException>(() => NativeCatalogBundle.WritePreparedBundleAsync(
+            Path.GetPathRoot(_root)!, _ => throw new InvalidOperationException("must not write")));
+        Assert.Contains("non-root output directory", filesystemRoot.Message);
+    }
+
+    /// <summary>A prepared SDK owner requires each byte-identical JSON contract.</summary>
+    [Fact]
+    public void BundleLoaderRequiresAllSharedJsonContracts()
+    {
+        Assembly[] required = [typeof(JsonSerializerOptions).Assembly, typeof(System.Text.Encodings.Web.JavaScriptEncoder).Assembly,
+            typeof(System.IO.Pipelines.PipeReader).Assembly];
+        foreach (Assembly image in required)
+            File.Copy(image.Location, Path.Combine(_root, Path.GetFileName(image.Location)));
+        var context = new NativeCatalogBundleLoadContext(_root, requireJsonContracts: true);
+        try
+        {
+            context.VerifySharedSdk();
+            string missing = Path.Combine(_root, Path.GetFileName(required[1].Location));
+            File.Delete(missing);
+            Assert.Contains("System.Text.Encodings.Web", Assert.Throws<InvalidDataException>(context.VerifySharedSdk).Message);
+        }
+        finally { context.Unload(); }
+    }
+
+    /// <summary>Missing snapshot dependencies can only resolve from the shared framework, and listed images need exact identities.</summary>
+    [Fact]
+    public void BundleLoaderRejectsNonFrameworkFallbackAndSnapshotIdentityDrift()
+    {
+        var context = new NativeCatalogBundleLoadContext(_root, requireJsonContracts: false);
+        try
+        {
+            Assembly framework = typeof(System.Xml.XmlDocument).Assembly;
+            Assert.Same(framework, context.LoadFromAssemblyName(framework.GetName()));
+            Assembly owner = typeof(NativeCatalogRuntimeTests).Assembly;
+            AssemblyName identity = owner.GetName();
+            var fallback = Assert.ThrowsAny<Exception>(() => context.LoadFromAssemblyName(identity)).GetBaseException();
+            Assert.Contains("absent from its verified snapshot", Assert.IsType<InvalidDataException>(fallback).Message);
+            File.Copy(owner.Location, Path.Combine(_root, identity.Name + ".dll"));
+            identity.Version = new Version(41, 12, 0, 0);
+            var drift = Assert.ThrowsAny<Exception>(() => context.LoadFromAssemblyName(identity)).GetBaseException();
+            Assert.Contains("differs from its declared assembly identity", Assert.IsType<InvalidDataException>(drift).Message);
+        }
+        finally { context.Unload(); }
     }
 
     /// <summary>Even a correctly hashed DLL cannot substitute for byte-identical SDK images.</summary>

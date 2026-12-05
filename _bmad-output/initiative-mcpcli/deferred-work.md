@@ -2158,3 +2158,21 @@ catalog, behavior, or retirement gates.
 | `c63cf08493ba97d3` — Admin and technical inventories still describe approval as pending | Closed — superseded | The [Story 5.11 approval](../implementation-artifacts/evidence/story-5-11/approval.json) binds the receipt-based Admin 1.0.3 and technical-tools 1.0.4 successors. Publication `c6a40c10fd6db19cfce4cb0592f3b82bbb853729` and the [owner integration record](../implementation-artifacts/evidence/story-5-11/integration.json) cover the successor inventories and label delivery. The immutable predecessors keep their original wording. |
 | `db1d1d8500dc80a8` — Folders builder grammar, anchors, and duplicate guards | Closed — implemented | `fa23449aa1b833e2f7a099e2b50b848c58af5a6e` added the guards and passed 110 historical verifier tests without changing the approved inventory. The [builder verification](../implementation-artifacts/spec-deferred-folders-builder-guards.md#implementation-notes) records the results. Delivery with a separately approved K12 successor stays open under `d4221e20a4f7cc10`. |
 | `30a956e497871885` — Technical inventory PS10 and PS11 cite the old Folders revision | Closed — superseded | Published [technical-tools inventory 1.0.4](../implementation-artifacts/technical-tools-migration-inventory-v1.0.4.md) cites Folders 1.1.0 for both current rows. The old citation remains explicitly historical. The underlying Folders K12 successor and drift-baseline findings remain open. |
+
+## Deferred from: quick review of Story 5.27 live topology (2026-12-05)
+
+- source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md`
+  summary: Requalify concurrent native vectors within the five-host startup budget.
+  evidence: `tools/live-topology/ci.py:1834` deliberately limits qualified execution to one worker. The standalone two-worker tests do not establish concurrent real topology startup or the original lane timing target.
+
+- source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md`
+  summary: Require live proof for each Operation Shape promised by the active qualification policy.
+  evidence: `tools/live-topology/live_plans.py:417` checks shapes before plan selection and `tools/live-topology/live_plans.py:448` checks only kinds of selected vectors. `tools/live-topology/test_live_plans.py:467` accepts removing the only Parties property-ID Query companion plan. Account explicitly for the independent Projects proof.
+
+- source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md`
+  summary: Reconcile the historical exact independent-case count with the active Projects qualification.
+  evidence: `tools/live-topology/ci.py:1508` deliberately retains boundary, Projects qualification and smoke. Story 5.27 records the original two cases. Preserve all three while reconciling the two acceptance records.
+
+- source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md`
+  summary: Reconcile the live-preparation binding with the split hosted conformance lane.
+  evidence: The Story 5.28 Linux conformance action at `.github/actions/linux-conformance/action.yml:11` runs independently of live preparation. Establish the current acceptance contract or equivalent proof without weakening either gate.
