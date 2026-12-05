@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path
 import signal
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -463,6 +464,48 @@ lane.main(['--output',sys.argv[2],'--preflight-only'])
                 if broken and broken.startswith('backup-'):
                     self.assertIn('genesis backup', result['vectors'][0]['error'])
 
+    def test_group_lookup_ignores_unrelated_unreadable_or_truncated_stat(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proc = Path(directory)
+            for name in ('10', '11', '12', '13', '14', 'nonpid'):
+                (proc / name).mkdir()
+            (proc / '11/stat').write_bytes(b'11 (truncated command)')
+            (proc / '12/stat').write_bytes(b'12 (truncated group) S 1')
+            (proc / '13/stat').write_bytes(b'13 (zombie) Z 1 800')
+            (proc / '14/stat').write_bytes(b'14 (unparsable group) S 1 xxx')
+            read_file = Path.read_bytes
+
+            def read(path):
+                if path.parent.name == '10':
+                    raise PermissionError('unreadable stat')
+                return read_file(path)
+
+            with patch.object(lane, 'Path', return_value=proc), patch.object(lane.sys, 'platform', 'linux'), \
+                    patch.object(Path, 'read_bytes', autospec=True, side_effect=read), \
+                    patch.object(lane.os, 'killpg') as kill, \
+                    patch.object(lane.os, 'getpgid', return_value=999) as get_group:
+                self.assertFalse(lane.group_has_live_members(800))
+                self.assertEqual({10, 11, 12, 14}, {call.args[0] for call in get_group.call_args_list})
+                get_group.side_effect = lambda pid: 800 if pid == 10 else 999
+                self.assertTrue(lane.group_has_live_members(800))
+                self.assertEqual([(800, 0), (800, 0)], [call.args for call in kill.call_args_list])
+
+    def test_group_stop_reports_owned_survivors_after_the_sigkill_deadline(self):
+        from unittest.mock import Mock
+
+        child = Mock(pid=800, args=['synthetic-child'])
+        with patch.object(lane.os, 'killpg') as kill, \
+                patch.object(lane, 'group_has_live_members', return_value=True) as group_alive, \
+                patch.object(lane.time, 'monotonic', side_effect=[100, 121, 121, 127]):
+            with self.assertRaises(subprocess.TimeoutExpired) as error:
+                lane.stop_child_group(child)
+        self.assertEqual(child.args, error.exception.cmd)
+        self.assertEqual(lane.KILL_GROUP_GRACE_SECONDS, error.exception.timeout)
+        self.assertEqual([(800, signal.SIGTERM), (800, signal.SIGKILL)], [call.args for call in kill.call_args_list])
+        self.assertEqual([(800,), (800,)], [call.args for call in group_alive.call_args_list])
+        self.assertEqual(2, child.poll.call_count)
+        child.wait.assert_not_called()
+
     def test_real_child_deadline_stops_only_its_owned_process_group(self):
         import subprocess
         import os
@@ -733,6 +776,81 @@ lane.main(['--output',sys.argv[2],'--max-workers','2'])
             self.assertEqual('SystemExit: 97', receipt['vectors'][0]['error'])
             self.assertEqual('fixture.first: worker failed: SystemExit: 97', receipt['failFastReason'])
 
+    def test_final_abnormal_worker_failure_is_not_a_scheduler_failure_or_fail_fast(self):
+        from concurrent.futures import Future
+
+        operation = 'fixture.final'
+        selection = {'operation': operation, **{key: key for key in BINDING_KEYS}}
+        crashed = Future()
+        crashed.set_exception(SystemExit(97))
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(lane, 'preflight', return_value=[selection]), \
+                patch.object(lane, 'expected_operations', return_value=[operation]), \
+                patch.dict('os.environ', {'MCPCLI_ISOLATED_RUNTIME_DIR': '/private/test-runtime'}), \
+                patch.object(lane, 'ThreadPoolExecutor') as executor:
+            executor.return_value.submit.return_value = crashed
+            with self.assertRaises(SystemExit) as interruption:
+                lane.main(['--output', directory])
+            self.assertEqual(97, interruption.exception.code)
+            receipt = json.loads((Path(directory) / 'live-lane.json').read_text())
+            self.assertEqual(('failed', False, 'SystemExit: 97'), (
+                receipt['result'], receipt['fullLiveAccepted'], receipt['error']))
+            self.assertEqual(('failed', 'SystemExit: 97'), (receipt['vectors'][0]['result'], receipt['vectors'][0]['error']))
+            self.assertEqual((False, None, 0), (receipt['failFastTriggered'], receipt['failFastReason'], receipt['skipped']))
+
+    def test_worker_failure_and_sigterm_seal_active_siblings_without_overwriting_the_first_reason(self):
+        from concurrent.futures import Future
+
+        operations = ['fixture.first', 'fixture.crashed-sibling', 'fixture.incomplete-sibling', 'fixture.unstarted']
+        selections = [{'operation': operation, **{key: key for key in BINDING_KEYS}} for operation in operations]
+        first, crashed, incomplete = Future(), Future(), Future()
+
+        def finish_first(active, **_):
+            self.assertEqual([first, crashed, incomplete], list(active))
+            first.set_exception(SystemExit(97))
+
+        def shutdown(*, wait, cancel_futures):
+            self.assertTrue(wait)
+            self.assertTrue(cancel_futures)
+            self.assertTrue(all(call.args[-1].is_set() for call in executor.return_value.submit.call_args_list))
+            signal.raise_signal(signal.SIGTERM)
+            crashed.set_exception(KeyboardInterrupt('sibling interrupted'))
+            incomplete.set_result({})
+
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(lane, 'preflight', return_value=selections), \
+                patch.object(lane, 'expected_operations', return_value=operations), \
+                patch.dict('os.environ', {'MCPCLI_ISOLATED_RUNTIME_DIR': '/private/test-runtime'}), \
+                patch.object(lane, 'ThreadPoolExecutor') as executor, \
+                patch.object(lane, 'wait', side_effect=finish_first):
+            executor.return_value.submit.side_effect = [first, crashed, incomplete]
+            executor.return_value.shutdown.side_effect = shutdown
+            with self.assertRaises(SystemExit) as interruption:
+                lane.main(['--output', directory, '--max-workers', '3'])
+            self.assertEqual(143, interruption.exception.code)
+            receipt = json.loads((Path(directory) / 'live-lane.json').read_text())
+            self.assertEqual('fixture.first: worker failed: SystemExit: 97', receipt['failFastReason'])
+            self.assertEqual(('failed', False, 'SystemExit: 143', 0, 3, 1),
+                             tuple(receipt[key] for key in ('result', 'fullLiveAccepted', 'error', 'passed', 'failed', 'skipped')))
+            self.assertEqual([
+                ('failed', 'SystemExit: 97', None),
+                ('failed', 'KeyboardInterrupt: sibling interrupted', 143),
+                ('failed', 'Live vector execution was interrupted.', 143),
+                ('skipped-fail-fast', None, None),
+            ], [(row['result'], row.get('error'), row.get('exitCode')) for row in receipt['vectors']])
+
+    def test_initial_receipt_failure_is_reported_once_and_never_starts_preflight(self):
+        with tempfile.TemporaryDirectory() as directory, redirect_stderr(io.StringIO()) as stderr, \
+                redirect_stdout(io.StringIO()) as stdout, \
+                patch.object(lane.tempfile, 'NamedTemporaryFile', side_effect=PermissionError('receipt is unwritable')) as stage, \
+                patch.object(lane, 'preflight') as preflight:
+            self.assertEqual(1, lane.main(['--output', directory, '--preflight-only']))
+            self.assertEqual('PermissionError: receipt is unwritable\n', stderr.getvalue())
+            self.assertEqual('', stdout.getvalue())
+            self.assertEqual([], list(Path(directory).iterdir()))
+            preflight.assert_not_called()
+            stage.assert_called_once()
+
     def test_output_mkdir_failure_reports_original_error_without_attempting_publication(self):
         with tempfile.TemporaryDirectory() as directory, redirect_stderr(io.StringIO()) as stderr, \
                 patch.object(lane.tempfile, 'NamedTemporaryFile') as stage, \
@@ -826,6 +944,92 @@ lane.main(['--output',sys.argv[2],'--max-workers','2'])
             self.assertEqual(143, error.exception.code)
             self.assertFalse(json.loads(receipt.read_text())['fullLiveAccepted'])
             self.assertEqual(original_handler, signal.getsignal(signal.SIGTERM))
+
+    def test_interruption_publication_failure_is_not_retried_and_preserves_signal_exit(self):
+        original_handler = signal.getsignal(signal.SIGTERM)
+        replace = Path.replace
+
+        def interrupt_publication(staged, receipt):
+            if json.loads(staged.read_text())['result'] == 'pending':
+                published = replace(staged, receipt)
+                signal.raise_signal(signal.SIGTERM)
+                return published
+            raise OSError('refusal storage disappeared')
+
+        with tempfile.TemporaryDirectory() as directory, redirect_stderr(io.StringIO()) as stderr, \
+                patch.object(lane, 'preflight') as preflight, \
+                patch.object(Path, 'replace', autospec=True, side_effect=interrupt_publication) as publish:
+            receipt = Path(directory) / 'live-lane.json'
+            receipt.write_text('{"result":"passed","fullLiveAccepted":true}')
+            with self.assertRaises(SystemExit) as error:
+                lane.main(['--output', directory, '--preflight-only'])
+            self.assertEqual(143, error.exception.code)
+            self.assertEqual('Could not publish the interrupted live vector receipt: refusal storage disappeared\n',
+                             stderr.getvalue())
+            self.assertEqual(2, publish.call_count)
+            self.assertFalse(json.loads(receipt.read_text())['fullLiveAccepted'])
+            self.assertEqual([receipt], list(Path(directory).iterdir()))
+            self.assertEqual(original_handler, signal.getsignal(signal.SIGTERM))
+            preflight.assert_not_called()
+
+    def test_interruption_after_acceptance_revokes_only_this_runs_published_acceptance(self):
+        original_handler = signal.getsignal(signal.SIGTERM)
+        operation = 'fixture.final'
+        selection = {'operation': operation, **{key: key for key in BINDING_KEYS}}
+        replace = Path.replace
+
+        for mode in ('before-refusal-replace', 'after-refusal-replace', 'unrelated-replace', 'unrelated-rewrite'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                target = Path(directory) / 'live-lane.json'
+                publications = []
+                replacement = None
+
+                def interrupt_publication(staged, receipt):
+                    nonlocal replacement
+                    document = json.loads(staged.read_text())
+                    if document['fullLiveAccepted']:
+                        publications.append(document)
+                        published = replace(staged, receipt)
+                        self.assertTrue(json.loads(receipt.read_text())['fullLiveAccepted'])
+                        signal.raise_signal(signal.SIGTERM)
+                        return published
+                    if document.get('error') == 'SystemExit: 143':
+                        publications.append(document)
+                        if mode == 'after-refusal-replace':
+                            replace(staged, receipt)
+                        elif mode == 'unrelated-replace':
+                            # Same bytes on a different file must not be revoked.
+                            replacement = receipt.read_bytes()
+                            other = receipt.with_name('another-run.json')
+                            other.write_bytes(replacement)
+                            replace(other, receipt)
+                        elif mode == 'unrelated-rewrite':
+                            # Different bytes of the same size, on the same file.
+                            run_id = document['runId'].encode()
+                            replacement = receipt.read_bytes().replace(run_id, b'Z' * len(run_id))
+                            receipt.write_bytes(replacement)
+                        raise OSError('refusal publication failed')
+                    return replace(staged, receipt)
+
+                with patch.object(lane, 'preflight', return_value=[selection]), \
+                        patch.object(lane, 'expected_operations', return_value=[operation]), \
+                        patch.dict('os.environ', {'MCPCLI_ISOLATED_RUNTIME_DIR': '/private/test-runtime'}), \
+                        patch.object(lane, 'run_vector', side_effect=lambda _, outcome, *args: dict(outcome, result='passed')), \
+                        patch.object(Path, 'replace', autospec=True, side_effect=interrupt_publication), \
+                        redirect_stderr(io.StringIO()) as stderr:
+                    with self.assertRaises(SystemExit) as error:
+                        lane.main(['--output', directory])
+                self.assertEqual(143, error.exception.code)
+                self.assertEqual('Could not publish the interrupted live vector receipt: refusal publication failed\n',
+                                 stderr.getvalue())
+                self.assertEqual([True, False], [document['fullLiveAccepted'] for document in publications])
+                self.assertEqual(original_handler, signal.getsignal(signal.SIGTERM))
+                if mode == 'before-refusal-replace':
+                    self.assertFalse(target.exists())
+                elif mode == 'after-refusal-replace':
+                    self.assertEqual(publications[1], json.loads(target.read_text()))
+                else:
+                    self.assertEqual(replacement, target.read_bytes())
 
     def test_child_selector_lists_exactly_its_operation_case_from_built_tests(self):
         import subprocess

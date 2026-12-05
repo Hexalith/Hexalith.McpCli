@@ -800,7 +800,11 @@ def require_prepared_provenance(prepared: dict, evidence: Path) -> dict:
     selection = native_cohort.manifest(NATIVE_SELECTION)
     if prepared.get('selection') != selection:
         raise ValueError('The authenticated native source/package selection changed after preparation.')
-    bundle = Path(prepared['privateDirectory']).resolve() / 'native-catalog-bundle'
+    private_directory = prepared.get('privateDirectory')
+    if not isinstance(private_directory, str) or not private_directory.strip():
+        raise ValueError('The preparation receipt must name a private directory.')
+    private_root = Path(private_directory)
+    bundle = private_root / 'native-catalog-bundle'
     if prepared.get('nativeCatalogBundle') != native_catalog_bundle_receipt(bundle):
         raise ValueError('The prepared native catalog bundle no longer matches its preparation receipt.')
     require_source_catalog(prepared)
@@ -816,7 +820,6 @@ def require_prepared_provenance(prepared: dict, evidence: Path) -> dict:
             or discovered.get('binarySha256') != hashlib.sha256(TESTS.read_bytes()).hexdigest()):
         raise ValueError('Prepared Integration test discovery or binary changed after preparation.')
     if 'sourceAdvisories' in prepared:
-        private_root = Path(prepared['privateDirectory']).resolve()
         source_advisories = prepared['sourceAdvisories']
         if not isinstance(source_advisories, dict) or source_advisories.get('classification') != native_audit.CLASSIFICATION_MATCH:
             raise ValueError('The native source fixture advisory proof must record a verified match.')

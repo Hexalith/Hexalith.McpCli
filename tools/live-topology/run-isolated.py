@@ -18,6 +18,7 @@ RUNTIME_DIR = Path(os.environ.get('MCPCLI_ISOLATED_RUNTIME_DIR', Path(__file__).
 COMMAND_TIMEOUT_SECONDS = 900
 PREREQUISITE_TIMEOUT_SECONDS = 40
 STOP_GRACE_SECONDS = 10
+KILL_GRACE_SECONDS = 5
 
 
 def namespaces() -> dict[str, str]:
@@ -32,13 +33,31 @@ def signal_owned(process: subprocess.Popen, signum: int) -> None:
             pass
 
 
-def stop_owned(process: subprocess.Popen, term_deadline: float) -> None:
+def wait_owned(process: subprocess.Popen, deadline: float) -> None:
     if process.poll() is None:
+        process.wait(timeout=max(0, deadline - time.monotonic()))
+
+
+def stop_owned(owned: list[tuple[str, subprocess.Popen]], cleanup) -> None:
+    """Signal every surviving group before spending either phase's shared wait budget."""
+    def wait_for_term(process, deadline):
         try:
-            process.wait(timeout=max(0, term_deadline - time.monotonic()))
+            wait_owned(process, deadline)
         except subprocess.TimeoutExpired:
-            signal_owned(process, signal.SIGKILL)
-            process.wait(timeout=max(0, term_deadline + 5 - time.monotonic()))
+            pass
+
+    term_deadline = time.monotonic() + STOP_GRACE_SECONDS
+    for name, process in owned:
+        cleanup(name + ':signal', signal_owned, process, signal.SIGTERM)
+    for name, process in owned:
+        cleanup(name, wait_for_term, process, term_deadline)
+
+    survivors = [(name, process) for name, process in owned if process.poll() is None]
+    for name, process in survivors:
+        cleanup(name + ':kill', signal_owned, process, signal.SIGKILL)
+    kill_deadline = time.monotonic() + KILL_GRACE_SECONDS
+    for name, process in survivors:
+        cleanup(name, wait_owned, process, kill_deadline)
 
 
 def backup_empty_redis(run_dir: Path) -> dict:
@@ -255,12 +274,7 @@ def inside(run_dir: Path, command: list[str]) -> int:
         owned = list(reversed(list(processes.items())))
         if child is not None:
             owned.insert(0, ('command', child))
-        # Give every group the full grace window, even if the command ignores TERM.
-        term_deadline = time.monotonic() + STOP_GRACE_SECONDS
-        for name, process in owned:
-            cleanup(name + ':signal', signal_owned, process, signal.SIGTERM)
-        for name, process in owned:
-            cleanup(name, stop_owned, process, term_deadline)
+        stop_owned(owned, cleanup)
         for log in logs:
             cleanup(Path(log.name).name, log.close)
         if cleanup_errors:

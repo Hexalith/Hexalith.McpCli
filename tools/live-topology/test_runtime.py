@@ -329,10 +329,57 @@ os.execv(sys.executable, [sys.executable, os.environ['MCPCLI_TEST_WRAPPER_FIXTUR
             child.pid = 42
             child.poll.return_value = None
             child.wait.side_effect = [subprocess.TimeoutExpired('child', wrapper.STOP_GRACE_SECONDS), 0]
-            with patch.object(wrapper.time, 'monotonic', side_effect=[104, 111]):
-                wrapper.stop_owned(child, 100 + wrapper.STOP_GRACE_SECONDS)
-            kill.assert_called_once_with(42, signal.SIGKILL)
+            with patch.object(wrapper.time, 'monotonic', side_effect=[100, 104, 111, 112]):
+                wrapper.stop_owned([('child', child)], lambda name, action, *args: action(*args))
+            self.assertEqual([(42, signal.SIGTERM), (42, signal.SIGKILL)], [call.args for call in kill.call_args_list])
             self.assertEqual([6, 4], [call.kwargs['timeout'] for call in child.wait.call_args_list])
+
+    def test_force_stop_signals_every_survivor_before_waiting_for_a_stuck_command(self):
+        now = 100
+        kills = {}
+        errors = {}
+        events = []
+
+        class Process:
+            def __init__(self, pid):
+                self.pid = pid
+
+            def poll(self):
+                if self.pid == 43 and self.pid in kills and now >= kills[self.pid] + 1:
+                    return -signal.SIGKILL
+                return None
+
+            def wait(self, *, timeout):
+                nonlocal now
+                events.append(('wait', self.pid, timeout))
+                now += timeout
+                if self.poll() is None:
+                    raise subprocess.TimeoutExpired(str(self.pid), timeout)
+                return self.poll()
+
+        def kill(group, signum):
+            events.append(('signal', group, signum))
+            if signum == signal.SIGKILL:
+                kills[group] = now
+
+        def cleanup(name, action, *args):
+            try:
+                action(*args)
+            except Exception as error:
+                errors[name] = type(error).__name__
+
+        daemon = Process(43)
+        with patch.object(wrapper.time, 'monotonic', side_effect=lambda: now), \
+                patch.object(wrapper.os, 'killpg', side_effect=kill):
+            wrapper.stop_owned([('command', Process(42)), ('daemon', daemon)], cleanup)
+        self.assertEqual([
+            ('signal', 42, signal.SIGTERM), ('signal', 43, signal.SIGTERM),
+            ('wait', 42, wrapper.STOP_GRACE_SECONDS), ('wait', 43, 0),
+            ('signal', 42, signal.SIGKILL), ('signal', 43, signal.SIGKILL),
+            ('wait', 42, wrapper.KILL_GRACE_SECONDS),
+        ], events)
+        self.assertEqual({'command': 'TimeoutExpired'}, errors)
+        self.assertEqual(-signal.SIGKILL, daemon.poll())
 
     def test_wrapper_stops_command_and_daemons_with_one_cleanup_deadline(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -342,7 +389,7 @@ os.execv(sys.executable, [sys.executable, os.environ['MCPCLI_TEST_WRAPPER_FIXTUR
             deadlines = [json.loads(line) for line in (run_dir / 'stop-deadlines.jsonl').read_text().splitlines()]
             self.assertEqual(5, len(deadlines))
             self.assertEqual(1, len(set(deadlines)))
-            self.assertEqual(['command', 'scheduler', 'placement', 'redis-server', 'sentry'],
+            self.assertEqual([[name, signal.SIGTERM] for name in ['command', 'scheduler', 'placement', 'redis-server', 'sentry']],
                              json.loads((run_dir / 'first-stop-signals.json').read_text()))
 
     def test_cleanup_error_flips_a_successful_command_and_records_diagnostics(self):
@@ -483,6 +530,7 @@ def wrapper_fixture(run_dir, mode, supplied_command=None):
     cwd = json.loads((run_dir / 'outside.json').read_text())['cwd'] if supplied_command is not None else str(run_dir)
     (run_dir / 'outside.json').write_text(json.dumps({'namespaces': original, 'cwd': cwd}))
     real_popen = subprocess.Popen
+    children = []
     fixture_assertions = unittest.TestCase()
     expected_daemon_environment = os.environ.copy()
     expected_daemon_environment.update({
@@ -547,6 +595,7 @@ def wrapper_fixture(run_dir, mode, supplied_command=None):
         record_call('launch', arguments)
         if not arguments or arguments[0] == sys.executable:
             process = real_popen(arguments, **kwargs)
+            children.append(process)
             if mode == 'interrupted-wait':
                 wait = process.wait
 
@@ -602,7 +651,7 @@ def wrapper_fixture(run_dir, mode, supplied_command=None):
     real_signal = wrapper.signal_owned
 
     def signal_process(process, signum):
-        signaled.append('command' if isinstance(process, real_popen) else process.name)
+        signaled.append(('command' if isinstance(process, real_popen) else process.name, signum))
         if isinstance(process, real_popen):
             real_signal(process, signum)
 
@@ -613,18 +662,11 @@ def wrapper_fixture(run_dir, mode, supplied_command=None):
             if isinstance(process, real_popen):
                 (run_dir / 'first-stop-signals.json').write_text(json.dumps(signaled))
         if isinstance(process, real_popen):
-            try:
-                if mode == 'child-stop-failure':
-                    (run_dir / 'keys-at-command-stop.json').write_text(json.dumps(
-                        [file.name for file in (run_dir / 'sentry-certificates').glob('*.key')]))
-                    raise subprocess.TimeoutExpired('test command', 1)
-                return real_stop(process, term_deadline)
-            finally:
-                # A broken forced-stop guard must fail without leaving the test child alive.
-                if process.poll() is None:
-                    process.kill()
-                    process.wait(timeout=5)
-                (run_dir / 'child-exit.json').write_text(json.dumps({'pid': process.pid, 'returncode': process.returncode}))
+            if mode == 'child-stop-failure':
+                (run_dir / 'keys-at-command-stop.json').write_text(json.dumps(
+                    [file.name for file in (run_dir / 'sentry-certificates').glob('*.key')]))
+                raise subprocess.TimeoutExpired('test command', 1)
+            return real_wait(process, term_deadline)
         record_call('stop', [process.name])
         if mode in ('cleanup-failure', 'interrupted-wait') and process.name == 'redis-server':
             raise OSError('Synthetic Redis shutdown failure')
@@ -635,7 +677,7 @@ def wrapper_fixture(run_dir, mode, supplied_command=None):
         if process.poll() is None:
             process.returncode = 0
 
-    real_stop = wrapper.stop_owned
+    real_wait = wrapper.wait_owned
     child_variables = ['TMPDIR', 'TEMP', 'TMP', 'MCPCLI_ISOLATED_TOPOLOGY', 'HEXALITH_EVENTSTORE_TEST_REDIS_PORT',
                        'HEXALITH_EVENTSTORE_TEST_PLACEMENT_PORT', 'HEXALITH_EVENTSTORE_TEST_SCHEDULER_PORT',
                        'Dapr__PlacementHostAddress', 'Dapr__SchedulerHostAddress', 'Dapr__GatewayHttpPort',
@@ -654,7 +696,8 @@ def wrapper_fixture(run_dir, mode, supplied_command=None):
                  "import pathlib,signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
                  "pathlib.Path('child-started').touch(); time.sleep(60)"]
     if mode == 'child-stop-failure':
-        child = [sys.executable, '-c', 'import os,signal,time; time.sleep(.1); os.kill(os.getppid(),signal.SIGTERM); time.sleep(60)']
+        child = [sys.executable, '-c', 'import os,signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); '
+                 'time.sleep(.1); os.kill(os.getppid(),signal.SIGTERM); time.sleep(60)']
     if mode == 'empty-command':
         child = []
     if supplied_command is not None:
@@ -668,8 +711,15 @@ def wrapper_fixture(run_dir, mode, supplied_command=None):
             patch.object(wrapper, 'COMMAND_TIMEOUT_SECONDS', 0.5 if mode in ('hung-child', 'ignores-term') else wrapper.COMMAND_TIMEOUT_SECONDS), \
             patch.object(wrapper, 'STOP_GRACE_SECONDS', 0.2 if mode == 'ignores-term' else wrapper.STOP_GRACE_SECONDS), \
             patch.object(wrapper, 'signal_owned', side_effect=signal_process), \
-            patch.object(wrapper, 'stop_owned', side_effect=stop):
-        return wrapper.inside(run_dir, child)
+            patch.object(wrapper, 'wait_owned', side_effect=stop):
+        try:
+            return wrapper.inside(run_dir, child)
+        finally:
+            for process in children:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=5)
+                (run_dir / 'child-exit.json').write_text(json.dumps({'pid': process.pid, 'returncode': process.returncode}))
 
 
 if __name__ == '__main__':

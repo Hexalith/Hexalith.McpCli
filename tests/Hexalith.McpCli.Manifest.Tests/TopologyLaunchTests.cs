@@ -10,7 +10,7 @@ namespace Hexalith.McpCli.Manifest.Tests;
 /// <summary>Executes the AppHost entry point and proves its launch guards precede resource creation.</summary>
 public sealed class TopologyLaunchTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "mcpcli-launch-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(PhysicalFixturePath.TemporaryDirectory, "mcpcli-launch-" + Guid.NewGuid().ToString("N"));
 
     /// <summary>Preparation refuses invalid settings before adding resources or inspecting the host.</summary>
     [Theory]
@@ -40,6 +40,44 @@ public sealed class TopologyLaunchTests : IDisposable
         Assert.Equal(string.Empty, result.Stdout);
         Assert.Equal(diagnostic + Environment.NewLine, result.Stderr);
         Assert.False(Directory.Exists(path));
+    }
+
+    /// <summary>A valid preparation launch reaches the bundle writer and exits 2 on its refusal without starting Dapr.</summary>
+    [Theory]
+    [InlineData("occupied", "A catalog preparation directory is already occupied.")]
+    [InlineData("relative", "Native catalog bundle preparation requires an absolute output directory.")]
+    [InlineData("missing-proof", "The native lane requires its private source fixture receipt.")]
+    [InlineData("missing-proof-file", null)]
+    public async Task NativeCatalogPreparationReportsBundleWriterFailures(string mode, string? diagnostic)
+    {
+        string assembly = PrepareHost();
+        PrepareSources();
+        string packageHost = Path.Combine(_root, "tests", "Hexalith.McpCli.EventStoreGateway.TestHost", "Hexalith.McpCli.EventStoreGateway.TestHost.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(packageHost)!);
+        File.WriteAllText(packageHost, "<Project />");
+        string bundle = Path.Combine(_root, "bundle");
+        if (mode == "occupied") File.WriteAllText(bundle, "untouched");
+        string? nativeReceipt = mode == "missing-proof-file" ? Path.Combine(_root, "missing-native-fixture.json") : null;
+        if (nativeReceipt is not null)
+            diagnostic = Assert.Throws<FileNotFoundException>(() => File.ReadAllBytes(nativeReceipt)).Message;
+
+        var result = await InvokeAsync(assembly, string.Empty, "Dapr must not run", nativeProfile: true, nativeReceipt: nativeReceipt,
+            extraArguments:
+            [
+                "--Topology:PrepareNativeCatalog=true",
+                "--Topology:PreflightOnly=false",
+                "--Topology:UsePackagedGateway=true",
+                "--environment=Development",
+                $"--Topology:NativeCatalogBundlePath={(mode == "relative" ? "bundle" : bundle)}",
+            ]);
+
+        Assert.Equal(2, result.ExitCode);
+        string stdout = Assert.Single(result.Stdout.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        Assert.StartsWith("Current native managed runtime: 11.0.0; Core: ", stdout, StringComparison.Ordinal);
+        Assert.Equal(diagnostic + Environment.NewLine, result.Stderr);
+        if (mode == "occupied") Assert.Equal("untouched", File.ReadAllText(bundle));
+        else Assert.False(Path.Exists(bundle));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_root, ".native-catalog-bundle-*"));
     }
 
     /// <summary>The AppHost refuses an HTTP port reserved for another sidecar listener.</summary>
@@ -515,7 +553,7 @@ public sealed class TopologyLaunchTests : IDisposable
         }
     }
 
-    private async Task<(int ExitCode, string Stdout, string Stderr)> InvokeAsync(string assembly, string key, string snapshot, string? requestedPort = null, string? daprExit = null, string? daprError = null, bool inspect = false, bool missingDapr = false, string? extraArgument = null, string? isolationSentinel = null, bool slowGit = false, string? daprDelay = null, string[]? extraArguments = null, bool nativeProfile = false)
+    private async Task<(int ExitCode, string Stdout, string Stderr)> InvokeAsync(string assembly, string key, string snapshot, string? requestedPort = null, string? daprExit = null, string? daprError = null, bool inspect = false, bool missingDapr = false, string? extraArgument = null, string? isolationSentinel = null, bool slowGit = false, string? daprDelay = null, string[]? extraArguments = null, bool nativeProfile = false, string? nativeReceipt = null)
     {
         string repository = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
         string configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
@@ -557,6 +595,8 @@ public sealed class TopologyLaunchTests : IDisposable
         }
         start.Environment["MCPCLI_ISOLATED_TOPOLOGY"] = isolationSentinel;
         start.Environment["McpCliCurrentNativeProfile"] = nativeProfile ? "true" : null;
+        start.Environment["MCPCLI_NATIVE_SOURCE_FIXTURES"] = nativeReceipt;
+        start.Environment["MCPCLI_NATIVE_SOURCE_FIXTURES_SHA256"] = nativeReceipt is null ? null : new string('a', 64);
         start.Environment["MCPCLI_TEST_DAPR_SNAPSHOT"] = snapshot;
         start.Environment["MCPCLI_TEST_DAPR_EXIT"] = daprExit;
         start.Environment["MCPCLI_TEST_DAPR_ERROR"] = daprError;

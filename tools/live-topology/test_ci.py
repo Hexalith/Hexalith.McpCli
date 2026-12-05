@@ -953,6 +953,28 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                 owner.write_bytes(original_owner)
                 (bundle / 'extra').unlink(missing_ok=True)
 
+    def test_prepared_private_directory_cannot_be_missing_invalid_or_symlinked(self):
+        prepared = self.prepare()
+        preparation = self.evidence / 'preparation.json'
+        original_root = Path(prepared['privateDirectory'])
+        alias = self.root / 'linked-native-preparation'
+        alias.symlink_to(original_root, target_is_directory=True)
+        expected_directory = 'The preparation receipt must name a private directory.'
+        expected_unlinked = 'The prepared native catalog bundle must use existing unlinked directories.'
+        for value, diagnostic in [(None, expected_directory), (42, expected_directory),
+                                  ('  ', expected_directory), (str(alias) + '/', expected_unlinked)]:
+            with self.subTest(value=value):
+                bad_preparation = dict(prepared)
+                if value is None:
+                    del bad_preparation['privateDirectory']
+                else:
+                    bad_preparation['privateDirectory'] = value
+                preparation.write_text(json.dumps(bad_preparation))
+                result = self.invoke('run-ci.sh')
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn('ValueError: ' + diagnostic, result.stderr)
+                self.assertFalse((self.root / 'runner-catalog-bundle.jsonl').exists())
+
     def test_preparation_binds_the_hosted_head_catalog_and_capture_failure_stops_it(self):
         prepared = self.prepare()
         capture = self.evidence / 'head-catalog.json'

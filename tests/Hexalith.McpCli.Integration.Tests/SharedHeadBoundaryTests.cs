@@ -60,6 +60,7 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
                     long durableBefore = await PersistedPartyEvents.ReadSequenceAsync(persistedState, "tenant-b", Party, cancellation);
                     int requests = forwarder.Requests.Count;
                     int postRequests = forwarder.PostRequests.Count;
+                    int responses = forwarder.Responses.Count;
                     string operation = command ? "parties.deactivate-party" : "parties.get-party";
                     HeadResult refused = await InvokeAsync(mcp, command, operation, Payload(Party), "tenant-b", scenario.Token);
                     JsonElement publicError = JsonSerializer.Deserialize<JsonElement>(refused.Document);
@@ -82,7 +83,9 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
                         // Connected execution authenticates the catalog request before attempting a submission.
                         forwarder.Requests.Count.ShouldBe(requests + 1);
                         forwarder.PostRequests.Count.ShouldBe(postRequests);
-                        var response = forwarder.Responses[^1];
+                        var completed = forwarder.Responses;
+                        completed.Count.ShouldBe(responses + 1);
+                        var response = completed[^1];
                         response.Request.Method.ShouldBe("GET");
                         response.Request.Path.ShouldBe("/api/v1/routing/catalog");
                         response.Request.Headers.ContainsKey("Authorization").ShouldBeTrue();
@@ -91,7 +94,15 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
                         HeadDiagnostics.AssertMetadataOnly(refused, forwarder.Url, response.Status, process: true);
                         expectedRequests = 1;
                         observedStatus = response.Status;
-                        responseFormat = response.Body.Length == 0 ? "empty" : "problem+json";
+                        responseFormat = "empty";
+                        if (response.Body.Length != 0)
+                        {
+                            response.MediaType.ShouldBe("application/problem+json");
+                            using JsonDocument problem = JsonDocument.Parse(response.Body);
+                            problem.RootElement.GetProperty("status").GetInt32().ShouldBe(response.Status);
+                            problem.RootElement.GetProperty("reasonCode").GetString().ShouldBe(scenario.Reason);
+                            responseFormat = "problem+json";
+                        }
                     }
                     else
                     {

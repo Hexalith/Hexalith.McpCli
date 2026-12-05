@@ -128,10 +128,21 @@ def group_has_live_members(group: int) -> bool:
         if not process.name.isdecimal():
             continue
         try:
-            fields = (process / 'stat').read_bytes().rsplit(b') ', 1)[1].split()
+            _, status = (process / 'stat').read_bytes().rsplit(b') ', 1)
+            fields = status.split()
+            member_group = int(fields[2])
         except (FileNotFoundError, ProcessLookupError):
             continue
-        if int(fields[2]) == group and fields[0] not in (b'Z', b'X'):
+        except (PermissionError, ValueError, IndexError):
+            # An unrelated restricted entry must not abort shutdown. If the
+            # kernel still reports an owned member, conservatively keep waiting.
+            try:
+                if os.getpgid(int(process.name)) == group:
+                    return True
+            except (ProcessLookupError, PermissionError):
+                pass
+            continue
+        if member_group == group and fields[0] not in (b'Z', b'X'):
             return True
     return False
 
@@ -355,16 +366,38 @@ def main(argv=None) -> int:
     receipt = args.output / 'live-lane.json'
     receipt_lock = Lock()
     receipt_ready = False
+    accepting_receipt = None
 
     def save():
+        nonlocal accepting_receipt
         with receipt_lock, tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=receipt.parent, delete=False) as stream:
             staged = Path(stream.name)
             try:
-                stream.write(sanitized(json.dumps(report, indent=2)) + '\n')
+                contents = sanitized(json.dumps(report, indent=2)) + '\n'
+                stream.write(contents)
                 stream.close()
+                if report['fullLiveAccepted']:
+                    # Remember the exact staged acceptance even if interrupted at the rename.
+                    accepting_receipt = staged.lstat(), contents.replace('\n', os.linesep).encode('utf-8')
                 staged.replace(receipt)
             finally:
                 staged.unlink(missing_ok=True)
+
+    def revoke_acceptance() -> None:
+        if accepting_receipt is None:
+            return
+        identity, contents = accepting_receipt
+        with receipt_lock:
+            try:
+                current = receipt.lstat()
+                if not os.path.samestat(identity, current) or current.st_size != len(contents) \
+                        or _read_regular_capped(receipt, len(contents)) != contents:
+                    return
+                latest = receipt.lstat()
+                if os.path.samestat(current, latest) and current.st_mtime_ns == latest.st_mtime_ns:
+                    receipt.unlink()
+            except FileNotFoundError:
+                pass
 
     previous_handler = signal.getsignal(signal.SIGTERM)
     terminating = False
@@ -384,9 +417,9 @@ def main(argv=None) -> int:
         args.output = args.output.resolve()
         receipt = args.output / 'live-lane.json'
         args.output.mkdir(parents=True, exist_ok=True)
-        receipt_ready = True
         # Invalidate any prior receipt while the signal handler is active.
         save()
+        receipt_ready = True
         sealing = False
         if terminating:
             raise SystemExit(143)
@@ -423,6 +456,7 @@ def main(argv=None) -> int:
             running = None
             exhausted = False
             failed_count = 0
+            worker_control = None
             host = str(args.host.resolve())
             tests = str(args.tests.resolve())
             base_environment = {key: value for key, value in os.environ.items()
@@ -450,7 +484,7 @@ def main(argv=None) -> int:
                 return None
 
             def collect_completed() -> bool:
-                nonlocal failed_count
+                nonlocal failed_count, worker_control
                 completed = [(future, active.pop(future)) for future in list(active) if future.done()]
                 control = None
                 for future, (outcome, output) in completed:
@@ -476,6 +510,7 @@ def main(argv=None) -> int:
                 if completed:
                     save()
                 if control is not None:
+                    worker_control = control
                     raise control
                 return bool(completed)
 
@@ -521,8 +556,9 @@ def main(argv=None) -> int:
                         break
                     wait(active, timeout=.1, return_when=FIRST_COMPLETED)
             except BaseException as error:
-                cancel_remaining('Live vector runner received SIGTERM.' if terminating else
-                                 f'Live vector scheduler failed: {type(error).__name__}: {error}')
+                if error is not worker_control:
+                    cancel_remaining('Live vector runner received SIGTERM.' if terminating else
+                                     f'Live vector scheduler failed: {type(error).__name__}: {error}')
                 raise
             finally:
                 if running is not None:
@@ -552,17 +588,27 @@ def main(argv=None) -> int:
             raise
     finally:
         sealing = True
-        interrupted_sealed = False
+        issued_interruption = False
 
         def seal_interrupted() -> None:
+            nonlocal issued_interruption
+            issued_interruption = True
             for item in report['vectors']:
                 if item['result'] == 'not-run':
                     item['result'] = 'skipped-fail-fast'
+            if not report['failFastTriggered']:
+                report.update(failFastTriggered=True, failFastReason='Live vector runner received SIGTERM.')
             report.update(result='failed', fullLiveAccepted=False, error='SystemExit: 143',
-                          failFastTriggered=True, failFastReason='Live vector runner received SIGTERM.',
                           skipped=sum(item['result'] == 'skipped-fail-fast' for item in report['vectors']))
             if receipt_ready:
-                save()
+                try:
+                    save()
+                except Exception as error:
+                    print(sanitized(f'Could not publish the interrupted live vector receipt: {error}'), file=sys.stderr)
+                    try:
+                        revoke_acceptance()
+                    except (OSError, ValueError) as revocation_error:
+                        print(sanitized(f'Could not revoke the accepted live vector receipt: {revocation_error}'), file=sys.stderr)
 
         try:
             report.update(passed=sum(item['result'] == 'passed' for item in report['vectors']),
@@ -572,12 +618,11 @@ def main(argv=None) -> int:
                 save()
             if terminating:
                 seal_interrupted()
-                interrupted_sealed = True
                 raise SystemExit(143)
         finally:
             signal.signal(signal.SIGTERM, previous_handler)
             # A TERM handled just before restoring the caller's handler is still ours.
-            if terminating and not interrupted_sealed:
+            if terminating and not issued_interruption:
                 signal.signal(signal.SIGTERM, terminate)
                 try:
                     seal_interrupted()

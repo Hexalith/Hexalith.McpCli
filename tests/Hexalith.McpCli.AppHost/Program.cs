@@ -73,9 +73,9 @@ try
     if (!prepareNativeCatalog) TopologyConfiguration.EnsureNoConflictingTopology(gatewayPort);
     if (prepareNativeCatalog)
     {
-        var preparationTenants = builder.AddProject<PreparedTenantsProject>("tenants");
-        var preparationProjects = builder.AddProject<PreparedProjectsProject>("projects");
-        await NativeCatalogBundle.PrepareAsync(builder, preparationTenants, preparationProjects, bundlePath!).ConfigureAwait(false);
+        await NativeCatalogBundle.PrepareAsync(builder, bundlePath!, () => (
+            builder.AddProject<PreparedTenantsProject>("tenants"),
+            builder.AddProject<PreparedProjectsProject>("projects"))).ConfigureAwait(false);
         return 0;
     }
 }

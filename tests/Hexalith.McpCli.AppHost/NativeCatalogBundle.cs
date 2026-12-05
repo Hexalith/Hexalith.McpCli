@@ -39,10 +39,11 @@ internal sealed class NativeCatalogBundle(
     internal JsonElement PartyArtifacts => partyArtifacts;
 
     /// <summary>Uses the existing source and audit checks once before sealing the exact metadata files.</summary>
-    internal static Task PrepareAsync(IDistributedApplicationBuilder builder, IResourceBuilder<ProjectResource> tenants,
-        IResourceBuilder<ProjectResource> projects, string path) =>
+    internal static Task PrepareAsync(IDistributedApplicationBuilder builder, string path,
+        Func<(IResourceBuilder<ProjectResource> Tenants, IResourceBuilder<ProjectResource> Projects)> prepareOwners) =>
         WritePreparedBundleAsync(path, async destination =>
     {
+        var (tenants, projects) = prepareOwners();
         string owner = Guid.NewGuid().ToString("N");
         string reader = Path.Combine(Path.GetDirectoryName(destination)!, "native-catalog-reader-" + owner);
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(8));
@@ -133,7 +134,8 @@ internal sealed class NativeCatalogBundle(
         if (path is null && digest is null) return null;
         if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(digest) || projects is null)
             throw new InvalidDataException("The current native catalog bundle requires both path and SHA-256 settings and all selected owners.");
-        string verifiedDigest = Verify(path, digest);
+        string verifiedDigest = Verify(path, digest, out string verifiedPath);
+        path = verifiedPath;
         using JsonDocument evidence = ParseBundleJson(ReadJsonFile(Path.Combine(path, EvidenceName)), "evidence");
         JsonElement fields = evidence.RootElement;
         if (fields.ValueKind != JsonValueKind.Object || fields.EnumerateObject().Count() != 2
@@ -167,10 +169,14 @@ internal sealed class NativeCatalogBundle(
     }
 
     /// <summary>Verifies exact manifest bytes, a closed file tree, and every content digest before loading code.</summary>
-    internal static string Verify(string path, string digest)
+    internal static string Verify(string path, string digest) => Verify(path, digest, out _);
+
+    private static string Verify(string path, string digest, out string verifiedPath)
     {
         if (!Path.IsPathFullyQualified(path) || !IsManifestDigest(digest))
             throw new InvalidDataException("Native catalog bundle coordinates are invalid.");
+        path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        verifiedPath = path;
         RequireUnlinkedAncestors(new DirectoryInfo(path));
         string manifest = Path.Combine(path, ManifestName);
         var manifestFile = new FileInfo(manifest);

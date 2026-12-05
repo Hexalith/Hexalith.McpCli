@@ -10,7 +10,7 @@ internal sealed class LiveGatewayForwarder : IAsyncDisposable
     private RequestPairBarrier? _pairBarrier;
     private readonly HttpClient _http;
     private readonly ScriptedGateway _gateway;
-    private readonly ConcurrentQueue<(GatewayRequest Request, int Status, string Body)> _responses = new();
+    private readonly ConcurrentQueue<(GatewayRequest Request, int Status, string Body, string? MediaType)> _responses = new();
 
     /// <summary>Starts a test-owned loopback forwarder at the discovered Gateway endpoint.</summary>
     internal LiveGatewayForwarder(Uri endpoint)
@@ -29,11 +29,12 @@ internal sealed class LiveGatewayForwarder : IAsyncDisposable
     internal IReadOnlyList<GatewayRequest> PostRequests => _gateway.PostRequests;
 
     /// <summary>Gets completed real Gateway responses.</summary>
-    internal IReadOnlyList<(GatewayRequest Request, int Status, string Body)> Responses => [.. _responses];
+    internal IReadOnlyList<(GatewayRequest Request, int Status, string Body, string? MediaType)> Responses => [.. _responses];
 
     /// <summary>Gets completed real Gateway responses for POST command/query submissions.</summary>
     internal IReadOnlyList<(GatewayRequest Request, int Status, string Body)> PostResponses
-        => [.. _responses.Where(entry => string.Equals(entry.Request.Method, "POST", StringComparison.OrdinalIgnoreCase))];
+        => [.. _responses.Where(entry => string.Equals(entry.Request.Method, "POST", StringComparison.OrdinalIgnoreCase))
+            .Select(entry => (entry.Request, entry.Status, entry.Body))];
 
     /// <summary>Holds both next requests at a bounded barrier before either reaches the Gateway.</summary>
     internal Task CaptureConcurrentPairAsync(TimeSpan timeout)
@@ -78,7 +79,7 @@ internal sealed class LiveGatewayForwarder : IAsyncDisposable
                 request.Headers.TryAddWithoutValidation(header, value);
         using HttpResponseMessage response = await _http.SendAsync(request, TestContext.Current.CancellationToken);
         string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        _responses.Enqueue((captured, (int)response.StatusCode, body));
+        _responses.Enqueue((captured, (int)response.StatusCode, body, response.Content.Headers.ContentType?.MediaType));
         return ScriptedGateway.Response((int)response.StatusCode, response.ReasonPhrase ?? "Gateway response",
             response.Content.Headers.ContentType?.ToString(), body);
     }

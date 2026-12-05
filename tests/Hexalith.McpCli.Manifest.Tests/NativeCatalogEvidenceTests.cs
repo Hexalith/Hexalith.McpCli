@@ -9,6 +9,7 @@ using Hexalith.McpCli.Integration.Tests;
 namespace Hexalith.McpCli.Manifest.Tests;
 
 /// <summary>Rejects invalid SDK readbacks without starting or replacing SDK activation authority.</summary>
+[Collection("TopologyFixtureEnvironment")]
 public sealed class NativeCatalogEvidenceTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "mcpcli-native-readback-" + Guid.NewGuid().ToString("N"));
@@ -77,10 +78,18 @@ public sealed class NativeCatalogEvidenceTests : IDisposable
     [InlineData("mismatched")]
     [InlineData("matching")]
     [InlineData("invalid-format")]
+    [InlineData("short-digest")]
+    [InlineData("upper-digest")]
     public async Task NativeAcceptanceRequiresConfiguredBundleDigest(string proof)
     {
         string coordinates = Path.Combine(_root, "native-catalog-coordinates.json");
-        string expectedDigest = proof == "invalid-format" ? new('z', 64) : new('a', 64);
+        string expectedDigest = proof switch
+        {
+            "invalid-format" => new('z', 64),
+            "short-digest" => new('a', 63),
+            "upper-digest" => new('A', 64),
+            _ => new('a', 64),
+        };
         if (proof != "missing")
         {
             JsonNode document = JsonNode.Parse(File.ReadAllText(coordinates))!;
@@ -98,7 +107,7 @@ public sealed class NativeCatalogEvidenceTests : IDisposable
             File.WriteAllText(Evidence, "stale success");
             InvalidDataException error = await Assert.ThrowsAsync<InvalidDataException>(() =>
                 NativeCatalogEvidence.RequireAsync(Receipt, TestContext.Current.CancellationToken, expectedDigest));
-            Assert.Equal(proof == "invalid-format" ? "Native catalog evidence requires a valid prepared bundle SHA-256."
+            Assert.Equal(proof is "invalid-format" or "short-digest" or "upper-digest" ? "Native catalog evidence requires a valid prepared bundle SHA-256."
                 : "Native catalog evidence does not identify the prepared bundle manifest.", error.Message);
             Assert.False(File.Exists(Evidence));
         }
@@ -115,13 +124,25 @@ public sealed class NativeCatalogEvidenceTests : IDisposable
         try
         {
             Environment.SetEnvironmentVariable(backupVariable, Receipt);
-            Environment.SetEnvironmentVariable(bundleVariable, new string('a', 64));
+            string expectedDigest = new('a', 64);
+            Environment.SetEnvironmentVariable(bundleVariable, expectedDigest);
             InvalidDataException failure = await Assert.ThrowsAsync<InvalidDataException>(() =>
                 NativeCatalogEvidence.RequireAsync(TestContext.Current.CancellationToken));
             Assert.Equal("Native catalog evidence does not identify the prepared bundle manifest.", failure.Message);
             Assert.False(File.Exists(Evidence));
 
+            string coordinates = Path.Combine(_root, "native-catalog-coordinates.json");
+            JsonNode document = JsonNode.Parse(File.ReadAllText(coordinates))!;
+            document["inputs"]!["nativeCatalogBundleSha256"] = expectedDigest;
+            File.WriteAllText(coordinates, document.ToJsonString());
+            await NativeCatalogEvidence.RequireAsync(TestContext.Current.CancellationToken);
+            using (JsonDocument evidence = JsonDocument.Parse(File.ReadAllBytes(Evidence)))
+            {
+                Assert.Equal(expectedDigest, evidence.RootElement.GetProperty("inputs").GetProperty("nativeCatalogBundleSha256").GetString());
+            }
+
             Environment.SetEnvironmentVariable(bundleVariable, null);
+            File.Delete(Evidence);
             await NativeCatalogEvidence.RequireAsync(TestContext.Current.CancellationToken);
             Assert.True(File.Exists(Evidence));
         }

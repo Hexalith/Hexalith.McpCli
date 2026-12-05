@@ -2176,3 +2176,15 @@ catalog, behavior, or retirement gates.
 - source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md`
   summary: Reconcile the live-preparation binding with the split hosted conformance lane.
   evidence: The Story 5.28 Linux conformance action at `.github/actions/linux-conformance/action.yml:11` runs independently of live preparation. Establish the current acceptance contract or equivalent proof without weakening either gate.
+
+- source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md`
+  summary: Classify unconfirmed vector process-group shutdown as an immediate infrastructure failure.
+  evidence: `tools/live-topology/run-vectors.py:170` and `tools/live-topology/run-vectors.py:342` can lose the attempted child status when teardown raises. The scheduler at `tools/live-topology/run-vectors.py:505` then classifies from child artifacts, which may all have been written before the teardown failed. Add proof of no subsequent vector launch.
+
+- source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md`
+  summary: Reserve outer CI shutdown headroom for the vector runner to seal cancellation.
+  evidence: `tools/live-topology/ci.py:381` allows 25 seconds after TERM, while `tools/live-topology/run-vectors.py:29` and `tools/live-topology/run-vectors.py:30` already allocate a combined 25 seconds, excluding detection and publication time. Qualify teardown when KILL consumes the entire remaining grace.
+
+- source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md`
+  summary: Align the documented active live CI path with the split Linux workflow.
+  evidence: `tools/live-topology/README.md:471` calls the monolithic hook inactive and `tools/live-topology/README.md:496` calls it active. `.github/actions/linux-live/action.yml:21` documents the current split route. The separate historical independent-case count reconciliation remains tracked above.

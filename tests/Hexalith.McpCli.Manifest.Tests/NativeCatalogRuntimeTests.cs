@@ -13,7 +13,7 @@ namespace Hexalith.McpCli.Manifest.Tests;
 /// <summary>Keeps SDK owner preparation off the sealed native launch resource.</summary>
 public sealed class NativeCatalogRuntimeTests : IDisposable
 {
-    private readonly string _root = Path.Combine(PhysicalPath(new DirectoryInfo(Path.GetTempPath())),
+    private readonly string _root = Path.Combine(PhysicalFixturePath.TemporaryDirectory,
         "mcpcli-catalog-prep-" + Guid.NewGuid().ToString("N"));
 
     /// <summary>Creates one inert project file used as both launched and preparation identities.</summary>
@@ -26,14 +26,6 @@ public sealed class NativeCatalogRuntimeTests : IDisposable
     }
 
     private string ProjectPath => Path.Combine(_root, "Hexalith.Tenants.csproj");
-
-    // The operating system can supply a temporary path through a linked ancestor.
-    private static string PhysicalPath(DirectoryInfo directory)
-    {
-        if (directory.Parent is not { } parent) return directory.FullName;
-        string path = Path.Combine(PhysicalPath(parent), directory.Name);
-        return Directory.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
-    }
 
     /// <summary>A suppressed or argument-overridden launch cannot be the resource passed to PrepareAsync.</summary>
     [Theory]
@@ -113,13 +105,23 @@ public sealed class NativeCatalogRuntimeTests : IDisposable
     /// <summary>The sealed bundle authenticates every file and refuses unapproved entries before any code loads.</summary>
     [Theory]
     [InlineData("intact", null)]
+    [InlineData("trailing-separators", null)]
+    [InlineData("relative-location", "coordinates are invalid")]
+    [InlineData("short-digest", "coordinates are invalid")]
+    [InlineData("upper-digest", "coordinates are invalid")]
     [InlineData("missing-manifest", "manifest is missing or linked")]
     [InlineData("manifest-hash", "manifest SHA-256 differs")]
     [InlineData("empty-manifest", "manifest is empty or not a regular file")]
     [InlineData("oversized-manifest", "exceeds 4194304 bytes")]
     [InlineData("malformed-manifest", "manifest schema is invalid")]
     [InlineData("duplicate-manifest", "manifest schema is invalid")]
+    [InlineData("extra-manifest-member", "manifest schema is invalid")]
+    [InlineData("string-manifest-version", "manifest schema is invalid")]
+    [InlineData("fractional-manifest-version", "manifest schema is invalid")]
+    [InlineData("other-manifest-version", "manifest schema is invalid")]
+    [InlineData("array-manifest-files", "manifest schema is invalid")]
     [InlineData("null-file-hash", "invalid file SHA-256")]
+    [InlineData("malformed-file-hash", "invalid file SHA-256")]
     [InlineData("missing-owner", "missing required owners or evidence")]
     [InlineData("empty-file", "file 'tenants/owner.dll' is empty or not a regular file")]
     [InlineData("configured-file-hash", "file 'tenants/owner.dll' SHA-256 differs")]
@@ -129,6 +131,8 @@ public sealed class NativeCatalogRuntimeTests : IDisposable
     [InlineData("empty-directory", "contains an unsealed empty directory")]
     [InlineData("linked-file", "contains a symbolic link")]
     [InlineData("linked-directory", "contains a symbolic link")]
+    [InlineData("linked-root-trailing-separators", "existing, unlinked directories")]
+    [InlineData("configured-linked-root-trailing-separators", "existing, unlinked directories")]
     [InlineData("configured-bad-evidence", "evidence schema is invalid")]
     [InlineData("configured-missing-preparations", "evidence schema is invalid")]
     [InlineData("configured-invalid-party-artifacts", "evidence schema is invalid")]
@@ -155,6 +159,7 @@ public sealed class NativeCatalogRuntimeTests : IDisposable
         }
         string manifest = Path.Combine(bundle, "manifest.json");
         if (change == "null-file-hash") files["tenants/owner.dll"] = null!;
+        if (change == "malformed-file-hash") files["tenants/owner.dll"] = new string('A', 64);
         if (change == "missing-owner") files.Remove("tenants/owner.dll");
         if (change == "oversized-manifest")
         {
@@ -163,7 +168,15 @@ public sealed class NativeCatalogRuntimeTests : IDisposable
         }
         else if (change == "malformed-manifest") File.WriteAllText(manifest, "[]");
         else if (change == "duplicate-manifest") File.WriteAllText(manifest, """{"schemaVersion":1,"schemaVersion":1,"files":{}}""");
-        else File.WriteAllBytes(manifest, JsonSerializer.SerializeToUtf8Bytes(new { schemaVersion = 1, files }));
+        else File.WriteAllText(manifest, change switch
+        {
+            "extra-manifest-member" => JsonSerializer.Serialize(new { schemaVersion = 1, files, extra = false }),
+            "string-manifest-version" => JsonSerializer.Serialize(new { schemaVersion = "1", files }),
+            "fractional-manifest-version" => JsonSerializer.Serialize(new { schemaVersion = 1.5, files }),
+            "other-manifest-version" => JsonSerializer.Serialize(new { schemaVersion = 2, files }),
+            "array-manifest-files" => """{"schemaVersion":1,"files":[]}""",
+            _ => JsonSerializer.Serialize(new { schemaVersion = 1, files }),
+        });
         string digest = NativeCatalogBundle.Digest(manifest);
         string tenant = Path.Combine(bundle, "tenants", "owner.dll");
         if (change == "missing-manifest") File.Delete(manifest);
@@ -179,6 +192,17 @@ public sealed class NativeCatalogRuntimeTests : IDisposable
         if (change == "empty-directory") Directory.CreateDirectory(Path.Combine(bundle, "extra"));
         if (change == "linked-file") File.CreateSymbolicLink(Path.Combine(bundle, "linked"), tenant);
         if (change == "linked-directory") Directory.CreateSymbolicLink(Path.Combine(bundle, "linked"), Path.GetDirectoryName(tenant)!);
+        if (change.EndsWith("linked-root-trailing-separators", StringComparison.Ordinal))
+        {
+            string link = Path.Combine(_root, "bundle-link");
+            Directory.CreateSymbolicLink(link, bundle);
+            bundle = link;
+        }
+        if (change.EndsWith("trailing-separators", StringComparison.Ordinal))
+            bundle += new string(Path.DirectorySeparatorChar, 2);
+        if (change == "relative-location") bundle = "bundle";
+        if (change == "short-digest") digest = digest[..^1];
+        if (change == "upper-digest") digest = digest.ToUpperInvariant();
 
         if (change.StartsWith("configured-", StringComparison.Ordinal))
         {
@@ -219,6 +243,27 @@ public sealed class NativeCatalogRuntimeTests : IDisposable
         var filesystemRoot = await Assert.ThrowsAsync<InvalidDataException>(() => NativeCatalogBundle.WritePreparedBundleAsync(
             Path.GetPathRoot(_root)!, _ => throw new InvalidOperationException("must not write")));
         Assert.Contains("non-root output directory", filesystemRoot.Message);
+    }
+
+    /// <summary>A dangling entry still occupies the target and forbids starting a prepared bundle write.</summary>
+    [Fact]
+    public async Task BundlePreparationRefusesDanglingOutputLinkBeforeStarting()
+    {
+        string target = Path.Combine(_root, "bundle");
+        Directory.CreateSymbolicLink(target, Path.Combine(_root, "nonexistent"));
+        FileSystemInfo[] before = new DirectoryInfo(_root).GetFileSystemInfos();
+        bool wrote = false;
+        InvalidDataException failure = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            NativeCatalogBundle.WritePreparedBundleAsync(target + Path.DirectorySeparatorChar, _ =>
+            {
+                wrote = true;
+                return Task.CompletedTask;
+            }));
+        Assert.False(wrote);
+        Assert.Equal("A catalog preparation directory is already occupied.", failure.Message);
+        Assert.Equal(Path.Combine(_root, "nonexistent"), new DirectoryInfo(target).LinkTarget);
+        Assert.Equal(before.Select(entry => entry.Name).Order(),
+            new DirectoryInfo(_root).GetFileSystemInfos().Select(entry => entry.Name).Order());
     }
 
     /// <summary>A prepared SDK owner requires each byte-identical JSON contract.</summary>
