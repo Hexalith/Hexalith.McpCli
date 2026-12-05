@@ -21,7 +21,7 @@
     "Grpc.Net.Client": "2.85.0",
     "Grpc.Net.Common": "2.85.0",
     "Grpc.Reflection": "2.85.0",
-    "Hexalith.Commons.UniqueIds": "3.0.4",
+    "Hexalith.Commons.UniqueIds": "3.0.5",
     "Hexalith.EventStore.Client": "5.7.1",
     "Hexalith.EventStore.Contracts": "5.7.1",
     "Humanizer.Core": "3.0.10",
@@ -65,7 +65,7 @@
     "Hexalith.Projects.Contracts": "2.1.0"
   },
   "aspireHelperSupportPackages": {
-    "Hexalith.Commons.UniqueIds": "3.0.4",
+    "Hexalith.Commons.UniqueIds": "3.0.5",
     "Hexalith.EventStore.Client": "5.7.1",
     "Hexalith.EventStore.Contracts": "5.7.1",
     "Hexalith.EventStore.ServiceDefaults": "5.7.1"
