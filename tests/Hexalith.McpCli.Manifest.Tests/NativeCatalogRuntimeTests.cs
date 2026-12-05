@@ -7,6 +7,7 @@ using Aspire.Hosting.ApplicationModel;
 
 using Hexalith.EventStore.Aspire;
 using Hexalith.McpCli.AppHost;
+using Hexalith.McpCli.TestFixtures;
 
 namespace Hexalith.McpCli.Manifest.Tests;
 

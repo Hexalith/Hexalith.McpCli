@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <Compile Include="../fixtures/PhysicalFixturePath.cs" Link="PhysicalFixturePath.cs" />
     <Compile Include="../Hexalith.McpCli.Integration.Tests/IsolatedTopologyLifecycle.cs" Link="IsolatedTopologyLifecycle.cs" />
     <Compile Include="../Hexalith.McpCli.Integration.Tests/AspireResource.cs" Link="AspireResource.cs" />
     <Compile Include="../Hexalith.McpCli.Integration.Tests/GatewaySidecarEndpoint.cs" Link="GatewaySidecarEndpoint.cs" />

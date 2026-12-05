@@ -12,6 +12,7 @@ using System.Text.Json;
 using Hexalith.McpCli.Cli;
 using Hexalith.McpCli.Core.Catalog;
 using Hexalith.McpCli.Core.Settings;
+using Hexalith.McpCli.TestFixtures;
 using Hexalith.McpCli.Sample.Contracts;
 using Microsoft.Win32.SafeHandles;
 using Shouldly;
@@ -3180,7 +3181,7 @@ public sealed class CliOutputContractTests
     {
         Assert.SkipWhen(caseVariant && !OperatingSystem.IsMacOS() && !OperatingSystem.IsWindows(),
             "The case-variant reservation applies to Windows and macOS.");
-        string directory = NewDirectory();
+        string directory = NewDirectory(physical: true);
         try
         {
             const string token = "s3cret-hidden-token";
@@ -3280,7 +3281,7 @@ public sealed class CliOutputContractTests
     public void SymlinkLeafWithAlternateDataStreamResolvesBaseLinkBeforePreflight()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Symlink fixture uses unprivileged Unix symlinks.");
-        string directory = NewDirectory();
+        string directory = NewDirectory(physical: true);
         try
         {
             string storeDir = Directory.CreateDirectory(Path.Combine(directory, "store")).FullName;
@@ -3804,9 +3805,10 @@ public sealed class CliOutputContractTests
         JsonElement.DeepEquals(actualDocument.RootElement, expectedDocument.RootElement).ShouldBeTrue(output);
     }
 
-    private static string NewDirectory()
+    private static string NewDirectory(bool physical = false)
     {
-        string path = Path.Combine(Path.GetTempPath(), "mcpcli-output-contract-" + Guid.NewGuid().ToString("N"));
+        string root = physical ? PhysicalFixturePath.TemporaryDirectory : Path.GetTempPath();
+        string path = Path.Combine(root, "mcpcli-output-contract-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         return path;
     }

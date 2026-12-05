@@ -2188,3 +2188,9 @@ catalog, behavior, or retirement gates.
 - source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md`
   summary: Align the documented active live CI path with the split Linux workflow.
   evidence: `tools/live-topology/README.md:471` calls the monolithic hook inactive and `tools/live-topology/README.md:496` calls it active. `.github/actions/linux-live/action.yml:21` documents the current split route. The separate historical independent-case count reconciliation remains tracked above.
+
+## Deferred from: hosted CI test harness repair (2026-12-05)
+
+- source_spec: `_bmad-output/initiative-mcpcli/plan-repair-hosted-ci-47529308070-test-harnesses.md`
+  summary: Confirm the repaired CLI output fixtures in a hosted macOS run.
+  evidence: `tests/Hexalith.McpCli.Cli.Tests/CliOutputContractTests.cs:3183` retains the platform condition. Linux verified the two applicable linked-temp fixtures and the full CLI suite but cannot execute the macOS case-variant row.

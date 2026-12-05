@@ -1,4 +1,4 @@
-namespace Hexalith.McpCli.Manifest.Tests;
+namespace Hexalith.McpCli.TestFixtures;
 
 /// <summary>Resolves test fixture paths without relying on an OS temp path's symbolic links.</summary>
 internal static class PhysicalFixturePath

@@ -140,7 +140,10 @@ if name == 'dotnet':
             rows[0]['Method'] = class_leaf + '.' + rows[0]['Method']
         if mode == 'explicit-discovered-case': rows[0]['Explicit'] = True
         if mode == 'changed-discovery-binary': pathlib.Path(args[0]).write_bytes(b'different during discovery')
-        print(json.dumps(rows));sys.exit(0)
+        print(json.dumps(rows))
+        if mode == 'colored-discovery' and '-nocolor' not in args:
+            print('\x1b[0m')
+        sys.exit(0)
     def write_advisory_cache(http_dir, revision, updated, update_doc):
         http = pathlib.Path(http_dir) / 'fixture'; http.mkdir(parents=True, exist_ok=True)
         pages = [
@@ -706,6 +709,13 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
 
     def calls(self):
         return [json.loads(line) for line in (self.root / 'calls.jsonl').read_text().splitlines()]
+
+    def test_actual_integration_discovery_requests_uncolored_json(self):
+        module = self.ci_module()
+        with patch.dict(os.environ, self.env | {'FIXTURE_MODE': 'colored-discovery'}):
+            module.discover_integration(self.evidence)
+        discovered = json.loads((self.evidence / 'integration-discovery.json').read_text())
+        self.assertEqual(module.expected_discovery(), discovered['tests'])
 
     def test_actual_integration_discovery_refuses_missing_extra_or_duplicate_product_cases(self):
         for mode in ('missing-discovered-case', 'extra-discovered-case', 'other-namespace-discovered-case',

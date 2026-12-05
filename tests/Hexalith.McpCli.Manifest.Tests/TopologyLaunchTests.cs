@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
+using Hexalith.McpCli.TestFixtures;
 
 namespace Hexalith.McpCli.Manifest.Tests;
 

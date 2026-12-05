@@ -13,6 +13,7 @@
     <ProjectReference Include="../fixtures/Catalog.InvalidProvider.Contracts/Catalog.InvalidProvider.Contracts.csproj" />
     <ProjectReference Include="../fixtures/Manifest.MarkedEmpty.Contracts/Manifest.MarkedEmpty.Contracts.csproj" />
     <ProjectReference Include="../fixtures/StdioHost/Hexalith.McpCli.StdioHost.csproj" />
+    <Compile Include="../fixtures/PhysicalFixturePath.cs" Link="PhysicalFixturePath.cs" />
     <Compile Include="../Hexalith.McpCli.Integration.Tests/BoundaryHeads.cs" Link="SharedHeadHarness/BoundaryHeads.cs" />
     <Compile Include="../Hexalith.McpCli.Integration.Tests/LiveGatewayForwarder.cs" Link="SharedHeadHarness/LiveGatewayForwarder.cs" />
     <Compile Include="../Hexalith.McpCli.Integration.Tests/RequestPairBarrier.cs" Link="SharedHeadHarness/RequestPairBarrier.cs" />

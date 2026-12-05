@@ -896,7 +896,8 @@ def expected_discovery() -> list[str]:
 
 def discover_integration(evidence: Path) -> dict:
     binary_sha256 = hashlib.sha256(TESTS.read_bytes()).hexdigest()
-    output = bounded(['dotnet', str(TESTS), '-preEnumerateTheories', '-list', 'full/json'], 60, evidence / 'integration-discovery')
+    output = bounded(['dotnet', str(TESTS), '-nocolor', '-preEnumerateTheories', '-list', 'full/json'],
+                     60, evidence / 'integration-discovery')
     if hashlib.sha256(TESTS.read_bytes()).hexdigest() != binary_sha256:
         raise ValueError('The built Integration test binary changed during discovery.')
     discovered = json.loads(output)
