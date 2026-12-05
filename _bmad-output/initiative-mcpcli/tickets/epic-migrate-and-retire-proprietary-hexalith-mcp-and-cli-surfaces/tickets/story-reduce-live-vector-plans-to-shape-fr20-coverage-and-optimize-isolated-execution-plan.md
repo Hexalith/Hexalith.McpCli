@@ -2,7 +2,7 @@
 title: '5.27 Reduce Live Vector Plans to Shape/FR-20 Coverage and Optimize Isolated Execution'
 type: feature
 created: '2026-11-29'
-status: built
+status: in-progress
 review: quick
 review_source: pinned
 lenses_ran: [quick]
@@ -110,6 +110,41 @@ baseline_revision: b82657a2d4323428c529a09dd959e34fbb2f4539
 - `edge-case-hunter`: `NativeCatalogBundleLoadContext.cs:48` `SingleOrDefault` on `Default.Assemblies` — **false**: `AssemblyLoadContext.Default` binds at most one assembly per simple name for `Hexalith.EventStore.*` and JSON contracts in AppHost; failing loudly on duplicates is safer than picking arbitrarily with `FirstOrDefault`.
 - `acceptance-auditor`: Spec frontmatter `status: 'done'` vs `sprint-status.yaml` `review` — **rejected (spec-edit rule)**: fix would edit the spec under review (and was already reconciled to `status: in-review` in the v7 migration).
 - `blind-hunter`: Spec frontmatter `status: 'done'` vs `sprint-status.yaml` `review` — **rejected (spec-edit rule)**: same as above; already reconciled to `status: in-review` in the v7 migration.
+
+#### Review Round 2 (2026-12-05, commit `5e0e0e2c`)
+
+##### Patch
+- [ ] [Review][Patch] Re-run full local verification gates (`dotnet restore`/`build` Release `-warnaserror`, all 6 unit suites, `EnrolledModuleCoverageTests`, `check_enrolled.py`, full Python topology/conformance/script suites, `check-agent-instructions-sync.sh`, and `Hexalith.Builds/check.py`) on the final patched candidate (hosted CI runs on push/PR) (`acceptance-auditor`, `medium`, resolved from Decision D2) [_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md:174]
+- [ ] [Review][Patch] `stop_owned` starves post-`SIGKILL` reaping when an earlier process consumes `term_deadline + 5` (`blind-hunter+edge-case-hunter`, `high`) [tools/live-topology/run-isolated.py:35]
+- [ ] [Review][Patch] `group_has_live_members` crashes `stop_child_group` on unreadable (`PermissionError`) or truncated `/proc/<pid>/stat` (`blind-hunter+edge-case-hunter`, `medium`) [tools/live-topology/run-vectors.py:127]
+- [ ] [Review][Patch] `run-vectors.py` sets `receipt_ready = True` before the initial `save()`, crashing in `finally` if `args.output` is unwritable (`blind-hunter+edge-case-hunter`, `medium`) [tools/live-topology/run-vectors.py:387]
+- [ ] [Review][Patch] `run-vectors.py` falsely sets `failFastTriggered` and mislabels a final worker `BaseException` as a scheduler failure when no work remains (`blind-hunter+edge-case-hunter`, `medium`) [tools/live-topology/run-vectors.py:463]
+- [ ] [Review][Patch] `run-vectors.py:seal_interrupted()` unconditionally overwrites an earlier `failFastReason` (`blind-hunter`, `medium`) [tools/live-topology/run-vectors.py:557]
+- [ ] [Review][Patch] `run-vectors.py` retries failing `seal_interrupted()` in inner `finally` if `save()` raises before `interrupted_sealed = True` (`edge-case-hunter`, `medium`) [tools/live-topology/run-vectors.py:574]
+- [ ] [Review][Patch] `NativeCatalogBundle.Verify` and `LoadConfigured` omit trailing-separator normalization before `RequireUnlinkedAncestors` (POSIX `lstat` follows `link/`), and new `Verify` schema/digest guards lack negative tests (`blind-hunter`, `medium`) [tests/Hexalith.McpCli.AppHost/NativeCatalogBundle.cs:174]
+- [ ] [Review][Patch] `ci.py:require_prepared_provenance` calls `.resolve()` on `privateDirectory` before `native_catalog_bundle_receipt` symlink checks and lacks missing/non-string key validation (`blind-hunter`, `medium`) [tools/live-topology/ci.py:803]
+- [ ] [Review][Patch] `NativeCatalogEvidenceTests` mutates process-global env vars without `[Collection("TopologyFixtureEnvironment")]` and omits positive matching-digest forwarding check (`blind-hunter`, `medium`) [tests/Hexalith.McpCli.Manifest.Tests/NativeCatalogEvidenceTests.cs:12]
+- [ ] [Review][Patch] AppHost `Topology:PrepareNativeCatalog` execution path and expanded exit-2 `catch` filter have no executable test coverage (`verification-gap+blind-hunter`, `medium`) [tests/Hexalith.McpCli.AppHost/Program.cs:74]
+- [ ] [Review][Patch] `run-vectors.py` `finally` teardown for abnormal in-flight sibling worker futures and interrupted `running` outcomes is unverified (`verification-gap`, `medium`) [tools/live-topology/run-vectors.py:530]
+- [ ] [Review][Patch] `NativeCatalogEvidence.RequireAsync` 64-char digest length and uppercase-hex checks are unprotected by tests (`verification-gap+blind-hunter`, `medium`) [tests/Hexalith.McpCli.Integration.Tests/NativeCatalogEvidence.cs:26]
+- [ ] [Review][Patch] `stop_child_group` post-`SIGKILL` `TimeoutExpired` guard is unverified (`verification-gap`, `medium`) [tools/live-topology/run-vectors.py:159]
+- [ ] [Review][Patch] `NativeCatalogBundle.WritePreparedBundleAsync` dangling-symlink occupancy guard is unverified (`verification-gap`, `medium`) [tests/Hexalith.McpCli.AppHost/NativeCatalogBundle.cs:109]
+- [ ] [Review][Patch] `test_wrapper_stops_command_and_daemons_with_one_cleanup_deadline` does not assert `signum == signal.SIGTERM` (`blind-hunter`, `low`) [tools/live-topology/test_runtime.py:604]
+- [ ] [Review][Patch] `SharedHeadBoundaryTests` `forged-token` branch leaves `scenario.Reason` unused, omits `Responses.Count` increment assertion, and labels any non-empty body `"problem+json"` without parsing (`blind-hunter`, `low`) [tests/Hexalith.McpCli.Integration.Tests/SharedHeadBoundaryTests.cs:80]
+- [ ] [Review][Patch] `tools/live-topology/README.md` narrows `<HexalithFoldersVersion>2.3.2</HexalithFoldersVersion>` description to only two Folders packages (`blind-hunter`, `low`) [tools/live-topology/README.md:282]
+
+##### Defer
+- [x] [Review][Defer] Qualified live CI lane runs serially (`--max-workers 1`, 44m 53s) while transitioning Story 5.27 to `built` (`acceptance-auditor`, `medium`) [tools/live-topology/ci.py:1834] — deferred (user decision): keep `--max-workers 1` from `558a6074` to avoid 5-host startup contention on 4-vCPU runners; already tracked (`_bmad-output/initiative-mcpcli/deferred-work.md:2164`).
+- [x] [Review][Defer] Live preflight gates Operation kind coverage but not distinct Operation Shape coverage on selected live plans (`acceptance-auditor`, `medium`) [tools/live-topology/live_plans.py:448] — deferred: pre-existing from initial Story 5.27 implementation (`bb1cf41b`), not caused by `5e0e0e2c`; already tracked (`_bmad-output/initiative-mcpcli/deferred-work.md:2168`).
+- [x] [Review][Defer] Split hosted `linux-conformance` action does not pass `--live-preparation` to `product_ci.py` (`acceptance-auditor`, `medium`) [.github/actions/linux-conformance/action.yml:11] — deferred: pre-existing from Story 5.28 split actions, not caused by `5e0e0e2c`; already tracked (`_bmad-output/initiative-mcpcli/deferred-work.md:2176`).
+
+##### Rejected
+- `blind-hunter`: `NativeCatalogBundle.LoadConfigured` TOCTOU re-read of `evidence.json` (`NativeCatalogBundle.cs:136-137`) — **low (rejected)**: requires a concurrent writer in the task-owned read-only bundle tree (already rejected as out-of-scope trust boundary in prior triage Blind 7 / Edge 6) and requires restructuring `Verify`'s return contract.
+- `edge-case-hunter+blind-hunter`: `NativeCatalogBundle.ReadJsonFile` throws `EndOfStreamException` on file shrink (`NativeCatalogBundle.cs:225-230`) — **low (rejected)**: only reachable under concurrent truncation of a read-only bundle file by an out-of-scope writer and requires adding a `try/catch` guard.
+- `blind-hunter`: Stale `UniqueIds 3.0.4` note in Story 5.27 verification text (`story-...-plan.md:177,182`) — **low (rejected, spec-edit rule)**: fix would edit the spec under review (and was accurate on `5e0e0e2c`'s parent prior to merge `97535990`).
+- `blind-hunter`: `ci.py:require_owned` uses plain `json.loads` without duplicate-key rejection (`tools/live-topology/ci.py:1403`) — **low (rejected)**: pre-existing parser reading `json.dumps(dict)` receipts written by `run-isolated.py` (never duplicate keys in everyday use) and fix adds a guard.
+- `acceptance-auditor`: Frozen `8+2` / `len(expected) + 2` text vs actual `8+3` (11-run) live lane (`story-...-plan.md:32,72,74`) — **low (rejected, spec-edit rule)**: Story 5.21 legitimately added `ProjectsReadQualificationTests` as the third independent case; reconciling the wording would only edit the spec under review (already noted at `_bmad-output/initiative-mcpcli/deferred-work.md:2172`).
+- `blind-hunter` (disproved sub-claims on surviving items): (a) `run-isolated.py:28` skipping `killpg` for exited children is mitigated by PID-1 namespace teardown on `inside()` exit; (b) `run-vectors.py:160` raising `TimeoutExpired` before `child.wait` does not leave exited children unreaped because `wait_for_group` calls `child.poll()` on every iteration up to deadline; (c) `run-vectors.py:549` treating `SystemExit(143)` as interruption is the intentional sentinel exercised by `test_lane.py:404-406`; (d) `ci.py:1050` silent bypass of `HexalithFoldersVersion` is already prevented by Projects restore (`NU1109`) and package-graph audit.
 
 ## Implementation Notes
 
