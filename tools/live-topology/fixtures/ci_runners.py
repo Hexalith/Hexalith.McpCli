@@ -29,6 +29,10 @@ if mode == 'nested-before-smoke' and pathlib.Path(__file__).name == 'run-vectors
     nested = root / 'references/Hexalith.Tenants/references/Hexalith.Builds/.git'
     nested.parent.mkdir(parents=True)
     nested.write_bytes(b'untouched nested checkout')
+if mode == 'bundle-before-independent-cases' and pathlib.Path(__file__).name == 'run-vectors.py':
+    bundle = pathlib.Path(os.environ['MCPCLI_NATIVE_CATALOG_BUNDLE_PATH'])
+    with (bundle / 'manifest.json').open('ab') as manifest:
+        manifest.write(b' ')
 if mode.startswith('source-before-smoke-') and pathlib.Path(__file__).name == 'run-vectors.py':
     drift = mode.removeprefix('source-before-smoke-')
     if drift == 'selection':

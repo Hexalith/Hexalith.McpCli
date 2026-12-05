@@ -12,6 +12,7 @@ using Hexalith.McpCli.AppHost;
 using Hexalith.Parties.Aspire;
 
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 
 IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder(args);
 builder.Configuration.AddJsonFile(Path.Combine(builder.AppHostDirectory, "appsettings.json"), optional: false)
@@ -20,20 +21,28 @@ string? signingKey = builder.Configuration["Authentication:JwtBearer:SigningKey"
 int gatewayPort;
 bool preflightOnly;
 bool inspectComposition;
-bool prepareNativeCatalog;
+bool prepareNativeCatalog = false;
 bool usePackagedGateway;
+string? bundlePath;
 string gatewayProject;
 string sourceRoot;
 var routes = new Dictionary<string, string>();
 var topicOverrides = new Dictionary<string, string>();
 try
 {
-    TopologyConfiguration.RequireCurrentManagedRuntime();
     gatewayPort = builder.Configuration.GetValue("Dapr:GatewayHttpPort", TopologyConfiguration.GatewaySidecarHttpPort);
     preflightOnly = builder.Configuration.GetValue<bool>("Topology:PreflightOnly");
     inspectComposition = builder.Configuration.GetValue<bool>("Topology:InspectComposition");
-    prepareNativeCatalog = builder.Configuration.GetValue<bool>("Topology:PrepareNativeCatalog");
+    if (builder.Configuration["Topology:PrepareNativeCatalog"] is string preparation
+        && !bool.TryParse(preparation, out prepareNativeCatalog))
+        throw new InvalidOperationException("Topology:PrepareNativeCatalog must be true or false.");
     usePackagedGateway = builder.Configuration.GetValue<bool>("Topology:UsePackagedGateway") && !builder.ExecutionContext.IsPublishMode;
+    if (prepareNativeCatalog && (preflightOnly || inspectComposition || !usePackagedGateway || !NativeSourceFixtures.Enabled
+        || !builder.ExecutionContext.IsRunMode || !builder.Environment.IsDevelopment()))
+        throw new InvalidOperationException("Native catalog preparation requires the current packaged fixture in Development run mode.");
+    bundlePath = builder.Configuration["Topology:NativeCatalogBundlePath"];
+    if (prepareNativeCatalog && string.IsNullOrWhiteSpace(bundlePath))
+        throw new InvalidOperationException("Topology:NativeCatalogBundlePath is required.");
     if (!preflightOnly && !inspectComposition && !prepareNativeCatalog && Environment.GetEnvironmentVariable("MCPCLI_ISOLATED_TOPOLOGY") != "1")
         throw new InvalidOperationException("Live topology tests require tools/live-topology/run-isolated.py; refusing to use host Dapr or Redis.");
     foreach (IConfigurationSection route in builder.Configuration.GetSection("Gateway:Routes").GetChildren())
@@ -57,15 +66,22 @@ try
     TopologyConfiguration.ValidateWorkspace(sourceRoot);
     gatewayProject = TopologyConfiguration.ResolveGatewayProject(sourceRoot,
         usePackagedGateway, builder.ExecutionContext.IsPublishMode);
-    if (prepareNativeCatalog && (preflightOnly || inspectComposition || !usePackagedGateway || !NativeSourceFixtures.Enabled))
-        throw new InvalidOperationException("Native catalog preparation requires the current packaged fixture in Development run mode.");
+    TopologyConfiguration.RequireCurrentManagedRuntime();
     if (!prepareNativeCatalog) TopologyConfiguration.ValidateSigningKey(signingKey);
     TopologyConfiguration.ValidateBootstrap(builder.Configuration.GetValue<bool>("Tenants:BootstrapGlobalAdminEnabled"),
         builder.Configuration["Tenants:BootstrapGlobalAdminUserId"]);
     if (!prepareNativeCatalog) TopologyConfiguration.EnsureNoConflictingTopology(gatewayPort);
+    if (prepareNativeCatalog)
+    {
+        var preparationTenants = builder.AddProject<PreparedTenantsProject>("tenants");
+        var preparationProjects = builder.AddProject<PreparedProjectsProject>("projects");
+        await NativeCatalogBundle.PrepareAsync(builder, preparationTenants, preparationProjects, bundlePath!).ConfigureAwait(false);
+        return 0;
+    }
 }
 catch (Exception exception) when (exception is InvalidOperationException or TimeoutException
-    or System.ComponentModel.Win32Exception or System.Text.Json.JsonException)
+    or System.ComponentModel.Win32Exception or JsonException
+    || prepareNativeCatalog && exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or OperationCanceledException)
 {
     Console.Error.WriteLine(exception.Message);
     return 2;
@@ -78,16 +94,6 @@ string components = Path.Combine(builder.AppHostDirectory, "DaprComponents");
 string access = Path.Combine(components, usePackagedGateway ? "accesscontrol.published.yaml" : "accesscontrol.yaml");
 string? placement = builder.Configuration["Dapr:PlacementHostAddress"];
 string? scheduler = builder.Configuration["Dapr:SchedulerHostAddress"];
-if (prepareNativeCatalog)
-{
-    var preparationTenants = builder.AddProject<PreparedTenantsProject>("tenants");
-    var preparationProjects = builder.AddProject<PreparedProjectsProject>("projects");
-    await NativeCatalogBundle.PrepareAsync(builder, preparationTenants, preparationProjects,
-        builder.Configuration["Topology:NativeCatalogBundlePath"]
-            ?? throw new InvalidOperationException("Topology:NativeCatalogBundlePath is required.")).ConfigureAwait(false);
-    return 0;
-}
-
 IResourceBuilder<ParameterResource> key = builder.AddParameter("live-test-signing-key", () => signingKey!, secret: true);
 
 // Load the test-owned settings instead of the source host's sample Development registrations.

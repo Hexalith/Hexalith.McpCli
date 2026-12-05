@@ -57,6 +57,7 @@ COMMAND_CHANNEL_LIMIT = OUTPUT_LIMIT
 ASPIRE_CLI_URL = 'https://github.com/microsoft/aspire/releases/download/v17.0.0/aspire-cli-linux-x64-17.0.0.tar.gz'
 ASPIRE_CLI_SHA256 = '74a6d6418fcddb117770ccd235e2de4a96a02e36ebcfd0b0e2a0e69d6e85fc18'
 # Exact root selections are a closed policy; owner projects use their native net11 graph.
+NATIVE_FOLDERS_VERSION = '2.3.2'
 SOURCE_PACKAGE_VERSIONS = {
     'Google.Protobuf': ('Include', '3.36.2'),
     'Grpc.Core.Api': ('Include', '2.85.0'),
@@ -305,6 +306,11 @@ def native_catalog_bundle_receipt(path: Path) -> dict:
     if 'evidence.json' not in files or not all(any(name.startswith(owner + '/') for name in files)
                                                  for owner in ('tenants', 'parties', 'projects')):
         raise ValueError('The prepared native catalog bundle is missing required owners or evidence.')
+    if any(not isinstance(digest, str) or re.fullmatch(r'[0-9a-f]{64}', digest) is None for digest in files.values()):
+        raise ValueError('The prepared native catalog bundle manifest contains an invalid file SHA-256.')
+
+    def open_bundle_file(name, flags):
+        return os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
 
     def verify_directory(directory: Path) -> None:
         entries = list(directory.iterdir())
@@ -322,7 +328,10 @@ def native_catalog_bundle_receipt(path: Path) -> dict:
                 if expected is None or (relative != 'evidence.json' and relative.split('/')[0]
                                         not in ('tenants', 'parties', 'projects')):
                     raise ValueError('The prepared native catalog bundle contains an extra file: ' + relative)
-                with entry.open('rb') as stream:
+                with open(entry, 'rb', opener=open_bundle_file) as stream:
+                    status = os.fstat(stream.fileno())
+                    if not stat.S_ISREG(status.st_mode) or status.st_size == 0:
+                        raise ValueError('The prepared native catalog bundle file is empty or non-regular: ' + relative)
                     actual = hashlib.file_digest(stream, 'sha256').hexdigest()
                 if actual != expected:
                     raise ValueError('The prepared native catalog bundle file hash differs: ' + relative)
@@ -791,6 +800,9 @@ def require_prepared_provenance(prepared: dict, evidence: Path) -> dict:
     selection = native_cohort.manifest(NATIVE_SELECTION)
     if prepared.get('selection') != selection:
         raise ValueError('The authenticated native source/package selection changed after preparation.')
+    bundle = Path(prepared['privateDirectory']).resolve() / 'native-catalog-bundle'
+    if prepared.get('nativeCatalogBundle') != native_catalog_bundle_receipt(bundle):
+        raise ValueError('The prepared native catalog bundle no longer matches its preparation receipt.')
     require_source_catalog(prepared)
     discovery = prepared.get('discovery')
     discovered_path = evidence / 'integration-discovery.json'
@@ -1030,9 +1042,12 @@ def prepare(evidence: Path) -> None:
         selections = source_package_versions(own_versions)
         overlay = private / 'source-runtime-packages.props'
         project_xml = ET.Element('Project')
-        # Select the native Tenants cohort before the root catalog applies its newer default.
-        # Both source owners import this overlay, including the SDK's unparameterized builds.
-        ET.SubElement(ET.SubElement(project_xml, 'PropertyGroup'), 'HexalithTenantsVersion').text = TENANTS_COHORT
+        # Select fixture versions before the shared catalog applies its defaults. Projects
+        # needs the qualified Folders client/contracts pair that fits the native SDK cohort.
+        # This overlay also reaches the SDK's unparameterized source builds.
+        fixture_versions = ET.SubElement(project_xml, 'PropertyGroup')
+        ET.SubElement(fixture_versions, 'HexalithTenantsVersion').text = TENANTS_COHORT
+        ET.SubElement(fixture_versions, 'HexalithFoldersVersion').text = NATIVE_FOLDERS_VERSION
         ET.SubElement(project_xml, 'Import', {'Project': msbuild_path_literal(catalog)})
         versions = ET.SubElement(project_xml, 'ItemGroup')
         for package, version in selections.items():
@@ -1399,6 +1414,7 @@ def require_owned(path: Path, runtime: Path, *,
             isinstance(identity, str) and re.fullmatch(name + r':\[[1-9][0-9]*\]', identity)
             for name, identity in value.items())
     if type(owned.get('commandExitCode')) is not int or owned['commandExitCode'] != 0 \
+            or 'error' in owned or 'cleanupErrors' in owned \
             or type(owned.get('supervisorPid')) is not int or owned['supervisorPid'] != 1 \
             or owned.get('prerequisitesReady') is not True \
             or not isinstance(stopped, dict) or set(stopped) != SERVICES \
@@ -1725,8 +1741,6 @@ def load_prepared_context(evidence: Path) -> tuple[dict, Path, Path, dict[str, s
             raise ValueError(f'Prepared runtime binary hash mismatch: {binary.name}')
     private_root = Path(prepared['privateDirectory']).resolve()
     catalog_bundle = private_root / 'native-catalog-bundle'
-    if prepared.get('nativeCatalogBundle') != native_catalog_bundle_receipt(catalog_bundle):
-        raise ValueError('The prepared native catalog bundle no longer matches its preparation receipt.')
     # The reader audit checked above seals the advisory proof for the successful restore.
     attempt = prepared.get('sourceAdvisories', {}).get('recoveryAttempt')
     nuget_packages, nuget_http_cache = source_restore_caches(private_root, attempt)

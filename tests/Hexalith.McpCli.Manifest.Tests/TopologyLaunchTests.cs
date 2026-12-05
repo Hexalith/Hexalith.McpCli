@@ -12,6 +12,36 @@ public sealed class TopologyLaunchTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "mcpcli-launch-" + Guid.NewGuid().ToString("N"));
 
+    /// <summary>Preparation refuses invalid settings before adding resources or inspecting the host.</summary>
+    [Theory]
+    [InlineData("invalid-boolean", "Topology:PrepareNativeCatalog must be true or false.")]
+    [InlineData("preflight", "Native catalog preparation requires the current packaged fixture in Development run mode.")]
+    [InlineData("inspection", "Native catalog preparation requires the current packaged fixture in Development run mode.")]
+    [InlineData("production", "Native catalog preparation requires the current packaged fixture in Development run mode.")]
+    [InlineData("unpackaged", "Native catalog preparation requires the current packaged fixture in Development run mode.")]
+    [InlineData("non-native", "Native catalog preparation requires the current packaged fixture in Development run mode.")]
+    [InlineData("blank-output", "Topology:NativeCatalogBundlePath is required.")]
+    public async Task NativeCatalogPreparationRefusesInvalidSettings(string mode, string diagnostic)
+    {
+        string assembly = PrepareHost();
+        string path = Path.Combine(_root, "bundle");
+        var result = await InvokeAsync(assembly, "no-signing-key-required", "Dapr must not run",
+            nativeProfile: mode != "non-native",
+            extraArguments:
+            [
+                $"--Topology:PrepareNativeCatalog={(mode == "invalid-boolean" ? "maybe" : "true")}",
+                $"--Topology:PreflightOnly={mode == "preflight"}",
+                $"--Topology:InspectComposition={mode == "inspection"}",
+                $"--Topology:UsePackagedGateway={mode != "unpackaged"}",
+                $"--environment={(mode == "production" ? "Production" : "Development")}",
+                $"--Topology:NativeCatalogBundlePath={(mode == "blank-output" ? " " : path)}",
+            ]);
+        Assert.Equal(2, result.ExitCode);
+        Assert.Equal(string.Empty, result.Stdout);
+        Assert.Equal(diagnostic + Environment.NewLine, result.Stderr);
+        Assert.False(Directory.Exists(path));
+    }
+
     /// <summary>The AppHost refuses an HTTP port reserved for another sidecar listener.</summary>
     [Fact]
     public async Task GatewayHttpPortCannotOverlapReservedSidecarPorts()
@@ -485,7 +515,7 @@ public sealed class TopologyLaunchTests : IDisposable
         }
     }
 
-    private async Task<(int ExitCode, string Stdout, string Stderr)> InvokeAsync(string assembly, string key, string snapshot, string? requestedPort = null, string? daprExit = null, string? daprError = null, bool inspect = false, bool missingDapr = false, string? extraArgument = null, string? isolationSentinel = null, bool slowGit = false, string? daprDelay = null, string[]? extraArguments = null)
+    private async Task<(int ExitCode, string Stdout, string Stderr)> InvokeAsync(string assembly, string key, string snapshot, string? requestedPort = null, string? daprExit = null, string? daprError = null, bool inspect = false, bool missingDapr = false, string? extraArgument = null, string? isolationSentinel = null, bool slowGit = false, string? daprDelay = null, string[]? extraArguments = null, bool nativeProfile = false)
     {
         string repository = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
         string configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
@@ -526,6 +556,7 @@ public sealed class TopologyLaunchTests : IDisposable
             start.Environment["MCPCLI_TEST_GIT_DELAY_MS"] = "60000";
         }
         start.Environment["MCPCLI_ISOLATED_TOPOLOGY"] = isolationSentinel;
+        start.Environment["McpCliCurrentNativeProfile"] = nativeProfile ? "true" : null;
         start.Environment["MCPCLI_TEST_DAPR_SNAPSHOT"] = snapshot;
         start.Environment["MCPCLI_TEST_DAPR_EXIT"] = daprExit;
         start.Environment["MCPCLI_TEST_DAPR_ERROR"] = daprError;

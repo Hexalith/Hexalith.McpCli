@@ -33,7 +33,9 @@ public sealed class NativeFixtureIdentityTests
         Assert.Equal("GlobalAdministrator", claims["role"]);
         Assert.False(claims.ContainsKey("global_admin"));
         Assert.False(claims.ContainsKey("tenants"));
-        Assert.DoesNotContain(((string[])claims["eventstore:permission"]), permission => permission.Contains('*'));
+        Assert.Equal(new[] { "command:submit", "query:read", "tenants:read", "global-administrators:read",
+            "tenants:create", "tenants:update", "tenants:add-user", "tenants:change-user-role", "tenants:set-configuration" },
+            (string[])claims["eventstore:permission"]);
 
         void Visit(JsonElement value)
         {

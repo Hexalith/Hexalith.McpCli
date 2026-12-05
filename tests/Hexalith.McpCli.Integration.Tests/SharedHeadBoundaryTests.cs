@@ -77,6 +77,22 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
                         expectedRequests = 0;
                         responseFormat = "local_refusal";
                     }
+                    else if (scenario.Name == "forged-token")
+                    {
+                        // Connected execution authenticates the catalog request before attempting a submission.
+                        forwarder.Requests.Count.ShouldBe(requests + 1);
+                        forwarder.PostRequests.Count.ShouldBe(postRequests);
+                        var response = forwarder.Responses[^1];
+                        response.Request.Method.ShouldBe("GET");
+                        response.Request.Path.ShouldBe("/api/v1/routing/catalog");
+                        response.Request.Headers.ContainsKey("Authorization").ShouldBeTrue();
+                        response.Status.ShouldBe(scenario.Status.ShouldNotBeNull());
+                        BoundaryHeads.AssertDocument(refused, """{"error":{"code":"unauthorized","message":"The gateway rejected authentication or authorization for routing catalog metadata."}}""", isError: true);
+                        HeadDiagnostics.AssertMetadataOnly(refused, forwarder.Url, response.Status, process: true);
+                        expectedRequests = 1;
+                        observedStatus = response.Status;
+                        responseFormat = response.Body.Length == 0 ? "empty" : "problem+json";
+                    }
                     else
                     {
                         AssertGatewayRefusal(refused, forwarder, postRequests, scenario.Status.ShouldNotBeNull(), scenario.Reason, operation);

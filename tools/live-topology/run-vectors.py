@@ -27,6 +27,7 @@ from validate import VectorError, _load_json
 
 ROOT = Path(__file__).resolve().parents[2]
 STOP_GROUP_GRACE_SECONDS = 20
+KILL_GROUP_GRACE_SECONDS = 5
 
 
 def path_argument(value: str) -> Path:
@@ -114,6 +115,52 @@ def default_workers() -> int:
     return 2 if (cpu_count or 1) >= 4 else 1
 
 
+def group_has_live_members(group: int) -> bool:
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    if sys.platform != 'linux':
+        return True
+    # A launcher may exit before its supervisor. Also, killpg(0) reports
+    # unreaped zombies, which cannot run or retain application resources.
+    for process in Path('/proc').iterdir():
+        if not process.name.isdecimal():
+            continue
+        try:
+            fields = (process / 'stat').read_bytes().rsplit(b') ', 1)[1].split()
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        if int(fields[2]) == group and fields[0] not in (b'Z', b'X'):
+            return True
+    return False
+
+
+def stop_child_group(child: subprocess.Popen) -> None:
+    def wait_for_group(deadline: float) -> bool:
+        while True:
+            child.poll()
+            if not group_has_live_members(child.pid):
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(.05)
+
+    try:
+        os.killpg(child.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    else:
+        if not wait_for_group(time.monotonic() + STOP_GROUP_GRACE_SECONDS):
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            if not wait_for_group(time.monotonic() + KILL_GROUP_GRACE_SECONDS):
+                raise subprocess.TimeoutExpired(child.args, KILL_GROUP_GRACE_SECONDS)
+    child.wait(timeout=KILL_GROUP_GRACE_SECONDS)
+
+
 def bounded_child(command: list[str], environment: dict, output: Path, timeout: float, *, cancel: Event | None = None) -> int | None:
     with (output / 'child.stdout.txt').open('w') as stdout, (output / 'child.stderr.txt').open('w') as stderr:
         if cancel is not None and cancel.is_set():
@@ -122,6 +169,8 @@ def bounded_child(command: list[str], environment: dict, output: Path, timeout: 
         deadline = time.monotonic() + timeout
         try:
             while True:
+                if (code := child.poll()) is not None:
+                    return code
                 if cancel is not None and cancel.is_set():
                     return 143
                 remaining = deadline - time.monotonic()
@@ -132,27 +181,7 @@ def bounded_child(command: list[str], environment: dict, output: Path, timeout: 
                 except subprocess.TimeoutExpired:
                     continue
         finally:
-            # A reaped launcher can leave the namespace supervisor in the owned group.
-            child.poll()
-            try:
-                os.killpg(child.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            else:
-                stop_deadline = time.monotonic() + STOP_GROUP_GRACE_SECONDS
-                while time.monotonic() < stop_deadline:
-                    child.poll()
-                    try:
-                        os.killpg(child.pid, 0)
-                    except ProcessLookupError:
-                        break
-                    time.sleep(.05)
-                else:
-                    try:
-                        os.killpg(child.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-            child.wait(timeout=5)
+            stop_child_group(child)
 
 
 def _is_process_status(value: object) -> bool:
@@ -325,6 +354,7 @@ def main(argv=None) -> int:
               'skipped': 0, 'failFastTriggered': False, 'failFastReason': None, 'vectors': [], 'reported': []}
     receipt = args.output / 'live-lane.json'
     receipt_lock = Lock()
+    receipt_ready = False
 
     def save():
         with receipt_lock, tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=receipt.parent, delete=False) as stream:
@@ -354,6 +384,7 @@ def main(argv=None) -> int:
         args.output = args.output.resolve()
         receipt = args.output / 'live-lane.json'
         args.output.mkdir(parents=True, exist_ok=True)
+        receipt_ready = True
         # Invalidate any prior receipt while the signal handler is active.
         save()
         sealing = False
@@ -399,23 +430,44 @@ def main(argv=None) -> int:
 
             def cancel_remaining(reason: str) -> None:
                 cancel.set()
-                report.update(failFastTriggered=True, failFastReason=reason)
+                if not report['failFastTriggered']:
+                    report.update(failFastTriggered=True, failFastReason=reason)
                 for outcome in report['vectors']:
                     if outcome['result'] == 'not-run':
                         outcome['result'] = 'skipped-fail-fast'
 
+            def finish_worker(future, outcome: dict) -> BaseException | None:
+                if future.cancelled():
+                    outcome['result'] = 'skipped-fail-fast'
+                    return None
+                try:
+                    outcome.update(future.result())
+                except BaseException as error:
+                    outcome.update(result='failed', error=f'{type(error).__name__}: {error}')
+                    if terminating or isinstance(error, SystemExit) and error.code == 143:
+                        outcome['exitCode'] = 143
+                    return error
+                return None
+
             def collect_completed() -> bool:
                 nonlocal failed_count
-                completed = [future for future in active if future.done()]
-                for future in completed:
-                    outcome, output = active.pop(future)
-                    outcome.update(future.result())
+                completed = [(future, active.pop(future)) for future in list(active) if future.done()]
+                control = None
+                for future, (outcome, output) in completed:
+                    abnormal = finish_worker(future, outcome)
+                    if abnormal is not None and not isinstance(abnormal, Exception) and control is None:
+                        control = abnormal
                     if outcome['result'] != 'failed':
                         continue
                     failed_count += 1
-                    if args.max_failures > 0 and not cancel.is_set() and (active or any(
+                    if not cancel.is_set() and (active or any(
                             other['result'] == 'not-run' for other in report['vectors'])):
                         operation = outcome['operation']
+                        if abnormal:
+                            cancel_remaining(f"{operation}: worker failed: {outcome['error']}")
+                            continue
+                        if args.max_failures == 0:
+                            continue
                         immediate = classify_immediate_fail_fast(output, outcome.get('exitCode'))
                         if immediate is not None:
                             cancel_remaining(f'{operation}: {immediate}')
@@ -423,6 +475,8 @@ def main(argv=None) -> int:
                             cancel_remaining(f'reached --max-failures {args.max_failures} after {operation}')
                 if completed:
                     save()
+                if control is not None:
+                    raise control
                 return bool(completed)
 
             try:
@@ -466,20 +520,21 @@ def main(argv=None) -> int:
                     if not active:
                         break
                     wait(active, timeout=.1, return_when=FIRST_COMPLETED)
-            except BaseException:
-                cancel_remaining('Live vector execution was interrupted.')
+            except BaseException as error:
+                cancel_remaining('Live vector runner received SIGTERM.' if terminating else
+                                 f'Live vector scheduler failed: {type(error).__name__}: {error}')
                 raise
             finally:
                 if running is not None:
                     running.shutdown(wait=True, cancel_futures=True)
                 for future, (outcome, _) in active.items():
-                    if future.cancelled():
-                        outcome['result'] = 'skipped-fail-fast'
-                    elif future.exception() is None:
-                        outcome.update(future.result())
+                    finish_worker(future, outcome)
                 for outcome in report['vectors']:
                     if outcome['result'] == 'running':
-                        outcome.update(result='failed', error='Live vector execution was interrupted.')
+                        message = 'Live vector execution was interrupted.' if terminating else 'Live vector worker returned no terminal outcome.'
+                        outcome.update(result='failed', error=message)
+                        if terminating:
+                            outcome['exitCode'] = 143
             if terminating:
                 raise SystemExit(143)
 
@@ -497,23 +552,41 @@ def main(argv=None) -> int:
             raise
     finally:
         sealing = True
+        interrupted_sealed = False
+
+        def seal_interrupted() -> None:
+            for item in report['vectors']:
+                if item['result'] == 'not-run':
+                    item['result'] = 'skipped-fail-fast'
+            report.update(result='failed', fullLiveAccepted=False, error='SystemExit: 143',
+                          failFastTriggered=True, failFastReason='Live vector runner received SIGTERM.',
+                          skipped=sum(item['result'] == 'skipped-fail-fast' for item in report['vectors']))
+            if receipt_ready:
+                save()
+
         try:
             report.update(passed=sum(item['result'] == 'passed' for item in report['vectors']),
                           failed=sum(item['result'] == 'failed' for item in report['vectors']),
                           skipped=sum(item['result'] == 'skipped-fail-fast' for item in report['vectors']))
-            if not terminating:
+            if receipt_ready and not terminating:
                 save()
             if terminating:
-                for item in report['vectors']:
-                    if item['result'] == 'not-run':
-                        item['result'] = 'skipped-fail-fast'
-                report.update(result='failed', fullLiveAccepted=False, error='SystemExit: 143',
-                              failFastTriggered=True, failFastReason='Live vector runner received SIGTERM.',
-                              skipped=sum(item['result'] == 'skipped-fail-fast' for item in report['vectors']))
-                save()
+                seal_interrupted()
+                interrupted_sealed = True
                 raise SystemExit(143)
         finally:
             signal.signal(signal.SIGTERM, previous_handler)
+            # A TERM handled just before restoring the caller's handler is still ours.
+            if terminating and not interrupted_sealed:
+                signal.signal(signal.SIGTERM, terminate)
+                try:
+                    seal_interrupted()
+                finally:
+                    signal.signal(signal.SIGTERM, previous_handler)
+                raise SystemExit(143)
+    if not receipt_ready:
+        print(sanitized(report['error']), file=sys.stderr)
+        return 1
     print(f"{report['result'].upper()}: full live acceptance={report['fullLiveAccepted']}; receipt: {receipt}")
     return 0 if report['result'] in ('passed', 'partial', 'preflight-only') else 1
 

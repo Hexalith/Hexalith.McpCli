@@ -158,7 +158,7 @@ and verifies the SHA-256 and owned location before accepting the child. This pre
 Parties' SDK named projections; a legacy `actor-not-found-infrastructure` query
 error can mean a missing SDK read model rather than actor routing.
 
-`plans/*.json` are test-only companions bound to exact approved vector SHA-256
+`plans-current/*.json` are test-only companions bound to exact approved vector SHA-256
 digests. An approved live vector is an approved vector with a companion plan; a
 vector without one runs in loopback only. The preflight fails a plan that has no
 approved vector, and fails a module unless every Operation kind it declares has at
@@ -278,7 +278,11 @@ All builds and nested preparation processes inherit a fresh task-owned
 `NUGET_PACKAGES`. The actual gateway, domain hosts, separate Parties adapter and
 Integration.Tests/AppHost are built with the public SDK cohort. Parties uses the current root catalog’s published dependency selections. Before importing
 that catalog, the overlay sets `HexalithTenantsVersion` to the native Tenants **8.1.1** cohort,
-which must equal the root pin. Tenants derives its assembly version from the same property. Source hosts and
+which must equal the root pin. Tenants derives its assembly version from the same property.
+The private overlay also pins the Projects fixture's `Hexalith.Folders.Client`
+and `Hexalith.Folders.Contracts` to **2.3.2**, the previously audited pair
+compatible with the native EventStore, UniqueIds and McpCli Abstractions versions.
+This selection does not change the production package catalog. Source hosts and
 the separate adapter use the root McpCli 4.0.2 pin so their Abstractions identity
 matches the AppHost, including later SDK/Aspire rebuilds. Published Parties **4.0.3**
 requires the compatibility constants for the explicitly selected EventStore **5.7.1** SDK. `Microsoft.Common.targets` imports `CustomAfterMicrosoftCommonTargets` before

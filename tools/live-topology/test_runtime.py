@@ -324,14 +324,14 @@ os.execv(sys.executable, [sys.executable, os.environ['MCPCLI_TEST_WRAPPER_FIXTUR
 
     def test_stop_owned_reaps_a_child_that_exits_before_forced_kill(self):
         with patch.object(wrapper.subprocess, 'Popen') as popen, \
-                patch.object(wrapper.os, 'killpg', side_effect=[None, ProcessLookupError()]) as kill:
+                patch.object(wrapper.os, 'killpg', side_effect=ProcessLookupError()) as kill:
             child = popen.return_value
             child.pid = 42
             child.poll.return_value = None
             child.wait.side_effect = [subprocess.TimeoutExpired('child', wrapper.STOP_GRACE_SECONDS), 0]
             with patch.object(wrapper.time, 'monotonic', side_effect=[104, 111]):
                 wrapper.stop_owned(child, 100 + wrapper.STOP_GRACE_SECONDS)
-            self.assertEqual([(42, signal.SIGTERM), (42, signal.SIGKILL)], [call.args for call in kill.call_args_list])
+            kill.assert_called_once_with(42, signal.SIGKILL)
             self.assertEqual([6, 4], [call.kwargs['timeout'] for call in child.wait.call_args_list])
 
     def test_wrapper_stops_command_and_daemons_with_one_cleanup_deadline(self):
@@ -342,6 +342,28 @@ os.execv(sys.executable, [sys.executable, os.environ['MCPCLI_TEST_WRAPPER_FIXTUR
             deadlines = [json.loads(line) for line in (run_dir / 'stop-deadlines.jsonl').read_text().splitlines()]
             self.assertEqual(5, len(deadlines))
             self.assertEqual(1, len(set(deadlines)))
+            self.assertEqual(['command', 'scheduler', 'placement', 'redis-server', 'sentry'],
+                             json.loads((run_dir / 'first-stop-signals.json').read_text()))
+
+    def test_cleanup_error_flips_a_successful_command_and_records_diagnostics(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = Path(directory)
+            process = self.wrapper_process(run_dir, 'cleanup-failure')
+            self.assertEqual(1, process.returncode, process.stdout + process.stderr)
+            self.assertTrue((run_dir / 'child-succeeded').is_file())
+            receipt = json.loads((run_dir / 'result.json').read_text())
+            self.assertEqual(1, receipt['commandExitCode'])
+            self.assertEqual({'redis': 'OSError'}, receipt['cleanupErrors'])
+
+    def test_interrupt_before_wait_cannot_hide_the_original_error_or_cleanup_receipt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = Path(directory)
+            process = self.wrapper_process(run_dir, 'interrupted-wait')
+            self.assertIn('KeyboardInterrupt', process.stderr)
+            self.assertNotIn('KeyError', process.stderr)
+            receipt = json.loads((run_dir / 'result.json').read_text())
+            self.assertEqual(1, receipt['commandExitCode'])
+            self.assertEqual({'redis': 'OSError'}, receipt['cleanupErrors'])
 
     def test_wrapper_forces_a_sigterm_ignoring_child_to_exit_at_its_deadline(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -525,6 +547,14 @@ def wrapper_fixture(run_dir, mode, supplied_command=None):
         record_call('launch', arguments)
         if not arguments or arguments[0] == sys.executable:
             process = real_popen(arguments, **kwargs)
+            if mode == 'interrupted-wait':
+                wait = process.wait
+
+                def interrupt_once(*args, **kwargs):
+                    process.wait = wait
+                    raise KeyboardInterrupt
+
+                process.wait = interrupt_once
             if mode == 'ignores-term':
                 deadline = time.monotonic() + 2
                 while not (run_dir / 'child-started').exists():
@@ -568,10 +598,20 @@ def wrapper_fixture(run_dir, mode, supplied_command=None):
             raise OSError('Controlled unreachable private port')
         return Connection()
 
+    signaled = []
+    real_signal = wrapper.signal_owned
+
+    def signal_process(process, signum):
+        signaled.append('command' if isinstance(process, real_popen) else process.name)
+        if isinstance(process, real_popen):
+            real_signal(process, signum)
+
     def stop(process, term_deadline):
         if mode == 'shared-cleanup-window':
             with (run_dir / 'stop-deadlines.jsonl').open('a') as deadlines:
                 deadlines.write(json.dumps(term_deadline) + '\n')
+            if isinstance(process, real_popen):
+                (run_dir / 'first-stop-signals.json').write_text(json.dumps(signaled))
         if isinstance(process, real_popen):
             try:
                 if mode == 'child-stop-failure':
@@ -586,6 +626,8 @@ def wrapper_fixture(run_dir, mode, supplied_command=None):
                     process.wait(timeout=5)
                 (run_dir / 'child-exit.json').write_text(json.dumps({'pid': process.pid, 'returncode': process.returncode}))
         record_call('stop', [process.name])
+        if mode in ('cleanup-failure', 'interrupted-wait') and process.name == 'redis-server':
+            raise OSError('Synthetic Redis shutdown failure')
         if mode == 'interrupted-shutdown':
             (run_dir / 'keys-at-shutdown.json').write_text(json.dumps(
                 [file.name for file in (run_dir / 'sentry-certificates').glob('*.key')]))
@@ -625,6 +667,7 @@ def wrapper_fixture(run_dir, mode, supplied_command=None):
             patch.object(wrapper, 'PREREQUISITE_TIMEOUT_SECONDS', 0.05), \
             patch.object(wrapper, 'COMMAND_TIMEOUT_SECONDS', 0.5 if mode in ('hung-child', 'ignores-term') else wrapper.COMMAND_TIMEOUT_SECONDS), \
             patch.object(wrapper, 'STOP_GRACE_SECONDS', 0.2 if mode == 'ignores-term' else wrapper.STOP_GRACE_SECONDS), \
+            patch.object(wrapper, 'signal_owned', side_effect=signal_process), \
             patch.object(wrapper, 'stop_owned', side_effect=stop):
         return wrapper.inside(run_dir, child)
 
