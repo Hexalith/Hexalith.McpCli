@@ -11,7 +11,7 @@ Requirements: Linux amd64, Python 3.11.4 or later,
 GNU or uutils coreutils `timeout`, `unshare`, `ip`, OpenSSL 3 (`libssl.so.3` and `libcrypto.so.3`),
 zlib (`libz.so.1`) and zstd (`libzstd.so.1`) shared libraries,
 Docker with a successful `docker info`, Aspire CLI 17.0.1 with its DCP and dashboard
-bundle in `~/.aspire/bundle` (`AspireUseCliBundle=true`; SDK/hosting 17.0.1),
+bundle in `~/.aspire/bundle` (`AspireUseCliBundle=true` and Aspire.AppHost.Sdk 17.0.1, with Hosting packages selected by the pinned Builds catalog),
 Dapr CLI 1.19.1 and runtime 1.19.2 at
 `~/.dapr/bin/daprd`. User namespaces and network namespace creation must be
 permitted. For direct wrapper runs, install Dapr independently without
