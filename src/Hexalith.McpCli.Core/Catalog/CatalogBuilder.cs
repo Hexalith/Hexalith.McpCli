@@ -25,123 +25,44 @@ public static class CatalogBuilder
 
         var diagnostics = new List<CatalogDiagnostic>();
         var modules = new List<ModuleDescriptor>();
-        var seenModules = new HashSet<string>(StringComparer.Ordinal);
-        foreach (Assembly assembly in assemblies.Distinct().OrderBy(item => item.GetName().Name, StringComparer.Ordinal)
+        Assembly[] ordered = assemblies.Distinct()
+            .OrderBy(item => item.GetName().Name, StringComparer.Ordinal)
             .ThenBy(item => item.FullName, StringComparer.Ordinal)
-            .ThenBy(item => item.ManifestModule.ModuleVersionId))
+            .ThenBy(item => item.ManifestModule.ModuleVersionId)
+            .ToArray();
+        var results = new AssemblyCatalogResult?[ordered.Length];
+        if (ordered.Length <= 1)
         {
-            string assemblyName = assembly.GetName().Name ?? assembly.FullName ?? "<unknown>";
-            HexalithModuleAttribute? marker = assembly.GetCustomAttribute<HexalithModuleAttribute>();
-            if (marker is null)
+            for (int i = 0; i < ordered.Length; i++)
+            {
+                results[i] = InspectAssembly(ordered[i]);
+            }
+        }
+        else
+        {
+            Parallel.For(0, ordered.Length, i => results[i] = InspectAssembly(ordered[i]));
+        }
+
+        var seenModules = new HashSet<string>(StringComparer.Ordinal);
+        foreach (AssemblyCatalogResult? result in results)
+        {
+            if (result is null)
             {
                 continue;
             }
 
-            string? markerProblem = DescribeMarkerProblem(marker);
-            if (markerProblem is not null)
+            if (result.DuplicateCheckName is not null && !seenModules.Add(result.DuplicateCheckName))
             {
-                diagnostics.Add(Diagnostic(assemblyName, "invalid_module_declaration", markerProblem));
+                diagnostics.Add(Diagnostic(result.AssemblyName, "duplicate_module",
+                    $"Module name {result.DuplicateCheckName} is already declared."));
                 continue;
             }
 
-            if (marker.FixedTenant is not null && !RoutingResolver.IsTenantDomain(marker.FixedTenant))
+            diagnostics.AddRange(result.Diagnostics);
+            if (result.Module is not null)
             {
-                diagnostics.Add(Diagnostic(assemblyName, "invalid_routing_value",
-                    $"Module FixedTenant '{marker.FixedTenant}' must be a canonical tenant: 1 to 64 lowercase ASCII letters, digits, or hyphens, starting and ending with a letter or digit."));
-                continue;
+                modules.Add(result.Module);
             }
-
-            JsonSerializerOptions options;
-            try
-            {
-                options = McpCliJson.ForModule(assembly, marker);
-            }
-            catch (ContractDeclarationException exception)
-            {
-                diagnostics.Add(Diagnostic(assemblyName, exception.Category, exception.Message));
-                continue;
-            }
-
-            Type[] types;
-            try
-            {
-                types = assembly.GetTypes();
-            }
-            catch (ReflectionTypeLoadException exception)
-            {
-                string cause = exception.LoaderExceptions.FirstOrDefault(item => item is not null)?.Message ?? exception.Message;
-                diagnostics.Add(Diagnostic(assemblyName, "invalid_module_declaration",
-                    $"The types of Contracts assembly {assemblyName} could not be loaded: {cause}"));
-                continue;
-            }
-
-            if (!seenModules.Add(marker.Name))
-            {
-                diagnostics.Add(Diagnostic(assemblyName, "duplicate_module",
-                    $"Module name {marker.Name} is already declared."));
-                continue;
-            }
-
-            var operations = new List<OperationDescriptor>();
-            var seenOperations = new HashSet<string>(StringComparer.Ordinal);
-            Dictionary<(string Kind, string Domain, string MessageType), string> verifiedDigests =
-                ReadVerifiedOperationDigests(assembly, assemblyName, diagnostics);
-            foreach (Type type in types.OrderBy(item => item.FullName, StringComparer.Ordinal))
-            {
-                HexalithCommandAttribute? command = type.GetCustomAttribute<HexalithCommandAttribute>(false);
-                HexalithQueryAttribute? query = type.GetCustomAttribute<HexalithQueryAttribute>(false);
-                if (command is null && query is null)
-                {
-                    continue;
-                }
-
-                if (command is not null && query is not null)
-                {
-                    diagnostics.Add(Diagnostic(type.FullName, "conflicting_operation_kinds",
-                        $"Type {type.Name} carries both HexalithCommand and HexalithQuery; keep exactly one."));
-                    continue;
-                }
-
-                if (!type.IsClass || type.IsAbstract || type.ContainsGenericParameters)
-                {
-                    string shape = !type.IsClass ? "is not a class" : type.IsAbstract ? "is abstract" : "is an open generic type";
-                    diagnostics.Add(Diagnostic(type.FullName, "invalid_operation_declaration",
-                        $"Operation type {type.Name} {shape}; an operation must be a concrete, closed class."));
-                    continue;
-                }
-
-                (OperationDescriptor Operation, IReadOnlyList<CatalogDiagnostic> Warnings) result;
-                try
-                {
-                    result = BuildOperation(marker, options, type, command, query, verifiedDigests);
-                }
-                catch (ContractDeclarationException exception)
-                {
-                    diagnostics.Add(Diagnostic(type.FullName, exception.Category, exception.Message));
-                    continue;
-                }
-
-                if (seenOperations.Add(result.Operation.Name))
-                {
-                    operations.Add(result.Operation);
-                    diagnostics.AddRange(result.Warnings);
-                }
-                else
-                {
-                    diagnostics.Add(Diagnostic(type.FullName, "duplicate_operation_name",
-                        $"Operation name {result.Operation.Name} is already declared by an earlier type."));
-                }
-            }
-
-            ClearAmbiguousFallbackDigests(operations, verifiedDigests);
-            OperationDescriptor[] valid = operations.OrderBy(item => item.Name, StringComparer.Ordinal).ToArray();
-            if (valid.Length == 0)
-            {
-                diagnostics.Add(Diagnostic(assemblyName, "empty_module", $"Module {marker.Name} exposes no valid operations.", "warning"));
-            }
-
-            modules.Add(new ModuleDescriptor(marker.Name, marker.Description, marker.IdentifierKind, marker.FixedTenant,
-                marker.WireTypeConvention, options, valid));
         }
 
         return new CatalogSnapshot(modules.OrderBy(item => item.Name, StringComparer.Ordinal).ToArray(),
@@ -150,6 +71,123 @@ public static class CatalogBuilder
                 .ThenBy(item => item.Severity, StringComparer.Ordinal)
                 .ThenBy(item => item.Message, StringComparer.Ordinal).ToArray());
     }
+
+    private static AssemblyCatalogResult? InspectAssembly(Assembly assembly)
+    {
+        string assemblyName = assembly.GetName().Name ?? assembly.FullName ?? "<unknown>";
+        HexalithModuleAttribute? marker = assembly.GetCustomAttribute<HexalithModuleAttribute>();
+        if (marker is null)
+        {
+            return null;
+        }
+
+        var diagnostics = new List<CatalogDiagnostic>();
+        string? markerProblem = DescribeMarkerProblem(marker);
+        if (markerProblem is not null)
+        {
+            diagnostics.Add(Diagnostic(assemblyName, "invalid_module_declaration", markerProblem));
+            return new AssemblyCatalogResult(assemblyName, null, null, diagnostics);
+        }
+
+        if (marker.FixedTenant is not null && !RoutingResolver.IsTenantDomain(marker.FixedTenant))
+        {
+            diagnostics.Add(Diagnostic(assemblyName, "invalid_routing_value",
+                $"Module FixedTenant '{marker.FixedTenant}' must be a canonical tenant: 1 to 64 lowercase ASCII letters, digits, or hyphens, starting and ending with a letter or digit."));
+            return new AssemblyCatalogResult(assemblyName, null, null, diagnostics);
+        }
+
+        JsonSerializerOptions options;
+        try
+        {
+            options = McpCliJson.ForModule(assembly, marker);
+        }
+        catch (ContractDeclarationException exception)
+        {
+            diagnostics.Add(Diagnostic(assemblyName, exception.Category, exception.Message));
+            return new AssemblyCatalogResult(assemblyName, null, null, diagnostics);
+        }
+
+        Type[] types;
+        try
+        {
+            types = assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException exception)
+        {
+            string cause = exception.LoaderExceptions.FirstOrDefault(item => item is not null)?.Message ?? exception.Message;
+            diagnostics.Add(Diagnostic(assemblyName, "invalid_module_declaration",
+                $"The types of Contracts assembly {assemblyName} could not be loaded: {cause}"));
+            return new AssemblyCatalogResult(assemblyName, null, null, diagnostics);
+        }
+
+        var operations = new List<OperationDescriptor>();
+        var seenOperations = new HashSet<string>(StringComparer.Ordinal);
+        Dictionary<(string Kind, string Domain, string MessageType), string> verifiedDigests =
+            ReadVerifiedOperationDigests(assembly, assemblyName, diagnostics);
+        foreach (Type type in types.OrderBy(item => item.FullName, StringComparer.Ordinal))
+        {
+            HexalithCommandAttribute? command = type.GetCustomAttribute<HexalithCommandAttribute>(false);
+            HexalithQueryAttribute? query = type.GetCustomAttribute<HexalithQueryAttribute>(false);
+            if (command is null && query is null)
+            {
+                continue;
+            }
+
+            if (command is not null && query is not null)
+            {
+                diagnostics.Add(Diagnostic(type.FullName, "conflicting_operation_kinds",
+                    $"Type {type.Name} carries both HexalithCommand and HexalithQuery; keep exactly one."));
+                continue;
+            }
+
+            if (!type.IsClass || type.IsAbstract || type.ContainsGenericParameters)
+            {
+                string shape = !type.IsClass ? "is not a class" : type.IsAbstract ? "is abstract" : "is an open generic type";
+                diagnostics.Add(Diagnostic(type.FullName, "invalid_operation_declaration",
+                    $"Operation type {type.Name} {shape}; an operation must be a concrete, closed class."));
+                continue;
+            }
+
+            (OperationDescriptor Operation, IReadOnlyList<CatalogDiagnostic> Warnings) result;
+            try
+            {
+                result = BuildOperation(marker, options, type, command, query, verifiedDigests);
+            }
+            catch (ContractDeclarationException exception)
+            {
+                diagnostics.Add(Diagnostic(type.FullName, exception.Category, exception.Message));
+                continue;
+            }
+
+            if (seenOperations.Add(result.Operation.Name))
+            {
+                operations.Add(result.Operation);
+                diagnostics.AddRange(result.Warnings);
+            }
+            else
+            {
+                diagnostics.Add(Diagnostic(type.FullName, "duplicate_operation_name",
+                    $"Operation name {result.Operation.Name} is already declared by an earlier type."));
+            }
+        }
+
+        ClearAmbiguousFallbackDigests(operations, verifiedDigests);
+        OperationDescriptor[] valid = operations.OrderBy(item => item.Name, StringComparer.Ordinal).ToArray();
+        if (valid.Length == 0)
+        {
+            diagnostics.Add(Diagnostic(assemblyName, "empty_module", $"Module {marker.Name} exposes no valid operations.", "warning"));
+        }
+
+        var module = new ModuleDescriptor(marker.Name, marker.Description, marker.IdentifierKind, marker.FixedTenant,
+            marker.WireTypeConvention, options, valid);
+        return new AssemblyCatalogResult(assemblyName, marker.Name, module, diagnostics);
+    }
+
+    private sealed record AssemblyCatalogResult(
+        string AssemblyName,
+        string? DuplicateCheckName,
+        ModuleDescriptor? Module,
+        List<CatalogDiagnostic> Diagnostics);
 
     private static (OperationDescriptor Operation, IReadOnlyList<CatalogDiagnostic> Warnings) BuildOperation(
         HexalithModuleAttribute module, JsonSerializerOptions options, Type type, HexalithCommandAttribute? command,

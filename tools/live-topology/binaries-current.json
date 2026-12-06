@@ -1,15 +1,15 @@
 [
   {
-    "image": "daprio/dapr:1.19.3",
-    "imageId": "sha256:06e325497e887fb2f410ac5f398dc8f48d54673a7a60d536ceaddf0fc56618fa",
+    "image": "daprio/dapr:1.19.2",
+    "imageId": "sha256:16ca01236a97825e30b19ef9c89c7c9006fabdd9036a6d7e8947662371418851",
     "source": "/placement",
-    "sha256": "b9afea5d0bee785941693e8365d40301dd1abb2b3c4c19e18476f8a93ee2e05c"
+    "sha256": "c675d7bcc0ff548dee8e16ccd2e0da88bbbce967d489011578a3e799041d6862"
   },
   {
-    "image": "daprio/dapr:1.19.3",
-    "imageId": "sha256:06e325497e887fb2f410ac5f398dc8f48d54673a7a60d536ceaddf0fc56618fa",
+    "image": "daprio/dapr:1.19.2",
+    "imageId": "sha256:16ca01236a97825e30b19ef9c89c7c9006fabdd9036a6d7e8947662371418851",
     "source": "/scheduler",
-    "sha256": "e94f65d56f687d0a821652e4ec7b27f1a7ce0a287aad11353541286e41109a1c"
+    "sha256": "c3745c440bbe6676f1dd6a22558d139793c9cacfe2b0d97736e6d90c6567a2e6"
   },
   {
     "image": "redis:6",
@@ -18,9 +18,9 @@
     "sha256": "0211f2f28f138d2d4253b7c2eaadb57e7371c047f4bc6e0a8a78d2221506befd"
   },
   {
-    "image": "daprio/dapr:1.19.3",
-    "imageId": "sha256:06e325497e887fb2f410ac5f398dc8f48d54673a7a60d536ceaddf0fc56618fa",
+    "image": "daprio/dapr:1.19.2",
+    "imageId": "sha256:16ca01236a97825e30b19ef9c89c7c9006fabdd9036a6d7e8947662371418851",
     "source": "/sentry",
-    "sha256": "767813709455d7de46a07b4cb08e00ec3b0cb8fa719e383390b044654304c141"
+    "sha256": "d9516ea33f13e55c2e8b7d2f40a605cd4ea02595d32bb6d1ce940295ad11279d"
   }
 ]

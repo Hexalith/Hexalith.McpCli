@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "profile": "current-sdk51-aspire1701-dapr1193",
+  "profile": "current-sdk51-aspire1701-dapr1192",
   "tools": {
     "aspire": {
       "version": "17.0.1",
@@ -15,15 +15,15 @@
       "binarySha256": "b651f5fcfe0b261ca6b26058dde31927efc8e17b12267d6743bdbeddca09bafd"
     },
     "daprd": {
-      "version": "1.19.3",
-      "url": "https://github.com/dapr/dapr/releases/download/v1.19.3/daprd_linux_amd64.tar.gz",
-      "archiveSha256": "11b76f0f4795f49fab54fdab46c991169068541c610d7c7f9280e39a6dbe3b23",
-      "binarySha256": "eecfb131d22f815492a2e485bc07a2e90031d24dc73c99072d78686618c9ca85"
+      "version": "1.19.2",
+      "url": "https://github.com/dapr/dapr/releases/download/v1.19.2/daprd_linux_amd64.tar.gz",
+      "archiveSha256": "a5ab822a607f158666c214b918785698883202278312d931da63a6c24d61c8e4",
+      "binarySha256": "96d2a0aeaafc8993ed41151e184e2b1c67dc03fc21c9ba561c92e34cb5696596"
     }
   },
   "binaries": {
     "file": "binaries-current.json",
-    "sha256": "20ff97a6537326016002caf8bb7ce315d260409663714ef2abf8a51704c9bb94"
+    "sha256": "a0cd442f1e4ad0a3acbedbf811c9cd4b2e17fc210988fdc2d1487a2603530fb8"
   },
   "managedTestHosts": {
     "runtime": "11.0.0",
