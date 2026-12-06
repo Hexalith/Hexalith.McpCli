@@ -1096,13 +1096,16 @@ class EnrolledPreflightTests(unittest.TestCase):
                 execute.assert_not_called()
                 self.assertFalse(output.exists())
 
-    def test_enrollment_rejects_linked_observations_and_previous_package_directories_before_writes(self):
+    def test_enrollment_invalidates_stale_success_without_writing_through_linked_directories(self):
         target = self.project / 'obj'
         (target / 'verification.json').write_text('build fixture')
         (target / 'artifact.sha512').write_text('build fixture')
         before = check_enrolled.production_build(self.repo)[2]
         for name in ['production-observations', 'Previous.Contracts']:
             with self.subTest(name=name):
+                self.seed_successful_child()
+                report_path = self.output / 'enrolled.json'
+                report_path.write_text('{"result":"passed","fullV1Accepted":true}')
                 linked = self.output / name
                 self.make_fixture_symlink(linked, target, directory=True)
                 try:
@@ -1114,7 +1117,11 @@ class EnrolledPreflightTests(unittest.TestCase):
                     execute.assert_not_called()
                     self.assertEqual('', stdout.getvalue())
                     self.assertEqual(f'{linked}: expected an unlinked evidence directory.\n', stderr.getvalue())
-                    self.assertFalse((self.output / 'enrolled.json').exists())
+                    report = json.loads(report_path.read_text())
+                    self.assertEqual('failed', report['result'])
+                    self.assertIs(False, report['fullV1Accepted'])
+                    self.assertEqual(f'{linked}: expected an unlinked evidence directory.', report['error'])
+                    self.assert_invalidated_child()
                     self.assertEqual(before, check_enrolled.production_build(self.repo)[2])
                 finally:
                     linked.unlink()

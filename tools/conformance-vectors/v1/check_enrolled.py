@@ -96,12 +96,24 @@ def approved_inventory(inventory: Path, receipt: dict) -> str:
     return expected
 
 
-def previous_receipts(output: Path) -> tuple[list[Path], list[Path]]:
+def invalidate_previous_receipts(output: Path) -> None:
+    """Invalidate ordinary receipts without writing through a rejected child directory."""
     seals = list(output.glob('*/artifact.sha512'))
     receipts = list(output.glob('*/verification.json'))
-    for parent in {path.parent for path in seals + receipts}:
-        require_evidence_directory(parent)
-    return seals, receipts
+    valid_parents = set()
+    invalid_directory = None
+    for parent in sorted({path.parent for path in seals + receipts}):
+        try:
+            require_evidence_directory(parent)
+        except RuntimeError as error:
+            if invalid_directory is None:
+                invalid_directory = error
+        else:
+            valid_parents.add(parent)
+    invalidate_children([path for path in seals if path.parent in valid_parents],
+                        [path for path in receipts if path.parent in valid_parents])
+    if invalid_directory is not None:
+        raise invalid_directory
 
 
 def invalidate_children(seals: list[Path], receipts: list[Path]) -> None:
@@ -339,8 +351,6 @@ def main():
 
 def check_enrollment(repo: Path, output: Path, local: bool) -> int:
     observations = output / 'production-observations'
-    require_evidence_directory(observations)
-    seals, receipts = previous_receipts(output)
     status = {'result': 'pending', 'fullV1Accepted': False, 'packages': [], 'results': [], 'shapes': [], 'reported': []}
     report = output / 'enrolled.json'
 
@@ -360,7 +370,8 @@ def check_enrollment(repo: Path, output: Path, local: bool) -> int:
                     print(f'reported: {item}', file=sys.stderr)
 
     try:
-        invalidate_children(seals, receipts)
+        invalidate_previous_receipts(output)
+        require_evidence_directory(observations)
         for stale in observations.glob('*.json'):
             stale.unlink()
         for phase in ['restore', 'build', 'replay']:

@@ -206,6 +206,45 @@ class PackageFallbackTests(unittest.TestCase):
 
 
 class SampleWorkspaceTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'posix', 'The sample loopback entry point requires POSIX Bash.')
+    def test_failed_pack_waits_for_its_sibling_before_removing_scratch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tools = root / 'checkout/tools/conformance-vectors/v1'
+            tools.mkdir(parents=True)
+            script = tools / 'run-sample-loopback.sh'
+            shutil.copy2(Path(__file__).with_name(script.name), script)
+            scratch = root / 'scratch'
+            scratch.mkdir()
+            dotnet = root / 'dotnet'
+            dotnet.write_text(f'#!{sys.executable}\n' + '''
+import os
+from pathlib import Path
+import sys
+import time
+
+root = Path(os.environ['PACK_TEST_ROOT'])
+started = root / 'sibling-started'
+if 'Abstractions' in sys.argv[2]:
+    deadline = time.monotonic() + 5
+    while not started.exists():
+        if time.monotonic() >= deadline:
+            sys.exit(12)
+        time.sleep(0.01)
+    sys.exit(7)
+started.touch()
+time.sleep(0.3)
+feed = Path(sys.argv[sys.argv.index('--output') + 1])
+(root / 'sibling-state').write_text('feed present' if feed.is_dir() else 'feed already removed')
+''')
+            dotnet.chmod(0o700)
+            environment = {**os.environ, 'PATH': str(root) + os.pathsep + os.environ['PATH'],
+                           'TMPDIR': str(scratch), 'PACK_TEST_ROOT': str(root)}
+            result = subprocess.run(['bash', str(script)], env=environment, capture_output=True, text=True, timeout=15)
+            self.assertEqual(7, result.returncode, result.stdout + result.stderr)
+            self.assertEqual('feed present', (root / 'sibling-state').read_text())
+            self.assertEqual([], list(scratch.iterdir()))
+
     @unittest.skipUnless(os.name == 'posix', 'The sample gate entry points require POSIX Bash.')
     def test_sample_gates_write_pack_and_restore_outputs_to_task_scratch(self):
         with tempfile.TemporaryDirectory() as temporary:

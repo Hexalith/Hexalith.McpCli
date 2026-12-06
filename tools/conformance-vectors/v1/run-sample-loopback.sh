@@ -16,8 +16,12 @@ dotnet pack tests/Hexalith.McpCli.Sample.Contracts/Hexalith.McpCli.Sample.Contra
     --configuration Release --no-build --no-restore -p:IsPackable=true -p:Version=1.0.0 \
     -p:NuspecOutputPath="$task_dir/nuspec/sample" --output "$artifact_dir" &
 pack_sample_pid=$!
-wait "$pack_abstractions_pid"
-wait "$pack_sample_pid"
+pack_abstractions_status=0
+pack_sample_status=0
+wait "$pack_abstractions_pid" || pack_abstractions_status=$?
+wait "$pack_sample_pid" || pack_sample_status=$?
+((pack_abstractions_status == 0)) || exit "$pack_abstractions_status"
+((pack_sample_status == 0)) || exit "$pack_sample_status"
 
 # Compile only this distinct sample-mode fixture. Its copied sources, outputs
 # and package cache cannot change the shared production host or its assets.

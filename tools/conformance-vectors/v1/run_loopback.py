@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import copy
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
@@ -23,8 +23,9 @@ import time
 import zipfile
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import islice
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from validate import VectorError, _decode_json, _encode_json, _json_equal, _load_json, validate_vectors
 from verify_artifact import restored_package
@@ -36,6 +37,25 @@ from evidence_redaction import sanitized_xml
 ULID = re.compile(r"^[0-7][0-9A-HJKMNP-TV-Z]{25}$")
 STDERR_LIMIT = 64 * 1024
 REPLAY_WORKERS = min(12, max(6, (os.cpu_count() or 4) * 2))
+
+
+def _replay_all(vectors: list[Path], replay_vector: Callable[[Path], str]) -> None:
+    """Refill a bounded worker window only after inspecting its completed probes."""
+    remaining = iter(enumerate(vectors))
+    completed = {}
+    next_result = 0
+    with ThreadPoolExecutor(max_workers=REPLAY_WORKERS) as workers:
+        active = {workers.submit(replay_vector, vector): index
+                  for index, vector in islice(remaining, REPLAY_WORKERS)}
+        while active:
+            finished, _ = wait(active, return_when=FIRST_COMPLETED)
+            for future in sorted(finished, key=active.__getitem__):
+                completed[active.pop(future)] = future.result()
+            while next_result in completed:
+                print(completed.pop(next_result))
+                next_result += 1
+            for index, vector in islice(remaining, len(finished)):
+                active[workers.submit(replay_vector, vector)] = index
 
 
 def _fail(message: str) -> None:
@@ -1301,9 +1321,7 @@ def run_catalog(host: Path, selections: list[tuple[Path, tuple[str, str], list[P
         if catalog_bytes is not None:
             _REPLAY_GATEWAY_CLASS.default_catalog_bytes = catalog_bytes
         try:
-            with ThreadPoolExecutor(max_workers=REPLAY_WORKERS) as workers:
-                for message in workers.map(replay_vector, vectors):
-                    print(message)
+            _replay_all(vectors, replay_vector)
         finally:
             _REPLAY_GATEWAY_CLASS.default_catalog_bytes = previous_catalog
         return {"modules": sorted(discovered_modules), "packageModules": package_modules, "reported": reports}

@@ -2,7 +2,10 @@
 title: '5.26 Remove CI-Script Self-Tests and Cold-Cache Rebuilds from Product CI'
 type: feature
 created: '2026-11-29'
-status: built
+status: in-review
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 baseline_commit: '3a39e29fbea174936690fe05d9de1e37daeec49c'
 story_key: '5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci'
 route: 'dispatch'
@@ -96,7 +99,7 @@ Before patching, 231 conformance tests, 26 product CI tests, and all 8 opt-in MS
 
 - Enrollment uses the shared Release ConformanceHost for package verification and combined replay. Child seals follow replay and scope validation. The standalone verifier performs its isolated candidate build and retains independent replay evidence.
 - Sample packs direct the generated nuspecs into task scratch. The fixtures use private NuGet write caches with the configured global package directory available as a fallback after collision filtering.
-- Loopback replay preflights the entire selection before starting any Gateway. Up to three vectors run concurrently with separate Gateway scripts and evidence. The message ID check covers the entire selection, and the PASS lines follow input order.
+- Loopback replay preflights the entire selection before starting any Gateway. Six to twelve workers, depending on CPU count, use separate Gateway scripts and evidence. A failed worker stops the queue from refilling. The message ID check covers the entire selection, and the PASS lines follow input order.
 - At the story baseline and verification revision, the full approved set binds 7 Parties, 4 Projects and 14 Tenants vectors. The Catalog contains 26 operations and all 8 Operation Shapes have approved coverage.
 
 ## Spec Change Log
@@ -129,6 +132,12 @@ Before patching, 231 conformance tests, 26 product CI tests, and all 8 opt-in MS
 | Verification Gap, cancellation plus terminal cleanup failure has manual coverage only | Medium | Deferred | This concerns Story 5.16's credential entry. Its manual fault-injection evidence remains recorded. |
 | Verification Gap, symlink spelling above a test checkout | Low | Patched | The fingerprint uses the canonical checkout root and still rejects symlinks inside its output trees. |
 | Verification Gap, synchronized agent guidance still requires a post-loopback restore | Low | Deferred | The sample loopback uses a private source copy and leaves the original build graph intact. |
+| Quick, linked output leaves stale enrollment success | High | Patched | On a rejected rerun, replace the parent report and invalidate regular child seals before returning the linked-directory error. Do not write through links or remove evidence owned by a different run. |
+| Quick, an early pack failure leaves its sibling working under the cleanup trap | Medium | Patched | The shell joins both pack jobs before propagating the first failure and removing scratch. The failure fixture checks that the sibling still sees its feed. |
+| Quick, ordered eager replay hides a worker failure while starting more vectors | Medium | Patched | Refill the bounded worker window only after checking completed futures. Join active workers on error and print success messages in input order. |
+| Quick, profile cleanup assertion looked in the wrong directory | Medium | Patched | The test checks the actual profile path passed to the subprocess, both during the session and after a mid-session error. |
+| Quick, fast default topology discovery has no current evidence | Medium | Acceptance open | The full default suite passed all 415 tests with zero skips, but ran for 29m 04.88s even with the eight real-MSBuild tests excluded. The on-demand speed criterion is not met on this checkout. |
+| Quick, the split conformance timing does not cover the legacy combined command | Medium | Verification | A clean combined run passed package staging and smoke but stopped at the proprietary-surface census before conformance. The split timing still measures the shipped conformance gate. |
 
 ## Verification
 
@@ -176,6 +185,15 @@ Before patching, 231 conformance tests, 26 product CI tests, and all 8 opt-in MS
 - Added targeted regression tests in `test_loopback.py`, `test_enrolled.py`, `test_validate.py`, and `test_live_plans.py`.
 - Post-edit sequential timed run of all five `linux-conformance` child steps against uncommitted `d9fea1af` finished in **205.33s (3m 25.33s)** vs baseline **370.66s (6m 11s)** (including `catalog_benchmark`): `scripts/tests` (207 tests, 8 Windows-only skipped) `54.30s`, `sample-validation` (256 tests + sample pack/validation) `10.42s`, `sample-loopback` `95.10s`, `check_enrolled` (`full-v1 acceptance: True`, 3 packages, 8 shapes, 25 vectors) `34.00s`, and `live-preflight` `11.51s`.
 - All 6,332 repo `src/**/bin|obj` and `tests/**/bin|obj` files kept identical SHA-256 fingerprints before and after execution. Focused post-edit checks also passed `test_live_plans.py` (51 tests), `EnrolledModuleCoverageTests` (14/14), `scripts/check-agent-instructions-sync.sh`, and `git diff --check`. (`scripts/product_ci.py linux-conformance` and `references/Hexalith.Builds/check.py` both refuse uncommitted working trees and await commit to verify the integrated entry point on a clean checkout.)
+
+**Build review follow-up, 2026-12-06**
+
+- The [integrated split-gate verification](../../../../implementation-artifacts/spec-deferred-integrated-linux-timing.md#integrated-verification-on-2026-12-06) recorded 182.19 seconds on clean `7b2346496db02cb196c9dbd743a59a81f3eb9399`. This measures `python3 scripts/product_ci.py linux-conformance`, not the legacy combined command.
+- On the same clean revision, `HEXALITH_CI_PYTHON="$(command -v python3)" python3 scripts/product_ci.py linux` passed production package staging, installed-tool smoke and bootstrap-consumer smoke. It exited 1 in 54.44 seconds at `tools/proprietary-surfaces/v1/check.py`, before reaching conformance. The census rejected the unapproved `Github/split-publication/tests/fixtures/protected-publisher-v4.json` publication signal, three changed exact-file exclusions and three exclusions tied to an earlier source revision at the pinned Hexalith.Builds `53afd9e9f88fc6c18533769b4c80dd6028d38feb`. Repair requires a census amendment backed by specific maintainer approval. No gate was bypassed or changed.
+- After the four review fixes, Release restore and build and all six conformance phases passed in a disposable copy of that revision with the review patch applied (SHA-256 `4688784a15d7d41434d62f7776a8845324a0a1b67f5ce72763676f8f003227e1`). The phases took 235.13 seconds together. The strict Catalog benchmark passed, the product script suite had 199 passes and eight platform skips, and sample validation passed 258 tests and three vectors. Sample loopback, the packaged and negative fixtures, all 25 enrolled vectors (three packages, eight shapes, full-v1 acceptance) and live preflight passed. All 3,172 build-output and 4,409 private warm NuGet package files kept identical content fingerprints. This is phase-level evidence on the uncommitted review patch, not a clean-SHA integrated timing.
+- Disposable reversions showed that the four focused regressions catch early pack cleanup, stale success at a rejected destination, eager replay scheduling and omitted profile cleanup.
+- The pinned Hexalith.Builds checker passed on clean `7b2346496db02cb196c9dbd743a59a81f3eb9399`, including the CI/CD ownership guard and all six ordinary Release test projects (2,912 passes, 28 conditional skips).
+- Default live-topology unittest discovery passed all 415 tests with no skips in 29m 04.88s. It does not include the eight opt-in real-MSBuild tests and is not part of blocking product CI. All eight opt-in tests passed in 123.15 seconds.
 
 ## Migrated v6 epic acceptance and intent
 
