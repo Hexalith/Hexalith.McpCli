@@ -244,11 +244,11 @@ if name == 'dotnet':
         print('4.0.3' if mode == 'wrong-package-cohort' else '5.7.1')
     sys.exit(0)
 if name == 'dapr':
-    print('CLI version: ' + ('1.18.0' if mode == 'wrong-dapr-cli' else '1.19.1') + '\nRuntime version: ' + ('1.19.1' if mode == 'wrong-dapr' else '1.19.2'))
+    print('CLI version: ' + ('1.18.0' if mode == 'wrong-dapr-cli' else '1.19.1') + '\nRuntime version: ' + ('1.19.1' if mode == 'wrong-dapr' else '1.19.3'))
 elif name == 'docker' and mode == 'docker-unavailable':
     print('Cannot connect to the Docker daemon', file=sys.stderr); sys.exit(1)
 elif name == 'daprd':
-    print('1.19.2')
+    print('1.19.3')
 elif name == 'aspire':
     if args and args[0] == 'setup':
         if mode == 'bundle-setup-failure': sys.exit(18)
@@ -2018,7 +2018,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
     def test_prerequisite_failures_precede_source_builds(self):
         for mode, message in [('namespace-denied', 'unshare --user'),
                               ('docker-unavailable', 'docker info'),
-                              ('wrong-dapr', 'Dapr CLI 1.19.1 and initialized runtime 1.19.2 are required'),
+                              ('wrong-dapr', 'Dapr CLI 1.19.1 and initialized runtime 1.19.3 are required'),
                               ('undeclared-source', 'Missing declared direct root source prerequisite'),
                               ('copied-source', 'is not its own Git working tree')]:
             with self.subTest(mode=mode):
@@ -2069,7 +2069,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
     def test_dapr_cli_and_initialized_runtime_are_independently_required(self):
         result = self.invoke('prepare-ci.sh', 'wrong-dapr-cli')
         self.assertNotEqual(0, result.returncode)
-        self.assertIn('Dapr CLI 1.19.1 and initialized runtime 1.19.2 are required', result.stderr)
+        self.assertIn('Dapr CLI 1.19.1 and initialized runtime 1.19.3 are required', result.stderr)
         self.assert_no_build_or_live()
         self.fresh_evidence()
         (self.fixture_home / '.dapr/bin/daprd').unlink()
@@ -2645,7 +2645,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.fresh_evidence()
         failed_preparation = self.invoke('prepare-ci.sh', 'wrong-dapr')
         self.assertNotEqual(0, failed_preparation.returncode)
-        self.assertIn('Dapr CLI 1.19.1 and initialized runtime 1.19.2 are required', failed_preparation.stderr)
+        self.assertIn('Dapr CLI 1.19.1 and initialized runtime 1.19.3 are required', failed_preparation.stderr)
         self.assertIs(False, json.loads((self.evidence / 'ci-live.json').read_text())['fullLiveAccepted'])
 
     def test_boundary_skip_or_wrong_case_cannot_grant_live_acceptance(self):
