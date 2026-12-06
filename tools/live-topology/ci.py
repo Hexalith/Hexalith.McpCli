@@ -54,8 +54,8 @@ NAMESPACES = {'user', 'pid', 'net', 'mnt'}
 OWNER_FILE = '.mcpcli-ci-owner'
 DEFAULT_EVIDENCE_PATH = 'TestResults/live-ci'
 COMMAND_CHANNEL_LIMIT = OUTPUT_LIMIT
-ASPIRE_CLI_URL = 'https://github.com/microsoft/aspire/releases/download/v17.0.0/aspire-cli-linux-x64-17.0.0.tar.gz'
-ASPIRE_CLI_SHA256 = '74a6d6418fcddb117770ccd235e2de4a96a02e36ebcfd0b0e2a0e69d6e85fc18'
+ASPIRE_CLI_URL = 'https://github.com/microsoft/aspire/releases/download/v17.0.1/aspire-cli-linux-x64-17.0.1.tar.gz'
+ASPIRE_CLI_SHA256 = '4ac8848f88ed56312c42bffa72916483f14ffd58fab98228a50efe555c0dc3d7'
 # Exact root selections are a closed policy; owner projects use their native net11 graph.
 NATIVE_FOLDERS_VERSION = '2.3.2'
 SOURCE_PACKAGE_VERSIONS = {
@@ -78,8 +78,8 @@ def current_runtime_profile() -> dict:
     """Load only the finite current toolchain and its exact pinned native binary map."""
     path = ROOT / 'tools/live-topology/runtime-profile-current.json'
     value = json.loads(path.read_text())
-    expected = {'aspire': '17.0.0', 'dapr': '1.19.1', 'daprd': '1.19.2'}
-    if value.get('schemaVersion') != 1 or value.get('profile') != 'current-sdk51-aspire1700-dapr1192' \
+    expected = {'aspire': '17.0.1', 'dapr': '1.19.1', 'daprd': '1.19.2'}
+    if value.get('schemaVersion') != 1 or value.get('profile') != 'current-sdk51-aspire1701-dapr1192' \
             or set(value.get('tools', {})) != set(expected):
         raise ValueError('The exact finite current runtime profile is required.')
     if value.get('managedTestHosts') != {'runtime': '11.0.0', 'targetFramework': 'net11.0',
@@ -969,8 +969,9 @@ def prepare(evidence: Path) -> None:
         receipt['privateDirectory'] = str(private)
         save(evidence / 'preparation.json', receipt)
         tools['aspire'] = bounded(['aspire', '--version'], 30, evidence / 'aspire-version')
-        if tools['aspire'].split('+')[0] != '17.0.0':
-            raise RuntimeError('Aspire CLI 17.0.0 is required.')
+        aspire_version = profile['tools']['aspire']['version']
+        if tools['aspire'].split('+')[0] != aspire_version:
+            raise RuntimeError(f'Aspire CLI {aspire_version} is required.')
         tools['hostPython'] = sys.version
         tools['executables'] = {name: {'path': shutil.which(name), 'sha256': hashlib.sha256(Path(shutil.which(name)).read_bytes()).hexdigest()}
                                 for name in ('aspire', 'dapr', 'dotnet')}

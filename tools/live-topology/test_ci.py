@@ -259,7 +259,7 @@ elif name == 'aspire':
             wrong = mode == 'bundle-home-mismatch' and relative == 'managed/aspire-managed' and file.parents[2] == pathlib.Path.home() / '.aspire'
             file.write_text('corrupted managed bundle' if wrong else 'qualified bundle')
     else:
-        print('16.0.0+unqualified' if mode == 'wrong-aspire' else '17.0.0+qualified')
+        print('16.0.0+unqualified' if mode == 'wrong-aspire' else '17.0.1+qualified')
 elif name == 'curl':
     destination = pathlib.Path(args[args.index('-o') + 1])
     if mode == 'corrupted-aspire-archive': destination.write_bytes(b'unqualified archive')
@@ -603,7 +603,7 @@ pathlib.Path(sys.argv[sys.argv.index('--output') + 1]).write_text(json.dumps({'r
         self.ci_bound = False
         fixture_ci = self.tools / 'ci.py'
         fixture_ci.write_text(fixture_ci.read_text().replace(
-            "ASPIRE_CLI_SHA256 = '74a6d6418fcddb117770ccd235e2de4a96a02e36ebcfd0b0e2a0e69d6e85fc18'",
+            "ASPIRE_CLI_SHA256 = '4ac8848f88ed56312c42bffa72916483f14ffd58fab98228a50efe555c0dc3d7'",
             'ASPIRE_CLI_SHA256 = ' + repr(self.aspire_cli_sha256)))
         fixture_home = self.root / 'home'
         self.fixture_home = fixture_home
@@ -3176,7 +3176,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
     def test_wrong_aspire_version_refuses_source_builds(self):
         result = self.invoke('prepare-ci.sh', 'wrong-aspire')
         self.assertNotEqual(0, result.returncode)
-        self.assertIn('Aspire CLI 17.0.0 is required.', result.stderr)
+        self.assertIn('Aspire CLI 17.0.1 is required.', result.stderr)
         self.assertFalse(any(call[0] == 'dotnet' and call[2] == 'build' for call in self.calls()))
 
     def test_bootstrapped_binary_hash_mismatch_refuses_preparation(self):
