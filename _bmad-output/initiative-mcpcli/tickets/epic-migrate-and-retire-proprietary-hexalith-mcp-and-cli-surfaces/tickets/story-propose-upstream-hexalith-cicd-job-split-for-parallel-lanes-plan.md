@@ -2,7 +2,7 @@
 title: '5.28 Propose Upstream Hexalith.CiCd Job Split for Parallel Product, Live, and Platform Lanes'
 type: feature
 created: '2026-11-29'
-status: built
+status: done
 review: quick
 review_source: pinned
 lenses_ran:

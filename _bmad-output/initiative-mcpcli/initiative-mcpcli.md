@@ -4,10 +4,19 @@ title: Hexalith.McpCli
 status: in-progress
 sources:
 - _bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/prd-mcpcli-2026-09-21.md
+- _bmad-output/initiative-mcpcli/archive-v6/epics.md
+- _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-09-23/sprint-change-proposal-2026-09-23.md
+- _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-06/sprint-change-proposal-2026-11-06.md
+- _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-08/sprint-change-proposal-2026-11-08.md
+- _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10/sprint-change-proposal-2026-11-10.md
+- _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10-shape-coverage/sprint-change-proposal-2026-11-10-shape-coverage.md
+- _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-20/sprint-change-proposal-2026-11-20.md
+- _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-27/sprint-change-proposal-2026-11-27.md
 companions:
 - _bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md
 - _bmad-output/initiative-mcpcli/brief-mcpcli-2026-09-21/brief-mcpcli-2026-09-21.md
 - _bmad-output/initiative-mcpcli/prd-mcpcli-2026-09-21/addendum.md
+- _bmad-output/initiative-mcpcli/spec-epic-3-output-contract-remediation/SPEC.md
 risk: high
 ---
 
@@ -90,6 +99,8 @@ Operators and agents get one generic CLI and MCP surface for eligible Hexalith o
 - architecture — _bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md
 - brief — _bmad-output/initiative-mcpcli/brief-mcpcli-2026-09-21/brief-mcpcli-2026-09-21.md
 - v6 coverage map and tracker — _bmad-output/initiative-mcpcli/archive-v6/epics.md and _bmad-output/initiative-mcpcli/archive-v6/sprint-status.yaml
+- Epic 3 output-contract remediation spec — _bmad-output/initiative-mcpcli/spec-epic-3-output-contract-remediation/SPEC.md
+- Applied sprint change proposals — _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-09-23/sprint-change-proposal-2026-09-23.md, _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-06/sprint-change-proposal-2026-11-06.md, _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-08/sprint-change-proposal-2026-11-08.md, _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10/sprint-change-proposal-2026-11-10.md, _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-10-shape-coverage/sprint-change-proposal-2026-11-10-shape-coverage.md, _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-20/sprint-change-proposal-2026-11-20.md, and _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-27/sprint-change-proposal-2026-11-27.md
 - Evidence and owner inventories retained at `_bmad-output/implementation-artifacts/` to preserve approved paths and bytes.
 
 ## Notes
@@ -101,3 +112,4 @@ Operators and agents get one generic CLI and MCP surface for eligible Hexalith o
 - Action item: Reject non-object tools/call envelopes and SDK-case-colliding argument keys as invalid parameters before binding; verify raw stdio protocol errors, both channels and zero Gateway submissions. (owner: McpCli maintainer, Epic 3, open)
 - Action item: Add MCP parameter guidance for JSON-text payloads and kind values within the tool budget; reconcile existing Epic 3 deferred-work rows with delivered evidence and retain explicit owners for unresolved schema, hosted-service fault and listener-race work. (owner: McpCli maintainer, Epic 3, open)
 - Action item: Reconcile Epic 4 deferred-work rows with delivered evidence without duplicates, close or reassign the delete_party, Parties D4 and Story 4.7 handoffs, and settle spec-add-six-domain-modules status (F12). (owner: McpCli maintainer, Epic 4, open)
+- Decision (2026-12-06): Adopted the nine pre-migration runs (`archive-v6/epics.md`, historical Epic 3 `spec-epic-3-output-contract-remediation/SPEC.md`, and the seven already-applied `sprint-change-proposal-*` records) into `sources:` and `companions:` without altering `R1`–`R30` or completed epic history.

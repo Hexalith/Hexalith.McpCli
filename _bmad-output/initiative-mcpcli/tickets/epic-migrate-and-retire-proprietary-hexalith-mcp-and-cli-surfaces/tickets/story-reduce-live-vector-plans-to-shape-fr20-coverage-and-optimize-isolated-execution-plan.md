@@ -2,7 +2,7 @@
 title: '5.27 Reduce Live Vector Plans to Shape/FR-20 Coverage and Optimize Isolated Execution'
 type: feature
 created: '2026-11-29'
-status: built
+status: done
 review: quick
 review_source: pinned
 lenses_ran: [quick]
