@@ -78,8 +78,8 @@ def current_runtime_profile() -> dict:
     """Load only the finite current toolchain and its exact pinned native binary map."""
     path = ROOT / 'tools/live-topology/runtime-profile-current.json'
     value = json.loads(path.read_text())
-    expected = {'aspire': '17.0.1', 'dapr': '1.19.1', 'daprd': '1.19.2'}
-    if value.get('schemaVersion') != 1 or value.get('profile') != 'current-sdk51-aspire1701-dapr1192' \
+    expected = {'aspire': '17.0.1', 'dapr': '1.19.1', 'daprd': '1.19.3'}
+    if value.get('schemaVersion') != 1 or value.get('profile') != 'current-sdk51-aspire1701-dapr1193' \
             or set(value.get('tools', {})) != set(expected):
         raise ValueError('The exact finite current runtime profile is required.')
     if value.get('managedTestHosts') != {'runtime': '11.0.0', 'targetFramework': 'net11.0',
