@@ -57,7 +57,7 @@ COMMAND_CHANNEL_LIMIT = OUTPUT_LIMIT
 ASPIRE_CLI_URL = 'https://github.com/microsoft/aspire/releases/download/v17.0.1/aspire-cli-linux-x64-17.0.1.tar.gz'
 ASPIRE_CLI_SHA256 = '4ac8848f88ed56312c42bffa72916483f14ffd58fab98228a50efe555c0dc3d7'
 # Exact root selections are a closed policy; owner projects use their native net11 graph.
-NATIVE_FOLDERS_VERSION = '2.3.2'
+NATIVE_FOLDERS_VERSION = '2.6.1'
 SOURCE_PACKAGE_VERSIONS = {
     'Google.Protobuf': ('Include', '3.36.2'),
     'Grpc.Core.Api': ('Include', '2.85.0'),
@@ -66,7 +66,7 @@ SOURCE_PACKAGE_VERSIONS = {
     'Grpc.Reflection': ('Include', '2.85.0'),
     'Microsoft.Extensions.AI.Abstractions': ('Include', '11.0.0'),
     'Microsoft.Extensions.Caching.Abstractions': ('Include', '11.0.0'),
-    'Hexalith.Commons.UniqueIds': ('Update', '3.0.5'),
+    'Hexalith.Commons.UniqueIds': ('Update', '3.0.7'),
     'Microsoft.CodeAnalysis.Analyzers': ('Update', '5.12.0'),
     'Microsoft.CodeAnalysis.Common': ('Update', '5.12.0'),
     'Microsoft.CodeAnalysis.CSharp': ('Update', '5.12.0'),
@@ -1039,8 +1039,8 @@ def prepare(evidence: Path) -> None:
         if not catalog.is_file() or redis != ['3.4.35']:
             raise ValueError('The qualified source catalog requires the exact root Redis 3.4.35 override.')
         mcpcli = [item.text for item in own_versions.iter('HexalithMcpCliVersion')]
-        if mcpcli != ['4.0.2']:
-            raise ValueError('The qualified source catalog requires the exact root McpCli 4.0.2 pin.')
+        if mcpcli != ['5.0.3']:
+            raise ValueError('The qualified source catalog requires the exact root McpCli 5.0.3 pin.')
         tenants = [item.text for item in own_versions.iter('HexalithTenantsVersion')]
         if tenants != [TENANTS_COHORT]:
             raise ValueError(f'The qualified source catalog requires the exact root Tenants {TENANTS_COHORT} pin.')
@@ -1123,7 +1123,7 @@ def prepare(evidence: Path) -> None:
         ET.SubElement(catalog_properties, 'DefineConstants').text = (
             '$(DefineConstants);HEXALITH_DEVELOPMENT_CATALOG_COHORT;HEXALITH_DEVELOPMENT_CATALOG_SOURCE;'
             'HEXALITH_TECHNICAL_HTTP_CATALOG_BINDING;HEXALITH_CHECKPOINTED_TENANT_PROJECTION')
-        # Parties 4.0.3 needs explicit catalog flags when built with EventStore 5.7.1.
+        # Parties 4.0.3 needs explicit catalog flags when built with EventStore 6.0.0.
         parties_projects = ("'$(MSBuildProjectName)' == 'Hexalith.Parties' or "
                             "$(MSBuildProjectName.StartsWith('Hexalith.Parties.'))")
         parties_properties = ET.SubElement(after_xml, 'PropertyGroup', {'Condition': parties_projects})

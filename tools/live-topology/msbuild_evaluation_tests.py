@@ -208,7 +208,7 @@ class MsbuildEvaluationTests(_CiHooksBase, unittest.TestCase):
                                 cwd=self.root, env=environment, capture_output=True, text=True, timeout=30)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         packages = json.loads(result.stdout)['Items']['PackageVersion']
-        self.assertEqual(['4.0.2'], [item['Version'] for item in packages
+        self.assertEqual(['5.0.3'], [item['Version'] for item in packages
                                    if item['Identity'] == 'Hexalith.McpCli.Abstractions'])
         effective = json.loads(result.stdout)
         logging = next(item for item in effective['Items']['PackageReference'] if item['Identity'] == 'Microsoft.Extensions.Logging.Abstractions')

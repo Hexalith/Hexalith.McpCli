@@ -1,0 +1,4315 @@
+{
+  "schema": "mcpcli-proprietary-surface-census/v1",
+  "fromVersion": "1.0.24",
+  "toVersion": "1.0.25",
+  "previousSha256": "19bf247a68d1d81a6260325ba8679b759ea84f5ff12d9a7bd1ecfc802caffc09",
+  "approval": {
+    "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+    "reason": "Renew 20 exact-file exclusions, renew 106 existing allowances, classify 7 exact fixture/tooling/metadata surfaces, and retire 17 removed allowances at the 18 committed root pins under explicit delegation with human validation bypassed.",
+    "decision": "approved",
+    "date": "2026-12-06",
+    "evidence": {
+      "path": "tools/proprietary-surfaces/v1/amendments/1.0.25-approval.json",
+      "sha256": "0e4410449327ffdf26b57d8700f66e69b73d7eacd6e3ec5650e447c4bf6a6123"
+    }
+  },
+  "addAllowances": [
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.DurableTaskLookupHost",
+        "kind": "project",
+        "path": "tests/Hexalith.EventStore.DurableTaskLookupHost/Hexalith.EventStore.DurableTaskLookupHost.csproj",
+        "repository": "references/Hexalith.EventStore"
+      },
+      "row": "PE05",
+      "classification": "test-fixture",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing test-fixture surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "executable-project"
+      ],
+      "sourcePrefix": "tests/Hexalith.EventStore.DurableTaskLookupHost",
+      "compilationClosure": true,
+      "sources": [
+        {
+          "path": "../Hexalith.Builds/Props/AspireAppHost.Build.targets",
+          "sha256": "e766cfbec9dce23b48a29e897d95f57bb4be4a5ec6b34ad47d9c226073c23ff4"
+        },
+        {
+          "path": "../Hexalith.Builds/Props/Directory.Packages.props",
+          "sha256": "ebce1bacdd15f43ccaef6210f2acf2875670ee1e328c005ebe8de69856f375d4"
+        },
+        {
+          "path": "../Hexalith.Builds/Props/Logging.Build.targets",
+          "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+        },
+        {
+          "path": "Directory.Build.props",
+          "sha256": "16cc5ef0edf1039f8f929a4a4ac813e12555e8f0a3617af5d35f02c9758502d5"
+        },
+        {
+          "path": "Directory.Build.targets",
+          "sha256": "17ae52d48938c943c287767b41b43847f2c3760fbec2b2a2984974efc9832de6"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/AspireAppHost.Build.targets",
+          "sha256": "e766cfbec9dce23b48a29e897d95f57bb4be4a5ec6b34ad47d9c226073c23ff4"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/Directory.Packages.props",
+          "sha256": "d6d4ba56bc5e75dc5834f2084b4a6c2da317e1f4f5faadea4a53be7bb1ca5359"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/Logging.Build.targets",
+          "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+        },
+        {
+          "path": "tests/Directory.Build.props",
+          "sha256": "66778cfb669b1db4d60acfabe502e1e4be39c120d931add0f0cd04dbc01d16ed"
+        },
+        {
+          "path": "tests/Hexalith.EventStore.DurableTaskLookupHost/Hexalith.EventStore.DurableTaskLookupHost.csproj",
+          "sha256": "5c4c113f1db894e60341b20ef561f88ccc8e1f5703b95f673ceed220c9753e85"
+        },
+        {
+          "path": "tests/Hexalith.EventStore.DurableTaskLookupHost/LookupOnlyAdmissionAuthorizer.cs",
+          "sha256": "516cee9e3ffc5269657be1c02a1b3f8862c78b2dd32c03b5883047542a010429"
+        },
+        {
+          "path": "tests/Hexalith.EventStore.DurableTaskLookupHost/Program.cs",
+          "sha256": "ace28b7c88b83d9730cd29d3cb3123e02a9d943ab64fa5bc9c4b1261d2294170"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.RuntimeIdentityProbe",
+        "kind": "project",
+        "path": "tools/Hexalith.EventStore.RuntimeIdentityProbe/Hexalith.EventStore.RuntimeIdentityProbe.csproj",
+        "repository": "references/Hexalith.EventStore"
+      },
+      "row": "PE09",
+      "classification": "qualification-evidence-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing qualification-evidence-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "executable-project"
+      ],
+      "sourcePrefix": "tools/Hexalith.EventStore.RuntimeIdentityProbe",
+      "compilationClosure": true,
+      "sources": [
+        {
+          "path": "../Hexalith.Builds/Props/AspireAppHost.Build.targets",
+          "sha256": "e766cfbec9dce23b48a29e897d95f57bb4be4a5ec6b34ad47d9c226073c23ff4"
+        },
+        {
+          "path": "../Hexalith.Builds/Props/Directory.Packages.props",
+          "sha256": "ebce1bacdd15f43ccaef6210f2acf2875670ee1e328c005ebe8de69856f375d4"
+        },
+        {
+          "path": "../Hexalith.Builds/Props/Logging.Build.targets",
+          "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+        },
+        {
+          "path": "Directory.Build.props",
+          "sha256": "16cc5ef0edf1039f8f929a4a4ac813e12555e8f0a3617af5d35f02c9758502d5"
+        },
+        {
+          "path": "Directory.Build.targets",
+          "sha256": "17ae52d48938c943c287767b41b43847f2c3760fbec2b2a2984974efc9832de6"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/AspireAppHost.Build.targets",
+          "sha256": "e766cfbec9dce23b48a29e897d95f57bb4be4a5ec6b34ad47d9c226073c23ff4"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/Directory.Packages.props",
+          "sha256": "d6d4ba56bc5e75dc5834f2084b4a6c2da317e1f4f5faadea4a53be7bb1ca5359"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/Logging.Build.targets",
+          "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+        },
+        {
+          "path": "tools/Hexalith.EventStore.RuntimeIdentityProbe/Hexalith.EventStore.RuntimeIdentityProbe.csproj",
+          "sha256": "32e4803284336ac6a970c8c57e52b90e33e6f77b036360076a50e3cbd71b8959"
+        },
+        {
+          "path": "tools/Hexalith.EventStore.RuntimeIdentityProbe/Program.cs",
+          "sha256": "933e9a171e2a5972702e70346704304e3859c43b82af8decce834f20589f7f74"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "ProductionProfileBridge",
+        "kind": "project",
+        "path": "tools/ProductionProfileBridge/ProductionProfileBridge.csproj",
+        "repository": "references/Hexalith.EventStore"
+      },
+      "row": "PE09",
+      "classification": "qualification-evidence-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing qualification-evidence-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "executable-project"
+      ],
+      "sourcePrefix": "tools/ProductionProfileBridge",
+      "compilationClosure": true,
+      "sources": [
+        {
+          "path": "../Hexalith.Builds/Props/AspireAppHost.Build.targets",
+          "sha256": "e766cfbec9dce23b48a29e897d95f57bb4be4a5ec6b34ad47d9c226073c23ff4"
+        },
+        {
+          "path": "../Hexalith.Builds/Props/Directory.Packages.props",
+          "sha256": "ebce1bacdd15f43ccaef6210f2acf2875670ee1e328c005ebe8de69856f375d4"
+        },
+        {
+          "path": "../Hexalith.Builds/Props/Logging.Build.targets",
+          "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+        },
+        {
+          "path": "Directory.Build.props",
+          "sha256": "16cc5ef0edf1039f8f929a4a4ac813e12555e8f0a3617af5d35f02c9758502d5"
+        },
+        {
+          "path": "Directory.Build.targets",
+          "sha256": "17ae52d48938c943c287767b41b43847f2c3760fbec2b2a2984974efc9832de6"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/AspireAppHost.Build.targets",
+          "sha256": "e766cfbec9dce23b48a29e897d95f57bb4be4a5ec6b34ad47d9c226073c23ff4"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/Directory.Packages.props",
+          "sha256": "d6d4ba56bc5e75dc5834f2084b4a6c2da317e1f4f5faadea4a53be7bb1ca5359"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/Logging.Build.targets",
+          "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfile.cs",
+          "sha256": "dbafbade580a8a472108285a2b2ba0ea6751d67bc44fbbcf00a8f3abdc3e2c99"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileApplication.cs",
+          "sha256": "dd7e2053691dff25fec1f80f7db28c1fa025e83a5e3f6056831eca52749364b1"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileArtifact.cs",
+          "sha256": "89ca3b5ba9b6daa5d5a1ff44bf14310816a24c79fc8867aadbab1c3d61b406c7"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileCanonicalJson.cs",
+          "sha256": "db14db9e2eace292a7f5c7268b38aeac8fd65f96b210278e933f0def387d53a8"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileCatalogs.cs",
+          "sha256": "b0aa0ee88b9e0fa70b97464eeac5d85abf80f0388b41df9281cd80d7f4ab628d"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileCodec.cs",
+          "sha256": "65e2fedad3ab0f0137aabc16319144d0852d546895fe1d68026b749b7eabc878"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileComponent.cs",
+          "sha256": "7dcef4856bc10cb3d7f3c39bfd367a7ab61ab39ab4f3e9da0105c216d12c328b"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileComponentVersion.cs",
+          "sha256": "c1f3c4f0a2adb2556d1a735fb65038fa3f8900f8f1d69fb6e09c3a06bd4ad031"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileCredentialReference.cs",
+          "sha256": "5d4561f8098b26c45722527884891fb4efbb3ec5ad98330c94167b6a3870fd55"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileEndpoint.cs",
+          "sha256": "5d9caa8e827d43f0f19a225af107a42af84f12f25e84751f332c4034b7398065"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileEnvironment.cs",
+          "sha256": "54260cd61dfdf8f2c1a1bcb86244039140adc63d8ef55cb99b564cfaa9bf7da6"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileEvidence.cs",
+          "sha256": "dd6710983e557dd27c51386837486b849301691157a93ffeb980e92524972dc4"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileFreshness.cs",
+          "sha256": "5973072ec75d7fa13194e21933e75aa040b32a13d428bbd89cc84265263fe653"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileInfrastructure.cs",
+          "sha256": "69617219f0e32c0a0bef6b1913773d3541c65944b52087e12f2331241d964f9f"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileIssue.cs",
+          "sha256": "c9ea25fe42c5767faca57d57f38ad87ec764376a07c31df15ceb94a4d4ef6903"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileIssuer.cs",
+          "sha256": "db5773afcef9f688482a0f231ea562414cf9eb7e86c78f4158627267e9033cb1"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfilePhysicalTarget.cs",
+          "sha256": "3b21bdf50d16d6f4edc7625490f9d9584e2323d6537a77eaa0e471b087597fbf"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileProtection.cs",
+          "sha256": "ee7a5eeae4e464bda4678ef157564b663b30b586c91ab165856324cb08adadf6"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileProvider.cs",
+          "sha256": "b1ff79efc941615fe5bb71875b0950563bb1a22d59661c68c0ac4b4d39aaba8f"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileRelease.cs",
+          "sha256": "3b93e149d24e54f78af4cb98ce59bf86815ae5ca99b4ea3bb21293abb7983c47"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileRestore.cs",
+          "sha256": "42035a32b29d7edecb3ebce601dd58fddd07a2758a032a9701c22ba74063ec8a"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileRestoreUnit.cs",
+          "sha256": "ccf84bc14ea3a59382184db62573e180925638a3f27b0168bfa5a20bfd8c6d33"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileTemplate.cs",
+          "sha256": "610881715a6d4ac1c1c1cde060bbaf8e2bb741ea9d96514128f9eda556469d93"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileTool.cs",
+          "sha256": "2b961f086a8f3bcaabb7b6ab55650e937f644d1f4b0e31c18a0e7d2e85febb8b"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileTopology.cs",
+          "sha256": "3bc6701b7d2f2e441df60210af44df43c6c583875a6743f2b0b3228e5e7831a3"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2.cs",
+          "sha256": "34a9009162e142b5fa31434d9357dec4993a57c41ea693d42bfe3ac37057eb98"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2Codec.cs",
+          "sha256": "423f95227e600c97caf0f7f1e5e7d9f94a00e65793e2e83518b80f78d79aa3a8"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2Component.cs",
+          "sha256": "03bd43d4abe34fa9129512d8ba33274aaa3bce8f33f72bbc2b280ce81fc21e9a"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2Dapr.cs",
+          "sha256": "b0844d561d241c2307f9ca4c1d6dece62cc88dfc5ac370e712c7ada1a8421d92"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2Scope.cs",
+          "sha256": "72a81cb62d02987049e1335a4dad4d26a6cf44609b0799532cf7fb2a967b914f"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2Validator.cs",
+          "sha256": "6e5e7317732cfee16a8fc69c82a3ffa9c68305caec6f4c5f5789adf04b86e714"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidationComponent.cs",
+          "sha256": "ac4a5776519a8784cd7e17751af7285ad7c4fdc1bc4db12e59265757097f6f86"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidationContext.cs",
+          "sha256": "fc109f5e01fb3c386790ebb082ecb3c2e54f0214fe7c9da51b6b4a44701ebcfb"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidationDocument.cs",
+          "sha256": "d3bcf2efc57cecc1701819fdeb20b196bca58040ab7cd60e74053294176e2bc2"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidationException.cs",
+          "sha256": "8f65090c0350a8ff78a354267632edd7e1e5c73dbd01f8b17e0a410eb50602ad"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidationResult.cs",
+          "sha256": "331c8e12ff668da2682177a4f05eb5632e66cca99aa76497ec0caa8c034cb5e3"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidator.cs",
+          "sha256": "8472e59264b3ddc49ae300672fa64f83cf24caf2ac2b21c9556895371a2e3d2c"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileWriter.cs",
+          "sha256": "95d2a3a6b10c63bc890bf9c7c0f45d64e5ca6e94523cdabfe870c20e81e03cb0"
+        },
+        {
+          "path": "tools/ProductionProfileBridge/BuildProof.targets",
+          "sha256": "1b0951f4103d099bd8eb463c4cb0f9d99341e3c442734fdaeebccbfd7b17e523"
+        },
+        {
+          "path": "tools/ProductionProfileBridge/NuGet.Config",
+          "sha256": "35e55409c50b1d47d2218af34a901c377d785e77b9220d1cfef12070f38978ca"
+        },
+        {
+          "path": "tools/ProductionProfileBridge/ProductionProfileBridge.csproj",
+          "sha256": "de1fec2fb29ae044620442efe9a0cd570ef002cc88d74fd7f808751272c10e23"
+        },
+        {
+          "path": "tools/ProductionProfileBridge/Program.cs",
+          "sha256": "3c42ee79c430ef42e10d4a3045a6fe4d40199811f206f17236de683c0c5168d8"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "mcr.microsoft.com/dotnet/sdk@sha256:7913685c883a29dd8ba79da96172f5c6b29ed9be706ebe95935e3ef45f19c9c1",
+        "kind": "publication",
+        "path": ".github/workflows/mutation-property-nightly.yml",
+        "repository": "references/Hexalith.FrontComposer"
+      },
+      "row": "PE06",
+      "classification": "external-developer-tool",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing external-developer-tool surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "container-image"
+      ],
+      "sources": [
+        {
+          "path": ".github/workflows/mutation-property-nightly.yml",
+          "sha256": "9820bca5b7cca8eff8151a967ae502c258a8fec804ef8f6f8d81d6ff948dc1b0"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Builds.Module.Cli",
+        "kind": "publication",
+        "path": "eng/builds-tool.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE01",
+      "classification": "exempt-build-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing exempt-build-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/builds-tool.lock.json",
+          "sha256": "196438a37bfb39d9ef6428002e5fe7b31f626a46e437fd93e2807a1d949ecbb9"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Conversations",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Conversations.Client",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Conversations.Contracts",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Conversations.EventStoreExtensions",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Conversations.Testing",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.Admin.Abstractions",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.Admin.Cli",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.Admin.Server",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.Aspire",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.Client",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.Contracts",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.DomainService",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.Gateway",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.RestApi.Generators",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.Server",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.ServiceDefaults",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.SignalR",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.Testing",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.Testing.Integration",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Folders",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Folders.Aspire",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Folders.Cli",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Folders.Client",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Folders.Contracts",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Folders.EventStoreExtensions",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Folders.ServiceDefaults",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Folders.Testing",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Memories.Aspire",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Memories.Cli",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Memories.Client.Rest",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Memories.Contracts",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Memories.EventStore",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Memories.EventStoreExtensions",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Memories.Mcp",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Memories.Redis",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Memories.ServiceDefaults",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Memories.Telemetry",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Parties.AdminPortal",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Parties.Aspire",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Parties.Authentication",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Parties.Client",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Parties.ConsumerPortal",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Parties.Contracts",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Parties.EventStoreExtensions",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Parties.Picker",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Parties.Projections",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Parties.Security",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Parties.Testing",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Projects",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Projects.Client",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Projects.Contracts",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Projects.EventStoreExtensions",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Projects.ServiceDefaults",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Projects.Testing",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Tenants.Aspire",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Tenants.Client",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Tenants.Contracts",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Tenants.Server",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Tenants.Testing",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "registry.hexalith.com/conversations",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "registry.hexalith.com/conversations-api",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "registry.hexalith.com/eventstore",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "registry.hexalith.com/hexalith-folders-server",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "registry.hexalith.com/hexalith-folders-workers",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "registry.hexalith.com/memories",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "registry.hexalith.com/memories-access-telemetry",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "registry.hexalith.com/memories-access-telemetry-clock",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "registry.hexalith.com/memories-domain-service",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "registry.hexalith.com/memories-mcp",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "registry.hexalith.com/parties",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "registry.hexalith.com/parties-mcp",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "registry.hexalith.com/parties-ui",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "registry.hexalith.com/projects",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "registry.hexalith.com/tenants",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "registry.hexalith.com/tenants-api",
+        "kind": "publication",
+        "path": "eng/module-intake.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Conversations.Contracts",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Conversations.EventStoreExtensions",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.Admin.Abstractions",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.Aspire",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.Client",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.Contracts",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.DomainService",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.Gateway",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.Server",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.ServiceDefaults",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Folders.Contracts",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Folders.EventStoreExtensions",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.McpCli.Abstractions",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Memories.Client.Rest",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Memories.Contracts",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Memories.EventStore",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Memories.EventStoreExtensions",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Parties.Contracts",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Parties.EventStoreExtensions",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Projects.Contracts",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Projects.EventStoreExtensions",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Tenants.Client",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Tenants.Contracts",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Tenants.Server",
+        "kind": "publication",
+        "path": "eng/owner-packages.lock.json",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/owner-packages.lock.json",
+          "sha256": "6910e48eeff3792ca108c97c23439242fe7beebd7ae80a1ced1053d982fc39f6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Platform.Composition",
+        "kind": "project",
+        "path": "src/Hexalith.Platform.Composition/Hexalith.Platform.Composition.csproj",
+        "repository": "references/Hexalith.Platform"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing existing-platform-composition-tooling surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "executable-project"
+      ],
+      "sourcePrefix": "src/Hexalith.Platform.Composition",
+      "compilationClosure": true,
+      "sources": [
+        {
+          "path": "DaprSelfHostedMtls.cs",
+          "sha256": "a378574e27ed24e1d503e4ba1fc74e91e57165980e5d86801efe39eb2d4099a7"
+        },
+        {
+          "path": "DaprSelfHostedMtlsSubscriber.cs",
+          "sha256": "e36dee920aacc19873d5deafbca7130b0eba7dd3e3ae627e8ef3116fa4ef26c8"
+        },
+        {
+          "path": "Directory.Build.props",
+          "sha256": "66cd6d69549948840bd6e896f6a52f4390d6d0691f705b946042f8fd45a81df2"
+        },
+        {
+          "path": "Directory.Build.targets",
+          "sha256": "4a2da9dcc5f66ca9e4ffc6f2627940c7fa4b754e248dce0f0d568a81394c6e9a"
+        },
+        {
+          "path": "eng/SourceRestore.props",
+          "sha256": "2e433f7e5d30eb94beb7030f22fe0ddee7798ece8177eaec045084040851d100"
+        },
+        {
+          "path": "src/Hexalith.Platform.CatalogBuilder/OwnerPackageLock.cs",
+          "sha256": "2c2a3dead25392ab4c8146faba82be6049f5eb296f249ea820499fc63e8cdc10"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/AcceptedDependencyRecords.cs",
+          "sha256": "5ff92bd47d6e18a04bcbd13f6407756a329b2efd6742f558d000e211d352e32d"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/AcceptedLaunchArtifactLease.cs",
+          "sha256": "bf81c81653536a4cf896543ca1ed09107106fee7d5d3693b13ab17fd5a04c412"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/AcceptedLaunchLeaseOwner.cs",
+          "sha256": "3666fff71ae86022ca791218880f6abb295640ac7ed9a8db45de27c017d01e39"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/AcceptedLaunchLifetime.cs",
+          "sha256": "08bbbfd556e4874ab6fa90a1fbf57238385e1fb62f8f4792cab35a5d2d76ee95"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/AcceptedListenerBindings.cs",
+          "sha256": "3774d514f2c27e5d26106c4c393d28c68873fd837e4d1c1af6ebe67f3e50ffbf"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/AcceptedResourceListener.cs",
+          "sha256": "625d33e42afe07f62b9b479b086b61a8ac8fa450a9c5895f6280361d2b6947bc"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/AgentsBundleImmutabilityVerifier.cs",
+          "sha256": "9750f8e6a3ffe90aec9d4e1c2dbcbecac193a5938a6fbb5a525de6092c0b9ccb"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/AgentsDeploymentProfile.cs",
+          "sha256": "1b7e83575454d661a6d1cee1f7d21dce2ad5061301a68b932819498b67941f25"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/AgentsDeploymentProfileModel.cs",
+          "sha256": "358c955a44a872aa3ab3aef0efe9db7bb4bb3ffe4245efc0066a3182094c6573"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/AgentsHostComposition.cs",
+          "sha256": "da8d0c8e033c93bf7ecb1a0a32ee0ff2ff41e91ad07ba5fd73f4fccbc6e77837"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/AgentsIngressDenialContext.cs",
+          "sha256": "ace389a666b5eb920c78387ac3aa6785f7124f7c32d21e37eba57f00ae96a546"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/BoundedDevelopmentFile.cs",
+          "sha256": "52af9c0c0b8a3a4cb70c24d4c225ae46a1ff9f79768a4f81fb2a9e2dfd2d4ebe"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/CoordinatedProtectionAcceptance.cs",
+          "sha256": "048184a0d3e2cd970f4314fb893e1a1e047feb9509434fcca2ba8ae279642e00"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/Declarations/conversations.json",
+          "sha256": "e9c7fe584232f623b08729492f8f0ca9ea6722283e097abdcb81b3bec39d3496"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/Declarations/eventstore.json",
+          "sha256": "8bff132b15500a47a8d655ca8df668efac6d80ed1e9136ec7bb8710effaf828d"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/Declarations/folders.json",
+          "sha256": "bd3c5a501e95813c8fef795c6fd1e6d3bc12f9326b50012a0b2e22ce2008efbe"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/Declarations/local-profile.json",
+          "sha256": "f5aae4b9f629f9cec4142fc37f1c214077079255ec78c476115d9f189d74a97a"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/Declarations/mcpcli.json",
+          "sha256": "79556a3d886e450cf8e7c8fedbf09e51300e8f9aa56e1cb7baedbd82a0037219"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/Declarations/memories.json",
+          "sha256": "56f6dc8134d3f7cea06910e923a4736a450e00241e8e4a565ac9226897881840"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/Declarations/module/tasks/create-synthetic-tenant.py",
+          "sha256": "15f26982d2c9a0e63bf58a8a707fd0ac438c638004a4fe6100234d8589e0d374"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/Declarations/parties.json",
+          "sha256": "a02a5e6c2213841ef1f0a573f3b69c5077c39bc9fcdb754b262c74f4bfb9d625"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/Declarations/projects.json",
+          "sha256": "0c1b2769941786d230430f08b852a0afc053dc5eda0d0894946e004afa6ea092"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/Declarations/provenance.json",
+          "sha256": "d08ab89e3c80dac481a56d7fbc1406809194cf445ae78d53ff6f97bf6dc94415"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/Declarations/realm-contract.v1.json",
+          "sha256": "cc2a6aac8c62760e1e12909ecb0e089dc4a5ad80d83624c0fbc42368b42832ea"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/Declarations/tenants.json",
+          "sha256": "16eb566f21800e1be434afaac6dd48fd70ce6052b43f8a0b276bb6ea69d66746"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/Declarations/works-preview-principals.json",
+          "sha256": "3864a7338da0b0a908a752b9d2231b398e8b6f9ad85d2d56fc7897b89ab75d4a"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/Hexalith.Platform.Composition.csproj",
+          "sha256": "24073896f8c6b5c9938500d1ef7f24292f81a001f86b9a1e49f7dae672f5b734"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/IPlatformOperatorCredentials.cs",
+          "sha256": "5d96bd4f1bf7397847e490e944d92e929a62d0ac81a23af54051a24a96521ee4"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformAppModel.cs",
+          "sha256": "8eb52bccca9c1ae078e6be2eca67eea1e37dc8000487e7a7c99a36de5b0d3c54"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformApplicationGraph.cs",
+          "sha256": "6743bc893a706003896b794f60e6819b581b57b944cb0510679e4f348e6cf5cc"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformCatalogContractBinding.cs",
+          "sha256": "c5898c4272f0ce379be0e21df24872ec9b14720380bbde22ae21caeec015c2a9"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformCommittedCatalogProof.cs",
+          "sha256": "0323ad3f8ccfc8896b7d9c9e1767a61b4be69b83255e41a21c5430e032efd5cb"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformCompositionOptions.cs",
+          "sha256": "97ed0af8a99e4725836991c6b01fcb794c1fdf762434a79a73a8889aa818befc"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformCompositionWorkspace.cs",
+          "sha256": "2b8c2d912c50952e5a9c5afddadc4e1473a1b8471f436d17f559ff450187fc44"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformCurrentOwnerObservation.cs",
+          "sha256": "33e82e92858e84c2f5a9f9611b16d987af0a508f1857aea74e35783775ef5399"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformCurrentOwnerProof.cs",
+          "sha256": "8d86b64a2aac687191fc2e71b16313217c2d2c876be61e6cc5266c4928cca565"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformCurrentOwnerSourceInventory.cs",
+          "sha256": "1f6bd27d0e1cf5f3db7778b53c8645ef480de742ff3de97318b398b52e419466"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformCurrentOwnerSourceState.cs",
+          "sha256": "e2757d9a530ef286c29d6c3a1b7556f81b06950b44056df073db054372f4fa6f"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformDaprBindings.cs",
+          "sha256": "b803fc0e67d29a0be4f6cf929705eb74d373514fed78a8735b1292b0ab4085e2"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformDaprDiagnosticFile.cs",
+          "sha256": "a7332df57b1ab08d9044f45a9413f5db07faee3e129e71e1dc5c921749d4e8e5"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformDaprDiagnosticRedactor.cs",
+          "sha256": "78c1325a0ed40e7ad9bdefccb9cee4da9d6b9d19abf785d7eb0b947109b66a58"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformDaprDiagnosticResource.cs",
+          "sha256": "d32ef6e6ad150b5c79dc92083d5fd4ee059d7d9f37757fa93428cbf69b87f417"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformDaprDiagnostics.cs",
+          "sha256": "9ca91f72ee4515b849173a986cb81a1af0d53eab9a1bd2c4532163f566738a1c"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformDaprEndpointSubscriber.cs",
+          "sha256": "e788959115e1d269b35df9b78794a1d718975f746f6ce99a83746ff5e8528f52"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformDeclarationSet.cs",
+          "sha256": "c90ca5b192c9c8f90db2703d87b55457f375068d793cf1968c15654db8d89771"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformEventStoreExtensionBinding.cs",
+          "sha256": "ef5f90b120b9a5af90c93bf23bc8f4cdbd7a81c034ddca0863654ce5d94e5666"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformEventStoreExtensionBindings.cs",
+          "sha256": "65ec9bc27ba3aad48c58b268400bd8e79f64d8ac9ff5c98eec183184d175203d"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformEventStoreHostBinding.cs",
+          "sha256": "51c06a65f4ad137210470447281659593d3cfade0e9cafda7badbe24d0ecc1cd"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformFixtureHostPreparation.cs",
+          "sha256": "9418382abe3eec3174d9685024d7c20eeb157770863032509aa354aceef33474"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformFixturePackageQualification.cs",
+          "sha256": "901da347cd5f180b11cbe944b088195b32a2c6d5f1bb8c1baadeb1fb031f2109"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformFixtureProtection.cs",
+          "sha256": "519866476b130855c96ad44f4352692cb67b8d738e973a2fe86859e8870297be"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformFixtureToolRelease.cs",
+          "sha256": "d5d74ad1ab30a2fb993faf621be7d6954641e924c5bbcaaf1eb993e8dcc39e41"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformGatewayConfiguration.cs",
+          "sha256": "b6b59de12ebec3120ad762d357e25ca9d7f25bdb31dbc94a4fee3c84bfc947fc"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformGatewayStartup.cs",
+          "sha256": "8b12315df78ad7a4353466578601c45b83d9180e8a1fcf73ac9ceaf2f8fafd3d"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformHostedPublishing.cs",
+          "sha256": "87e09fcbf00eb7dd8818c4ddb76d3917c8064dca34ff553220d15508c1e2e66e"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformHostedReferenceMapping.cs",
+          "sha256": "63dcaad2446cbbddc21ff4115e4075e609632d4cd366efd8fe57758c52956557"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformLocalProfile.cs",
+          "sha256": "2a5f909f6742ec7b5a77008b294e4e66f4a93833b85867c0167e717fe1384dc7"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformLocalRealm.cs",
+          "sha256": "9527cf8304af1a10ff253eaa976087d65ff1fbe2ab644ba4b8204a9b76b6cd8c"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformLoopbackRegistryProbe.cs",
+          "sha256": "6ce566a244e1e573870465a4a54c65cf6fd812adbfe90cb0f9cf8e85ba695c58"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformMappedArtifact.cs",
+          "sha256": "b14c693049de9fd0505cf2ed815bd9879f2e30a83245a117665fc5579fd07d5f"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformMcpCliCatalogVersion.cs",
+          "sha256": "db601682e0b2e65cecf066102f5fbcde48cb9a0149468cc8249a39ffccf4aa38"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformNativeBuildProducer.cs",
+          "sha256": "0422feed0054a95e77ac80d446638b11eb064cf4f8ffc18f9965956489479e03"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformNativeGatewayContract.cs",
+          "sha256": "5f82b9eb366f9067e68cfe89502edb1c252774f6b37217dd85ba80cfb5d3b3d1"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformNativeHostDiagnostics.cs",
+          "sha256": "6cdd907037e19a5a32a8a40b36e92e772700a1dc766329835b05b4e3e16ae617"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformNativeInvocationAccess.cs",
+          "sha256": "230ca876f8e7174f28a88a7cf8caa190ba799453a1cf47415c68cb2d098c4d46"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformNativeTestPreparation.cs",
+          "sha256": "1a1a52f636b766ecaa5bbbe9202f3300c5c856d68ad002bd2008fa021beebb2a"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformOperatorGrant.cs",
+          "sha256": "96fd0d656226ede7580bacb359a908d6d892d8f92564feb9db4005feb88707da"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformOperatorOperation.cs",
+          "sha256": "ab17b9c192319f31443aa5345cd87b6ccfa5dda699491f861c9b8f7fa4dbf1df"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformOperatorRelayResponse.cs",
+          "sha256": "60e07923092137c7c110fc8e61226ed91ed4a029736f056aae2796214e76deec"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformOperatorTaskBinding.cs",
+          "sha256": "b1df8413b3dadeb35dc69aa116cadbfe6d1acbd9744c873b5c7411b4f4cd5891"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformOperatorTaskRelay.cs",
+          "sha256": "6dd33d6077de0c44096dd68769e26b1d563a2f9ece90c9eab1b8ba2763756a92"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformOperatorUpstream.cs",
+          "sha256": "778ff434dea96e25dde9ae263a248ac79ea78e1adf578e45e93e1c34accc9924"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformOwnerClientBinding.cs",
+          "sha256": "84f01c62520146d945652c74f29128e2604eb2c11aba1cdf4a3d7533418c70c0"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformOwnerServices.cs",
+          "sha256": "381dc8be3ebf5c0b24e6e27f253ed75e99dea28b7fe16dbe6495415cf061a632"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformPackageCatalogQualification.cs",
+          "sha256": "b530572e6e5fac5d3c62dae7964878c7cd988a6e2f7c2963b317ddad8cb6356c"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformPackageCatalogReader.cs",
+          "sha256": "56ff4c3870c15257e6ab043454407820df12e8a08babebaa6c6843705fa1c107"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformPartiesPackageCatalogQualification.cs",
+          "sha256": "3faa08c4571284018b7926449663ea183748a00168eaed7283a2ecf6dd9f9287"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformPartiesRunProof.cs",
+          "sha256": "91f52c72c3374a70857793af21a19cfba8b2ecd805ca136f97b1899cc9807064"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformPartiesValidationContext.cs",
+          "sha256": "01aad1458eade685b819a80035b816d6b1cab0fd8714578c87fa0a7bb8ed3477"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformPostgresqlHealthCheck.cs",
+          "sha256": "694dad5a9ba81a1aa5c7d2938a64057933ff87d43252f9657e8a33518a9d9751"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformPreparedNativeBuild.cs",
+          "sha256": "bb3195a33668eae6e507dd4ed5eb2baf5f905f79fafee1dfa4d189f1adbe18cf"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformQualificationOwnerProof.cs",
+          "sha256": "c42df24e965b24362b177d1322ad20c04fbb894b1535532258970ab616ea0486"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformRealmContract.cs",
+          "sha256": "30ee9917e7c2be0737a2432a4ace094690ecaa55f9e47c17f844690548983c3b"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformRealmOperator.cs",
+          "sha256": "0fded8a91e4adef6761de6284582275385fc768af9398e8546638f6da4ca8809"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformRealmOperatorCredentials.cs",
+          "sha256": "c714e3ef8b05534c3847ca256fb616c0f02e4116d988736dcb77da5e41e2101f"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformRealmOperatorTokenSource.cs",
+          "sha256": "ec6778eaa5714082ad020cb8e9cd7c94132084fd3c1e076d7d9189eee45abaa3"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformRealmTransport.cs",
+          "sha256": "30d23d9f17d87fdff4241ffbddeae845473109c868adafdf251568f08c4382f3"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformRedisHealthCheck.cs",
+          "sha256": "2548f5dd02b64c639f0f08bd6ca43ef29ffe80688c26f10097820978ddc086a9"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformReleasedImages.cs",
+          "sha256": "36cf86a6da88aba2f90bf90d980c5a6141e05aa9d25711c453d485ceb29fcc71"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformResourceOwnerAnnotation.cs",
+          "sha256": "0e6371a16cc7e72cce3f400284fe12c85c27aa861bbdbeb462614f4b2c4891f9"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformRetentionProfile.cs",
+          "sha256": "5bb847f9db271b8c2065300070392725cad5e878844740b9ccb4fd554650dbfb"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformRoutingCatalog.cs",
+          "sha256": "1ef8f8efb78ec0589461965d0052bd1fa4c8edfd9b64cc1bd08fc0ccb97dc7bb"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformRoutingCatalogBootstrap.cs",
+          "sha256": "6ee86ccd57433c3bf6a14b3c01536a066f1c4876bb45dbf46679684e96857591"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformRoutingCatalogComponentRenderer.cs",
+          "sha256": "d3f49c5a895429b2d1b9421cb5db076d36ecb2a6143efc8a40b1041e83b93f29"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformRoutingCatalogMetadata.cs",
+          "sha256": "d045a49c7009b6fb2a01ccfd055737567068b447f0c64808a94b37674c972e3f"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformRunOwnedWorkloadEnrollment.cs",
+          "sha256": "61d0fcccfb791a6cab6970a17d102973c9a0758d07e946e1c45dadaf81044ae5"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformRunnerOperatorCredentials.cs",
+          "sha256": "130f5d3c65aa583c27585e35c9024df5390317865cbe154b9a57498ca5e6a366"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformServerAnnotation.cs",
+          "sha256": "e6e694457827249572c3b44006235ccbcf761c047ebb3d558b2e54c9bcbc33c2"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformServerBinding.cs",
+          "sha256": "33920712e4bbdbd0e3ad486e0e9cb1e12d6bfdd3837ceda53998026a9f6d4a41"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformServerBindings.cs",
+          "sha256": "614b2929e2b1b54f8442575d020a79a48e78e420cf2f7c2509659126bad943f4"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformSourceStateWorker.cs",
+          "sha256": "96ef68197a00ca0be62406424eeb870fd90e9a3ad6f0b2dee96ed4c620dba5ec"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformTenantBootstrapAccess.cs",
+          "sha256": "2981949e158bd3782a78b89db8ae4a630a53e48a31878e98f181243f1e9d426a"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformTimesheetsBinding.cs",
+          "sha256": "9aeb4ba3adade96b728c4ec74c5708ea86d2b5f525b8e0436b9351519ef889a2"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformWorkloadEnrollment.cs",
+          "sha256": "088e2c90707ebc34468b74d14f34a4922848d3cf8438f1609657d0ffa2fbcf39"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PlatformWorkloadEnrollmentInventory.cs",
+          "sha256": "da4e12c45723e4ec10102a1c224708f1dd16a7934bbaed5190b99b3c2648ad36"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/PythonCanonicalJson.cs",
+          "sha256": "ee2cde753d50bae2942ac64f2bfc42e089e51f08d9c8429eb60f95d2d38612e9"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/SdkReadinessHealthCheck.cs",
+          "sha256": "ec57f02a8453306aff5f31978f9374694daa39fba2c82f86141e1ba557fd140f"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/WorksDevelopmentCatalogProfile.cs",
+          "sha256": "aa685b047f0b349a08157e6256faea2f1ba42fb2f3edc90433c4aca75b495b99"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/WorksPreviewManagedRuntime.cs",
+          "sha256": "3c15f3a8678493145a5154094ee1a80630a3c9d8c5fe8591d8c10b89a6c2c355"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/WorksPreviewModel.cs",
+          "sha256": "b523ec10fed184720a6504090dc5f75c7667f4b23471b35d78bb4e0d1e695fbf"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/WorksProductionProfile.cs",
+          "sha256": "1dca97f316ec39e56f755403907bbc85acae50b044b43ed7809a2cf5c114c9e7"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/WorksProofRuntimeContext.cs",
+          "sha256": "a5d58ce809dfa10ce614bb8d1de74a4a822e6843fcdd8ab86be36af9f1921481"
+        },
+        {
+          "path": "src/Hexalith.Platform.Composition/WorksRoutingCatalogLifetime.cs",
+          "sha256": "418d3056665f5ac04caa9e8f56129df95ae73f749b3dcad445473e31d750aa5f"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.Projects.PackageFixtures",
+        "kind": "project",
+        "path": "tests/Hexalith.Projects.PackageFixtures/Hexalith.Projects.PackageFixtures.csproj",
+        "repository": "references/Hexalith.Projects"
+      },
+      "row": "PE05",
+      "classification": "test-fixture",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew source binding for existing test-fixture surface after reference updates in 8ee6fc85 under explicit delegated approval.",
+      "signals": [
+        "executable-project"
+      ],
+      "sourcePrefix": "tests/Hexalith.Projects.PackageFixtures",
+      "compilationClosure": true,
+      "sources": [
+        {
+          "path": "../Hexalith.Builds/Props/ContainerProvenance.targets",
+          "sha256": "2f45651a7d68445836dcb39f7a7096b868d4123d9f208e86a174b67984343f7c"
+        },
+        {
+          "path": "Directory.Build.props",
+          "sha256": "2299a6f74587353089e1fab32a042937a60bca0e4c8e6a748963e22413a89e1d"
+        },
+        {
+          "path": "Directory.Build.targets",
+          "sha256": "711a342f1c92dad2e672ed02d9308a1f14d0d693de2a8c73e886d34a8f298b23"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/ContainerProvenance.targets",
+          "sha256": "2f45651a7d68445836dcb39f7a7096b868d4123d9f208e86a174b67984343f7c"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/FixtureDiagnostics.cs",
+          "sha256": "73c5f80cd199aac2bab37114a3f969353609c30412b87e4189e72c08088ba712"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/FixtureInputs.cs",
+          "sha256": "7479356accafe2ff28a78d000b47b5b28a5b755458f60f0b25367ff7e2ab542c"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/FixtureProcess.cs",
+          "sha256": "3364e1f2db4ab19fdbca5dcc2a708d9dab860a24fd8cf0d12588a6fa16c51619"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/FixtureProductChecks.cs",
+          "sha256": "58be3494c7dbcf72fb53412a41396f5911211f08ec6c99bac0aab3e933e0d4c6"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/FixtureReadiness.cs",
+          "sha256": "7067259f0b6b01b4be5b1a6e5e3d8fce160128b7784a7f4f6ac5db0c3703f8f9"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/FixtureScratch.cs",
+          "sha256": "5673bcb2d34a1a0735db16392e01c957005efe6f13ab2aba4371148765b47168"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/FixtureTelemetry.cs",
+          "sha256": "36cf05e7e0bfbb2aee90e88dc1b7f3532b1905a54d72b5500080b7dc292ef53a"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/Hexalith.Projects.PackageFixtures.csproj",
+          "sha256": "8c7a699d9cb2f73ad98d40ed78292023746da26980489393c6fe87edeb1cd426"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/PackageApplicationFactory.cs",
+          "sha256": "d5f0d1ec31feabdf05b7b887d9ed74b6562646df0fcbf8d82a93e47f8d0eaffa"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/PackageApplicationLifetime.cs",
+          "sha256": "5d1a63e50463c16c71f9b01497e3f7e6a1a804c9cc48ecae28b666cbd6a17167"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/PackageCatalogWorker.cs",
+          "sha256": "f0d7bafcf888bf9d6619958bc6c441a8b0a28523cc9abc46f81348bba9e00d53"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/PackageFixtureRun.cs",
+          "sha256": "e6f475253dd410d1c7894e0acbc28899a5a5310cbdcc39df5d05123735122274"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/PackageHostingStartup.cs",
+          "sha256": "0e0b7d645262f39c034db79f3bd4b97fa8c8c35b525a1ec0ae224fd12252d194"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/PackageIpcFiles.cs",
+          "sha256": "3728e521e931e0a01294ac463ab4fbd488166fff3433fae67febf840b76742d0"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/PackageNativeRunner.cs",
+          "sha256": "528553641db30a384d37d8f4e37af5663c884f9d0f0db81aa26719b36090f232"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/PackageOwnerCredentials.cs",
+          "sha256": "a7be71b3c37c985953b076760a5b5fadae337d3e7a1998bdd39bc4fa1ffcf341"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/PackageOwnerGateway.cs",
+          "sha256": "9b1802baaae30e341d174714fd594bee8c6b81399d97a469cbf218b910d20627"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/PackageOwnerSelection.cs",
+          "sha256": "1a9e65419aa709bedccd1466739103c4915ed5ce8508e9f9af5f762eb3753eea"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/PackageOwnerWorker.cs",
+          "sha256": "8534ad89e6f301fa8482e074b62133447ae4498b35bdec2bbf5f5e2e57c699bb"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/PackagePhaseSequence.cs",
+          "sha256": "a96ef5ffaae159f4fa2602663e18c90b6fcd8315de8dc363237900c65076dc9f"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/PackageProcessReceipt.cs",
+          "sha256": "5c59ce4f008b4f5ba485c63ce40f17d2ed69f202ed850f3788edae4cf5fe9937"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/PackageUserAuthority.cs",
+          "sha256": "a9742360f784bef1c2c9ad48d5ce95ddec76b8d85e5551a3c88c2d55d58b3474"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/PackageWorkerHost.cs",
+          "sha256": "de1381ace2b33fe86cc7c6bb4e2961b478ee1bc5a619b68da553e3da09a86941"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/Program.cs",
+          "sha256": "03375a45fdaff22f81d6baf61ae305b22e9d8d8e8e0a57ceacf727f42d14a211"
+        },
+        {
+          "path": "tests/Hexalith.Projects.PackageFixtures/StartupHook.cs",
+          "sha256": "c3a73a356108f2c71c4c153a97d6e1ea837e4d37df067e6072459015c38642f2"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "repository": "references/Hexalith.Builds",
+        "path": ".agents/skills/bmad-tea-framework/ci/gitlab-ci-template.yaml",
+        "kind": "publication",
+        "identity": "alpine:latest"
+      },
+      "row": "PE06",
+      "classification": "external-developer-tool",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Standard upstream third-party BMAD TEA framework GitLab CI template image reference (external developer tool, non-Hexalith publication).",
+      "signals": [
+        "container-image"
+      ],
+      "sources": [
+        {
+          "path": ".agents/skills/bmad-tea-framework/ci/gitlab-ci-template.yaml",
+          "sha256": "af7d7e50802c1f4cbdfdfc20b0cd8a86ba5cec5b9eaedaec29e4c8aec6049ae6"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "repository": "references/Hexalith.Builds",
+        "path": ".agents/skills/bmad-tea-framework/ci/harness-pipeline-template.yaml",
+        "kind": "publication",
+        "identity": "mcr.microsoft.com/playwright:v1.58.2-noble"
+      },
+      "row": "PE06",
+      "classification": "external-developer-tool",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Standard upstream third-party BMAD TEA framework Harness CI template Playwright image reference (external developer tool, non-Hexalith publication).",
+      "signals": [
+        "container-image"
+      ],
+      "sources": [
+        {
+          "path": ".agents/skills/bmad-tea-framework/ci/harness-pipeline-template.yaml",
+          "sha256": "243aa43a5139a9bca9e5300070e2efeb97c13f0bb94d166f84b035025d5c4f8d"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "repository": "references/Hexalith.Builds",
+        "path": ".agents/skills/bmad-tea-framework/ci/harness-pipeline-template.yaml",
+        "kind": "publication",
+        "identity": "node:24"
+      },
+      "row": "PE06",
+      "classification": "external-developer-tool",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Standard upstream third-party BMAD TEA framework Harness CI template Node.js image reference (external developer tool, non-Hexalith publication).",
+      "signals": [
+        "container-image"
+      ],
+      "sources": [
+        {
+          "path": ".agents/skills/bmad-tea-framework/ci/harness-pipeline-template.yaml",
+          "sha256": "243aa43a5139a9bca9e5300070e2efeb97c13f0bb94d166f84b035025d5c4f8d"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "repository": "references/Hexalith.Builds",
+        "path": "Samples/Hexalith.Sample/src/Hexalith.Sample.Image/Hexalith.Sample.Image.csproj",
+        "kind": "project",
+        "identity": "Hexalith.Sample.Image"
+      },
+      "row": "PA01",
+      "classification": "non-surface-qualification-fixture",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Non-packable prepared-image qualification fixture project in Hexalith.Builds/Samples/Hexalith.Sample.",
+      "signals": [
+        "executable-project"
+      ],
+      "compilationClosure": true,
+      "sourcePrefix": "Samples/Hexalith.Sample/src/Hexalith.Sample.Image",
+      "sources": [
+        {
+          "path": "Hexalith.Build.props",
+          "sha256": "0f470a3f3cdde64029e1189f2e88dc5885e5068988e87ef81ee84be075a5dc80"
+        },
+        {
+          "path": "Props/Environment.Build.props",
+          "sha256": "e5d210cc151a8835d52e56addbd4e17debfa528c110b453aad6604b0a979989d"
+        },
+        {
+          "path": "Samples/Hexalith.Sample/Directory.Build.props",
+          "sha256": "0670107bc22ac6774ae2ae878008fec77074e0d225aee6eb168f64d08e14d631"
+        },
+        {
+          "path": "Samples/Hexalith.Sample/src/Hexalith.Sample.Image/Hexalith.Sample.Image.csproj",
+          "sha256": "75ab65b817d2a37ae89c826dd3db60da59ca85905f48fb59e7e2cc72d04fc25f"
+        },
+        {
+          "path": "Samples/Hexalith.Sample/src/Hexalith.Sample.Image/Program.cs",
+          "sha256": "e3dafa5e47f8fce14939b3cb7f95ee7e55b44b8a5b575863a532b64b11c580d7"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "repository": "references/Hexalith.Builds",
+        "path": "Samples/Hexalith.Sample/src/Hexalith.Sample.Image/Hexalith.Sample.Image.csproj",
+        "kind": "publication",
+        "identity": "container:hexalith-prepared-sample"
+      },
+      "row": "PA01",
+      "classification": "non-surface-qualification-fixture",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Non-packable prepared-image qualification container metadata in Hexalith.Builds/Samples/Hexalith.Sample.",
+      "signals": [
+        "container-metadata"
+      ],
+      "compilationClosure": true,
+      "sourcePrefix": "Samples/Hexalith.Sample/src/Hexalith.Sample.Image",
+      "sources": [
+        {
+          "path": "Hexalith.Build.props",
+          "sha256": "0f470a3f3cdde64029e1189f2e88dc5885e5068988e87ef81ee84be075a5dc80"
+        },
+        {
+          "path": "Props/Environment.Build.props",
+          "sha256": "e5d210cc151a8835d52e56addbd4e17debfa528c110b453aad6604b0a979989d"
+        },
+        {
+          "path": "Samples/Hexalith.Sample/Directory.Build.props",
+          "sha256": "0670107bc22ac6774ae2ae878008fec77074e0d225aee6eb168f64d08e14d631"
+        },
+        {
+          "path": "Samples/Hexalith.Sample/src/Hexalith.Sample.Image/Hexalith.Sample.Image.csproj",
+          "sha256": "75ab65b817d2a37ae89c826dd3db60da59ca85905f48fb59e7e2cc72d04fc25f"
+        },
+        {
+          "path": "Samples/Hexalith.Sample/src/Hexalith.Sample.Image/Program.cs",
+          "sha256": "e3dafa5e47f8fce14939b3cb7f95ee7e55b44b8a5b575863a532b64b11c580d7"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "repository": "references/Hexalith.Builds",
+        "path": "Samples/Hexalith.Sample/test/Hexalith.Sample.SourceTests/Hexalith.Sample.SourceTests.csproj",
+        "kind": "project",
+        "identity": "Hexalith.Sample.SourceTests"
+      },
+      "row": "PE05",
+      "classification": "test-fixture",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Non-packable xUnit v3 sample source test project in Hexalith.Builds/Samples/Hexalith.Sample.",
+      "signals": [
+        "executable-project"
+      ],
+      "compilationClosure": true,
+      "sourcePrefix": "Samples/Hexalith.Sample/test/Hexalith.Sample.SourceTests",
+      "sources": [
+        {
+          "path": "Hexalith.Build.props",
+          "sha256": "0f470a3f3cdde64029e1189f2e88dc5885e5068988e87ef81ee84be075a5dc80"
+        },
+        {
+          "path": "Props/Environment.Build.props",
+          "sha256": "e5d210cc151a8835d52e56addbd4e17debfa528c110b453aad6604b0a979989d"
+        },
+        {
+          "path": "Samples/Hexalith.Sample/Directory.Build.props",
+          "sha256": "0670107bc22ac6774ae2ae878008fec77074e0d225aee6eb168f64d08e14d631"
+        },
+        {
+          "path": "Samples/Hexalith.Sample/test/Hexalith.Sample.SourceTests/Hexalith.Sample.SourceTests.csproj",
+          "sha256": "207621aa0f58b765e7d6066b4456d455942472ab7683a84a2397a3c63bb61b84"
+        },
+        {
+          "path": "Samples/Hexalith.Sample/test/Hexalith.Sample.UnitTests/CalculatorTests.cs",
+          "sha256": "b9cc934f5fbebfab2755700d04e78a8657d73405e45ed3b3b6196b7b55d88743"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "repository": "references/Hexalith.Platform",
+        "path": "eng/module-intake.json",
+        "kind": "publication",
+        "identity": "registry.hexalith.com/hexalith-folders-ui"
+      },
+      "row": "PE03",
+      "classification": "existing-platform-composition-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Existing Platform module-intake declaration for the Hexalith Folders UI container image matching sibling folders server and worker entries.",
+      "signals": [
+        "publication-entry"
+      ],
+      "sources": [
+        {
+          "path": "eng/module-intake.json",
+          "sha256": "28d14bec50953b8ddafb370c989af556b26ea361c0be08339bcd73828f31dfef"
+        }
+      ]
+    }
+  ],
+  "removeAllowances": [
+    {
+      "repository": "references/Hexalith.CiCd",
+      "path": ".agent/skills/bmad-testarch-ci/gitlab-ci-template.yaml",
+      "kind": "publication",
+      "identity": "alpine:latest"
+    },
+    {
+      "repository": "references/Hexalith.CiCd",
+      "path": ".agent/skills/bmad-testarch-ci/harness-pipeline-template.yaml",
+      "kind": "publication",
+      "identity": "mcr.microsoft.com/playwright:v1.58.2-noble"
+    },
+    {
+      "repository": "references/Hexalith.CiCd",
+      "path": ".agent/skills/bmad-testarch-ci/harness-pipeline-template.yaml",
+      "kind": "publication",
+      "identity": "node:24"
+    },
+    {
+      "repository": "references/Hexalith.Conversations",
+      "path": "_bmad/scripts/epic16_native_helper/Epic16.NativeHelper.csproj",
+      "kind": "project",
+      "identity": "Epic16.NativeHelper"
+    },
+    {
+      "repository": "references/Hexalith.EventStore",
+      "path": ".agent/skills/bmad-testarch-ci/gitlab-ci-template.yaml",
+      "kind": "publication",
+      "identity": "alpine:latest"
+    },
+    {
+      "repository": "references/Hexalith.EventStore",
+      "path": ".agent/skills/bmad-testarch-ci/harness-pipeline-template.yaml",
+      "kind": "publication",
+      "identity": "mcr.microsoft.com/playwright:v1.58.2-noble"
+    },
+    {
+      "repository": "references/Hexalith.EventStore",
+      "path": ".agent/skills/bmad-testarch-ci/harness-pipeline-template.yaml",
+      "kind": "publication",
+      "identity": "node:24"
+    },
+    {
+      "repository": "references/Hexalith.EventStore",
+      "path": ".agents/skills/bmad-testarch-ci/gitlab-ci-template.yaml",
+      "kind": "publication",
+      "identity": "alpine:latest"
+    },
+    {
+      "repository": "references/Hexalith.EventStore",
+      "path": ".agents/skills/bmad-testarch-ci/harness-pipeline-template.yaml",
+      "kind": "publication",
+      "identity": "mcr.microsoft.com/playwright:v1.58.2-noble"
+    },
+    {
+      "repository": "references/Hexalith.EventStore",
+      "path": ".agents/skills/bmad-testarch-ci/harness-pipeline-template.yaml",
+      "kind": "publication",
+      "identity": "node:24"
+    },
+    {
+      "repository": "references/Hexalith.EventStore",
+      "path": ".claude/skills/bmad-testarch-ci/gitlab-ci-template.yaml",
+      "kind": "publication",
+      "identity": "alpine:latest"
+    },
+    {
+      "repository": "references/Hexalith.EventStore",
+      "path": ".claude/skills/bmad-testarch-ci/harness-pipeline-template.yaml",
+      "kind": "publication",
+      "identity": "mcr.microsoft.com/playwright:v1.58.2-noble"
+    },
+    {
+      "repository": "references/Hexalith.EventStore",
+      "path": ".claude/skills/bmad-testarch-ci/harness-pipeline-template.yaml",
+      "kind": "publication",
+      "identity": "node:24"
+    },
+    {
+      "identity": "Hexalith.EventStore.DurableTaskLookupHost",
+      "kind": "project",
+      "path": "tests/Hexalith.EventStore.DurableTaskLookupHost/Hexalith.EventStore.DurableTaskLookupHost.csproj",
+      "repository": "references/Hexalith.EventStore"
+    },
+    {
+      "identity": "Hexalith.EventStore.RuntimeIdentityProbe",
+      "kind": "project",
+      "path": "tools/Hexalith.EventStore.RuntimeIdentityProbe/Hexalith.EventStore.RuntimeIdentityProbe.csproj",
+      "repository": "references/Hexalith.EventStore"
+    },
+    {
+      "identity": "ProductionProfileBridge",
+      "kind": "project",
+      "path": "tools/ProductionProfileBridge/ProductionProfileBridge.csproj",
+      "repository": "references/Hexalith.EventStore"
+    },
+    {
+      "repository": "references/Hexalith.Folders",
+      "path": ".agents/skills/bmad-testarch-ci/gitlab-ci-template.yaml",
+      "kind": "publication",
+      "identity": "alpine:latest"
+    },
+    {
+      "repository": "references/Hexalith.Folders",
+      "path": ".agents/skills/bmad-testarch-ci/harness-pipeline-template.yaml",
+      "kind": "publication",
+      "identity": "mcr.microsoft.com/playwright:v1.58.2-noble"
+    },
+    {
+      "repository": "references/Hexalith.Folders",
+      "path": ".agents/skills/bmad-testarch-ci/harness-pipeline-template.yaml",
+      "kind": "publication",
+      "identity": "node:24"
+    },
+    {
+      "repository": "references/Hexalith.Folders",
+      "path": ".claude/skills/bmad-testarch-ci/gitlab-ci-template.yaml",
+      "kind": "publication",
+      "identity": "alpine:latest"
+    },
+    {
+      "repository": "references/Hexalith.Folders",
+      "path": ".claude/skills/bmad-testarch-ci/harness-pipeline-template.yaml",
+      "kind": "publication",
+      "identity": "mcr.microsoft.com/playwright:v1.58.2-noble"
+    },
+    {
+      "repository": "references/Hexalith.Folders",
+      "path": ".claude/skills/bmad-testarch-ci/harness-pipeline-template.yaml",
+      "kind": "publication",
+      "identity": "node:24"
+    },
+    {
+      "repository": "references/Hexalith.Folders",
+      "path": "tests/tools/run-nfr-traceability-gates.ps1",
+      "kind": "publication",
+      "identity": "owner-only-cli-mcp"
+    },
+    {
+      "identity": "mcr.microsoft.com/dotnet/sdk@sha256:7913685c883a29dd8ba79da96172f5c6b29ed9be706ebe95935e3ef45f19c9c1",
+      "kind": "publication",
+      "path": ".github/workflows/mutation-property-nightly.yml",
+      "repository": "references/Hexalith.FrontComposer"
+    },
+    {
+      "identity": "Hexalith.Builds.Module.Cli",
+      "kind": "publication",
+      "path": "eng/builds-tool.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Conversations",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Conversations.Client",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Conversations.Contracts",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Conversations.EventStoreExtensions",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Conversations.Testing",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.Admin.Abstractions",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.Admin.Cli",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.Admin.Server",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.Aspire",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.Client",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.Contracts",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.DomainService",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.Gateway",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.RestApi.Generators",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.Server",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.ServiceDefaults",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.SignalR",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.Testing",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.Testing.Integration",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Folders",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Folders.Aspire",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Folders.Cli",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Folders.Client",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Folders.Contracts",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Folders.EventStoreExtensions",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Folders.ServiceDefaults",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Folders.Testing",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Memories.Aspire",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Memories.Cli",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Memories.Client.Rest",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Memories.Contracts",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Memories.EventStore",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Memories.EventStoreExtensions",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Memories.Mcp",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Memories.Redis",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Memories.ServiceDefaults",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Memories.Telemetry",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Parties.AdminPortal",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Parties.Aspire",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Parties.Authentication",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Parties.Client",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Parties.ConsumerPortal",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Parties.Contracts",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Parties.EventStoreExtensions",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Parties.Picker",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Parties.Projections",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Parties.Security",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Parties.Testing",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Projects",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Projects.Client",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Projects.Contracts",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Projects.EventStoreExtensions",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Projects.ServiceDefaults",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Projects.Testing",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Tenants.Aspire",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Tenants.Client",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Tenants.Contracts",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Tenants.Server",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Tenants.Testing",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "registry.hexalith.com/conversations",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "registry.hexalith.com/conversations-api",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "registry.hexalith.com/eventstore",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "registry.hexalith.com/hexalith-folders-server",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "registry.hexalith.com/hexalith-folders-workers",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "registry.hexalith.com/memories",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "registry.hexalith.com/memories-access-telemetry",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "registry.hexalith.com/memories-access-telemetry-clock",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "registry.hexalith.com/memories-domain-service",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "registry.hexalith.com/memories-mcp",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "registry.hexalith.com/parties",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "registry.hexalith.com/parties-mcp",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "registry.hexalith.com/parties-ui",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "registry.hexalith.com/projects",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "registry.hexalith.com/tenants",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "registry.hexalith.com/tenants-api",
+      "kind": "publication",
+      "path": "eng/module-intake.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Conversations.Contracts",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Conversations.EventStoreExtensions",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.Admin.Abstractions",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.Aspire",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.Client",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.Contracts",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.DomainService",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.Gateway",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.Server",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.EventStore.ServiceDefaults",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Folders.Contracts",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Folders.EventStoreExtensions",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.McpCli.Abstractions",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Memories.Client.Rest",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Memories.Contracts",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Memories.EventStore",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Memories.EventStoreExtensions",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Parties.Contracts",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Parties.EventStoreExtensions",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Projects.Contracts",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Projects.EventStoreExtensions",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Tenants.Client",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Tenants.Contracts",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Tenants.Server",
+      "kind": "publication",
+      "path": "eng/owner-packages.lock.json",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "identity": "Hexalith.Platform.Composition",
+      "kind": "project",
+      "path": "src/Hexalith.Platform.Composition/Hexalith.Platform.Composition.csproj",
+      "repository": "references/Hexalith.Platform"
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "path": ".agent/skills/bmad-testarch-ci/gitlab-ci-template.yaml",
+      "kind": "publication",
+      "identity": "alpine:latest"
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "path": ".agent/skills/bmad-testarch-ci/harness-pipeline-template.yaml",
+      "kind": "publication",
+      "identity": "mcr.microsoft.com/playwright:v1.58.2-noble"
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "path": ".agent/skills/bmad-testarch-ci/harness-pipeline-template.yaml",
+      "kind": "publication",
+      "identity": "node:24"
+    },
+    {
+      "identity": "Hexalith.Projects.PackageFixtures",
+      "kind": "project",
+      "path": "tests/Hexalith.Projects.PackageFixtures/Hexalith.Projects.PackageFixtures.csproj",
+      "repository": "references/Hexalith.Projects"
+    }
+  ],
+  "addExceptions": [],
+  "removeExceptions": [],
+  "addExclusions": [
+    {
+      "repository": "references/Hexalith.Agents",
+      "prefix": "eng/verify-story-5.4.ps1",
+      "row": "PE01",
+      "classification": "existing-build-preparation-proof",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at 9108a1dae481cd5ad4f8eee73964eeef7b2a1c18.",
+      "scope": "file",
+      "sha256": "ed0ec314ffc28a2e0be0a834de848a4a0778b77294d9048656e00b37a04ab902",
+      "sourceRevision": "bde89ab7818f54c2e5d1060c517f4bfaa12060d1"
+    },
+    {
+      "repository": "references/Hexalith.Agents",
+      "prefix": "eng/verify-story-5.9.ps1",
+      "row": "PE05",
+      "classification": "qualification-evidence-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at 9108a1dae481cd5ad4f8eee73964eeef7b2a1c18.",
+      "scope": "file",
+      "sha256": "fedde7420be38310d17651f3a6a2e53100704eef970897aed65b7dfd7860e9a3",
+      "sourceRevision": "bde89ab7818f54c2e5d1060c517f4bfaa12060d1"
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "prefix": ".github/workflows/domain-release.yml",
+      "row": "PE01",
+      "classification": "existing-generic-publication-helper",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at f484b4f1f0b0c614ceca920e11a34cc46b4f9a51.",
+      "scope": "file",
+      "sha256": "b81d3e0c423d96c077bfb501579f10a1cc633df284da5b81800062f04bdf37bd",
+      "sourceRevision": "0ac0eaa59ac82b3dc823741419bc22c7f9dc4bf7"
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "prefix": "Github/publish-containers/publish-containers.sh",
+      "row": "PE01",
+      "classification": "existing-generic-publication-helper",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at f484b4f1f0b0c614ceca920e11a34cc46b4f9a51.",
+      "scope": "file",
+      "sha256": "eb4ce27ac04294b10d8171b60eb7c7f04ed1b9169834c9adcb7174e3590065ae",
+      "sourceRevision": "0ac0eaa59ac82b3dc823741419bc22c7f9dc4bf7"
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "prefix": "Tools/package-version-audit.json",
+      "row": "PE07",
+      "classification": "captured-evidence",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew the exact updated schemaVersion 2 package-version audit snapshot as PE07 captured evidence for the inspected Builds revision.",
+      "scope": "file",
+      "sha256": "e525fc70eb6184b29c28f1ad13d36524e98ce677954f420f6a13991e04780cab",
+      "sourceRevision": "0ac0eaa59ac82b3dc823741419bc22c7f9dc4bf7"
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "prefix": "Tools/test-g4-packaged-platform-loader.ps1",
+      "row": "PE05",
+      "classification": "qualification-evidence-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at f484b4f1f0b0c614ceca920e11a34cc46b4f9a51.",
+      "scope": "file",
+      "sha256": "8a66ce64f86f9ef7c40d4687f7b1ad1f1115b1af93bfec35299718c2ce8b7479",
+      "sourceRevision": "0ac0eaa59ac82b3dc823741419bc22c7f9dc4bf7"
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "prefix": "Tools/test-g4-tool-package-contracts.ps1",
+      "row": "PE05",
+      "classification": "qualification-evidence-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at f484b4f1f0b0c614ceca920e11a34cc46b4f9a51.",
+      "scope": "file",
+      "sha256": "2b7d841c600a8c7665df63145b0910540cdb163de36ee8ace5d8c7d40e4f04ff",
+      "sourceRevision": "0ac0eaa59ac82b3dc823741419bc22c7f9dc4bf7"
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "prefix": "Tools/test-platform-version-catalog.ps1",
+      "row": "PE05",
+      "classification": "qualification-evidence-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at f484b4f1f0b0c614ceca920e11a34cc46b4f9a51.",
+      "scope": "file",
+      "sha256": "74cf73a9173967a0ddb61d53b6ffe5521a5fcb79ffefcaaf445a30d040209889",
+      "sourceRevision": "0ac0eaa59ac82b3dc823741419bc22c7f9dc4bf7"
+    },
+    {
+      "repository": "references/Hexalith.CiCd",
+      "prefix": "docs/contracts-prerequisites/eventstore-tests.json",
+      "row": "PE07",
+      "classification": "captured-evidence",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at e7b4c45cee8a1d7055003292bc262ceef32fb454.",
+      "scope": "file",
+      "sha256": "1e7fb6935883085d5911a78be6f0a5246a9fe35fc24df158a60c72d4f0a592f0",
+      "sourceRevision": "6857c0c0a4969f7079a7540111b949d3c928b1a7"
+    },
+    {
+      "repository": "references/Hexalith.FrontComposer",
+      "prefix": ".github/workflows/quality.yml",
+      "row": "PE05",
+      "classification": "existing-ci-qualification-helper",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at 59c67543b8f4edf6b743273d3765c014567ee8ab.",
+      "scope": "file",
+      "sha256": "3bbf1e6db27185be519f051137578786aba9970dd7d233d1f45bca9738ebf851",
+      "sourceRevision": "90bd0f62c12412184299abade0dd91f18d8301fb"
+    },
+    {
+      "repository": "references/Hexalith.FrontComposer",
+      "prefix": "tests/ci-governance/fixtures/release-readiness-cases.json",
+      "row": "PE05",
+      "classification": "deliberately-malformed-metadata-test-fixture",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at 59c67543b8f4edf6b743273d3765c014567ee8ab.",
+      "scope": "file",
+      "sha256": "f0d12c985e6542e590d5ca848117670e52cc01c1362a44f6bd4cd7e48c16b9fa",
+      "sourceRevision": "90bd0f62c12412184299abade0dd91f18d8301fb"
+    },
+    {
+      "repository": "references/Hexalith.Memories",
+      "prefix": "tests/Hexalith.Memories.IntegrationTests/Hexalith.Memories.IntegrationTests.csproj",
+      "row": "PE05",
+      "classification": "nonpublishable-generated-code-test-fixture",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at 9626e2b4cf2f221fb11dd4310e50521249144784.",
+      "scope": "file",
+      "sha256": "844caff0421eb30148284a95de8019ba592f9412952d6f0cf4dd083a78e5597c",
+      "sourceRevision": "91c34b00488070067e7a0564e40f795248161408"
+    },
+    {
+      "repository": "references/Hexalith.Memories",
+      "prefix": "tools/pack-release.ps1",
+      "row": "PE01",
+      "classification": "existing-generic-publication-helper",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at 9626e2b4cf2f221fb11dd4310e50521249144784.",
+      "scope": "file",
+      "sha256": "d1061ab4b453d59c96bfc94ed8f407644275cbf4b36f88bfdcb624887a204362",
+      "sourceRevision": "91c34b00488070067e7a0564e40f795248161408"
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "prefix": ".g6-local-audit/current-audit.json",
+      "row": "PE07",
+      "classification": "captured-evidence",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at 8374298f25b5bc8f0ecbda4521a24f853881581f.",
+      "scope": "file",
+      "sha256": "f6a53582016d90de0c224cc64b73acda5171faf33f1b0abd63405fa4319d5ac1",
+      "sourceRevision": "d4c5d47a7d9850e4f83a2b53f91ac28c68a30556"
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "prefix": ".github/workflows/ci.yml",
+      "row": "PE01",
+      "classification": "existing-build-preparation-proof",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at 8374298f25b5bc8f0ecbda4521a24f853881581f.",
+      "scope": "file",
+      "sha256": "c81e2e9840fdb4d1269938d7a68fdf4c4c52123bfd9df28e1b1ae84fe6eec7a2",
+      "sourceRevision": "d4c5d47a7d9850e4f83a2b53f91ac28c68a30556"
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "prefix": "scripts/prepare-projects-source.sh",
+      "row": "PE01",
+      "classification": "existing-build-preparation-proof",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at 8374298f25b5bc8f0ecbda4521a24f853881581f.",
+      "scope": "file",
+      "sha256": "054bef854975f70a9cb12a64bf7295ce6760acdd8e0a10eb6f04e583513ad199",
+      "sourceRevision": "d4c5d47a7d9850e4f83a2b53f91ac28c68a30556"
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "prefix": "src/PlatformMtlsHelpers.targets",
+      "row": "PE05",
+      "classification": "existing-build-preparation-proof",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at 8374298f25b5bc8f0ecbda4521a24f853881581f.",
+      "scope": "file",
+      "sha256": "a85d0d5a2500059f8cd3b806dbff560aadca68f3354d378bb9aa0a11c5cc3d1c",
+      "sourceRevision": "d4c5d47a7d9850e4f83a2b53f91ac28c68a30556"
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "prefix": "tests/e2e/run-live-apphost.sh",
+      "row": "PE05",
+      "classification": "qualification-evidence-tooling",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Renew the existing live AppHost qualification helper. CI runs delegate to tools/qualification/run_scheduled_package_e2e.py and local runs invoke projects_prepare_source directly.",
+      "scope": "file",
+      "sha256": "87675c3bdbec9152b3570b1353c9ea4f2bc78d0c931b72a92eaf1930c59aae78",
+      "sourceRevision": "d4c5d47a7d9850e4f83a2b53f91ac28c68a30556"
+    },
+    {
+      "repository": "references/Hexalith.Projects",
+      "prefix": "tests/tools/run-frontcomposer-inspect-gate.ps1",
+      "row": "PE05",
+      "classification": "existing-compiler-qualification-helper",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at 8374298f25b5bc8f0ecbda4521a24f853881581f.",
+      "scope": "file",
+      "sha256": "8383091feec835e7fb8936fba0322d7552a190a138076e6f38060971b66eeaa8",
+      "sourceRevision": "d4c5d47a7d9850e4f83a2b53f91ac28c68a30556"
+    },
+    {
+      "repository": "references/Hexalith.Works",
+      "prefix": "scripts/verify-story415-sdk-candidate.sh",
+      "row": "PE09",
+      "classification": "existing-local-sdk-candidate-proof",
+      "owner": "Requesting maintainer via explicit delegated dependency update, CI repair, and human-validation bypass",
+      "reason": "Current committed bytes match the previously classified exact file at 33fd4fb80c79983ef4274c93bd1e806ffffd6c32.",
+      "scope": "file",
+      "sha256": "7cd327091d9eba95b8cf00fc14b1680680ccd54e989644e46f65f091e9428ffc",
+      "sourceRevision": "90761b64318d65fd67b415f40e7e3e55a71dd6dd"
+    }
+  ]
+}

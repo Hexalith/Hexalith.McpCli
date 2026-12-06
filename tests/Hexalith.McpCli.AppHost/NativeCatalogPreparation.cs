@@ -55,7 +55,7 @@ internal sealed class NativeCatalogPreparation(
             await NativeCatalogTool.RunOwnedPreparationAsync(directory, owner, async () =>
             {
                 using JsonDocument receipt = await NativeCatalogTool.GenerateAsync(new DirectoryInfo(root), directory,
-                    owner, "eventstore", "5.7.1", [(contracts, adapter, "parties")], token).ConfigureAwait(false);
+                    owner, "eventstore", "6.0.0", [(contracts, adapter, "parties")], token).ConfigureAwait(false);
                 artifacts = receipt.RootElement.GetProperty("loadedArtifacts").Clone();
                 foreach (JsonElement artifact in artifacts.EnumerateArray())
                 {

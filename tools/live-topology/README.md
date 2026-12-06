@@ -232,15 +232,15 @@ Every live child still proves all four private namespaces; setup or probe failur
 fails preparation.
 
 `prepare-ci.sh` authenticates the complete native runtime selection in
-`native-runtime-current.json`: exact public EventStore **5.7.1** archives, public Tenants
-**8.1.1** archives and their embedded repository commits, plus the separately
+`native-runtime-current.json`: exact public EventStore **6.0.0** archives, public Tenants
+**8.1.3** archives and their embedded repository commits, plus the separately
 qualified Parties, Projects and Platform source revisions. Parties source commit
 `11f8a6cba608ef79a5c8fe96c789c3fe6ab66b05` matches public Contracts and Aspire
-helpers **4.0.3**. Tenants 8.1.1 binds
-`5b97ef94de2d94f79da177817cfb8b9d371a6faa`. Projects source commit
-`e2490842fffba312e1d6caf13cc883ce4e828bde` matches public Contracts **2.1.0**
+helpers **4.0.3**. Tenants 8.1.3 binds
+`793d805d7220fc0e40f8d4bedcd371bd480e9927`. Projects source commit
+`d4c5d47a7d9850e4f83a2b53f91ac28c68a30556` aligns with public Contracts **2.2.0**
 and supplies the `ListProjects.v2` handler used by the live list vector. The current
-Testing.Integration **5.7.1** package consumes Platform descriptors. This isolated
+Testing.Integration **6.0.0** package consumes Platform descriptors. This isolated
 suite retains ownership of its AppHost through Aspire’s public testing API,
 with bounded startup, named endpoint discovery, liveness and independent cleanup.
 The product, current fixture hosts and selected owner exports target `net11.0`.
@@ -257,13 +257,13 @@ required. This configuration grants no acceptance before the full live lane.
 The historical `native-runtime.json` and its vectors, plans and receipts retain
 their original bindings.
 Current vectors retain their bound Tenants 7.0.7 version; the ordinary conformance gate reports
-the restored 8.1.1 difference. RefreshTenantAccess shares an approved
+the restored 8.1.3 difference. RefreshTenantAccess shares an approved
 Operation Shape; its omitted inventory row is reported, and no live repair-semantics proof is claimed.
 
 Generic CLI and MCP query requests preserve every descriptor-declared
 `projectionActorType`, when the current owner declares one. The current Parties annotations omit the
 deprecated compatibility hint and retain the same domain-service projection target. SDK
-5.7.1 supplies the exact owner-enrolled selector policy. The immutable Parties
+6.0.0 supplies the exact owner-enrolled selector policy. The immutable Parties
 source selection includes its three digest-bound compatibility bindings; foreign
 selectors remain refused. The committed catalog chooses the actual receiver.
 Fresh complete native CI remains required for this selected cohort; offline
@@ -277,16 +277,16 @@ qualified commit; local revisions and nested dependencies are never updated.
 All builds and nested preparation processes inherit a fresh task-owned
 `NUGET_PACKAGES`. The actual gateway, domain hosts, separate Parties adapter and
 Integration.Tests/AppHost are built with the public SDK cohort. Parties uses the current root catalog’s published dependency selections. Before importing
-that catalog, the overlay sets `HexalithTenantsVersion` to the native Tenants **8.1.1** cohort,
+that catalog, the overlay sets `HexalithTenantsVersion` to the native Tenants **8.1.3** cohort,
 which must equal the root pin. Tenants derives its assembly version from the same property.
-The private overlay sets `HexalithFoldersVersion` to **2.3.2** for all Folders
+The private overlay sets `HexalithFoldersVersion` to **2.6.1** for all Folders
 packages managed by that property. The Projects fixture currently resolves the
 previously audited `Hexalith.Folders.Client` and `Hexalith.Folders.Contracts` pair,
 which is compatible with the native EventStore, UniqueIds and McpCli Abstractions
 versions. This selection does not change the production package catalog. Source hosts and
-the separate adapter use the root McpCli 4.0.2 pin so their Abstractions identity
+the separate adapter use the root McpCli 5.0.3 pin so their Abstractions identity
 matches the AppHost, including later SDK/Aspire rebuilds. Published Parties **4.0.3**
-requires the compatibility constants for the explicitly selected EventStore **5.7.1** SDK. `Microsoft.Common.targets` imports `CustomAfterMicrosoftCommonTargets` before
+requires the compatibility constants for the explicitly selected EventStore **6.0.0** SDK. `Microsoft.Common.targets` imports `CustomAfterMicrosoftCommonTargets` before
 that frozen `Directory.Build.targets`, so preparation also sets
 `CustomAfterDirectoryBuildTargets` to a private late import that enables the
 catalog constants for the isolated owners and replaces the owner's catalog-SDK and canonical-boundary
@@ -350,7 +350,7 @@ catalog files and the pinned catalog; execution rejects source or file drift
 before vectors and again before smoke. Server build commands retain their
 separate 300-second bounds. The owned gateway's mandatory
 configuration snapshot is verified against native source commit
-`cc768bd17988dad90b8b2382fb65f1bf5bf26989`, matching the public 5.7.1 archive
+`c1faa0bf14cf189b24453d50611c8613e58be545`, matching the public 6.0.0 archive
 metadata; normal overrides, real JWT validation and sidecar tokens remain active.
 
 Before creating any digest material or catalog authority, the AppHost verifies

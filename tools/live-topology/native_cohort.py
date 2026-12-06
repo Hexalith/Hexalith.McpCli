@@ -10,9 +10,9 @@ import subprocess
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
-COHORT = '5.7.1'
+COHORT = '6.0.0'
 # Historical and current tuples are closed independently; crossed cohorts refuse.
-TENANT_COHORTS = {'4.1.0': '7.0.5', '4.2.0': '7.0.7', '5.1.0': '8.0.0', '5.4.0': '8.0.2', '5.5.1': '8.0.2', '5.5.2': '8.0.2', '5.6.0': '8.1.0', '5.7.1': '8.1.1'}
+TENANT_COHORTS = {'4.1.0': '7.0.5', '4.2.0': '7.0.7', '5.1.0': '8.0.0', '5.4.0': '8.0.2', '5.5.1': '8.0.2', '5.5.2': '8.0.2', '5.6.0': '8.1.0', '5.7.1': '8.1.1', '6.0.0': '8.1.3'}
 MODULES = ('Hexalith.EventStore', 'Hexalith.Tenants', 'Hexalith.Parties', 'Hexalith.Projects', 'Hexalith.Platform')
 # Hexalith.CiCd does not initialize Projects; CI clones the gitlink object into the private fixture.
 GITLINK_ONLY = frozenset({'Hexalith.Projects'})

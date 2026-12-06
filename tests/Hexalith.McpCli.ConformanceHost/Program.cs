@@ -27,6 +27,8 @@ internal static class Program
 
     private static async Task<int> Main(string[] args)
     {
+        _ = CatalogBuilder.Build([]);
+
         if (args is ["--assembly-references", .. var files])
         {
             return ReportAssemblyReferences(files);
