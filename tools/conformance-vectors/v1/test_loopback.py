@@ -1909,6 +1909,54 @@ class McpInvocationBudgetTests(unittest.TestCase):
         self.assertTrue(all(item == (catalog_doc + '\n').encode('utf-8') for item in observed_catalog))
         self.assertIsNone(ReplayGateway.default_catalog_bytes)
 
+    def test_manifest_entry_caches_manifest_catalog_on_head_process(self):
+        import subprocess
+        from run_loopback import HeadProcess, _manifest_entry
+        payload = json.dumps([{'packageId': 'Sample.Contracts', 'operations': [{'name': 'sample.get-item'}]}])
+        with tempfile.TemporaryDirectory() as directory, \
+                patch('run_loopback._run_adapter',
+                      return_value=(subprocess.CompletedProcess([], 0, payload, ''), '')) as adapter:
+            head = HeadProcess(Path('Host.dll'), directory, 5)
+            first = _manifest_entry(head, 'Sample.Contracts')
+            second = _manifest_entry(head, 'sample.contracts')
+        self.assertEqual(first, second)
+        adapter.assert_called_once()
+
+    def test_mcp_session_reuses_one_process_and_cleans_up_profile_on_error(self):
+        from unittest.mock import Mock
+        from run_loopback import HeadProcess
+        document = {'safe': True}
+        client = Mock()
+        call_count = 0
+
+        def request(method, params):
+            nonlocal call_count
+            if method == 'initialize':
+                return {'result': {}}
+            call_count += 1
+            if call_count == 2:
+                raise VectorError('simulated mid-session error')
+            return {'result': {'structuredContent': document, 'content': [{'text': json.dumps(document)}]}}
+
+        client.request.side_effect = request
+        process = Mock()
+        process.poll.return_value = None
+        process.stdin = Mock()
+        process.stdout = Mock()
+        with tempfile.TemporaryDirectory() as directory, \
+                patch('run_loopback.subprocess.Popen', return_value=process) as popen, \
+                patch('run_loopback._JsonRpcClient', return_value=client):
+            head = HeadProcess(Path('Host.dll'), directory, 5)
+            with self.assertRaisesRegex(VectorError, 'simulated mid-session error'):
+                with head._mcp_session('http://127.0.0.1:1', 'tenant-a', 'actor-a') as invoke:
+                    self.assertEqual((False, document), invoke('get_operation', {'operation': 'a'}))
+                    invoke('get_operation', {'operation': 'b'})
+            profiles = list((Path(directory) / '.profiles').glob('*'))
+        popen.assert_called_once()
+        process.stdin.close.assert_called_once()
+        process.stdout.close.assert_called_once()
+        self.assertEqual([], profiles)
+
 
 if __name__ == "__main__":
     unittest.main()

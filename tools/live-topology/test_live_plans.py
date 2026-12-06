@@ -578,6 +578,26 @@ class LiveKindCoverageTests(unittest.TestCase):
                                            expected_extra_inventory_reports=['inventory.json:public operation x: reported'])
         self.assertEqual(self.expected_current_reports, reports)
 
+    def test_parallel_preflight_propagates_worker_validation_error(self):
+        import threading
+        import live_plans
+        from unittest.mock import patch
+        real_validate = live_plans.validate_call
+        lock = threading.Lock()
+        seen = 0
+        def fail_second(head, call):
+            nonlocal seen
+            with lock:
+                seen += 1
+                current = seen
+            if current == 2:
+                raise VectorError('simulated parallel preflight worker failure')
+            return real_validate(head, call)
+        with patch.object(live_plans, 'validate_call', side_effect=fail_second):
+            with tempfile.TemporaryDirectory() as directory:
+                with self.assertRaisesRegex(VectorError, 'simulated parallel preflight worker failure'):
+                    live_plans.preflight(self.HOST, Path(directory) / 'preflight', ROOT)
+
 
 class InventoryAdapterReportTests(unittest.TestCase):
     """The real built adapter keeps its stdout findings array and exit code and reports on stderr."""

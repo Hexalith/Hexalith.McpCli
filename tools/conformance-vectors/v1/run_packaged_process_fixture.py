@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import copy
 import hashlib
 import json
@@ -73,6 +74,7 @@ def sdk_response_cases(repo: Path, root: Path, host: Path, artifact: Path, env: 
     documents = [json.loads((repo / 'tools/conformance-vectors/v1' / name).read_text())
                  for name in ['sample-command.json', 'sample-query.json', 'sample-rename.json']]
     command, query, rename = documents
+    command_stub = copy.deepcopy(command)
     opaque = {'MixedCase': [True, 1], 'payload': {'SUCCESS': 'true'}}
     correlation = '01J9MZHXT3RKM0VWXRXGSJDATK'
     base = {'correlationId': correlation, 'payload': opaque}
@@ -168,16 +170,34 @@ def sdk_response_cases(repo: Path, root: Path, host: Path, artifact: Path, env: 
     rename['prerequisites'].append(supplied)
     rename['invocation']['scriptedResponse']['statusCode'] = 204
     rename['invocation']['assertions'] = copy.deepcopy(supplied['assertions'])
-    vectors = []
-    for document in documents:
-        path = sources / (document['operation'] + '.vector.json')
-        path.write_text(json.dumps(document))
-        vectors.append(path)
-    result = run([sys.executable, repo / 'tools/conformance-vectors/v1/run_loopback.py', '--host', host,
-                  '--artifact', artifact, '--expected-package-id', 'Hexalith.McpCli.Sample.Contracts',
-                  '--expected-package-version', '1.0.0', *vectors], root, env)
-    (sources / 'replay.stdout.txt').write_text(result.stdout)
-    (sources / 'replay.stderr.txt').write_text(result.stderr)
+    all_query_steps = query['prerequisites'] + [query['invocation']]
+    batch_size = 10
+    query_batches = [all_query_steps[i:i + batch_size] for i in range(0, len(all_query_steps), batch_size)]
+    jobs: list[tuple[Path, list[Path]]] = []
+    for batch_index, batch_steps in enumerate(query_batches):
+        batch_dir = sources / f'batch-{batch_index}'
+        batch_dir.mkdir()
+        batch_query = copy.deepcopy(query)
+        batch_query['prerequisites'] = batch_steps[:-1]
+        batch_query['invocation'] = batch_steps[-1]
+        batch_docs = [command, rename, batch_query] if batch_index == 0 else [command_stub, batch_query]
+        batch_vectors = []
+        for document in batch_docs:
+            path = batch_dir / (document['operation'] + '.vector.json')
+            path.write_text(json.dumps(document))
+            batch_vectors.append(path)
+        jobs.append((batch_dir, batch_vectors))
+
+    def run_batch(job: tuple[Path, list[Path]]) -> subprocess.CompletedProcess:
+        _, batch_vectors = job
+        return run([sys.executable, repo / 'tools/conformance-vectors/v1/run_loopback.py', '--host', host,
+                    '--artifact', artifact, '--expected-package-id', 'Hexalith.McpCli.Sample.Contracts',
+                    '--expected-package-version', '1.0.0', *batch_vectors], root, env)
+
+    with ThreadPoolExecutor(max_workers=min(8, len(jobs))) as pool:
+        results = list(pool.map(run_batch, jobs))
+    (sources / 'replay.stdout.txt').write_text(''.join(item.stdout for item in results))
+    (sources / 'replay.stderr.txt').write_text(''.join(item.stderr for item in results))
     # An omitted JsonElement remains Undefined, which fails in each head's
     # serializer. Preserve the two actual error documents and require parity refusal.
     from run_loopback import HeadProcess, ReplayGateway, _assert_error_parity, _routing_catalog_bytes, _run_step
@@ -312,35 +332,45 @@ def fixture(repo: Path, artifact: Path):
         # The real Core adapter must reject every incompatible step before any Gateway exists.
         host_dll = host / 'bin/Release/net11.0/Hexalith.McpCli.ConformanceHost.dll'
         sdk_response_cases(repo, root, host_dll, artifact, env)
-        for group in ['prerequisites', 'invocation', 'postconditions']:
-            for mutation in ['unknown-property', 'wrong-kind', 'invalid-id', 'depth64-schema', 'excess-depth']:
-                document = json.loads((repo / 'tools/conformance-vectors/v1/sample-command.json').read_text())
-                step = copy.deepcopy(document['invocation'])
-                if mutation == 'unknown-property':
-                    step['payload']['Unknown'] = 1
-                elif mutation == 'wrong-kind':
-                    step['kind'] = 'query'
-                elif mutation == 'invalid-id':
-                    step['payload']['ItemId'] = 'not-a-ulid'
-                else:
-                    nested = 1
-                    for _ in range(64 if mutation == 'depth64-schema' else 65):
-                        nested = {'nested': nested}
-                    step['payload'] = nested
-                pointer = '/invocation' if group == 'invocation' else '/' + group + '/0'
-                document[group] = step if group == 'invocation' else [step]
-                source = root / 'incompatible.vector.json'
-                source.write_text(json.dumps(document))
-                failed = run(['dotnet', host_dll, '--validate-vectors', source], root, env, expected=1)
-                if failed.stderr:
-                    raise RuntimeError('Core preflight wrote unexpected stderr: ' + failed.stderr)
-                findings = json.loads(failed.stdout)['findings']
-                if not any(str(source) + ':' + pointer in finding and 'Core compatibility failed' in finding for finding in findings):
-                    raise RuntimeError('Core preflight lost the source/step diagnostic: ' + failed.stdout)
-                if mutation in ['depth64-schema', 'excess-depth']:
-                    parse_failure = any('The payload must be valid JSON' in finding for finding in findings)
-                    if parse_failure != (mutation == 'excess-depth'):
-                        raise RuntimeError('Core depth 64/65 boundary differs from parser/schema rules: ' + failed.stdout)
+        sample_command_template = json.loads((repo / 'tools/conformance-vectors/v1/sample-command.json').read_text())
+
+        def check_incompatible(case: tuple[str, str]) -> None:
+            group, mutation = case
+            document = copy.deepcopy(sample_command_template)
+            step = copy.deepcopy(document['invocation'])
+            if mutation == 'unknown-property':
+                step['payload']['Unknown'] = 1
+            elif mutation == 'wrong-kind':
+                step['kind'] = 'query'
+            elif mutation == 'invalid-id':
+                step['payload']['ItemId'] = 'not-a-ulid'
+            else:
+                nested = 1
+                for _ in range(64 if mutation == 'depth64-schema' else 65):
+                    nested = {'nested': nested}
+                step['payload'] = nested
+            pointer = '/invocation' if group == 'invocation' else '/' + group + '/0'
+            document[group] = step if group == 'invocation' else [step]
+            source = root / f'incompatible-{group}-{mutation}.vector.json'
+            source.write_text(json.dumps(document))
+            failed = run(['dotnet', host_dll, '--validate-vectors', source], root, env, expected=1)
+            if failed.stderr:
+                raise RuntimeError('Core preflight wrote unexpected stderr: ' + failed.stderr)
+            findings = json.loads(failed.stdout)['findings']
+            if not any(str(source) + ':' + pointer in finding and 'Core compatibility failed' in finding for finding in findings):
+                raise RuntimeError('Core preflight lost the source/step diagnostic: ' + failed.stdout)
+            if mutation in ['depth64-schema', 'excess-depth']:
+                parse_failure = any('The payload must be valid JSON' in finding for finding in findings)
+                if parse_failure != (mutation == 'excess-depth'):
+                    raise RuntimeError('Core depth 64/65 boundary differs from parser/schema rules: ' + failed.stdout)
+
+        incompatible_cases = [
+            (group, mutation)
+            for group in ['prerequisites', 'invocation', 'postconditions']
+            for mutation in ['unknown-property', 'wrong-kind', 'invalid-id', 'depth64-schema', 'excess-depth']
+        ]
+        with ThreadPoolExecutor(max_workers=min(8, len(incompatible_cases))) as pool:
+            list(pool.map(check_incompatible, incompatible_cases))
         print('PASS all prerequisite/invocation/postcondition kinds, schemas, identifiers and excessive depth fail offline with located Core diagnostics.', flush=True)
 
         # The combined population is a distinct fixture with independent outputs and caches.

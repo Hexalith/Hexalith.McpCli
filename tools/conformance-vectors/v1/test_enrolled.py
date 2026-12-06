@@ -1601,6 +1601,39 @@ class VerificationReportTests(unittest.TestCase):
         self.assertEqual(['first', 'second: detail'],
                          stderr_reports('reported: first\nnot reported: x\n reported: indented\nreported: second: detail\n'))
 
+    def test_check_host_parallel_describe_preserves_operation_order_and_stringifies_commands(self):
+        vector = self.root / 'read.vector.json'
+        vector.write_text(json.dumps(json.loads((Path(__file__).parent / 'sample-query.json').read_text()) | {'operation': 'module.b'}))
+        manifest = json.dumps([{'packageId': 'Module.Contracts', 'operations': [
+            {'name': 'module.c', 'kind': 'query', 'shape': 's1'},
+            {'name': 'module.a', 'kind': 'query', 'shape': 's2'},
+            {'name': 'module.b', 'kind': 'query', 'shape': 's3'}]}])
+
+        run = self.execute('')
+        def fake_run(command, cwd, **kwargs):
+            if '--manifest-catalog' in command:
+                return subprocess.CompletedProcess(command, 0, manifest, '')
+            if '--full-catalog' in command:
+                return subprocess.CompletedProcess(command, 0, json.dumps({'diagnostics': [], 'modules': [
+                    {'name': 'module', 'operations': [{'name': 'module.a'}, {'name': 'module.b'}, {'name': 'module.c'}]}]}), '')
+            if 'modules' in command:
+                return subprocess.CompletedProcess(command, 0, json.dumps({'modules': [{'name': 'module'}]}), '')
+            if 'operations' in command:
+                return subprocess.CompletedProcess(command, 0, json.dumps({'operations': [
+                    {'name': 'module.a'}, {'name': 'module.b'}, {'name': 'module.c'}]}), '')
+            if 'describe' in command:
+                op = command[command.index('describe') + 1]
+                return subprocess.CompletedProcess(command, 0, json.dumps({'name': op, 'lintFindings': []}), '')
+            return run(command, cwd, **kwargs)
+
+        with patch('verify_artifact.subprocess.run', side_effect=fake_run), \
+                patch('verify_artifact.validate_vectors', return_value=[]), \
+                redirect_stdout(io.StringIO()):
+            receipt = verify(self.repo, self.artifact, [vector], self.output)
+        describe_checks = [c for c in receipt['checks'] if c['label'].startswith('module.')]
+        self.assertEqual(['module.a', 'module.b', 'module.c'], [c['label'] for c in describe_checks])
+        self.assertTrue(all(isinstance(part, str) for check in describe_checks for part in check['command']))
+
 
 class ResolvedPackageEvidenceTests(unittest.TestCase):
     setUp = EnrolledArtifactTests.setUp

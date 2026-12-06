@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import configparser
 from contextlib import contextmanager, suppress
 import hashlib
@@ -301,9 +302,9 @@ class Verification:
                 print(f'reported: {item}', file=sys.stderr)
         self.save()
 
-    def run(self, command, cwd, env, label, expected_exit_codes=(0,), *, input_alias: tuple[Path, Path] | None = None):
+    def _record_result(self, command: list[str], result: subprocess.CompletedProcess[str], label: str,
+                       expected_exit_codes=(0,), *, input_alias: tuple[Path, Path] | None = None) -> str:
         command = list(map(str, command))
-        result = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True)
         stdout, stderr = result.stdout, result.stderr
         if input_alias is not None:
             staged, retained = map(str, input_alias)
@@ -319,6 +320,11 @@ class Verification:
                     print(captured[-16000:], end='' if captured.endswith('\n') else '\n', file=sys.stderr)
             raise RuntimeError(f'{label} failed with exit {result.returncode}; see {self.output}.')
         return stdout
+
+    def run(self, command, cwd, env, label, expected_exit_codes=(0,), *, input_alias: tuple[Path, Path] | None = None):
+        command = list(map(str, command))
+        result = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True)
+        return self._record_result(command, result, label, expected_exit_codes, input_alias=input_alias)
 
     def seal(self):
         self.receipt['result'] = 'passed'
@@ -420,9 +426,20 @@ def check_host(record: Verification, host: Path, cwd: Path, env: dict, artifact:
         raise RuntimeError(f'{package[0]}: manifest operations differ from the full Catalog.')
     record.run([*command, 'modules', '--strict'], cwd, env, 'modules')
     findings = []
-    for operation in operations:
-        description = json.loads(record.run([*command, 'describe', operation, '--lint', '--strict'], cwd, env, operation, (0, 1)))
-        findings.extend(dict(finding, operation=operation) for finding in description['lintFindings'])
+    if len(operations) <= 1:
+        for operation in operations:
+            description = json.loads(record.run([*command, 'describe', operation, '--lint', '--strict'], cwd, env, operation, (0, 1)))
+            findings.extend(dict(finding, operation=operation) for finding in description['lintFindings'])
+    else:
+        def describe_operation(operation: str) -> tuple[list[str], subprocess.CompletedProcess[str]]:
+            cmd = list(map(str, [*command, 'describe', operation, '--lint', '--strict']))
+            return cmd, subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+
+        with ThreadPoolExecutor(max_workers=min(8, len(operations))) as pool:
+            outcomes = list(pool.map(describe_operation, operations))
+        for operation, (cmd, completed) in zip(operations, outcomes, strict=True):
+            description = json.loads(record._record_result(cmd, completed, operation, (0, 1)))
+            findings.extend(dict(finding, operation=operation) for finding in description['lintFindings'])
     accepted = []
     if accepted_lint is not None:
         frozen = inputs['acceptedLint']

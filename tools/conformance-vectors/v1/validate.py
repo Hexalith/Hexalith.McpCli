@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
 import json
 import math
 import re
@@ -44,6 +45,13 @@ VectorValidator = validators.extend(
     Draft202012Validator,
     type_checker=Draft202012Validator.TYPE_CHECKER.redefine("integer", lambda checker, value: type(value) is int),
 )
+
+
+@lru_cache(maxsize=4)
+def _compiled_vector_validator(schema_bytes: bytes) -> Any:
+    schema = _decode_json(schema_bytes.decode("utf-8"))
+    Draft202012Validator.check_schema(schema)
+    return VectorValidator(schema)
 
 
 class VectorError(ValueError):
@@ -391,9 +399,7 @@ def validate_vectors(
             findings.append(f"{artifact}:/metadata: artifact {artifact_id}@{artifact_version} does not match restored package {expected_id}@{expected_version}")
         elif artifact_version != expected_version:
             reported.append(f"{artifact}:/metadata/version: artifact {artifact_id}@{artifact_version} differs from restored package version {expected_version}; reported, not failed")
-    schema = _load_json(SCHEMA_PATH)
-    Draft202012Validator.check_schema(schema)
-    validator = VectorValidator(schema)
+    validator = _compiled_vector_validator(SCHEMA_PATH.read_bytes())
     seen: dict[str, Path] = {}
     for source in paths:
         try:

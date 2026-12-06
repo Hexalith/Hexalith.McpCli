@@ -10,10 +10,14 @@ artifact_dir="$task_dir/feed"
 mkdir -p "$artifact_dir"
 dotnet pack src/Hexalith.McpCli.Abstractions/Hexalith.McpCli.Abstractions.csproj \
     --configuration Release --no-build --no-restore -p:Version=1.0.0 \
-    -p:NuspecOutputPath="$task_dir/nuspec" --output "$artifact_dir" -m:1
+    -p:NuspecOutputPath="$task_dir/nuspec/abstractions" --output "$artifact_dir" &
+pack_abstractions_pid=$!
 dotnet pack tests/Hexalith.McpCli.Sample.Contracts/Hexalith.McpCli.Sample.Contracts.csproj \
     --configuration Release --no-build --no-restore -p:IsPackable=true -p:Version=1.0.0 \
-    -p:NuspecOutputPath="$task_dir/nuspec" --output "$artifact_dir" -m:1
+    -p:NuspecOutputPath="$task_dir/nuspec/sample" --output "$artifact_dir" &
+pack_sample_pid=$!
+wait "$pack_abstractions_pid"
+wait "$pack_sample_pid"
 
 # Compile only this distinct sample-mode fixture. Its copied sources, outputs
 # and package cache cannot change the shared production host or its assets.

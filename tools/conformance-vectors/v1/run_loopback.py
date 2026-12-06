@@ -35,7 +35,7 @@ from evidence_redaction import sanitized_xml
 
 ULID = re.compile(r"^[0-7][0-9A-HJKMNP-TV-Z]{25}$")
 STDERR_LIMIT = 64 * 1024
-REPLAY_WORKERS = 3
+REPLAY_WORKERS = min(12, max(6, (os.cpu_count() or 4) * 2))
 
 
 def _fail(message: str) -> None:
@@ -369,6 +369,17 @@ class HeadProcess:
         self._allowed_extensions: list[str] = []
         self._profile_counter = 0
         self._profile_lock = threading.Lock()
+        self._manifest_catalog_cache: list[dict[str, Any]] | None = None
+        self._manifest_lock = threading.Lock()
+
+    def _manifest_catalog(self) -> list[dict[str, Any]]:
+        with self._manifest_lock:
+            if self._manifest_catalog_cache is None:
+                process, diagnostic = _run_adapter(self, ["--manifest-catalog"])
+                if process.returncode != 0:
+                    _fail(f"test host manifest inspection failed: {diagnostic!r}")
+                self._manifest_catalog_cache = json.loads(process.stdout)
+            return self._manifest_catalog_cache
 
     def allow_extensions(
         self,
@@ -481,11 +492,14 @@ class HeadProcess:
                 call_profile.unlink(missing_ok=True)
 
     def _mcp_call(self, process: subprocess.Popen[bytes], deadline: float, tool: str,
-                  arguments: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
-        client = _JsonRpcClient(process, self.timeout, deadline=deadline)
-        client.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                                      "clientInfo": {"name": "mcpcli-conformance", "version": "1"}})
-        client.notify("notifications/initialized", {})
+                  arguments: dict[str, Any], client: _JsonRpcClient | None = None) -> tuple[bool, dict[str, Any]]:
+        if client is None:
+            client = _JsonRpcClient(process, self.timeout, deadline=deadline)
+            client.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                          "clientInfo": {"name": "mcpcli-conformance", "version": "1"}})
+            client.notify("notifications/initialized", {})
+        else:
+            client.deadline = deadline
         reply = client.request("tools/call", {"name": tool, "arguments": arguments})
         # Cleanup has its own bounded waits after the response deadline.
         if time.monotonic() >= deadline:
@@ -498,6 +512,36 @@ class HeadProcess:
         if len(content) != 1 or not _json_equal(_decode_json(content[0]["text"]), structured):
             _fail("text and structuredContent differ")
         return bool(result.get("isError", False)), structured
+
+    @contextmanager
+    def _mcp_session(self, url: str | None = None, tenant: str | None = None,
+                     actor: str | None = None) -> Iterator[Any]:
+        command = self._base() + ["mcp", "--transport", "stdio", "--strict"]
+        if tenant is not None:
+            command += ["--tenant", tenant]
+        stderr = _BoundedStderr(None)
+        env, call_profile = self._invocation_env(url, actor=actor)
+        try:
+            with stderr:
+                process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                           stderr=stderr.writer, env=env, bufsize=0)
+                try:
+                    client = _JsonRpcClient(process, self.timeout)
+                    client.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                                  "clientInfo": {"name": "mcpcli-conformance", "version": "1"}})
+                    client.notify("notifications/initialized", {})
+
+                    def invoke(tool: str, arguments: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
+                        return self._mcp_call(process, time.monotonic() + self.timeout, tool, arguments, client=client)
+
+                    yield invoke
+                finally:
+                    _stop_mcp_process(process)
+        except (KeyError, ValueError, OSError) as exc:
+            _fail(f"MCP stdio session: {exc}; stderr {stderr.diagnostic()!r}")
+        finally:
+            if call_profile is not None:
+                call_profile.unlink(missing_ok=True)
 
 
 def _stop_mcp_process(process: subprocess.Popen[bytes]) -> None:
@@ -591,7 +635,7 @@ def _call_args(step: dict[str, Any], payload_override: str | None = None) -> tup
 
 def _run_step(head: HeadProcess, step: dict[str, Any], url: str, label: str,
               verify_assertions: bool = True, evidence: list | None = None,
-              diagnostics: list[str] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+              diagnostics: list[str] | None = None, mcp_caller: Any | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     cli_args, tool, mcp_args = _call_args(step)
     envelope = step["envelope"]
     capture = {} if diagnostics is None else {"diagnostics": diagnostics}
@@ -602,7 +646,10 @@ def _run_step(head: HeadProcess, step: dict[str, Any], url: str, label: str,
         if exit_code not in (0, 2) or (exit_code == 0) == ("error" in document):
             _fail(f"{label} {step['operation']}: inconsistent exit {exit_code} and result {document!r}")
     else:
-        is_error, document = head.mcp(tool, mcp_args, url, envelope["tenant"], envelope.get("actor"), **capture)
+        if mcp_caller is not None:
+            is_error, document = mcp_caller(tool, mcp_args)
+        else:
+            is_error, document = head.mcp(tool, mcp_args, url, envelope["tenant"], envelope.get("actor"), **capture)
         if evidence is not None:
             evidence.append(document)
         if is_error != ("error" in document):
@@ -983,10 +1030,13 @@ def _verify_artifact_in_host(host: Path, artifact: Path, package: tuple[str, str
 
 
 def _manifest_entry(head: HeadProcess, package_id: str) -> list[dict[str, Any]]:
-    process, diagnostic = _run_adapter(head, ["--manifest-catalog"])
-    if process.returncode != 0:
-        _fail(f"test host manifest inspection failed: {diagnostic!r}")
-    packages = json.loads(process.stdout)
+    if isinstance(head, HeadProcess):
+        packages = head._manifest_catalog()
+    else:
+        process, diagnostic = _run_adapter(head, ["--manifest-catalog"])
+        if process.returncode != 0:
+            _fail(f"test host manifest inspection failed: {diagnostic!r}")
+        packages = json.loads(process.stdout)
     matching = [item for item in packages if item["packageId"].casefold() == package_id.casefold()]
     if len(matching) != 1:
         _fail(f"test host flagged manifest must contain exactly one {package_id} entry; found {len(matching)}")
@@ -1135,14 +1185,29 @@ def run_catalog(host: Path, selections: list[tuple[Path, tuple[str, str], list[P
                 with ReplayGateway(steps) as gateway:
                     documents = []
                     diagnostics = [] if evidence_dir is not None else None
+                    mcp_sessions: dict[tuple[str | None, str | None], Any] = {}
+                    use_session = label == "MCP" and diagnostics is None and type(head) is HeadProcess
                     try:
                         for index, step in enumerate(steps):
-                            _run_step(head, step, gateway.url, label, evidence=documents, diagnostics=diagnostics)
+                            mcp_caller = None
+                            if use_session:
+                                env_obj = step["envelope"]
+                                session_key = (env_obj["tenant"], env_obj.get("actor"))
+                                if session_key not in mcp_sessions:
+                                    ctx = head._mcp_session(gateway.url, *session_key)
+                                    mcp_sessions[session_key] = (ctx, ctx.__enter__())
+                                mcp_caller = mcp_sessions[session_key][1]
+                            step_kwargs: dict[str, Any] = {'evidence': documents, 'diagnostics': diagnostics}
+                            if mcp_caller is not None:
+                                step_kwargs['mcp_caller'] = mcp_caller
+                            _run_step(head, step, gateway.url, label, **step_kwargs)
                             if len(gateway.captured) != index + 1:
                                 _fail(f"{source}:{label}/steps/{index}: expected exactly one Gateway request")
                             check_message(gateway.captured[index], step, f"{source}:{label}/steps/{index}")
                         gateway.assert_consumed(f"{source}:{label}")
                     finally:
+                        for ctx, _ in reversed(list(mcp_sessions.values())):
+                            ctx.__exit__(None, None, None)
                         if evidence_dir is not None:
                             evidence_dir.mkdir(parents=True, exist_ok=True)
                             (evidence_dir / f"{operation}.{label}.json").write_text(_encode_json(
@@ -1237,9 +1302,8 @@ def run_catalog(host: Path, selections: list[tuple[Path, tuple[str, str], list[P
             _REPLAY_GATEWAY_CLASS.default_catalog_bytes = catalog_bytes
         try:
             with ThreadPoolExecutor(max_workers=REPLAY_WORKERS) as workers:
-                for offset in range(0, len(vectors), REPLAY_WORKERS):
-                    for message in workers.map(replay_vector, vectors[offset:offset + REPLAY_WORKERS]):
-                        print(message)
+                for message in workers.map(replay_vector, vectors):
+                    print(message)
         finally:
             _REPLAY_GATEWAY_CLASS.default_catalog_bytes = previous_catalog
         return {"modules": sorted(discovered_modules), "packageModules": package_modules, "reported": reports}

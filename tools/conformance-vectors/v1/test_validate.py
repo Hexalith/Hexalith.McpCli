@@ -1003,6 +1003,13 @@ class PayloadDepthCompatibilityTests(unittest.TestCase):
             else:
                 self.assertEqual(['case.json:/postconditions/0/payload: exceeds Core JSON maximum depth 64'], findings)
 
+    def test_compiled_vector_validator_caches_identical_schemas(self) -> None:
+        from validate import _compiled_vector_validator
+        schema_a = b'{"type": "object", "properties": {"a": {"type": "string"}}}'
+        schema_b = b'{"type": "object", "properties": {"b": {"type": "integer"}}}'
+        self.assertIs(_compiled_vector_validator(schema_a), _compiled_vector_validator(schema_a))
+        self.assertIsNot(_compiled_vector_validator(schema_a), _compiled_vector_validator(schema_b))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,7 @@
 """Strict, hash-bound companion plans; no domain-specific execution behavior."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import copy
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -462,7 +463,7 @@ def preflight(host: Path, output: Path, repo: Path = ROOT, *, operation: str | N
         require_plans_have_vectors(plans, approved_operations)
         selected = execution_selection(selections, operation)
         _preflight_vectors(head, [item['vector'] for item in selected], catalog, output / 'core-preflight.json')
-        for item in selected:
+        def validate_selected_item(item: dict) -> None:
             values = {}
             steps = dict(_steps(_load_json(item['vector'])))
             for action in item['plan']['actions']:
@@ -473,6 +474,13 @@ def preflight(host: Path, output: Path, repo: Path = ROOT, *, operation: str | N
                 validate_call(head, resolved)
                 for capture in action.get('captures', []):
                     values[capture['name']] = '2026-01-01T00:00:00+00:00' if capture['type'] == 'timestamp' else 'live-preflight-cursor'
+
+        if len(selected) > 1:
+            with ThreadPoolExecutor(max_workers=min(8, len(selected))) as pool:
+                list(pool.map(validate_selected_item, selected))
+        else:
+            for item in selected:
+                validate_selected_item(item)
     bindings = [{k: v for k, v in item.items() if k not in ('vector', 'plan', 'planPath')} for item in selections]
     (output / 'bindings.json').write_text(json.dumps(bindings, indent=2) + '\n')
     return selected

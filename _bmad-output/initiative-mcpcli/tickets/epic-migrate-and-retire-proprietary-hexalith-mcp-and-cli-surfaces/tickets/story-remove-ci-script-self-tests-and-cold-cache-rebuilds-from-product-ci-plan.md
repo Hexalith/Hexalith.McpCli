@@ -2,7 +2,7 @@
 title: '5.26 Remove CI-Script Self-Tests and Cold-Cache Rebuilds from Product CI'
 type: feature
 created: '2026-11-29'
-status: in-progress
+status: built
 baseline_commit: '3a39e29fbea174936690fe05d9de1e37daeec49c'
 story_key: '5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci'
 route: 'dispatch'
@@ -163,6 +163,19 @@ Before patching, 231 conformance tests, 26 product CI tests, and all 8 opt-in MS
 
 - On `383a7e9f6583539d9239a0fdf8a411923ec01531`, the exact `scripts/product_ci.py linux-conformance` command passed in 7m 09s after a fresh Release restore and build with a private warm NuGet cache. SHA-256 fingerprints matched for all 3,145 build-output and 4,408 cache files. The run passed 173 product script tests, 241 conformance tests, the real sample and combined-package fixtures, full enrollment of all 25 approved vectors (26 operations, eight shapes and three sealed receipts), and live preflight for all eight plans. The runtime target remains open. Sample loopback took 209s and enrollment took 120s, together accounting for 77% of the run.
 - The aligned Hexalith.Builds v6.13.0 checker passed its ownership guard, Release build and all six ordinary unit suites on the same revision.
+
+**Follow-up optimization & verification, 2026-12-06**
+
+- Added workspace-safe execution speedups without touching `src/**` or weakening any integrity, isolation, or parity check:
+  - `tools/conformance-vectors/v1/run_loopback.py`: scaled `REPLAY_WORKERS` (`min(12, max(6, cpu_count * 2))`), removed the per-chunk `workers.map` barrier, cached `--manifest-catalog` per `HeadProcess` instance (`_manifest_catalog`), and reused persistent MCP stdio sessions (`_mcp_session`) across sequential vector steps when `diagnostics is None and type(head) is HeadProcess`.
+  - `tools/conformance-vectors/v1/run_packaged_process_fixture.py`: parallelized `sdk_response_cases` across shape-complete vector batches (`ThreadPoolExecutor`) and parallelized the 15 `--validate-vectors` mutation checks.
+  - `tools/conformance-vectors/v1/verify_artifact.py`: parallelized `describe <op> --lint --strict` subprocesses in `check_host` while preserving exact `operations` ordering in checks/findings and JSON-safe stringified commands.
+  - `tools/conformance-vectors/v1/validate.py`: memoized compiled JSON Schema validators via `@lru_cache` (`_compiled_vector_validator`).
+  - `tools/conformance-vectors/v1/run-sample-loopback.sh` & `run-sample-validation.sh`: removed `-m:1` from `dotnet pack` and ran `Abstractions` and `Sample.Contracts` packs concurrently in `run-sample-loopback.sh` with separate `NuspecOutputPath` directories.
+  - `tools/live-topology/live_plans.py`: parallelized `validate_call` selection validation in `preflight` across workers.
+- Added targeted regression tests in `test_loopback.py`, `test_enrolled.py`, `test_validate.py`, and `test_live_plans.py`.
+- Post-edit sequential timed run of all five `linux-conformance` child steps against uncommitted `d9fea1af` finished in **205.33s (3m 25.33s)** vs baseline **370.66s (6m 11s)** (including `catalog_benchmark`): `scripts/tests` (207 tests, 8 Windows-only skipped) `54.30s`, `sample-validation` (256 tests + sample pack/validation) `10.42s`, `sample-loopback` `95.10s`, `check_enrolled` (`full-v1 acceptance: True`, 3 packages, 8 shapes, 25 vectors) `34.00s`, and `live-preflight` `11.51s`.
+- All 6,332 repo `src/**/bin|obj` and `tests/**/bin|obj` files kept identical SHA-256 fingerprints before and after execution. Focused post-edit checks also passed `test_live_plans.py` (51 tests), `EnrolledModuleCoverageTests` (14/14), `scripts/check-agent-instructions-sync.sh`, and `git diff --check`. (`scripts/product_ci.py linux-conformance` and `references/Hexalith.Builds/check.py` both refuse uncommitted working trees and await commit to verify the integrated entry point on a clean checkout.)
 
 ## Migrated v6 epic acceptance and intent
 
