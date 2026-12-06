@@ -121,9 +121,9 @@ development_status:
   5-26-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci: in-progress # 2026-11-27 CI/CD optimization proposal.
   # 2026-12-02: all five review patches applied and verified. Integrated runtime acceptance remains open.
   5-27-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution: review # 2026-11-27 CI/CD optimization proposal; aligns live plans from 22 to 8 and pre-prepares catalog metadata.
-  5-28-propose-upstream-hexalith-cicd-job-split-for-parallel-lanes: in-progress # Hexalith/Hexalith.CiCd#12. Four shared submodules and Linux-only Projects init. The delivered 360m ci keeps after-unit-tests; staged custom-linux-packages (20m), custom-linux-conformance (90m), and custom-linux-live (300m) upload mcpcli-linux-{packages,conformance,live}-diagnostics.
-  # windows-windows-product and windows-macos-product need [ci, custom-linux-packages]. Merge actions with the hook intact, have CiCd deliver config and workflow together, then verify all six jobs before retiring the hook and reconciling --live-preparation.
-  # Issue #12 updated and verified open. Render and Linux source selection passed. On 2ac2ed19, Builds v6.13.0 check.py and all 173 script tests passed. The 18-root census still exits 1 with the same findings as the pre-split baseline, so acceptance remains open.
+  5-28-propose-upstream-hexalith-cicd-job-split-for-parallel-lanes: done # Hexalith/Hexalith.CiCd#12 closed (completed). .github/hexalith-ci.json (hooks: [], job-timeout-minutes: 30, buildsTag: v6.15.3, 4 shared submodules) and .github/workflows/ci.yml delivered the 6-job split: custom-linux-packages (20m), custom-linux-conformance (90m), custom-linux-live (300m with Linux-only Projects init), and windows-windows-product/windows-macos-product needing [ci, custom-linux-packages], uploading mcpcli-linux-{packages,conformance,live}-diagnostics.
+  # On abb88af3, local validation (check.py, scripts/tests, 18-root census, tools/live-topology tests, preflight, sample conformance, check_enrolled.py) passed.
+  # Hosted 6-job acceptance and step-3 retirement of .github/actions/after-unit-tests/action.yml (and --live-preparation reconciliation) remain pending.
   epic-5-retrospective: optional
 
   epic-6: backlog

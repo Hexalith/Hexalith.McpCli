@@ -468,7 +468,7 @@ have no previous runs and still contain the qualified binaries. The standalone
 `run-ci.sh` (`ci.py run`) hook has a 13800-second outer deadline, giving
 `run-vectors.py` the outer budget minus 960 seconds for each independent case and
 600 seconds of provenance/cleanup headroom (10320 seconds). In the retained monolithic
-`after-unit-tests` hook, which is not the active split CI workflow, `ci.py run-boundary` runs first
+`after-unit-tests` hook (inactive under the delivered `hooks: []` split CI workflow), `ci.py run-boundary` runs first
 (1080-second outer deadline, writing
 hash-bound `boundary-receipt.json` with `fullLiveAccepted: false`) ahead of
 `product_ci.py linux-conformance --live-preparation TestResults/live-ci/preparation.json`
@@ -493,10 +493,10 @@ All three independent wrappers, `SharedHeadBoundaryTests`, `ProjectsReadQualific
 and `GatewaySmokeTests`, get
 960 seconds with `-failSkips`. Each owns a separate isolated runtime.
 The vector runner's 960-second child and wrapper's 900-second command limits
-remain enforced. The active monolithic `ci` job (`after-unit-tests`) has a
-360-minute hosted budget covering preparation, census, conformance, live
-testing, setup, and upload. Under the staged parallel split proposed in
-[Hexalith/Hexalith.CiCd#12](https://github.com/Hexalith/Hexalith.CiCd/issues/12),
+remain enforced. Under the delivered 6-job parallel split from
+[Hexalith/Hexalith.CiCd#12](https://github.com/Hexalith/Hexalith.CiCd/issues/12) (closed as `completed`),
+`.github/hexalith-ci.json` sets `hooks: []` and gives the shared `ci` job a 30-minute budget
+(replacing the previous 360-minute monolithic `ci` job with `after-unit-tests`).
 `custom-linux-live` verifies that `HEXALITH_CI_PYTHON` is executable and has
 `jsonschema==4.26.0`. After Builds prepares the four shared direct roots
 (EventStore, Tenants, Parties, and Platform), the Linux live action initializes
@@ -522,10 +522,9 @@ artifacts are `mcpcli-linux-conformance-diagnostics` and
 `windows-windows-product` and `windows-macos-product` depend on
 `[ci, custom-linux-packages]`.
 
-Merge the staged actions with `.github/actions/after-unit-tests/action.yml`
-intact, then have Hexalith.CiCd switch the configuration and workflow together.
-Retire the monolithic action and reconcile its `--live-preparation` path only
-after a green run across all six jobs.
+`.github/actions/after-unit-tests/action.yml` stays intact (inactive under
+`hooks: []`) until a green hosted run across all six jobs confirms retirement of
+the monolithic action and reconciliation of its `--live-preparation` path.
 The vector aggregate may time out before the sum of every
 child's maximum budget; that is a failed lane, with partial evidence retained.
 Each hook's 30-second kill grace fits inside its Actions step deadline.
