@@ -303,7 +303,7 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
                 }
                 catch (EventStoreGatewayException missing) when (missing.StatusCode == 404
                     || missing.StatusCode == 500 && missing.ReasonCode == QueryProblemReasonCodes.InternalError
-                        && missing.Detail == QueryAdapterFailureReason.ReadModelUnavailable) { }
+                        && missing.Detail == "Projection query execution failed.") { }
                 await Task.Delay(250, deadline.Token);
             }
         }
@@ -311,10 +311,10 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
         {
             EventStoreGatewayException missing = await Assert.ThrowsAsync<EventStoreGatewayException>(() =>
                 authorized.SubmitQueryAsync(Query(id), cancellationToken: cancellation));
-            // The qualified SDK's missing-detail sentinel maps to 500 in EventStore 4.1.0 (inventory C05).
+            // EventStore 6.0.0 maps internal read-model absence to HTTP 500 with sanitized ProblemDetails.detail.
             Assert.Equal(500, missing.StatusCode);
             Assert.Equal(QueryProblemReasonCodes.InternalError, missing.ReasonCode);
-            Assert.Equal(QueryAdapterFailureReason.ReadModelUnavailable, missing.Detail);
+            Assert.Equal("Projection query execution failed.", missing.Detail);
             await PersistedPartyEvents.RequireNoPartyCreatedAsync(persistedState, "tenant-b", id, cancellation);
         }
     }
