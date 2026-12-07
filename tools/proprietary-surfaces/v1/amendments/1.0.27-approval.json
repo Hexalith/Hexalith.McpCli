@@ -1,0 +1,136 @@
+{
+  "schema": "mcpcli-census-amendment-approval/v2",
+  "decision": "approved",
+  "owner": "Requesting McpCli maintainer",
+  "approvedOn": "2026-12-06",
+  "reason": "Renew six exact exclusions without changing their approved bytes, and classify the protected-publisher Demo JSON test fixture at the Hexalith.Builds v6.16.0 pin.",
+  "approvalEvidence": {
+    "response": "I am the maintainer and I approve",
+    "scope": "Exact proprietary-surface census findings blocking Story 5.26 at the recorded Builds pin, limited to static source classification.",
+    "automatedSourceInspection": true,
+    "individualHumanSourceReviewClaimed": false,
+    "runtimeOrPublicationApproval": false
+  },
+  "sourceParentRevision": "07dedf7f649f4188438d355dcd808a9bb58ef6cc",
+  "sourcePins": {
+    "references/Hexalith.AI.Tools": "592c4e12b91e014676a06290f3c426a29196a743",
+    "references/Hexalith.Agents": "bde89ab7818f54c2e5d1060c517f4bfaa12060d1",
+    "references/Hexalith.Builds": "53afd9e9f88fc6c18533769b4c80dd6028d38feb",
+    "references/Hexalith.ChatBot": "345b87a9a357608a7194699b24ddcf3dbd78900c",
+    "references/Hexalith.CiCd": "6857c0c0a4969f7079a7540111b949d3c928b1a7",
+    "references/Hexalith.Commons": "69948bfd6b1efbd2a1a06d797cd03c9ea80a98dd",
+    "references/Hexalith.Conversations": "43faacab14e05a4bd73a948a50e4e53d1210e4c4",
+    "references/Hexalith.EventStore": "11b8e5593f4eb6e61dc6d088f18bfde051aa5116",
+    "references/Hexalith.Folders": "1521b3befee3c5edcd4ce7010301740889070c8f",
+    "references/Hexalith.FrontComposer": "90bd0f62c12412184299abade0dd91f18d8301fb",
+    "references/Hexalith.Memories": "91c34b00488070067e7a0564e40f795248161408",
+    "references/Hexalith.Parties": "cc8a91e896a680cc1df8e24a8658277adbca8153",
+    "references/Hexalith.Platform": "a3eb5d2f3d0a1805c9076ccaae23a87ef075b6d3",
+    "references/Hexalith.PolymorphicSerializations": "2cfe7aafde70afc1594f6b741556621e15b3d212",
+    "references/Hexalith.Projects": "d4c5d47a7d9850e4f83a2b53f91ac28c68a30556",
+    "references/Hexalith.Tenants": "c6c774f0a50bc096f496bd71a54f79cdb7476c97",
+    "references/Hexalith.Timesheets": "8985cdd6e14f8eb2632106b99577ac971bf5da79",
+    "references/Hexalith.Works": "90761b64318d65fd67b415f40e7e3e55a71dd6dd"
+  },
+  "sourceComparison": {
+    "previousBuildsRevision": "2a7c80630e4fe2a13b322fd4c1d9410adf64fa9a",
+    "identicalRenewalCount": 6,
+    "fixtureConsumer": {
+      "path": "Github/split-publication/tests/test_protected_publisher.py",
+      "sha256": "d8912ac4a05b44402483c1f74dd4e02062317491e3d93495ee62a24a43dbb0f3"
+    },
+    "fixtureIdentity": "Demo",
+    "fixtureSignal": "publication-entry"
+  },
+  "authority": [
+    {
+      "path": "tools/proprietary-surfaces/v1/amendments/1.0.26-approval.json",
+      "sha256": "f7c7cadc85e7d7869868c6cf651684d51dc341a53db652ee8548b4c35db304a7"
+    }
+  ],
+  "authorization": {
+    "addAllowances": [],
+    "removeAllowances": [],
+    "addExceptions": [],
+    "removeExceptions": [],
+    "addExclusions": [
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": ".github/workflows/domain-release.yml",
+        "row": "PE01",
+        "classification": "existing-generic-publication-helper",
+        "owner": "Requesting McpCli maintainer",
+        "reason": "Renew the existing classification at this pin. The committed bytes match the 1.0.26 approval.",
+        "scope": "file",
+        "sha256": "1b59f38bf03eefade6903fba0297f9395e845cea8d8cf86cd20073bd180156b0",
+        "sourceRevision": "53afd9e9f88fc6c18533769b4c80dd6028d38feb"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Github/publish-containers/publish-containers.sh",
+        "row": "PE01",
+        "classification": "existing-generic-publication-helper",
+        "owner": "Requesting McpCli maintainer",
+        "reason": "Renew the existing classification at this pin. The committed bytes match the 1.0.26 approval.",
+        "scope": "file",
+        "sha256": "eb4ce27ac04294b10d8171b60eb7c7f04ed1b9169834c9adcb7174e3590065ae",
+        "sourceRevision": "53afd9e9f88fc6c18533769b4c80dd6028d38feb"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Tools/package-version-audit.json",
+        "row": "PE07",
+        "classification": "captured-evidence",
+        "owner": "Requesting McpCli maintainer",
+        "reason": "Renew the existing classification at this pin. The committed bytes match the 1.0.26 approval.",
+        "scope": "file",
+        "sha256": "6c4dd06b4fc872fe2e61527da819bf7eaae2623ea5216843ad25d9a2dda5c052",
+        "sourceRevision": "53afd9e9f88fc6c18533769b4c80dd6028d38feb"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Tools/test-g4-packaged-platform-loader.ps1",
+        "row": "PE05",
+        "classification": "qualification-evidence-tooling",
+        "owner": "Requesting McpCli maintainer",
+        "reason": "Renew the existing classification at this pin. The committed bytes match the 1.0.26 approval.",
+        "scope": "file",
+        "sha256": "8a66ce64f86f9ef7c40d4687f7b1ad1f1115b1af93bfec35299718c2ce8b7479",
+        "sourceRevision": "53afd9e9f88fc6c18533769b4c80dd6028d38feb"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Tools/test-g4-tool-package-contracts.ps1",
+        "row": "PE05",
+        "classification": "qualification-evidence-tooling",
+        "owner": "Requesting McpCli maintainer",
+        "reason": "Renew the existing classification at this pin. The committed bytes match the 1.0.26 approval.",
+        "scope": "file",
+        "sha256": "2b7d841c600a8c7665df63145b0910540cdb163de36ee8ace5d8c7d40e4f04ff",
+        "sourceRevision": "53afd9e9f88fc6c18533769b4c80dd6028d38feb"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Tools/test-platform-version-catalog.ps1",
+        "row": "PE05",
+        "classification": "qualification-evidence-tooling",
+        "owner": "Requesting McpCli maintainer",
+        "reason": "Renew the existing classification at this pin. The committed bytes match the 1.0.26 approval.",
+        "scope": "file",
+        "sha256": "74cf73a9173967a0ddb61d53b6ffe5521a5fcb79ffefcaaf445a30d040209889",
+        "sourceRevision": "53afd9e9f88fc6c18533769b4c80dd6028d38feb"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Github/split-publication/tests/fixtures/protected-publisher-v4.json",
+        "row": "PE07",
+        "classification": "captured-evidence",
+        "owner": "Requesting McpCli maintainer",
+        "reason": "The Builds protected-publisher tests consume this static golden manifest. Its pending Demo item is synthetic test data, not a publication target.",
+        "scope": "file",
+        "sha256": "9a935f1f4d06ffdad1832a3c5cd173a7f762a3bd5b3590364c4864d2ac059360",
+        "sourceRevision": "53afd9e9f88fc6c18533769b4c80dd6028d38feb"
+      }
+    ]
+  }
+}

@@ -209,6 +209,7 @@ from Story 4.8 while Parties continues to require an empty lint set.
 
 Choose an evidence directory outside the repository's `bin` and `obj` trees.
 Only one verification run can write to a given output directory at a time.
+Enrollment also locks its package subdirectories through receipt publication.
 Each artifact verification starts with `result: pending` and removes the old
 success hash receipt. Failures retain `result: failed` and captured subprocess
 logs; useful captured diagnostics also appear in CI output. Verification retains
@@ -226,7 +227,7 @@ the recorded NuGet package identities, archive hashes, and restore content
 hashes against the pre-build receipt. This check does not inspect the built
 assemblies. Receipts retain original paths, filenames and hashes. The standalone
 verifier binds its host checks and replay to the captured vector digests and
-rechecks the retained vectors before sealing its receipt.
+rechecks the retained vectors and candidate archive before sealing its receipt.
 Enrollment checks the captured vector and inventory bytes against their approved
 digests before using them. Core preflight and replay use the same verified vector
 bytes. Enrollment rechecks the retained inputs before sealing the child receipts.

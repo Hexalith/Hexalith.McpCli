@@ -4,9 +4,11 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import xml.etree.ElementTree as ET
 from unittest.mock import patch
@@ -206,6 +208,59 @@ class PackageFallbackTests(unittest.TestCase):
 
 
 class SampleWorkspaceTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'posix', 'The sample loopback entry point requires POSIX Bash.')
+    def test_termination_joins_both_pack_jobs_before_removing_scratch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tools = root / 'checkout/tools/conformance-vectors/v1'
+            tools.mkdir(parents=True)
+            script = tools / 'run-sample-loopback.sh'
+            shutil.copy2(Path(__file__).with_name(script.name), script)
+            scratch = root / 'scratch'
+            scratch.mkdir()
+            dotnet = root / 'dotnet'
+            dotnet.write_text(f'#!{sys.executable}\n' + '''
+import os
+from pathlib import Path
+import signal
+import sys
+import time
+
+root = Path(os.environ['PACK_TEST_ROOT'])
+name = 'abstractions' if 'Abstractions' in sys.argv[2] else 'sample'
+feed = Path(sys.argv[sys.argv.index('--output') + 1])
+
+def terminate(*_):
+    time.sleep(0.1)
+    (root / (name + '-stopped')).write_text('feed present' if feed.is_dir() else 'feed already removed')
+    sys.exit(143)
+
+signal.signal(signal.SIGTERM, terminate)
+(root / (name + '-started')).touch()
+time.sleep(5)
+sys.exit(12)
+''')
+            dotnet.chmod(0o700)
+            environment = {**os.environ, 'PATH': str(root) + os.pathsep + os.environ['PATH'],
+                           'TMPDIR': str(scratch), 'PACK_TEST_ROOT': str(root)}
+            with subprocess.Popen(['bash', str(script)], env=environment, start_new_session=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as shell:
+                try:
+                    deadline = time.monotonic() + 5
+                    while len(list(root.glob('*-started'))) != 2 and time.monotonic() < deadline:
+                        time.sleep(0.01)
+                    self.assertEqual(2, len(list(root.glob('*-started'))))
+                    shell.terminate()
+                    stdout, stderr = shell.communicate(timeout=10)
+                    self.assertEqual((143, '', ''), (shell.returncode, stdout, stderr))
+                finally:
+                    if shell.poll() is None:
+                        os.killpg(shell.pid, signal.SIGKILL)
+                        shell.communicate(timeout=5)
+            self.assertEqual(['feed present', 'feed present'],
+                             [path.read_text() for path in sorted(root.glob('*-stopped'))])
+            self.assertEqual([], list(scratch.iterdir()))
+
     @unittest.skipUnless(os.name == 'posix', 'The sample loopback entry point requires POSIX Bash.')
     def test_failed_pack_waits_for_its_sibling_before_removing_scratch(self):
         with tempfile.TemporaryDirectory() as temporary:

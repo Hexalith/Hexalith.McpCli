@@ -1286,6 +1286,7 @@ class GeneratedMessageReuseExecutionTests(unittest.TestCase):
             self.assertEqual([request, request], gateway.captured)
 
     def test_two_concurrent_vectors_cannot_reuse_a_generated_request_message(self):
+        from concurrent.futures import wait
         import subprocess
         from unittest.mock import Mock
         from run_loopback import _assert_fresh_message, run_catalog
@@ -1310,6 +1311,7 @@ class GeneratedMessageReuseExecutionTests(unittest.TestCase):
         head.mcp.side_effect = mcp
         first_inside = threading.Event()
         second_waiting = threading.Event()
+        observed_failure = threading.Event()
         lock = threading.Lock()
         message = '01J9MZHXT3RKM0VWXRXGSJDATP'
 
@@ -1334,11 +1336,18 @@ class GeneratedMessageReuseExecutionTests(unittest.TestCase):
                 pass
 
             def assert_consumed(self, _):
-                raise AssertionError('Fixture stops after the first command in each vector.')
+                stop_after_registration()
+
+        def stop_after_registration():
+            # The successful registration worker may advance while the other
+            # still raises. Let the scheduler observe that worker's failure
+            # before ending the successful worker's fixture early.
+            self.assertTrue(observed_failure.wait(10), 'The scheduler must observe the colliding worker.')
+            raise AssertionError('Fixture stops after the first command in each vector.')
 
         def run_step(_head, step, gateway, _label, **_):
             if step['kind'] != 'command':
-                raise AssertionError('Fixture stops after the first command in each vector.')
+                stop_after_registration()
             if step['operation'] == first:
                 self.assertTrue(first_inside.wait(10), 'The other vector must enter message registration first.')
             gateway.captured.append({'body': {'messageId': message}})
@@ -1352,6 +1361,11 @@ class GeneratedMessageReuseExecutionTests(unittest.TestCase):
                 self.fail('Two workers entered message registration at the same time.')
             _assert_fresh_message(request, step, seen, location)
 
+        def wait_for_failed_worker(*args, **kwargs):
+            completed = wait(*args, **kwargs)
+            observed_failure.set()
+            return completed
+
         malformed = subprocess.CompletedProcess([], 2, '{"error":{"code":"invalid_arguments"}}', '')
         with patch('run_loopback._verify_artifact_in_host'), patch('run_loopback.validate_vectors', return_value=[]), \
                 patch('run_loopback._manifest_operations', return_value=operations), \
@@ -1359,6 +1373,7 @@ class GeneratedMessageReuseExecutionTests(unittest.TestCase):
                 patch('run_loopback._preflight_vectors'), patch('run_loopback.HeadProcess', return_value=head), \
                 patch('run_loopback.ReplayGateway', Gateway), patch('run_loopback._run_step', side_effect=run_step), \
                 patch('run_loopback._assert_fresh_message', side_effect=check_message), patch('run_loopback.Lock', ObservedLock), \
+                patch('run_loopback.wait', side_effect=wait_for_failed_worker), \
                 patch('run_loopback.subprocess.run', return_value=malformed), \
                 self.assertRaisesRegex(VectorError, r'sample-rename\.json:CLI/steps/0/messageId: .*reused'):
             run_catalog(Path('Host.dll'), [(Path('module.nupkg'), ('Sample.Contracts', '1.0.0'),

@@ -585,7 +585,7 @@ class CandidateHostPreparationTests(unittest.TestCase):
                          (receipt['result'], receipt['packageId'], receipt['version']))
         self.assertEqual(archive_hash(expected), receipt['resolvedPackages'][0]['artifactHash'])
 
-    def test_candidate_checks_and_seals_only_the_vector_bytes_captured_before_restore(self):
+    def test_candidate_checks_and_seals_only_bytes_captured_before_restore(self):
         vectors = [self.root / name for name in ('z-read.vector.json', 'a-read.vector.json')]
         originals = [b'{"operation":"module.read"}', b'{"operation": "module.read"}']
         for path, payload in zip(vectors, originals, strict=True):
@@ -595,7 +595,7 @@ class CandidateHostPreparationTests(unittest.TestCase):
         def retained_paths(receipt):
             return [self.output / receipt['retainedInputs']['vectors'][str(path)] for path in vectors]
 
-        for changed_when in (None, 'build', 'replay'):
+        for changed_when in (None, 'build', 'replay', 'artifact-replay'):
             with self.subTest(changed_when=changed_when):
                 def execute(command, cwd, **kwargs):
                     pending = json.loads((self.output / 'verification.json').read_text())
@@ -617,6 +617,9 @@ class CandidateHostPreparationTests(unittest.TestCase):
                                           *map(str, retained)], command[-6:])
                         if changed_when == 'replay':
                             retained[1].write_bytes(originals[1] + b'\n')
+                        if changed_when == 'artifact-replay':
+                            retained_artifact = Path(command[command.index('--artifact') + 1])
+                            retained_artifact.write_bytes(b'changed after replay')
                     return subprocess.CompletedProcess(command, 0, '', '')
 
                 with patch('verify_artifact.subprocess.run', side_effect=execute), \
@@ -627,7 +630,8 @@ class CandidateHostPreparationTests(unittest.TestCase):
                         self.assertEqual('passed', receipt['result'])
                         self.assertTrue((self.output / 'artifact.sha512').is_file())
                     else:
-                        with self.assertRaisesRegex(RuntimeError, 'retained vector bytes differ from recorded verification hash'):
+                        kind = 'artifact' if changed_when == 'artifact-replay' else 'vector'
+                        with self.assertRaisesRegex(RuntimeError, f'retained {kind} bytes differ from recorded verification hash'):
                             verify(self.repo, self.artifact, vectors, self.output)
                         receipt = json.loads((self.output / 'verification.json').read_text())
                         self.assertEqual('failed', receipt['result'])
@@ -1141,6 +1145,35 @@ class EnrolledPreflightTests(unittest.TestCase):
         # A previous holder closing the descriptor does not prevent a later run.
         with evidence_run(self.output):
             pass
+
+    def test_enrollment_cannot_invalidate_a_child_locked_by_standalone_verification(self):
+        old_receipt = (self.child / 'verification.json').read_bytes()
+        old_seal = (self.child / 'artifact.sha512').read_bytes()
+        with evidence_run(self.child):
+            code, report, diagnostic, checked = self.invoke()
+        self.assertEqual((1, 'failed', False), (code, report['result'], report['fullV1Accepted']))
+        self.assertTrue(diagnostic.startswith(f'{self.child}: could not lock verification evidence:'))
+        self.assertEqual(report['error'] + '\n', diagnostic)
+        checked.assert_not_called()
+        self.replay.assert_not_called()
+        self.assertEqual(old_receipt, (self.child / 'verification.json').read_bytes())
+        self.assertEqual(old_seal, (self.child / 'artifact.sha512').read_bytes())
+
+    def test_standalone_verification_cannot_replace_the_child_during_enrollment_replay(self):
+        # Cover the selected-package lock even on a fresh evidence destination.
+        (self.child / 'verification.json').unlink()
+        (self.child / 'artifact.sha512').unlink()
+
+        def verify_during_replay():
+            pending = (self.child / 'verification.json').read_bytes()
+            with self.assertRaisesRegex(RuntimeError, 'could not lock verification evidence'):
+                verify(self.repo, self.artifact, [], self.child)
+            self.assertEqual(pending, (self.child / 'verification.json').read_bytes())
+
+        code, report, diagnostic, _ = self.invoke(during_replay=verify_during_replay)
+        self.assertEqual((0, 'passed', ''), (code, report['result'], diagnostic))
+        self.assertEqual(report['results'][0], json.loads((self.child / 'verification.json').read_text()))
+        self.assertTrue((self.child / 'artifact.sha512').is_file())
 
     def test_receipt_replacement_does_not_change_the_contents_of_a_linked_file(self):
         target = self.project / 'obj/unchanged.txt'

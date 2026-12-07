@@ -3,7 +3,26 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 task_dir="$(mktemp -d)"
-trap 'rm -rf "$task_dir"' EXIT
+pack_abstractions_pid=''
+pack_sample_pid=''
+cleanup() {
+    local pid
+    trap '' INT TERM
+    for pid in "$pack_abstractions_pid" "$pack_sample_pid"; do
+        if [[ -n "$pid" ]]; then
+            kill -TERM "$pid" 2>/dev/null || true
+        fi
+    done
+    for pid in "$pack_abstractions_pid" "$pack_sample_pid"; do
+        if [[ -n "$pid" ]]; then
+            wait "$pid" 2>/dev/null || true
+        fi
+    done
+    rm -rf "$task_dir"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 cd "$repo_root"
 
 artifact_dir="$task_dir/feed"
@@ -19,7 +38,9 @@ pack_sample_pid=$!
 pack_abstractions_status=0
 pack_sample_status=0
 wait "$pack_abstractions_pid" || pack_abstractions_status=$?
+pack_abstractions_pid=''
 wait "$pack_sample_pid" || pack_sample_status=$?
+pack_sample_pid=''
 ((pack_abstractions_status == 0)) || exit "$pack_abstractions_status"
 ((pack_sample_status == 0)) || exit "$pack_sample_status"
 
