@@ -53,3 +53,5 @@ Folders enrollment and dual-head parity qualify, owner retirement is verified, a
 - original v6 Epic 6 — _bmad-output/initiative-mcpcli/archive-v6/epics.md
 
 ## Notes
+
+- Decision (2026-12-07): Keep Story 6.1 blocked after the 2026-12-07 `Hexalith.Folders` upstream recheck (`v2.6.2` aligns on `Hexalith.EventStore.Contracts 6.0.0`, removes K12 command decorations, and adds a container helper, but Folders Stories 5.13–5.14 remain `built` and unreleased past `v2.6.2`, and `mcpcli-folders-upstream-handoff.md` remains `No-go` on connected K12 discovery, C04/C05/C13/Q13/Q35 and 11 Queries, selected Gateway/container startup proof, and `testPackages` closure review). Hold new feature epics while Folders clears upstream blockers, and queue two standalone hardening tickets in `_bmad-output/backlog/` to protect upcoming Epic 6 conformance and live runs.
