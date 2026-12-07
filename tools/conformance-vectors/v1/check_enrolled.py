@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import redirect_stdout, redirect_stderr
+from contextlib import ExitStack, redirect_stdout, redirect_stderr
 import hashlib
 import json
 import os
@@ -96,12 +96,25 @@ def approved_inventory(inventory: Path, receipt: dict) -> str:
     return expected
 
 
-def previous_receipts(output: Path) -> tuple[list[Path], list[Path]]:
+def invalidate_previous_receipts(output: Path, lock_child) -> None:
+    """Invalidate ordinary receipts without writing through a rejected child directory."""
     seals = list(output.glob('*/artifact.sha512'))
     receipts = list(output.glob('*/verification.json'))
-    for parent in {path.parent for path in seals + receipts}:
-        require_evidence_directory(parent)
-    return seals, receipts
+    valid_parents = set()
+    invalid_directory = None
+    for parent in sorted({path.parent for path in seals + receipts}):
+        try:
+            require_evidence_directory(parent)
+        except RuntimeError as error:
+            if invalid_directory is None:
+                invalid_directory = error
+        else:
+            lock_child(parent)
+            valid_parents.add(parent)
+    invalidate_children([path for path in seals if path.parent in valid_parents],
+                        [path for path in receipts if path.parent in valid_parents])
+    if invalid_directory is not None:
+        raise invalid_directory
 
 
 def invalidate_children(seals: list[Path], receipts: list[Path]) -> None:
@@ -338,9 +351,22 @@ def main():
 
 
 def check_enrollment(repo: Path, output: Path, local: bool) -> int:
+    # Standalone verification can use the same child destination. Hold its
+    # lock through invalidation, replay, and the final parent receipt.
+    with ExitStack() as locks:
+        locked = set()
+
+        def lock_child(path):
+            if path not in locked:
+                require_evidence_directory(path)
+                locks.enter_context(evidence_run(path))
+                locked.add(path)
+
+        return _check_enrollment(repo, output, local, lock_child)
+
+
+def _check_enrollment(repo, output, local, lock_child):
     observations = output / 'production-observations'
-    require_evidence_directory(observations)
-    seals, receipts = previous_receipts(output)
     status = {'result': 'pending', 'fullV1Accepted': False, 'packages': [], 'results': [], 'shapes': [], 'reported': []}
     report = output / 'enrolled.json'
 
@@ -360,7 +386,8 @@ def check_enrollment(repo: Path, output: Path, local: bool) -> int:
                     print(f'reported: {item}', file=sys.stderr)
 
     try:
-        invalidate_children(seals, receipts)
+        invalidate_previous_receipts(output, lock_child)
+        require_evidence_directory(observations)
         for stale in observations.glob('*.json'):
             stale.unlink()
         for phase in ['restore', 'build', 'replay']:
@@ -392,7 +419,9 @@ def check_enrollment(repo: Path, output: Path, local: bool) -> int:
         with tempfile.TemporaryDirectory(prefix='mcpcli-enrolled-') as temporary:
             env['MCPCLI_CONFORMANCE_PROFILE_PATH'] = str(Path(temporary) / 'profile.json')
             for package_id in packages:
-                record = Verification(output / package_id)
+                child = output / package_id
+                lock_child(child)
+                record = Verification(child)
                 records.append(record)
                 checking = record
                 restored.append(check_package(record, repo, host, assets, package_id, env))

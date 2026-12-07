@@ -1147,6 +1147,27 @@ else:
             _assert_fresh_message(request, step, seen, 'MCP second')
 
 
+class ReplaySchedulingTests(unittest.TestCase):
+    def test_later_worker_failure_stops_refill_even_when_the_first_is_pending(self):
+        from concurrent.futures import Future
+        from unittest.mock import MagicMock, Mock, call
+        from run_loopback import _replay_all
+
+        first, second, third = map(Path, ('first.json', 'second.json', 'third.json'))
+        pending, failed = Future(), Future()
+        failed.set_exception(VectorError('second host stopped'))
+        pool = MagicMock()
+        worker = pool.return_value.__enter__.return_value
+        worker.submit.side_effect = [pending, failed]
+        replay = Mock()
+        with patch('run_loopback.ThreadPoolExecutor', pool), patch('run_loopback.REPLAY_WORKERS', 2):
+            with self.assertRaisesRegex(VectorError, 'second host stopped'):
+                _replay_all([first, second, third], replay)
+        self.assertEqual([call(replay, first), call(replay, second)], worker.submit.call_args_list)
+        self.assertFalse(pending.done())
+        pool.return_value.__exit__.assert_called_once()
+
+
 class GeneratedMessageReuseExecutionTests(unittest.TestCase):
     def test_matching_heads_cannot_return_an_identifier_different_from_the_captured_request(self):
         import subprocess
@@ -1265,6 +1286,7 @@ class GeneratedMessageReuseExecutionTests(unittest.TestCase):
             self.assertEqual([request, request], gateway.captured)
 
     def test_two_concurrent_vectors_cannot_reuse_a_generated_request_message(self):
+        from concurrent.futures import wait
         import subprocess
         from unittest.mock import Mock
         from run_loopback import _assert_fresh_message, run_catalog
@@ -1289,6 +1311,7 @@ class GeneratedMessageReuseExecutionTests(unittest.TestCase):
         head.mcp.side_effect = mcp
         first_inside = threading.Event()
         second_waiting = threading.Event()
+        observed_failure = threading.Event()
         lock = threading.Lock()
         message = '01J9MZHXT3RKM0VWXRXGSJDATP'
 
@@ -1313,11 +1336,18 @@ class GeneratedMessageReuseExecutionTests(unittest.TestCase):
                 pass
 
             def assert_consumed(self, _):
-                raise AssertionError('Fixture stops after the first command in each vector.')
+                stop_after_registration()
+
+        def stop_after_registration():
+            # The successful registration worker may advance while the other
+            # still raises. Let the scheduler observe that worker's failure
+            # before ending the successful worker's fixture early.
+            self.assertTrue(observed_failure.wait(10), 'The scheduler must observe the colliding worker.')
+            raise AssertionError('Fixture stops after the first command in each vector.')
 
         def run_step(_head, step, gateway, _label, **_):
             if step['kind'] != 'command':
-                raise AssertionError('Fixture stops after the first command in each vector.')
+                stop_after_registration()
             if step['operation'] == first:
                 self.assertTrue(first_inside.wait(10), 'The other vector must enter message registration first.')
             gateway.captured.append({'body': {'messageId': message}})
@@ -1331,6 +1361,11 @@ class GeneratedMessageReuseExecutionTests(unittest.TestCase):
                 self.fail('Two workers entered message registration at the same time.')
             _assert_fresh_message(request, step, seen, location)
 
+        def wait_for_failed_worker(*args, **kwargs):
+            completed = wait(*args, **kwargs)
+            observed_failure.set()
+            return completed
+
         malformed = subprocess.CompletedProcess([], 2, '{"error":{"code":"invalid_arguments"}}', '')
         with patch('run_loopback._verify_artifact_in_host'), patch('run_loopback.validate_vectors', return_value=[]), \
                 patch('run_loopback._manifest_operations', return_value=operations), \
@@ -1338,6 +1373,7 @@ class GeneratedMessageReuseExecutionTests(unittest.TestCase):
                 patch('run_loopback._preflight_vectors'), patch('run_loopback.HeadProcess', return_value=head), \
                 patch('run_loopback.ReplayGateway', Gateway), patch('run_loopback._run_step', side_effect=run_step), \
                 patch('run_loopback._assert_fresh_message', side_effect=check_message), patch('run_loopback.Lock', ObservedLock), \
+                patch('run_loopback.wait', side_effect=wait_for_failed_worker), \
                 patch('run_loopback.subprocess.run', return_value=malformed), \
                 self.assertRaisesRegex(VectorError, r'sample-rename\.json:CLI/steps/0/messageId: .*reused'):
             run_catalog(Path('Host.dll'), [(Path('module.nupkg'), ('Sample.Contracts', '1.0.0'),
@@ -1949,13 +1985,15 @@ class McpInvocationBudgetTests(unittest.TestCase):
             head = HeadProcess(Path('Host.dll'), directory, 5)
             with self.assertRaisesRegex(VectorError, 'simulated mid-session error'):
                 with head._mcp_session('http://127.0.0.1:1', 'tenant-a', 'actor-a') as invoke:
+                    profile = Path(popen.call_args.kwargs['env']['MCPCLI_CONFORMANCE_PROFILE_PATH'])
+                    self.assertEqual(Path(directory), profile.parent)
+                    self.assertTrue(profile.is_file())
                     self.assertEqual((False, document), invoke('get_operation', {'operation': 'a'}))
                     invoke('get_operation', {'operation': 'b'})
-            profiles = list((Path(directory) / '.profiles').glob('*'))
+            self.assertFalse(profile.exists())
         popen.assert_called_once()
         process.stdin.close.assert_called_once()
         process.stdout.close.assert_called_once()
-        self.assertEqual([], profiles)
 
 
 if __name__ == "__main__":

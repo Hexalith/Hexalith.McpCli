@@ -1932,6 +1932,8 @@ failure found during verification adds one open entry, for a total of 53.
 - source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci-plan.md`
   summary: Confirm the integrated Linux runtime target on the final revision.
   evidence: Medium, unverified. The spec at `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci-plan.md:68` targets about 4–6 minutes. The exact integrated command took 13m 18s at an earlier revision. The later 5m 25s result sums individually invoked phases. Time `scripts/product_ci.py` via the named entry point on the final revision with a clean Release build, a warm package cache and before/after fingerprints.
+  status: done 2026-12-06
+  resolution: The unchanged `python3 scripts/product_ci.py linux-conformance` gate passed in 182.19 seconds on `7b2346496db02cb196c9dbd743a59a81f3eb9399`, faster than the target. All 2,790 build-output and 4,409 private warm NuGet package-cache fingerprints matched. [Timing evidence](../implementation-artifacts/spec-deferred-integrated-linux-timing.md#integrated-verification-on-2026-12-06).
 - source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci-plan.md`
   summary: Bind standalone replay reads to the retained vector digests.
   evidence: Medium, pre-existing. The standalone child launched by `tools/conformance-vectors/v1/verify_artifact.py:510` does not receive the digests captured at snapshot time, and `tools/conformance-vectors/v1/run_loopback.py:1080` parses the paths directly when no expected digests are supplied. Standalone replay already reopened vectors in the baseline.
@@ -1942,6 +1944,9 @@ failure found during verification adds one open entry, for a total of 53.
   evidence: Medium, pre-existing. `tools/conformance-vectors/v1/verify_artifact.py:498` records the restored closure before building. Replay rechecks the exact flagged artifact at `tools/conformance-vectors/v1/run_loopback.py:936`, not every supporting archive listed in the receipt. The baseline also recorded the closure before build.
   status: done 2026-12-03
   resolution: Standalone verification rereads the post-build assets and package archives, and refuses a changed closure before host checks or replay without sealing success. [Verification](../implementation-artifacts/spec-deferred-closure.md#implementation-notes).
+- source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-remove-ci-script-self-tests-and-cold-cache-rebuilds-from-product-ci-plan.md`
+  summary: Profile and reduce the default local topology self-test runtime after isolating real MSBuild checks.
+  evidence: The plan's 2026-12-06 follow-up records 29m 04.88s for all 415 default tests with no skips, separate from the eight opt-in MSBuild cases. `tools/live-topology/README.md:66` documents the exact local command. Preserve the existing coverage and keep this tooling suite outside product CI when optimizing the remaining cost.
 
 ## Epic 5 deferred-work batch (2026-11-30)
 

@@ -569,6 +569,8 @@ def _verify(repo, artifact, vectors, output, inventory, accepted_lint, expected_
                         '--evidence-dir', observations, *digest_args, *vectors], repo, env, 'replay')
         for path, digest in vector_hashes.items():
             read_hashed(path, digest, 'vector')
+        if archive_hash(artifact.read_bytes()) != receipt['artifactHash']:
+            raise RuntimeError(f'{artifact}: retained artifact bytes differ from recorded verification hash.')
         record.seal()
         print(f'Verified {package_id}@{version}: {len(receipt["operations"])} operations; complete vector replay passed.')
         return receipt
