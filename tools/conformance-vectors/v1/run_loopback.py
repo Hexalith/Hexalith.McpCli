@@ -7,7 +7,7 @@ import argparse
 import base64
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import copy
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -541,24 +541,44 @@ class HeadProcess:
             command += ["--tenant", tenant]
         stderr = _BoundedStderr(None)
         env, call_profile = self._invocation_env(url, actor=actor)
+        session_error: BaseException | None = None
         try:
             with stderr:
-                process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                           stderr=stderr.writer, env=env, bufsize=0)
                 try:
-                    client = _JsonRpcClient(process, self.timeout)
-                    client.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                                                  "clientInfo": {"name": "mcpcli-conformance", "version": "1"}})
-                    client.notify("notifications/initialized", {})
+                    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                               stderr=stderr.writer, env=env, bufsize=0)
+                except (KeyError, ValueError, OSError) as exc:
+                    session_error = exc
+                    raise
+                try:
+                    try:
+                        client = _JsonRpcClient(process, self.timeout)
+                        client.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                                      "clientInfo": {"name": "mcpcli-conformance", "version": "1"}})
+                        client.notify("notifications/initialized", {})
+                    except (KeyError, ValueError, OSError) as exc:
+                        session_error = exc
+                        raise
 
                     def invoke(tool: str, arguments: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
-                        return self._mcp_call(process, time.monotonic() + self.timeout, tool, arguments, client=client)
+                        nonlocal session_error
+                        try:
+                            return self._mcp_call(process, time.monotonic() + self.timeout, tool, arguments, client=client)
+                        except (KeyError, ValueError, OSError) as exc:
+                            session_error = exc
+                            raise
 
                     yield invoke
                 finally:
-                    _stop_mcp_process(process)
+                    try:
+                        _stop_mcp_process(process)
+                    except (KeyError, ValueError, OSError) as exc:
+                        session_error = exc
+                        raise
         except (KeyError, ValueError, OSError) as exc:
-            _fail(f"MCP stdio session: {exc}; stderr {stderr.diagnostic()!r}")
+            if exc is session_error:
+                _fail(f"MCP stdio session: {exc}; stderr {stderr.diagnostic()!r}")
+            raise
         finally:
             if call_profile is not None:
                 call_profile.unlink(missing_ok=True)
@@ -1208,26 +1228,25 @@ def run_catalog(host: Path, selections: list[tuple[Path, tuple[str, str], list[P
                     mcp_sessions: dict[tuple[str | None, str | None], Any] = {}
                     use_session = label == "MCP" and diagnostics is None and type(head) is HeadProcess
                     try:
-                        for index, step in enumerate(steps):
-                            mcp_caller = None
-                            if use_session:
-                                env_obj = step["envelope"]
-                                session_key = (env_obj["tenant"], env_obj.get("actor"))
-                                if session_key not in mcp_sessions:
-                                    ctx = head._mcp_session(gateway.url, *session_key)
-                                    mcp_sessions[session_key] = (ctx, ctx.__enter__())
-                                mcp_caller = mcp_sessions[session_key][1]
-                            step_kwargs: dict[str, Any] = {'evidence': documents, 'diagnostics': diagnostics}
-                            if mcp_caller is not None:
-                                step_kwargs['mcp_caller'] = mcp_caller
-                            _run_step(head, step, gateway.url, label, **step_kwargs)
-                            if len(gateway.captured) != index + 1:
-                                _fail(f"{source}:{label}/steps/{index}: expected exactly one Gateway request")
-                            check_message(gateway.captured[index], step, f"{source}:{label}/steps/{index}")
-                        gateway.assert_consumed(f"{source}:{label}")
+                        with ExitStack() as mcp_stack:
+                            for index, step in enumerate(steps):
+                                mcp_caller = None
+                                if use_session:
+                                    env_obj = step["envelope"]
+                                    session_key = (env_obj["tenant"], env_obj.get("actor"))
+                                    if session_key not in mcp_sessions:
+                                        mcp_sessions[session_key] = mcp_stack.enter_context(
+                                            head._mcp_session(gateway.url, *session_key))
+                                    mcp_caller = mcp_sessions[session_key]
+                                step_kwargs: dict[str, Any] = {'evidence': documents, 'diagnostics': diagnostics}
+                                if mcp_caller is not None:
+                                    step_kwargs['mcp_caller'] = mcp_caller
+                                _run_step(head, step, gateway.url, label, **step_kwargs)
+                                if len(gateway.captured) != index + 1:
+                                    _fail(f"{source}:{label}/steps/{index}: expected exactly one Gateway request")
+                                check_message(gateway.captured[index], step, f"{source}:{label}/steps/{index}")
+                            gateway.assert_consumed(f"{source}:{label}")
                     finally:
-                        for ctx, _ in reversed(list(mcp_sessions.values())):
-                            ctx.__exit__(None, None, None)
                         if evidence_dir is not None:
                             evidence_dir.mkdir(parents=True, exist_ok=True)
                             (evidence_dir / f"{operation}.{label}.json").write_text(_encode_json(

@@ -1,5 +1,7 @@
 """Keep the packaged sample fixture independent of real production enrollments."""
+from contextlib import redirect_stdout
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -8,13 +10,14 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import xml.etree.ElementTree as ET
 from unittest.mock import patch
 import zipfile
 
-from run_packaged_process_fixture import enroll_fixture, require_enrolled_replay
+from run_packaged_process_fixture import enroll_fixture, require_enrolled_replay, sdk_response_cases
 from verify_artifact import archive_hash, isolated_nuget_environment, restored_package
 
 
@@ -385,6 +388,141 @@ class ProcessFixtureEvidenceTests(unittest.TestCase):
             digest.write_text('sha512-wrong  sample.nupkg\n')
             with self.assertRaisesRegex(RuntimeError, 'did not seal its package checks'):
                 require_enrolled_replay(report, output)
+
+
+class SdkResponseBatchingTests(unittest.TestCase):
+    def test_sdk_response_cases_executes_all_41_query_steps_once_across_five_batches(self):
+        repo = Path(__file__).resolve().parents[3]
+        original_query = json.loads((repo / 'tools/conformance-vectors/v1/sample-query.json').read_text())
+        launched = []
+        lock = threading.Lock()
+
+        def fake_run(command, cwd, env, expected=0):
+            vectors = [Path(arg) for arg in command if str(arg).endswith('.vector.json')]
+            with lock:
+                launched.append((list(map(str, command)), vectors))
+            batch_name = vectors[0].parent.name
+            return subprocess.CompletedProcess(command, 0, f'{batch_name}:ok\n', '')
+
+        class StubGateway:
+            def __init__(self, steps, catalog_bytes=None):
+                self.url = 'http://127.0.0.1:19999/'
+                self.consumed = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                pass
+
+            def assert_consumed(self, _):
+                self.consumed = True
+
+        def fake_run_step(_head, _step, _url, label):
+            message = 'The CLI action failed.' if label == 'CLI' else 'MCP tool invocation failed.'
+            return {'error': {'code': 'internal_error', 'message': message}}, {}
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            host = root / 'Host.dll'
+            artifact = root / 'Sample.Contracts.1.0.0.nupkg'
+            with patch('run_packaged_process_fixture.run', side_effect=fake_run), \
+                    patch('run_loopback._routing_catalog_bytes', return_value=None), \
+                    patch('run_loopback.ReplayGateway', StubGateway), \
+                    patch('run_loopback._run_step', side_effect=fake_run_step), \
+                    redirect_stdout(io.StringIO()):
+                sdk_response_cases(repo, root, host, artifact, {})
+
+            self.assertEqual(5, len(launched))
+            batches_by_index = {}
+            for command, vectors in launched:
+                self.assertEqual(str(repo / 'tools/conformance-vectors/v1/run_loopback.py'), command[1])
+                batch_dir = vectors[0].parent
+                self.assertTrue(all(path.parent == batch_dir for path in vectors))
+                batch_index = int(batch_dir.name.removeprefix('batch-'))
+                self.assertNotIn(batch_index, batches_by_index)
+                batches_by_index[batch_index] = vectors
+
+            self.assertEqual([0, 1, 2, 3, 4], sorted(batches_by_index))
+            batch_sizes = []
+            executed_steps = []
+            for batch_index in range(5):
+                vectors = batches_by_index[batch_index]
+                expected_names = (
+                    ['sample.create-item.vector.json', 'sample.rename-item.vector.json', 'sample.get-item.vector.json']
+                    if batch_index == 0
+                    else ['sample.create-item.vector.json', 'sample.get-item.vector.json']
+                )
+                self.assertEqual(expected_names, [path.name for path in vectors])
+                query_doc = json.loads((vectors[0].parent / 'sample.get-item.vector.json').read_text())
+                self.assertEqual([], query_doc['postconditions'])
+                steps = query_doc['prerequisites'] + [query_doc['invocation']]
+                batch_sizes.append(len(steps))
+                executed_steps.extend(steps)
+                if batch_index == 4:
+                    self.assertEqual([], query_doc['prerequisites'])
+                    self.assertEqual(original_query['invocation'], query_doc['invocation'])
+
+            self.assertEqual([10, 10, 10, 10, 1], batch_sizes)
+            self.assertEqual(41, len(executed_steps))
+            self.assertEqual(41, len({json.dumps(step, sort_keys=True) for step in executed_steps}))
+            opaque = {'MixedCase': [True, 1], 'payload': {'SUCCESS': 'true'}}
+            correlation = '01J9MZHXT3RKM0VWXRXGSJDATK'
+            base = {'correlationId': correlation, 'payload': opaque}
+            nested = 0
+            for _ in range(63):
+                nested = {'nested': nested}
+            expected_responses = [
+                (200, base),
+                (200, {'CORRELATIONID': correlation, 'PAYLOAD': opaque, 'SUCCESS': True,
+                       'METADATA': {'PAGING': {'PAGESIZE': 7, 'OFFSET': None, 'unknown': 7}}}),
+                (202, dict(base, metadata={'paging': {'offset': None}})),
+                (202, dict(base, metadata={'paging': {'pageSize': '-1'}})),
+                (200, dict(base, metadata={'paging': {'pageSize': '7', 'offset': '2',
+                      'totalCount': '3', 'hasMore': False, 'nextCursor': None, 'unknown': True}})),
+                (200, dict(base, metadata={'paging': {'pageSize': '+007', 'offset': '+2', 'totalCount': '+3'}})),
+                (200, dict(base, metadata={'paging': {'pageSize': '0' * 5000 + '7'}})),
+                (200, dict(base, payload=None)),
+                (200, dict(base, **{'ſuccess': False})),
+                (200, dict(base, success=False, Success=True)),
+                (200, dict(base, ignored=nested)),
+                (200, dict(base, metadata={'paging': []})),
+                (200, dict(base, success='true')),
+                (200, dict(base, ignored={'nested': nested})),
+                (200, dict(base, success='true', Success=True)),
+                (200, dict(base, correlationId=False, CorrelationId=correlation)),
+                (200, dict(base, metadata={'servedAt': 'bad', 'ServedAt': '2026-10-22T12:34:56Z'})),
+                (200, dict(base, metadata={'paging': {'pageSize': 'bad', 'PageSize': 7}})),
+                *[
+                    (200, dict(base, metadata={'servedAt': timestamp}))
+                    for timestamp in [
+                        '2026-10-22', '2026-10-22T12:34', '2026-10-22T12:34Z',
+                        '2026-10-22T12:34:56Z', '2026-10-22T12:34:56.1234567890123456+02:00',
+                        '2026-10-22T12:34:56.Z', '2026-10-22T12:34:56.+02:00',
+                        '2026-10-22T12:34:56', '2026-10-22T12:34:56+14:00',
+                        '2026-W43-4T12:34:56Z', '2026-10-22 12:34:56Z', '2026-10-22T12:34:56,5Z',
+                        '2026-10-22t12:34:56z', '2026-10-22T12:34:56.12345678901234567Z',
+                        '2026-10-22T12:34:56+14:01', '2026-10-22T12:34:56+00:60',
+                    ]
+                ],
+                (304, {}),
+                (200, dict(base, success=False, errorMessage='scripted semantic failure')),
+                (409, {'status': 422, 'detail': 'status override'}),
+                (503, {'status': '422', 'detail': 'bad status'}),
+                (503, {'status': None, 'detail': 'bad status'}),
+                (503, {'status': True, 'detail': 'bad status'}),
+                (original_query['invocation']['scriptedResponse']['statusCode'],
+                 original_query['invocation']['scriptedResponse']['body']),
+            ]
+            self.assertEqual(
+                expected_responses,
+                [(step['scriptedResponse']['statusCode'], step['scriptedResponse']['body']) for step in executed_steps],
+            )
+            self.assertEqual(
+                'batch-0:ok\nbatch-1:ok\nbatch-2:ok\nbatch-3:ok\nbatch-4:ok\n',
+                (root / 'sdk-response-cases/replay.stdout.txt').read_text(),
+            )
+            self.assertTrue((root / 'sdk-response-cases/missing-payload-head-outcomes.json').is_file())
 
 
 if __name__ == '__main__':

@@ -97,24 +97,24 @@ def approved_inventory(inventory: Path, receipt: dict) -> str:
 
 
 def invalidate_previous_receipts(output: Path, lock_child) -> None:
-    """Invalidate ordinary receipts without writing through a rejected child directory."""
+    """Invalidate ordinary receipts without writing through a rejected or busy child directory."""
     seals = list(output.glob('*/artifact.sha512'))
     receipts = list(output.glob('*/verification.json'))
     valid_parents = set()
-    invalid_directory = None
+    first_error = None
     for parent in sorted({path.parent for path in seals + receipts}):
         try:
             require_evidence_directory(parent)
-        except RuntimeError as error:
-            if invalid_directory is None:
-                invalid_directory = error
-        else:
             lock_child(parent)
+        except (RuntimeError, OSError) as error:
+            if first_error is None:
+                first_error = error
+        else:
             valid_parents.add(parent)
     invalidate_children([path for path in seals if path.parent in valid_parents],
                         [path for path in receipts if path.parent in valid_parents])
-    if invalid_directory is not None:
-        raise invalid_directory
+    if first_error is not None:
+        raise first_error
 
 
 def invalidate_children(seals: list[Path], receipts: list[Path]) -> None:
