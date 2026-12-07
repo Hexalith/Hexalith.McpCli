@@ -2,7 +2,7 @@
 title: '5.26 Remove CI-Script Self-Tests and Cold-Cache Rebuilds from Product CI'
 type: feature
 created: '2026-11-29'
-status: built
+status: done
 review: quick
 review_source: pinned
 lenses_ran: [quick]
@@ -210,6 +210,12 @@ Before patching, 231 conformance tests, 26 product CI tests, and all 8 opt-in MS
 - Standalone candidate verification passed all three sample vectors with `--expected-hash` and a different archive under the same package identity in the warm cache. The conflicting archive's SHA-512 was unchanged. All eight opt-in MSBuild evaluations passed in 109.51 seconds.
 - The pinned `python3 references/Hexalith.Builds/check.py` passed on the same clean validation commit, including the CI/CD ownership guard and all six ordinary Release test projects (2,912 passed, 28 conditional skips).
 - Three targeted default-topology cases passed in 37.92 seconds. Two synthetic-hook cases accounted for 37.90 seconds, with no real MSBuild. This supports a separate profiling follow-up without changing which local tests run by default or restoring them to product CI.
+
+### Product Owner acceptance, 2026-12-07
+
+The owner accepted this story with local topology discovery speed deferred to the [existing profiling follow-up](../../../deferred-work.md#L1947). Default discovery passed 415 tests with zero skips, and the eight opt-in MSBuild evaluations passed separately. The local suite remains outside blocking product CI and keeps its coverage.
+
+The [hosted CI run](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/47787129247) on merge commit `4470b49f87168b66a030c43a337ed8315291e6d9` passed. Its preparation receipt binds that SHA, and its full live receipt records eight vectors and all three independent cases passed, with no failed or skipped vectors. This is separate from the 227.12-second disposable combined Linux run above.
 
 ## Migrated v6 epic acceptance and intent
 

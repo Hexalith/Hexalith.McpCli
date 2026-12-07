@@ -14,7 +14,7 @@ sources:
 companions:
 - _bmad-output/initiative-mcpcli/architecture-mcpcli-2026-09-22/architecture-mcpcli-2026-09-22.md
 risk: high
-status: in-progress
+status: done
 after:
 - epic-maintainers-can-verify-and-release-v1-coverage
 ---
@@ -67,3 +67,5 @@ Replacement parity and authorization, approved dispositions, and eligible retire
 ## Notes
 
 **Story numbering (refinement 2026-11-08):** Stories 5.2–5.5 keep the subjects that the approved Story 5.1 inventories and verification handoffs cite. Technical inventory G5's CI rejection ("Story 5.5") is Story 5.6; the G3 companion re-pins and PS14 inventory that `evidence/story-5-1/verification.md:1461-1464` hands to "Story 5.3" are Stories 5.8–5.10; the FV04 and FV08 parity clarifications handed to "Story 5.4" apply wherever Story 5.9 re-dispositions a FrontComposer row to `replace`; reconciliation, formerly Story 5.6, is Story 5.11.
+
+**Decision (2026-12-07):** The owner accepted Story 5.26 with the tracked local topology self-test speed follow-up and closed Epic 5 as `accepted-with-open-items`. The [retrospective](epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces-retrospective.md) records the evidence and remaining owner gates. [Hosted CI on `4470b49f`](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/47787129247) passed the full live lane and both platform lanes. All legacy removal gates and local exemptions remain unchanged. Retain the approved “Labels + slip” disposition and reassess SM-3 on 2027-02-05. Closure authorizes no legacy removal.
