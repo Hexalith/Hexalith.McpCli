@@ -12,7 +12,7 @@ import tempfile
 import threading
 import unittest
 import zipfile
-from contextlib import redirect_stderr
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -1994,6 +1994,353 @@ class McpInvocationBudgetTests(unittest.TestCase):
         popen.assert_called_once()
         process.stdin.close.assert_called_once()
         process.stdout.close.assert_called_once()
+
+    def test_exit_stack_non_session_vector_error_closes_all_sessions_without_wrapping(self):
+        from unittest.mock import Mock
+        from run_loopback import HeadProcess
+
+        document = {'safe': True}
+        processes = []
+
+        def spawn(*_args, **_kwargs):
+            proc = Mock()
+            proc.poll.return_value = None
+            proc.stdin = Mock()
+            proc.stdout = Mock()
+            processes.append(proc)
+            return proc
+
+        def make_client(_process, _timeout):
+            client = Mock()
+            client.request.side_effect = lambda method, _params: (
+                {'result': {}} if method == 'initialize'
+                else {'result': {'structuredContent': document, 'content': [{'text': json.dumps(document)}]}}
+            )
+            return client
+
+        original = VectorError('non-session replay mismatch')
+        with tempfile.TemporaryDirectory() as directory, \
+                patch('run_loopback.subprocess.Popen', side_effect=spawn) as popen, \
+                patch('run_loopback._JsonRpcClient', side_effect=make_client):
+            head = HeadProcess(Path('Host.dll'), directory, 5)
+            with self.assertRaises(VectorError) as failure:
+                with ExitStack() as stack:
+                    invoke_a = stack.enter_context(head._mcp_session('http://127.0.0.1:1', 'tenant-a', 'actor-a'))
+                    invoke_b = stack.enter_context(head._mcp_session('http://127.0.0.1:1', 'tenant-b', 'actor-b'))
+                    profiles = [Path(call.kwargs['env']['MCPCLI_CONFORMANCE_PROFILE_PATH']) for call in popen.call_args_list]
+                    self.assertEqual((False, document), invoke_a('run_query', {'operation': 'a'}))
+                    self.assertEqual((False, document), invoke_b('run_query', {'operation': 'b'}))
+                    raise original
+            self.assertIs(original, failure.exception)
+            self.assertEqual('non-session replay mismatch', str(failure.exception))
+            self.assertEqual(2, len(processes))
+            for proc in processes:
+                proc.stdin.close.assert_called_once()
+                proc.stdout.close.assert_called_once()
+                proc.wait.assert_called_once()
+            for profile in profiles:
+                self.assertFalse(profile.exists())
+
+    def test_exit_stack_session_close_oserror_closes_siblings_without_rewrapping(self):
+        from unittest.mock import Mock
+        from run_loopback import HeadProcess
+
+        document = {'safe': True}
+        real_unlink = Path.unlink
+
+        for source in ('stop_process', 'profile_unlink'):
+            with self.subTest(source=source):
+                processes = []
+
+                def spawn(*_args, **_kwargs):
+                    proc = Mock()
+                    proc.poll.return_value = None
+                    proc.stdin = Mock()
+                    proc.stdout = Mock()
+                    processes.append(proc)
+                    return proc
+
+                def make_client(_process, _timeout):
+                    client = Mock()
+                    client.request.side_effect = lambda method, _params: (
+                        {'result': {}} if method == 'initialize'
+                        else {'result': {'structuredContent': document, 'content': [{'text': json.dumps(document)}]}}
+                    )
+                    return client
+
+                with tempfile.TemporaryDirectory() as directory, \
+                        patch('run_loopback.subprocess.Popen', side_effect=spawn) as popen, \
+                        patch('run_loopback._JsonRpcClient', side_effect=make_client):
+                    head = HeadProcess(Path('Host.dll'), directory, 5)
+                    if source == 'stop_process':
+                        with self.assertRaises(VectorError) as failure:
+                            with ExitStack() as stack:
+                                invoke_a = stack.enter_context(head._mcp_session('http://127.0.0.1:1', 'tenant-a', 'actor-a'))
+                                invoke_b = stack.enter_context(head._mcp_session('http://127.0.0.1:1', 'tenant-b', 'actor-b'))
+                                profiles = [Path(call.kwargs['env']['MCPCLI_CONFORMANCE_PROFILE_PATH'])
+                                            for call in popen.call_args_list]
+                                self.assertEqual((False, document), invoke_a('run_query', {'operation': 'a'}))
+                                self.assertEqual((False, document), invoke_b('run_query', {'operation': 'b'}))
+                                processes[1].wait.side_effect = OSError('wait failed on close')
+                        self.assertEqual("MCP stdio session: wait failed on close; stderr ''", str(failure.exception))
+                        self.assertEqual(1, str(failure.exception).count('MCP stdio session:'))
+                        for proc in processes:
+                            proc.stdin.close.assert_called_once()
+                            proc.stdout.close.assert_called_once()
+                        for profile in profiles:
+                            self.assertFalse(profile.exists())
+                    else:
+                        failing_profile = None
+
+                        def guarded_unlink(path, missing_ok=False):
+                            if failing_profile is not None and path == failing_profile:
+                                raise OSError('unlink permission denied')
+                            return real_unlink(path, missing_ok=missing_ok)
+
+                        with patch.object(Path, 'unlink', guarded_unlink):
+                            with self.assertRaises(OSError) as failure:
+                                with ExitStack() as stack:
+                                    invoke_a = stack.enter_context(head._mcp_session('http://127.0.0.1:1', 'tenant-a', 'actor-a'))
+                                    invoke_b = stack.enter_context(head._mcp_session('http://127.0.0.1:1', 'tenant-b', 'actor-b'))
+                                    profiles = [Path(call.kwargs['env']['MCPCLI_CONFORMANCE_PROFILE_PATH'])
+                                                for call in popen.call_args_list]
+                                    failing_profile = profiles[1]
+                                    self.assertEqual((False, document), invoke_a('run_query', {'operation': 'a'}))
+                                    self.assertEqual((False, document), invoke_b('run_query', {'operation': 'b'}))
+                        self.assertIs(type(failure.exception), OSError)
+                        self.assertEqual('unlink permission denied', str(failure.exception))
+                        for proc in processes:
+                            proc.stdin.close.assert_called_once()
+                            proc.stdout.close.assert_called_once()
+                            proc.wait.assert_called_once()
+                        self.assertFalse(profiles[0].exists())
+
+    def _run_catalog_with_real_head(self, identities, *, evidence_dir=None, fail_exit_for=()):
+        import subprocess
+        from run_loopback import HeadProcess, run_catalog
+
+        base_vector = json.loads((HERE / 'sample-query.json').read_text())
+        operation = base_vector['operation']
+
+        def make_step(tenant, actor, page_size):
+            step = copy.deepcopy(base_vector['invocation'])
+            step['envelope']['tenant'] = tenant
+            step['envelope']['pageSize'] = page_size
+            if actor is not None:
+                step['envelope']['actor'] = actor
+            else:
+                step['envelope'].pop('actor', None)
+            step['expectedGateway']['body']['tenant'] = tenant
+            step['expectedGateway']['body']['paging']['pageSize'] = page_size
+            step['assertions'] = [
+                {'path': '/document/title', 'operator': 'equals', 'value': 'Conformance item'},
+                {'path': '/tenant', 'operator': 'equals', 'value': tenant},
+            ]
+            return step
+
+        built_steps = [make_step(tenant, actor, 10 + index) for index, (tenant, actor) in enumerate(identities)]
+        vector = copy.deepcopy(base_vector)
+        vector['prerequisites'] = built_steps[:-1]
+        vector['invocation'] = built_steps[-1]
+        vector['postconditions'] = []
+
+        modules = {'modules': [{'name': 'sample'}]}
+        listed = {'operations': [{'name': operation, 'kind': 'read'}]}
+        malformed_payload = {'error': {'code': 'validation_failed', 'operation': operation,
+                                       'violations': [{'path': '/', 'message': 'The payload must be valid JSON without duplicate properties.'}]}}
+        gateway_err = {'error': {'code': 'gateway_error', 'status': 503, 'detail': 'scripted Gateway failure'}}
+
+        gateways = {}
+        gateway_counter = 0
+
+        class RecordingGateway:
+            def __init__(self, steps):
+                nonlocal gateway_counter
+                gateway_counter += 1
+                self.url = f'http://127.0.0.1:{19000 + gateway_counter}/'
+                self._steps = list(steps)
+                self.captured = []
+                gateways[self.url] = self
+
+            def record_next(self):
+                step = self._steps[len(self.captured)]
+                self.captured.append({key: copy.deepcopy(step['expectedGateway'][key]) for key in ('method', 'path', 'body')})
+                return step
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                pass
+
+            def assert_consumed(self, _):
+                assert len(self.captured) == len(self._steps)
+
+        opened_sessions = []
+        session_calls = []
+        exit_order = []
+        direct_mcp_calls = []
+
+        def fake_cli(self_head, args, url=None, tenant=None, actor=None, *, diagnostics=None):
+            if args[0] == 'modules':
+                return 0, modules
+            if args[0] == 'operations':
+                return 0, listed
+            if args[0] == 'describe':
+                return 0, {'name': operation}
+            if '--payload' in args and args[args.index('--payload') + 1] == '{invalid':
+                return 2, malformed_payload
+            step = gateways[url].record_next()
+            if step['scriptedResponse']['statusCode'] == 503:
+                return 2, copy.deepcopy(gateway_err)
+            return 0, {'operation': operation, 'tenant': step['envelope']['tenant'], 'document': {'title': 'Conformance item'}}
+
+        def fake_mcp(self_head, tool, arguments, url=None, tenant=None, actor=None, *, diagnostics=None):
+            if tool == 'list_modules':
+                return False, modules
+            if tool == 'list_operations':
+                return False, listed
+            if tool == 'describe_operation':
+                return False, {'name': operation}
+            if arguments.get('payload') == '{invalid':
+                return True, malformed_payload
+            step = gateways[url].record_next()
+            status = step['scriptedResponse']['statusCode']
+            direct_mcp_calls.append((status, tenant, actor, arguments.get('pageSize'), diagnostics is not None))
+            if status == 503:
+                return True, copy.deepcopy(gateway_err)
+            return False, {'operation': operation, 'tenant': step['envelope']['tenant'], 'document': {'title': 'Conformance item'}}
+
+        class FakeSession:
+            def __init__(self, url, key):
+                self.url = url
+                self.key = key
+                self.session_id = None
+
+            def __enter__(self):
+                self.session_id = len(opened_sessions)
+                opened_sessions.append(self.key)
+
+                def invoke(tool, arguments):
+                    session_calls.append((self.session_id, self.key, tool, arguments.get('pageSize')))
+                    step = gateways[self.url].record_next()
+                    return False, {'operation': operation, 'tenant': step['envelope']['tenant'], 'document': {'title': 'Conformance item'}}
+
+                return invoke
+
+            def __exit__(self, *_):
+                exit_order.append(self.key)
+                if self.key in fail_exit_for:
+                    raise RuntimeError(f'simulated close failure for {self.key}')
+
+        def fake_mcp_session(self_head, url=None, tenant=None, actor=None):
+            return FakeSession(url, (tenant, actor))
+
+        def fake_subprocess(command, **_):
+            if '--routing-catalog' in command:
+                return subprocess.CompletedProcess(command, 0, '{"schemaVersion":3,"generation":1,"rootDigest":"' + '0' * 64 + '","operations":[]}\n', '')
+            return subprocess.CompletedProcess(command, 2, '{"error":{"code":"invalid_arguments"}}', '')
+
+        with tempfile.TemporaryDirectory() as directory:
+            vector_path = Path(directory) / 'multi-step.vector.json'
+            vector_path.write_text(json.dumps(vector))
+            with patch('run_loopback._verify_artifact_in_host'), \
+                    patch('run_loopback.validate_vectors', return_value=[]), \
+                    patch('run_loopback._manifest_operations', return_value={operation: 'query'}), \
+                    patch('run_loopback._manifest_shapes', return_value={operation: 'opaque-shape'}), \
+                    patch('run_loopback._preflight_vectors'), \
+                    patch('run_loopback.ReplayGateway', RecordingGateway), \
+                    patch('run_loopback.subprocess.run', side_effect=fake_subprocess), \
+                    patch.object(HeadProcess, 'cli', fake_cli), \
+                    patch.object(HeadProcess, 'mcp', fake_mcp), \
+                    patch.object(HeadProcess, '_mcp_session', fake_mcp_session), \
+                    redirect_stdout(io.StringIO()):
+                try:
+                    run_catalog(Path('Host.dll'), [(Path('sample.nupkg'), ('Sample.Contracts', '1.0.0'), [vector_path])],
+                                evidence_dir=evidence_dir)
+                except Exception as error:
+                    return opened_sessions, session_calls, exit_order, direct_mcp_calls, error
+        return opened_sessions, session_calls, exit_order, direct_mcp_calls, None
+
+    def test_run_catalog_reuses_persistent_mcp_session_for_matching_identity(self):
+        opened, calls, exits, direct, error = self._run_catalog_with_real_head([
+            ('tenant-a', 'actor-a'),
+            ('tenant-a', 'actor-a'),
+            ('tenant-a', 'actor-a'),
+        ])
+        self.assertIsNone(error)
+        self.assertEqual([('tenant-a', 'actor-a')], opened)
+        self.assertEqual([
+            (0, ('tenant-a', 'actor-a'), 'run_query', 10),
+            (0, ('tenant-a', 'actor-a'), 'run_query', 11),
+            (0, ('tenant-a', 'actor-a'), 'run_query', 12),
+        ], calls)
+        self.assertEqual([('tenant-a', 'actor-a')], exits)
+        self.assertEqual([], [entry for entry in direct if entry[0] == 200])
+
+    def test_run_catalog_isolates_persistent_mcp_sessions_per_distinct_identity(self):
+        opened, calls, exits, direct, error = self._run_catalog_with_real_head([
+            ('tenant-a', 'actor-1'),
+            ('tenant-b', 'actor-1'),
+            ('tenant-a', 'actor-2'),
+            ('tenant-a', 'actor-1'),
+        ])
+        self.assertIsNone(error)
+        self.assertEqual([
+            ('tenant-a', 'actor-1'),
+            ('tenant-b', 'actor-1'),
+            ('tenant-a', 'actor-2'),
+        ], opened)
+        self.assertEqual([
+            (0, ('tenant-a', 'actor-1'), 'run_query', 10),
+            (1, ('tenant-b', 'actor-1'), 'run_query', 11),
+            (2, ('tenant-a', 'actor-2'), 'run_query', 12),
+            (0, ('tenant-a', 'actor-1'), 'run_query', 13),
+        ], calls)
+        self.assertEqual([
+            ('tenant-a', 'actor-2'),
+            ('tenant-b', 'actor-1'),
+            ('tenant-a', 'actor-1'),
+        ], exits)
+        self.assertEqual([], [entry for entry in direct if entry[0] == 200])
+
+    def test_run_catalog_closes_all_open_mcp_sessions_when_one_exit_raises(self):
+        for failing_identity in (('tenant-c', 'actor-3'), ('tenant-b', 'actor-2')):
+            with self.subTest(failing_identity=failing_identity):
+                opened, _, exits, _, error = self._run_catalog_with_real_head(
+                    [('tenant-a', 'actor-1'), ('tenant-b', 'actor-2'), ('tenant-c', 'actor-3')],
+                    fail_exit_for=(failing_identity,),
+                )
+                self.assertIsInstance(error, RuntimeError)
+                self.assertEqual(f'simulated close failure for {failing_identity}', str(error))
+                self.assertEqual([
+                    ('tenant-a', 'actor-1'),
+                    ('tenant-b', 'actor-2'),
+                    ('tenant-c', 'actor-3'),
+                ], opened)
+                self.assertEqual([
+                    ('tenant-c', 'actor-3'),
+                    ('tenant-b', 'actor-2'),
+                    ('tenant-a', 'actor-1'),
+                ], exits)
+
+    def test_run_catalog_with_evidence_dir_uses_fresh_mcp_processes_without_sessions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            evidence = Path(directory) / 'evidence'
+            opened, calls, exits, direct, error = self._run_catalog_with_real_head(
+                [('tenant-a', 'actor-1'), ('tenant-a', 'actor-1'), ('tenant-b', 'actor-2')],
+                evidence_dir=evidence,
+            )
+            self.assertIsNone(error)
+            self.assertEqual([], opened)
+            self.assertEqual([], calls)
+            self.assertEqual([], exits)
+            self.assertEqual([
+                (200, 'tenant-a', 'actor-1', 10, True),
+                (200, 'tenant-a', 'actor-1', 11, True),
+                (200, 'tenant-b', 'actor-2', 12, True),
+            ], [entry for entry in direct if entry[0] == 200])
+            self.assertTrue((evidence / 'sample.get-item.MCP.json').is_file())
 
 
 if __name__ == "__main__":

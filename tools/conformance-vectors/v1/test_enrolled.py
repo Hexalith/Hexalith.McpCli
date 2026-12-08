@@ -1159,6 +1159,35 @@ class EnrolledPreflightTests(unittest.TestCase):
         self.assertEqual(old_receipt, (self.child / 'verification.json').read_bytes())
         self.assertEqual(old_seal, (self.child / 'artifact.sha512').read_bytes())
 
+    def test_enrollment_invalidates_unlocked_siblings_before_and_after_locked_children(self):
+        unlocked_before = self.output / 'Alpha.Contracts'
+        unlocked_between = self.output / 'Omega.Contracts'
+        locked_second = self.output / 'Sigma.Contracts'
+        unlocked_after = self.output / 'Zeta.Contracts'
+        for directory in (unlocked_before, unlocked_between, locked_second, unlocked_after):
+            directory.mkdir()
+            (directory / 'verification.json').write_text('{"result":"passed","checks":[{"label":"replay","exitCode":0}]}')
+            (directory / 'artifact.sha512').write_text('previous successful artifact')
+        locked_snapshots = {
+            directory: ((directory / 'verification.json').read_bytes(), (directory / 'artifact.sha512').read_bytes())
+            for directory in (self.child, locked_second)
+        }
+        with evidence_run(self.child), evidence_run(locked_second):
+            code, report, diagnostic, checked = self.invoke()
+        self.assertEqual((1, 'failed', False), (code, report['result'], report['fullV1Accepted']))
+        self.assertTrue(diagnostic.startswith(f'{self.child}: could not lock verification evidence:'))
+        self.assertEqual(report['error'] + '\n', diagnostic)
+        checked.assert_not_called()
+        self.replay.assert_not_called()
+        for directory, (old_receipt, old_seal) in locked_snapshots.items():
+            self.assertEqual(old_receipt, (directory / 'verification.json').read_bytes())
+            self.assertEqual(old_seal, (directory / 'artifact.sha512').read_bytes())
+        for directory in (unlocked_before, unlocked_between, unlocked_after):
+            self.assertFalse((directory / 'artifact.sha512').exists())
+            invalidated = json.loads((directory / 'verification.json').read_text())
+            self.assertEqual('invalidated', invalidated['result'])
+            self.assertEqual('Enrollment preflight has not verified this package.', invalidated['error'])
+
     def test_standalone_verification_cannot_replace_the_child_during_enrollment_replay(self):
         # Cover the selected-package lock even on a fresh evidence destination.
         (self.child / 'verification.json').unlink()
@@ -1673,6 +1702,101 @@ class VerificationReportTests(unittest.TestCase):
         describe_checks = [c for c in receipt['checks'] if c['label'].startswith('module.')]
         self.assertEqual(['module.a', 'module.b', 'module.c'], [c['label'] for c in describe_checks])
         self.assertTrue(all(isinstance(part, str) for check in describe_checks for part in check['command']))
+
+    def test_check_host_parallel_describe_failure_records_all_completed_diagnostics(self):
+        vector = self.root / 'read.vector.json'
+        vector.write_text(json.dumps(json.loads((Path(__file__).parent / 'sample-query.json').read_text()) | {'operation': 'module.a'}))
+        manifest = json.dumps([{'packageId': 'Module.Contracts', 'operations': [
+            {'name': 'module.d', 'kind': 'query', 'shape': 's4'},
+            {'name': 'module.b', 'kind': 'query', 'shape': 's2'},
+            {'name': 'module.a', 'kind': 'query', 'shape': 's1'},
+            {'name': 'module.c', 'kind': 'query', 'shape': 's3'}]}])
+        describe_outcomes = {
+            'module.a': (0, json.dumps({'name': 'module.a', 'lintFindings': []}), 'diag-a\n'),
+            'module.b': (2, '{"error":"bad-b"}', 'err-b\n'),
+            'module.c': (0, json.dumps({'name': 'module.c', 'lintFindings': []}), 'diag-c\n'),
+            'module.d': (2, '{"error":"bad-d"}', 'err-d\n'),
+        }
+
+        run = self.execute('')
+        def fake_run(command, cwd, **kwargs):
+            if '--manifest-catalog' in command:
+                return subprocess.CompletedProcess(command, 0, manifest, '')
+            if '--full-catalog' in command:
+                return subprocess.CompletedProcess(command, 0, json.dumps({'diagnostics': [], 'modules': [
+                    {'name': 'module', 'operations': [{'name': name} for name in sorted(describe_outcomes)]}]}), '')
+            if 'modules' in command:
+                return subprocess.CompletedProcess(command, 0, json.dumps({'modules': [{'name': 'module'}]}), '')
+            if 'operations' in command:
+                return subprocess.CompletedProcess(command, 0, json.dumps({'operations': [
+                    {'name': name} for name in sorted(describe_outcomes)]}), '')
+            if 'describe' in command:
+                op = command[command.index('describe') + 1]
+                code, out, err = describe_outcomes[op]
+                return subprocess.CompletedProcess(command, code, out, err)
+            return run(command, cwd, **kwargs)
+
+        with patch('verify_artifact.subprocess.run', side_effect=fake_run), \
+                patch('verify_artifact.validate_vectors') as validate, \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, r'^module\.b failed with exit 2;'):
+                verify(self.repo, self.artifact, [vector], self.output)
+
+        validate.assert_not_called()
+        self.assertFalse((self.output / 'artifact.sha512').exists())
+        receipt = json.loads((self.output / 'verification.json').read_text())
+        self.assertEqual('failed', receipt['result'])
+        self.assertIn('module.b failed with exit 2', receipt['error'])
+        describe_checks = [c for c in receipt['checks'] if c['label'].startswith('module.')]
+        self.assertEqual(['module.a', 'module.b', 'module.c', 'module.d'], [c['label'] for c in describe_checks])
+        self.assertEqual([0, 2, 0, 2], [c['exitCode'] for c in describe_checks])
+        for op, (_, expected_out, expected_err) in describe_outcomes.items():
+            self.assertEqual(expected_out, (self.output / f'{op}.stdout.txt').read_text())
+            self.assertEqual(expected_err, (self.output / f'{op}.stderr.txt').read_text())
+
+    def test_check_host_parallel_describe_worker_exception_records_completed_siblings(self):
+        vector = self.root / 'read.vector.json'
+        vector.write_text(json.dumps(json.loads((Path(__file__).parent / 'sample-query.json').read_text()) | {'operation': 'module.b'}))
+        manifest = json.dumps([{'packageId': 'Module.Contracts', 'operations': [
+            {'name': 'module.c', 'kind': 'query', 'shape': 's3'},
+            {'name': 'module.a', 'kind': 'query', 'shape': 's1'},
+            {'name': 'module.b', 'kind': 'query', 'shape': 's2'}]}])
+
+        run = self.execute('')
+        def fake_run(command, cwd, **kwargs):
+            if '--manifest-catalog' in command:
+                return subprocess.CompletedProcess(command, 0, manifest, '')
+            if '--full-catalog' in command:
+                return subprocess.CompletedProcess(command, 0, json.dumps({'diagnostics': [], 'modules': [
+                    {'name': 'module', 'operations': [{'name': 'module.a'}, {'name': 'module.b'}, {'name': 'module.c'}]}]}), '')
+            if 'modules' in command:
+                return subprocess.CompletedProcess(command, 0, json.dumps({'modules': [{'name': 'module'}]}), '')
+            if 'operations' in command:
+                return subprocess.CompletedProcess(command, 0, json.dumps({'operations': [
+                    {'name': 'module.a'}, {'name': 'module.b'}, {'name': 'module.c'}]}), '')
+            if 'describe' in command:
+                op = command[command.index('describe') + 1]
+                if op == 'module.a':
+                    raise OSError('spawn failed for module.a')
+                return subprocess.CompletedProcess(command, 0, json.dumps({'name': op, 'lintFindings': []}), f'diag-{op}\n')
+            return run(command, cwd, **kwargs)
+
+        with patch('verify_artifact.subprocess.run', side_effect=fake_run), \
+                patch('verify_artifact.validate_vectors') as validate, \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(OSError, r'^spawn failed for module\.a$'):
+                verify(self.repo, self.artifact, [vector], self.output)
+
+        validate.assert_not_called()
+        self.assertFalse((self.output / 'artifact.sha512').exists())
+        receipt = json.loads((self.output / 'verification.json').read_text())
+        self.assertEqual('failed', receipt['result'])
+        self.assertEqual('OSError: spawn failed for module.a', receipt['error'])
+        describe_checks = [c for c in receipt['checks'] if c['label'].startswith('module.')]
+        self.assertEqual(['module.b', 'module.c'], [c['label'] for c in describe_checks])
+        for op in ('module.b', 'module.c'):
+            self.assertEqual(json.dumps({'name': op, 'lintFindings': []}), (self.output / f'{op}.stdout.txt').read_text())
+            self.assertEqual(f'diag-{op}\n', (self.output / f'{op}.stderr.txt').read_text())
 
 
 class ResolvedPackageEvidenceTests(unittest.TestCase):

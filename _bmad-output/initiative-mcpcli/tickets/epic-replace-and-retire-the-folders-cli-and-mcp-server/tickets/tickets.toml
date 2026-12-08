@@ -10,7 +10,7 @@ verify = "Confirm the versionless `PackageReference` marked `HexalithContracts=\
 covers = ["R1", "R2", "R3", "R4", "R5"]
 after = ["5.2", "5.8", "5.12"]
 hitl = false
-unknown = "Verify Hexalith.Folders Stories 5.12–5.14, the released Contracts that contain the decorated types, and the published server-free composition helper before starting 6.1."
+unknown = "Rechecked 2026-12-07: Folders v2.6.2 aligns on EventStore.Contracts 6.0.0, removes K12 command decorations, and adds a container helper, but Stories 5.13–5.14 are only built (not accepted or released past v2.6.2) and the upstream handoff remains No-go (connected K12 discovery, C04/C05/C13/Q13/Q35 and 11 Queries, selected Gateway/container startup receipt, and testPackages closure review). Clear when a qualified Folders release and go-handoff land."
 risk = "low"
 v6_key = "6-1-enroll-the-folders-contracts-release"
 

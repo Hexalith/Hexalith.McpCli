@@ -436,10 +436,18 @@ def check_host(record: Verification, host: Path, cwd: Path, env: dict, artifact:
             return cmd, subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
 
         with ThreadPoolExecutor(max_workers=min(8, len(operations))) as pool:
-            outcomes = list(pool.map(describe_operation, operations))
-        for operation, (cmd, completed) in zip(operations, outcomes, strict=True):
-            description = json.loads(record._record_result(cmd, completed, operation, (0, 1)))
-            findings.extend(dict(finding, operation=operation) for finding in description['lintFindings'])
+            submitted = [(operation, pool.submit(describe_operation, operation)) for operation in operations]
+        first_error = None
+        for operation, future in submitted:
+            try:
+                cmd, completed = future.result()
+                description = json.loads(record._record_result(cmd, completed, operation, (0, 1)))
+                findings.extend(dict(finding, operation=operation) for finding in description['lintFindings'])
+            except Exception as error:
+                if first_error is None:
+                    first_error = error
+        if first_error is not None:
+            raise first_error
     accepted = []
     if accepted_lint is not None:
         frozen = inputs['acceptedLint']
