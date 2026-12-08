@@ -1656,3 +1656,171 @@ lane.main(['--output',sys.argv[2],'--max-workers','2'])
                         self.assertIn('must be a regular file', result['error'])
                     elif defect == 'oversized':
                         self.assertIn(f'exceeded {limit} bytes', result['error'])
+
+    def _write_complete_passing_artifacts(self, output: Path, selection: dict, stdout_stream) -> Path:
+        operation = selection['operation']
+        (output / 'tests.xml').write_text(self.xml(operation=operation))
+        phases = [{'head': 'cli', 'phase': '/invocation', 'operation': operation, 'kind': 'command',
+                   'result': 'passed', 'attempts': [{'result': 'passed', 'exitCode': 0}]}]
+        (output / 'live-result.json').write_text(json.dumps({
+            'operation': operation, 'result': 'passed',
+            'binding': selection_binding(selection), 'phases': phases}))
+        runtime = output / 'runtime'
+        runtime.mkdir()
+        backup_file = runtime / 'initial-empty.rdb'
+        backup_file.write_bytes(b'REDIS0011fixture')
+        backup_hash = hashlib.sha256(backup_file.read_bytes()).hexdigest()
+        (runtime / 'result.json').write_text(json.dumps({
+            'commandExitCode': 0, 'prerequisitesReady': True,
+            'ownedInfrastructureStopped': {name: 0 for name in ('sentry', 'redis', 'placement', 'scheduler')},
+            'initialRedisBackup': {'sha256': backup_hash, 'backupFile': str(backup_file),
+                                   'databaseSize': 0, 'createdBeforeApplications': True}}))
+        (output / 'writer-bootstrap.json').write_text(json.dumps({
+            'result': 'passed', 'sourceCommit': '0123456789abcdef0123456789abcdef01234567',
+            'activationCount': 1, 'readinessObserved': True,
+            'backupReference': f'sha256:{backup_hash};file:{backup_file}'}))
+        stdout_stream.write(f'Isolated run: {runtime}\n')
+        stdout_stream.flush()
+        return runtime
+
+    def test_teardown_fault_after_passing_artifacts_triggers_immediate_fail_fast_even_with_max_failures_zero(self):
+        from unittest.mock import Mock
+
+        teardown_errors = (
+            ('timeout', subprocess.TimeoutExpired(['fake-child'], lane.KILL_GROUP_GRACE_SECONDS)),
+            ('oserror', PermissionError(errno.EPERM, 'synthetic teardown refusal')),
+        )
+        for kind, teardown_error in teardown_errors:
+            for max_failures in (2, 0):
+                for child_exit in (0, 1):
+                    with self.subTest(kind=kind, max_failures=max_failures, child_exit=child_exit), \
+                            tempfile.TemporaryDirectory() as directory:
+                        operations = [f'fixture.operation-{i}' for i in range(3)]
+                        vector = Path(directory) / 'vector.json'
+                        vector.write_text(json.dumps({
+                            'prerequisites': [],
+                            'invocation': {'operation': operations[0], 'kind': 'command'},
+                            'postconditions': [],
+                        }))
+                        selections = [{
+                            'operation': op, 'vector': vector,
+                            'plan': {'actions': [{'step': '/invocation'}]},
+                            **{key: 'bound-' + key for key in BINDING_KEYS},
+                        } for op in operations]
+                        by_operation = {item['operation']: item for item in selections}
+                        captured_outputs = []
+
+                        def fake_popen(command, *, cwd, env, stdout, stderr, start_new_session):
+                            output = Path(env['MCPCLI_LIVE_OUTPUT'])
+                            captured_outputs.append(output)
+                            self._write_complete_passing_artifacts(output, by_operation[env['MCPCLI_LIVE_OPERATION']], stdout)
+                            child = Mock(pid=800, args=command)
+                            child.poll.return_value = child_exit
+                            return child
+
+                        with patch.object(lane, 'preflight', return_value=selections), \
+                                patch.object(lane, 'expected_operations', return_value=operations), \
+                                patch.dict('os.environ', {'MCPCLI_ISOLATED_RUNTIME_DIR': '/private/test-runtime'}), \
+                                patch.object(lane.subprocess, 'Popen', side_effect=fake_popen) as popen, \
+                                patch.object(lane, 'stop_child_group', side_effect=teardown_error):
+                            args = ['--output', directory, '--max-failures', str(max_failures)]
+                            self.assertEqual(1, lane.main(args))
+
+                        self.assertEqual(1, popen.call_count)
+                        if child_exit == 0:
+                            # Confirm artifact inspection alone would not have classified this failure.
+                            self.assertIsNone(lane.classify_immediate_fail_fast(captured_outputs[0], 0))
+                        report = json.loads((Path(directory) / 'live-lane.json').read_text())
+                        self.assertEqual('failed', report['result'])
+                        self.assertFalse(report['fullLiveAccepted'])
+                        self.assertTrue(report['failFastTriggered'])
+                        self.assertIn(operations[0], report['failFastReason'])
+                        self.assertIn('ProcessGroupTeardownError', report['failFastReason'])
+                        self.assertEqual((0, 1, 2), (report['passed'], report['failed'], report['skipped']))
+                        self.assertEqual(['failed', 'skipped-fail-fast', 'skipped-fail-fast'],
+                                         [row['result'] for row in report['vectors']])
+                        first = report['vectors'][0]
+                        self.assertEqual(child_exit, first.get('exitCode'))
+                        self.assertIn('ProcessGroupTeardownError', first['error'])
+                        for row in report['vectors']:
+                            self.assertNotIn('_immediateFailFast', row)
+
+    def test_final_vector_teardown_fault_fails_without_triggering_fail_fast(self):
+        from unittest.mock import Mock
+
+        with tempfile.TemporaryDirectory() as directory:
+            operations = ['fixture.only']
+            vector = Path(directory) / 'vector.json'
+            vector.write_text(json.dumps({
+                'prerequisites': [],
+                'invocation': {'operation': operations[0], 'kind': 'command'},
+                'postconditions': [],
+            }))
+            selection = {
+                'operation': operations[0], 'vector': vector,
+                'plan': {'actions': [{'step': '/invocation'}]},
+                **{key: 'bound-' + key for key in BINDING_KEYS},
+            }
+
+            def fake_popen(command, *, cwd, env, stdout, stderr, start_new_session):
+                self._write_complete_passing_artifacts(Path(env['MCPCLI_LIVE_OUTPUT']), selection, stdout)
+                child = Mock(pid=801, args=command)
+                child.poll.return_value = 0
+                return child
+
+            with patch.object(lane, 'preflight', return_value=[selection]), \
+                    patch.object(lane, 'expected_operations', return_value=operations), \
+                    patch.dict('os.environ', {'MCPCLI_ISOLATED_RUNTIME_DIR': '/private/test-runtime'}), \
+                    patch.object(lane.subprocess, 'Popen', side_effect=fake_popen) as popen, \
+                    patch.object(lane, 'stop_child_group',
+                                 side_effect=subprocess.TimeoutExpired(['fake-child'], lane.KILL_GROUP_GRACE_SECONDS)):
+                self.assertEqual(1, lane.main(['--output', directory]))
+
+            self.assertEqual(1, popen.call_count)
+            report = json.loads((Path(directory) / 'live-lane.json').read_text())
+            self.assertEqual('failed', report['result'])
+            self.assertFalse(report['fullLiveAccepted'])
+            self.assertFalse(report['failFastTriggered'])
+            self.assertIsNone(report['failFastReason'])
+            self.assertEqual((0, 1, 0), (report['passed'], report['failed'], report['skipped']))
+            only = report['vectors'][0]
+            self.assertEqual(('failed', 0), (only['result'], only.get('exitCode')))
+            self.assertIn('ProcessGroupTeardownError', only['error'])
+            self.assertNotIn('_immediateFailFast', only)
+
+    def test_direct_bounded_child_exception_triggers_immediate_fail_fast_even_with_max_failures_zero(self):
+        with tempfile.TemporaryDirectory() as directory:
+            operations = [f'fixture.operation-{i}' for i in range(3)]
+            selections = [{'operation': op, **{key: key for key in BINDING_KEYS}} for op in operations]
+            with patch.object(lane, 'preflight', return_value=selections), \
+                    patch.object(lane, 'expected_operations', return_value=operations), \
+                    patch.dict('os.environ', {'MCPCLI_ISOLATED_RUNTIME_DIR': '/private/test-runtime'}), \
+                    patch.object(lane.subprocess, 'Popen', side_effect=OSError(errno.ENOMEM, 'spawn failed')) as popen:
+                self.assertEqual(1, lane.main(['--output', directory, '--max-failures', '0']))
+
+            self.assertEqual(1, popen.call_count)
+            report = json.loads((Path(directory) / 'live-lane.json').read_text())
+            self.assertEqual('failed', report['result'])
+            self.assertFalse(report['fullLiveAccepted'])
+            self.assertTrue(report['failFastTriggered'])
+            self.assertIn('fixture.operation-0', report['failFastReason'])
+            self.assertIn('OSError', report['failFastReason'])
+            self.assertEqual(['failed', 'skipped-fail-fast', 'skipped-fail-fast'],
+                             [row['result'] for row in report['vectors']])
+            for row in report['vectors']:
+                self.assertNotIn('_immediateFailFast', row)
+
+    def test_bounded_child_preserves_system_exit_when_teardown_also_fails(self):
+        from unittest.mock import Mock
+
+        child = Mock(pid=802, args=['fake-child'])
+        child.poll.return_value = None
+        child.wait.side_effect = SystemExit(143)
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(lane.subprocess, 'Popen', return_value=child), \
+                patch.object(lane, 'stop_child_group',
+                             side_effect=subprocess.TimeoutExpired(['fake-child'], lane.KILL_GROUP_GRACE_SECONDS)) as stop:
+            with self.assertRaises(SystemExit) as raised:
+                lane.bounded_child(['fake-child'], {}, Path(directory), 10)
+        self.assertEqual(143, raised.exception.code)
+        stop.assert_called_once_with(child)

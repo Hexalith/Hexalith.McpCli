@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "proofs": [
+    {
+      "operation": "projects.describe",
+      "case": "projects-qualification",
+      "class": "Hexalith.McpCli.Integration.Tests.ProjectsReadQualificationTests",
+      "method": "QualifiesPopulatedReadsAndAccessDenial",
+      "vectorSha256": "678161829cbc9a9f4aa84bcc4b719206f857e5558261d8f5f26a3691dafe4aba"
+    }
+  ]
+}

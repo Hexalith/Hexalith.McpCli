@@ -63,13 +63,13 @@ python3 -m unittest discover -s tools/conformance-vectors/v1 -p 'test_*.py'
 ## Module author approval
 
 1. Store the vector set in the owning Module repository and name the owning Contracts package ID, and the version you authored against, in every vector. Use postcondition Queries to assert a Command's observable effect without submitting that live Command twice.
-2. Cover every Operation Shape your Catalog uses, and give each Operation kind you declare at least one live vector with a companion plan in `tools/live-topology/plans-current/<operation>.json`. Test each Operation's handler semantics, routing strings and wire types in your Module repository. Decorate only Operations you consent to expose to agents and operators without human confirmation; never decorate UI-only or confirmation-required operations.
+2. Cover every Operation Shape your Catalog uses, give each Operation kind you declare at least one live vector with a companion plan in `tools/live-topology/plans-current/<operation>.json`, and ensure every declared Operation Shape has live coverage through either a companion plan in `tools/live-topology/plans-current/` or a verified declarative independent-proof binding in `tools/live-topology/independent-live-proofs-current.json` (bound to an entry in `ci.INDEPENDENT_CASES` and the approved vector's exact SHA-256). Test each Operation's handler semantics, routing strings and wire types in your Module repository. Decorate only Operations you consent to expose to agents and operators without human confirmation; never decorate UI-only or confirmation-required operations.
 3. For a new enrollment, the live Command vector must:
    - create an aggregate in a prerequisite;
    - submit a second Command to it with a caller-supplied idempotency key;
    - read the effect back with a postcondition Query.
 
-   The CI gate checks that each declared kind has a plan-backed live vector. The second-Command scenario is an authoring and approval rule. The current `parties.update-party` and `tenants.update-tenant` vectors use canonical caller-supplied ULIDs and assert the exact key in the Gateway request and both heads' results.
+   The CI gate checks that each declared Operation kind has a plan-backed live vector and that every declared Operation Shape has either a companion live plan or a verified independent live proof binding in `tools/live-topology/independent-live-proofs-current.json`. The second-Command scenario is an authoring and approval rule. The current `parties.update-party` and `tenants.update-tenant` vectors use canonical caller-supplied ULIDs and assert the exact key in the Gateway request and both heads' results.
 4. Obtain that immutable artifact and run the shared validator against it. No Head, Catalog assembly loading, Gateway, or AppHost is required for author approval:
 
    ```sh
@@ -120,9 +120,9 @@ the fallback and must pass the same assets, metadata and archive hash checks.
 
 After preflight, replay runs up to three independent vectors at a time. Each vector owns its Gateway scripts and evidence files. Generated Command message IDs must be unique across the full replay, and success lines follow input order.
 
-**Story 4.13** owns the separate live EventStore/Aspire semantic lane. It rechecks the approved vectors against the restored owning package using the shared validator, runs each approved live vector (one with a companion plan) once, and verifies actual Query contents and persistent Command effects. Each module needs at least one plan-backed live vector per declared Operation kind; a vector without a plan runs in loopback only, and a plan without an approved vector fails the live preflight. The synthetic sample's scripted Query response illustrates assertions; it does not prove a real handler's persistent effect. Live Commands are not submitted twice solely for cross-head byte equality.
+**Story 4.13** owns the separate live EventStore/Aspire semantic lane. It rechecks the approved vectors against the restored owning package using the shared validator, runs each approved live vector (one with a companion plan) once, and verifies actual Query contents and persistent Command effects. Each module needs at least one plan-backed live vector per declared Operation kind, and live coverage for every declared Operation Shape through either a companion plan in `tools/live-topology/plans-current/` or a verified declarative binding in `tools/live-topology/independent-live-proofs-current.json` (bound to `ci.INDEPENDENT_CASES` and the approved vector's exact SHA-256); an additional vector without a plan runs in loopback only, and any orphan plan or missing, malformed, mismatched, duplicate, overlapping or orphan independent proof fails the live preflight. The synthetic sample's scripted Query response illustrates assertions; it does not prove a real handler's persistent effect. Live Commands are not submitted twice solely for cross-head byte equality.
 
-The active cohort replays all 25 approved vectors through both heads. Eight of those vectors have [current live companion plans](../../live-topology/README.md#complete-semantic-lane).
+The active cohort replays all 25 approved vectors through both heads. Eight of those vectors have [current live companion plans](../../live-topology/README.md#complete-semantic-lane), and `projects.describe` is accounted for by a verified independent live proof binding to `projects-qualification` in `tools/live-topology/independent-live-proofs-current.json`.
 
 ## Exact artifact and enrolled-module gates
 

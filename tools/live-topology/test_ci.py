@@ -3755,6 +3755,127 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                 except ProcessLookupError:
                     pass
 
+    def test_full_stop_and_kill_teardown_still_seals_cancellation_before_sigkill(self):
+        # Scale every production teardown/cleanup constant by 0.2x so the ratios match exactly.
+        scale = 0.2
+        output = self.root / 'full-teardown-sealing'
+        wrapper = output / 'tools/live-topology/run-isolated.py'
+        wrapper.parent.mkdir(parents=True)
+        wrapper.write_text('''
+import os
+from pathlib import Path
+import signal
+import time
+
+output = Path(os.environ['MCPCLI_ISOLATED_RUNTIME_DIR'])
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+staged_pid = output / 'child.pid.staged'
+staged_pid.write_text(str(os.getpid()))
+staged_pid.replace(output / 'child.pid')
+time.sleep(120)
+''')
+        runner = output / 'vector.py'
+        runner.write_text(f'''
+import importlib.util
+import os
+from pathlib import Path
+import signal
+import sys
+import time
+
+sys.path.insert(0, sys.argv[1])
+spec = importlib.util.spec_from_file_location('lane', Path(sys.argv[1]) / 'run-vectors.py')
+lane = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lane)
+from live_plans import BINDING_KEYS
+
+lane.STOP_GROUP_GRACE_SECONDS = lane.STOP_GROUP_GRACE_SECONDS * {scale!r}
+lane.KILL_GROUP_GRACE_SECONDS = lane.KILL_GROUP_GRACE_SECONDS * {scale!r}
+
+real_killpg = lane.os.killpg
+real_group_alive = lane.group_has_live_members
+kill_started_at = {{}}
+
+def tracked_killpg(pgid, sig):
+    if sig == signal.SIGKILL and pgid not in kill_started_at:
+        kill_started_at[pgid] = time.monotonic()
+    return real_killpg(pgid, sig)
+
+def consume_full_kill_grace(pgid):
+    alive = real_group_alive(pgid)
+    if pgid in kill_started_at:
+        # Hold stop_child_group through the entire KILL grace so full STOP+KILL elapses.
+        return True
+    return alive
+
+lane.os.killpg = tracked_killpg
+lane.group_has_live_members = consume_full_kill_grace
+
+output = Path(sys.argv[2]).parent
+lane.ROOT = output
+os.environ['MCPCLI_ISOLATED_RUNTIME_DIR'] = str(output)
+operation = 'fixture.operation'
+lane.expected_operations = lambda: [operation]
+lane.preflight = lambda *args, **kwargs: [{{'operation': operation, **dict.fromkeys(BINDING_KEYS, 'fixture')}}]
+sys.exit(lane.main(['--output', str(output / 'vectors'), '--max-workers', '1']))
+''')
+        supervisor = output / 'ci.py'
+        supervisor.write_text(f'''
+import importlib.util, pathlib, signal, sys
+spec = importlib.util.spec_from_file_location('ci', pathlib.Path(sys.argv[1]) / 'ci.py')
+ci = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ci)
+ci.BOUNDED_KILL_AFTER_SECONDS = int(round(ci.BOUNDED_KILL_AFTER_SECONDS * {scale!r}))
+ci.BOUNDED_CLEANUP_GRACE_SECONDS = ci.BOUNDED_CLEANUP_GRACE_SECONDS * {scale!r}
+ci.BOUNDED_KILL_REAP_SECONDS = ci.BOUNDED_KILL_REAP_SECONDS * {scale!r}
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+ci.bounded([sys.executable, sys.argv[2], sys.argv[1], sys.argv[3]], 120, pathlib.Path(sys.argv[3]).parent / 'process')
+''')
+        pid_file = output / 'child.pid'
+        process = subprocess.Popen([sys.executable, str(supervisor), str(HERE), str(runner), str(pid_file)],
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        child = None
+        try:
+            deadline = time.monotonic() + 10
+            while not pid_file.exists():
+                if process.poll() is not None or time.monotonic() >= deadline:
+                    self.fail('Nested child did not start: ' + ''.join(process.communicate(timeout=2)))
+                time.sleep(.01)
+            child = int(pid_file.read_text())
+            started = time.monotonic()
+            process.send_signal(signal.SIGTERM)
+            stdout, stderr = process.communicate(timeout=15)
+            elapsed = time.monotonic() - started
+            self.assertEqual(143, process.returncode, stdout + stderr)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(child, 0)
+            import importlib.util
+            lane_spec = importlib.util.spec_from_file_location('lane_budget_probe', HERE / 'run-vectors.py')
+            lane_mod = importlib.util.module_from_spec(lane_spec)
+            lane_spec.loader.exec_module(lane_mod)
+            expected_teardown = (lane_mod.STOP_GROUP_GRACE_SECONDS + lane_mod.KILL_GROUP_GRACE_SECONDS) * scale
+            scaled_cleanup = ci.BOUNDED_CLEANUP_GRACE_SECONDS * scale
+            self.assertGreaterEqual(elapsed, expected_teardown - 0.15)
+            self.assertLess(elapsed, scaled_cleanup)
+            sealed = json.loads((output / 'vectors/live-lane.json').read_text())
+            self.assertEqual(('failed', False, 'SystemExit: 143'),
+                             (sealed['result'], sealed['fullLiveAccepted'], sealed['error']))
+            self.assertTrue(sealed['failFastTriggered'])
+            vector = sealed['vectors'][0]
+            self.assertEqual(('failed', 143), (vector['result'], vector.get('exitCode')))
+            self.assertIn('ProcessGroupTeardownError', vector['error'])
+            # Runner must exit cleanly on TERM (124 under uutils, 143 under GNU), never SIGKILL (-9/137).
+            self.assertIn(json.loads((output / 'process.command.json').read_text())['exitCode'], (124, 143))
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.communicate(timeout=3)
+            if child:
+                try:
+                    os.kill(child, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
     def test_exited_supervisor_still_stops_remaining_owned_group(self):
         module = self.ci_module()
         child = type('Exited', (), {'pid': 123456789, 'returncode': 0,
@@ -5644,6 +5765,7 @@ class IndependentCaseTests(unittest.TestCase):
                 self.assertIn('interrupted Operations: fixture.interrupted;', stderr.getvalue())
 
     def test_case_identity_counts_skips_errors_and_budgets_are_enforced(self):
+        import importlib.util
         import ci as module
         budget = module.RUN_TIMEOUT_SECONDS - len(module.INDEPENDENT_CASES) * module.INDEPENDENT_CASE_TIMEOUT - module.CLEANUP_HEADROOM_SECONDS
         remaining_budget = module.RUN_REMAINING_TIMEOUT_SECONDS - len(module.POST_VECTOR_CASES) * module.INDEPENDENT_CASE_TIMEOUT - module.CLEANUP_HEADROOM_SECONDS
@@ -5651,6 +5773,18 @@ class IndependentCaseTests(unittest.TestCase):
         self.assertEqual(budget, remaining_budget)
         self.assertEqual(module.RUN_TIMEOUT_SECONDS, budget + len(module.INDEPENDENT_CASES) * module.INDEPENDENT_CASE_TIMEOUT + module.CLEANUP_HEADROOM_SECONDS)
         self.assertEqual(module.RUN_REMAINING_TIMEOUT_SECONDS, remaining_budget + len(module.POST_VECTOR_CASES) * module.INDEPENDENT_CASE_TIMEOUT + module.CLEANUP_HEADROOM_SECONDS)
+
+        def load_script(name: str):
+            spec = importlib.util.spec_from_file_location(name.replace('-', '_'), HERE / f'{name}.py')
+            loaded = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(loaded)
+            return loaded
+
+        isolated = load_script('run-isolated')
+        lane = load_script('run-vectors')
+        self.assertLess(isolated.STOP_GRACE_SECONDS + isolated.KILL_GRACE_SECONDS, lane.STOP_GROUP_GRACE_SECONDS)
+        self.assertLess(lane.STOP_GROUP_GRACE_SECONDS + lane.KILL_GROUP_GRACE_SECONDS, module.BOUNDED_CLEANUP_GRACE_SECONDS)
+        self.assertLess(module.BOUNDED_CLEANUP_GRACE_SECONDS + module.BOUNDED_KILL_REAP_SECONDS, module.BOUNDED_KILL_AFTER_SECONDS)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'tests.xml'
             for _, class_name, method in module.INDEPENDENT_CASES:

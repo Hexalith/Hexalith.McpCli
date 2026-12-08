@@ -26,8 +26,16 @@ from retained_output import OUTPUT_LIMIT, read_capped
 from validate import VectorError, _load_json
 
 ROOT = Path(__file__).resolve().parents[2]
-STOP_GROUP_GRACE_SECONDS = 20
-KILL_GROUP_GRACE_SECONDS = 5
+STOP_GROUP_GRACE_SECONDS = 17
+KILL_GROUP_GRACE_SECONDS = 4
+
+
+class ProcessGroupTeardownError(RuntimeError):
+    """Raised when stopping a child's owned process group fails or times out."""
+
+    def __init__(self, message: str, *, exit_code: int | None = None) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code
 
 
 def path_argument(value: str) -> Path:
@@ -178,21 +186,37 @@ def bounded_child(command: list[str], environment: dict, output: Path, timeout: 
             return None
         child = subprocess.Popen(command, cwd=ROOT, env=environment, stdout=stdout, stderr=stderr, start_new_session=True)
         deadline = time.monotonic() + timeout
+        code: int | None = None
+        non_exception = False
         try:
             while True:
                 if (code := child.poll()) is not None:
-                    return code
+                    break
                 if cancel is not None and cancel.is_set():
-                    return 143
+                    code = 143
+                    break
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    return 124
+                    code = 124
+                    break
                 try:
-                    return child.wait(timeout=min(remaining, .1) if cancel is not None else remaining)
+                    code = child.wait(timeout=min(remaining, .1) if cancel is not None else remaining)
+                    break
                 except subprocess.TimeoutExpired:
                     continue
+        except BaseException as error:
+            non_exception = not isinstance(error, Exception)
+            raise
         finally:
-            stop_child_group(child)
+            try:
+                stop_child_group(child)
+            except Exception as error:
+                if not non_exception:
+                    raise ProcessGroupTeardownError(
+                        f'process-group teardown failed ({type(error).__name__}: {error})',
+                        exit_code=code,
+                    ) from error
+        return code
 
 
 def _is_process_status(value: object) -> bool:
@@ -292,7 +316,16 @@ def run_vector(item: dict, outcome: dict, environment: dict, output: Path, timeo
     operation = item['operation']
     outcome = outcome.copy()
     try:
-        code = bounded_child(outcome['command'], environment, output, timeout, cancel=cancel)
+        try:
+            code = bounded_child(outcome['command'], environment, output, timeout, cancel=cancel)
+        except ProcessGroupTeardownError as error:
+            if error.exit_code is not None:
+                outcome['exitCode'] = error.exit_code
+            outcome['_immediateFailFast'] = f'{type(error).__name__}: {error}'
+            raise
+        except Exception as error:
+            outcome['_immediateFailFast'] = f'isolated child failed: {type(error).__name__}: {error}'
+            raise
         if code is None:
             return dict(outcome, result='skipped-fail-fast')
         outcome['exitCode'] = code
@@ -352,7 +385,9 @@ def main(argv=None) -> int:
     parser.add_argument('--max-workers', type=int, default=default_workers(),
                         help='Maximum concurrent isolated vectors (default: 2 on Linux with at least 4 CPUs, else 1).')
     parser.add_argument('--max-failures', type=int, default=2,
-                        help='Abort remaining vectors after this many failures (0 disables fail-fast).')
+                        help='Abort remaining vectors after this many failures (0 disables threshold and '
+                             'artifact-classified fail-fast for ordinary child failures; infrastructure '
+                             'and teardown faults still abort immediately).')
     parser.add_argument('--operation', help='Diagnostic subset; never grants full live acceptance.')
     parser.add_argument('--preflight-only', action='store_true')
     args = parser.parse_args(argv)
@@ -470,25 +505,28 @@ def main(argv=None) -> int:
                     if outcome['result'] == 'not-run':
                         outcome['result'] = 'skipped-fail-fast'
 
-            def finish_worker(future, outcome: dict) -> BaseException | None:
+            def finish_worker(future, outcome: dict) -> tuple[BaseException | None, str | None]:
                 if future.cancelled():
                     outcome['result'] = 'skipped-fail-fast'
-                    return None
+                    return None, None
                 try:
-                    outcome.update(future.result())
+                    result = future.result()
                 except BaseException as error:
                     outcome.update(result='failed', error=f'{type(error).__name__}: {error}')
                     if terminating or isinstance(error, SystemExit) and error.code == 143:
                         outcome['exitCode'] = 143
-                    return error
-                return None
+                    return error, None
+                result = dict(result)
+                immediate_infra = result.pop('_immediateFailFast', None)
+                outcome.update(result)
+                return None, immediate_infra
 
             def collect_completed() -> bool:
                 nonlocal failed_count, worker_control
                 completed = [(future, active.pop(future)) for future in list(active) if future.done()]
                 control = None
                 for future, (outcome, output) in completed:
-                    abnormal = finish_worker(future, outcome)
+                    abnormal, immediate_infra = finish_worker(future, outcome)
                     if abnormal is not None and not isinstance(abnormal, Exception) and control is None:
                         control = abnormal
                     if outcome['result'] != 'failed':
@@ -499,6 +537,9 @@ def main(argv=None) -> int:
                         operation = outcome['operation']
                         if abnormal:
                             cancel_remaining(f"{operation}: worker failed: {outcome['error']}")
+                            continue
+                        if immediate_infra is not None:
+                            cancel_remaining(f'{operation}: {immediate_infra}')
                             continue
                         if args.max_failures == 0:
                             continue
