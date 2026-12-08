@@ -350,6 +350,11 @@ def read_command_channel(stream, environment=None, *, sanitize=sanitized) -> tup
     return f'[Output omitted: {size} bytes exceed the {COMMAND_CHANNEL_LIMIT}-byte limit.]\n', size
 
 
+BOUNDED_KILL_AFTER_SECONDS = 30
+BOUNDED_CLEANUP_GRACE_SECONDS = 25
+BOUNDED_KILL_REAP_SECONDS = 1
+
+
 def bounded(command: list[str], seconds: int, output: Path, *, cwd=ROOT, environment=None,
             require_complete_stdout: bool = True) -> str:
     """Enforce a process bound, retain both sanitized channels, and propagate failures."""
@@ -357,7 +362,7 @@ def bounded(command: list[str], seconds: int, output: Path, *, cwd=ROOT, environ
     require_evidence_credentials(environment)
     output.parent.mkdir(parents=True, exist_ok=True)
     argv = list(map(str, command))
-    actual = ['timeout', '--signal=TERM', '--kill-after=30s', str(seconds), *argv]
+    actual = ['timeout', '--signal=TERM', f'--kill-after={BOUNDED_KILL_AFTER_SECONDS}s', str(seconds), *argv]
     display = ' '.join(sanitized_values(argv, environment=environment))
     print(sanitized(f'Running ({seconds}s): {display}', environment=environment), flush=True)
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
@@ -369,22 +374,23 @@ def bounded(command: list[str], seconds: int, output: Path, *, cwd=ROOT, environ
             interrupted = True
             raise
         finally:
-            cleanup_deadline = time.monotonic() + 25
+            cleanup_deadline = time.monotonic() + BOUNDED_CLEANUP_GRACE_SECONDS
             if child.poll() is None:
                 try:
                     os.kill(child.pid, signal.SIGTERM)
                 except ProcessLookupError:
                     pass  # The child can exit between poll and the supervisor signal.
                 try:
-                    # The vector runner allows its detached child 20 seconds
-                    # to clean up. Leave it that grace inside our 30-second bound.
-                    child.wait(timeout=25)
+                    # The vector runner allocates 21 seconds (17s TERM + 4s KILL)
+                    # to stop its detached child group; 25 seconds leaves 4 seconds
+                    # for cancellation sealing inside our 30-second kill-after bound.
+                    child.wait(timeout=BOUNDED_CLEANUP_GRACE_SECONDS)
                 except subprocess.TimeoutExpired:
                     try:
                         os.killpg(child.pid, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
-                    child.wait(timeout=1)
+                    child.wait(timeout=BOUNDED_KILL_REAP_SECONDS)
             # GNU timeout itself can exit on TERM before its command's
             # cleanup completes. Allow that owned group the same total grace.
             if interrupted or child.returncode != 0:

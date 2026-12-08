@@ -21,12 +21,15 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from evidence_redaction import sanitized
 sys.path.insert(0, str(ROOT / 'tools/conformance-vectors/v1'))
-from validate import VectorError, _encode_json, _load_json, validate_vectors
+from validate import VectorError, _encode_json, _load_json, shape_coverage, validate_vectors
 from check_enrolled import approved_inventory, approved_vectors, approval_directory, artifact_for, required_scope
 from run_loopback import HeadProcess, _manifest_operations, _manifest_shapes, _pointer, _preflight_vectors, _steps, _verify_artifact_in_host
 from verify_artifact import restored_package
 
 BINDING_KEYS = ('packageId', 'version', 'artifactHash', 'vectorSha256', 'planSha256', 'approvalSha256', 'inventorySha256')
+INDEPENDENT_PROOFS_FILE = 'independent-live-proofs-current.json'
+INDEPENDENT_PROOF_FIELDS = frozenset({'operation', 'case', 'class', 'method', 'vectorSha256'})
+SHA256_PATTERN = re.compile(r'[0-9a-f]{64}\Z')
 PLAN_TYPES = jsonschema.Draft202012Validator.TYPE_CHECKER
 # Let integral numeric values reach the plan's existing located token checks.
 PlanValidator = jsonschema.validators.extend(jsonschema.Draft202012Validator, type_checker=PLAN_TYPES.redefine(
@@ -350,11 +353,79 @@ def plan_operations(directory: Path) -> set[str]:
     return {path.name.removesuffix('.json') for path in directory.glob('*.json')}
 
 
+def _ci_independent_cases() -> tuple[tuple[str, str, str], ...]:
+    directory = str(Path(__file__).resolve().parent)
+    if directory not in sys.path:
+        sys.path.insert(0, directory)
+    import ci
+    return ci.INDEPENDENT_CASES
+
+
+def load_independent_proofs(
+    path: Path,
+    frozen_target: Path | None = None,
+    *,
+    plans: set[str] | None = None,
+    independent_cases: tuple[tuple[str, str, str], ...] | None = None,
+) -> dict[str, dict]:
+    """Freeze and validate declarative independent live proof bindings."""
+    if path.is_symlink() or not path.is_file():
+        raise VectorError(f'{path}: missing or non-regular independent live proofs manifest.')
+    source = freeze_input(path, frozen_target) if frozen_target is not None else path
+    document = _load_json(source)
+    if not isinstance(document, dict) or set(document) != {'schemaVersion', 'proofs'}:
+        raise VectorError(f'{path}: independent live proofs manifest must contain exact keys schemaVersion and proofs.')
+    if type(document['schemaVersion']) is not int or document['schemaVersion'] != 1:
+        raise VectorError(f'{path}: unsupported independent live proofs schemaVersion {document["schemaVersion"]!r}.')
+    entries = document['proofs']
+    if not isinstance(entries, list):
+        raise VectorError(f'{path}: proofs must be a JSON array.')
+    allowed_cases = set(_ci_independent_cases() if independent_cases is None else independent_cases)
+    proofs: dict[str, dict] = {}
+    for index, entry in enumerate(entries):
+        location = f'{path}:/proofs/{index}'
+        if not isinstance(entry, dict) or set(entry) != INDEPENDENT_PROOF_FIELDS:
+            raise VectorError(f'{location}: independent proof must contain exact keys {sorted(INDEPENDENT_PROOF_FIELDS)}.')
+        for field in ('operation', 'case', 'class', 'method', 'vectorSha256'):
+            value = entry[field]
+            if not isinstance(value, str) or not value or value.strip() != value:
+                raise VectorError(f'{location}/{field}: must be a nonempty trimmed string.')
+        if SHA256_PATTERN.fullmatch(entry['vectorSha256']) is None:
+            raise VectorError(f'{location}/vectorSha256: must be 64 lowercase hexadecimal characters.')
+        operation = entry['operation']
+        if operation in proofs:
+            raise VectorError(f"{location}: duplicate independent proof for operation '{operation}'.")
+        case_identity = (entry['case'], entry['class'], entry['method'])
+        if case_identity not in allowed_cases:
+            raise VectorError(
+                f"{location}: independent proof for '{operation}' references unknown CI independent case "
+                f"{entry['case']!r} ({entry['class']}.{entry['method']})."
+            )
+        if plans is not None and operation in plans:
+            raise VectorError(
+                f"{location}: independent proof for '{operation}' overlaps with a companion plan in plans-current/."
+            )
+        proofs[operation] = entry
+    return proofs
+
+
 def require_live_kinds(module: str, operations: dict[str, str], planned: set[str]) -> None:
     """Each Operation kind a module declares needs at least one approved vector with a companion plan."""
     for kind in sorted(set(operations.values())):
         if not any(operations[name] == kind for name in planned if name in operations):
             raise VectorError(f"{module}: Operation kind '{kind}' has no approved live vector with a companion plan.")
+
+
+def require_live_shapes(module: str, expected_shapes: dict[str, str], live_covered: set[str]) -> None:
+    """Each Operation Shape a module declares needs a live companion plan or a verified independent live proof."""
+    uncovered = [
+        f"{module}: Operation Shape '{group['shape']}' has no live companion plan or independent proof "
+        f"(operations: {', '.join(group['operations'])})."
+        for group in shape_coverage(live_covered, expected_shapes)
+        if not group['vectors']
+    ]
+    if uncovered:
+        raise VectorError('\n'.join(uncovered))
 
 
 def require_plans_have_vectors(plans: set[str], approved: set[str]) -> None:
@@ -364,11 +435,19 @@ def require_plans_have_vectors(plans: set[str], approved: set[str]) -> None:
         raise VectorError('Live plan(s) without an approved vector: ' + ', '.join(orphans) + '.')
 
 
+def require_independent_proofs_have_vectors(independent_proofs: dict[str, dict], approved: set[str]) -> None:
+    """An independent live proof binding must refer to an approved vector in the enrolled cohort."""
+    orphans = sorted(set(independent_proofs) - approved)
+    if orphans:
+        raise VectorError('Independent live proof(s) without an approved vector: ' + ', '.join(orphans) + '.')
+
+
 def preflight(host: Path, output: Path, repo: Path = ROOT, *, operation: str | None = None,
               reports: list[str] | None = None) -> list[dict]:
-    """Recheck the enrollment, approvals, inventories, Operation Shape coverage, per-kind live coverage and plans.
+    """Recheck the enrollment, approvals, inventories, Operation Shape live coverage, independent proofs and plans.
 
-    Live selections are the approved vectors that have a companion plan; a vector without one stays loopback-only.
+    Live selections are the approved vectors that have a companion plan; a vector without one stays loopback-only
+    unless covered by a verified independent live proof binding.
     Non-failing reports, such as a version difference or an uninventoried operation, are appended to ``reports``.
     """
     reported: list[str] = [] if reports is None else reports
@@ -392,6 +471,11 @@ def preflight(host: Path, output: Path, repo: Path = ROOT, *, operation: str | N
     selections, catalog, modules, approved_operations = [], {}, set(), set()
     plans_directory = repo / 'tools/live-topology/plans-current'
     plans = plan_operations(plans_directory)
+    independent_proofs = load_independent_proofs(
+        repo / 'tools/live-topology' / INDEPENDENT_PROOFS_FILE,
+        output / 'inputs' / INDEPENDENT_PROOFS_FILE,
+        plans=plans,
+    )
     with tempfile.TemporaryDirectory(prefix='mcpcli-live-preflight-') as home:
         head = HeadProcess(host, home, 30)
         manifest = subprocess.run(head._base() + ['--manifest-catalog'], env=head.env,
@@ -414,8 +498,9 @@ def preflight(host: Path, output: Path, repo: Path = ROOT, *, operation: str | N
             approved_inventory(inventory, receipt)
             _verify_artifact_in_host(host, artifact, (package, restored['version']))
             operations = _manifest_operations(head, package)
+            shapes = _manifest_shapes(head, package)
             vector_reports: list[str] = []
-            findings = validate_vectors(vectors, artifact, (package, restored['version']), _manifest_shapes(head, package),
+            findings = validate_vectors(vectors, artifact, (package, restored['version']), shapes,
                                         vector_reports)
             report(vector_reports)
             if findings:
@@ -432,21 +517,34 @@ def preflight(host: Path, output: Path, repo: Path = ROOT, *, operation: str | N
                 catalog[catalog_operation] = 'write' if kind == 'command' else 'read'
             modules.add(receipt['module'])
             planned = set()
+            module_vector_digests: dict[str, str] = {}
             for source in vectors:
                 vector = _load_json(source)
-                approved_operations.add(vector['operation'])
-                if vector['operation'] not in plans:
+                vector_operation = vector['operation']
+                approved_operations.add(vector_operation)
+                module_vector_digests[vector_operation] = digest(source)
+                if vector_operation not in plans:
                     continue  # Loopback-only: an approved vector without a companion plan has no live case.
-                planned.add(vector['operation'])
-                plan_path = freeze_input(plans_directory / (vector['operation'] + '.json'),
-                                         output / 'inputs' / package / 'plans' / (vector['operation'] + '.json'))
+                planned.add(vector_operation)
+                plan_path = freeze_input(plans_directory / (vector_operation + '.json'),
+                                         output / 'inputs' / package / 'plans' / (vector_operation + '.json'))
                 plan = load_plan(plan_path, source)
-                selections.append({'operation': vector['operation'], 'vector': source, 'planPath': plan_path,
+                selections.append({'operation': vector_operation, 'vector': source, 'planPath': plan_path,
                                    'plan': plan, 'packageId': package, 'version': restored['version'],
                                    'artifactHash': restored['artifactHash'], 'inventorySha256': digest(inventory),
                                    'approvalSha256': digest(receipt_path),
                                    'vectorSha256': digest(source), 'planSha256': digest(plan_path)})
+            module_independent_proofs: set[str] = set()
+            for proof_operation, proof in independent_proofs.items():
+                if proof_operation in module_vector_digests:
+                    if proof['vectorSha256'] != module_vector_digests[proof_operation]:
+                        raise VectorError(
+                            f"Independent live proof for '{proof_operation}' vectorSha256 {proof['vectorSha256']!r} "
+                            f"does not match approved vector digest {module_vector_digests[proof_operation]!r}."
+                        )
+                    module_independent_proofs.add(proof_operation)
             require_live_kinds(receipt['module'], operations, planned)
+            require_live_shapes(receipt['module'], shapes, planned | module_independent_proofs)
         if required_scope(repo / 'tools/conformance-vectors/v1/v1-scope.json', modules):
             raise VectorError('Full v1 scope is missing required modules.')
         exit_code, discovered = head.cli(['modules', '--strict'])
@@ -461,6 +559,7 @@ def preflight(host: Path, output: Path, repo: Path = ROOT, *, operation: str | N
         if found != catalog:
             raise VectorError('Complete production Catalog discovery differs from the flagged package manifests.')
         require_plans_have_vectors(plans, approved_operations)
+        require_independent_proofs_have_vectors(independent_proofs, approved_operations)
         selected = execution_selection(selections, operation)
         _preflight_vectors(head, [item['vector'] for item in selected], catalog, output / 'core-preflight.json')
         def validate_selected_item(item: dict) -> None:

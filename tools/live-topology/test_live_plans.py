@@ -465,16 +465,134 @@ class LiveKindCoverageTests(unittest.TestCase):
             return selections, json.loads((Path(directory) / 'bindings.json').read_text()), reports
 
     def test_vector_without_a_plan_stays_loopback_only(self):
-        selections, bindings, reports = self.preflight(lambda real: real - {'parties.get-party'})
+        selections, bindings, reports = self.preflight(lambda real: real - {'tenants.get-tenant-audit'})
         self.assertEqual(['parties.list-parties'], [item['operation'] for item in selections])
         operations = sorted(item['operation'] for item in bindings)
-        self.assertNotIn('parties.get-party', operations)
-        planned = {path.stem for path in (ROOT / 'tools/live-topology/plans-current').glob('*.json')} - {'parties.get-party'}
+        self.assertNotIn('tenants.get-tenant-audit', operations)
+        planned = {path.stem for path in (ROOT / 'tools/live-topology/plans-current').glob('*.json')} - {'tenants.get-tenant-audit'}
         self.assertEqual(sorted(vector['operation'] for vector in
                                 (json.loads(path.read_text()) for path in
                                  (ROOT / 'tools/conformance-vectors/v1/current/modules').rglob('*.vector.json'))
                                 if vector['operation'] in planned), operations)
         self.assertEqual(self.expected_current_reports, reports)
+
+    def test_missing_live_operation_shape_fails_naming_module_shape_and_operations(self):
+        import live_plans
+        from live_plans import HeadProcess, require_live_shapes
+        require_live_shapes('module', {'module.a': 'shape-1', 'module.b': 'shape-1', 'module.c': 'shape-2'}, {'module.a', 'module.c'})
+        with self.assertRaises(VectorError) as unit_failure:
+            require_live_shapes('module', {'module.a': 'shape-1', 'module.b': 'shape-1', 'module.c': 'shape-2'}, {'module.a'})
+        self.assertEqual(
+            "module: Operation Shape 'shape-2' has no live companion plan or independent proof (operations: module.c).",
+            str(unit_failure.exception),
+        )
+        with tempfile.TemporaryDirectory() as home:
+            shapes = live_plans._manifest_shapes(HeadProcess(self.HOST, home, 30), 'Hexalith.Parties.Contracts')
+        expected_shape = shapes['parties.get-party']
+        with self.assertRaises(VectorError) as failure:
+            self.preflight(lambda real: real - {'parties.get-party'})
+        self.assertEqual(
+            f"parties: Operation Shape '{expected_shape}' has no live companion plan or independent proof (operations: parties.get-party).",
+            str(failure.exception),
+        )
+
+    def test_current_independent_proofs_account_for_uncovered_projects_shape(self):
+        import live_plans
+        manifest = ROOT / 'tools/live-topology' / live_plans.INDEPENDENT_PROOFS_FILE
+        plans = live_plans.plan_operations(ROOT / 'tools/live-topology/plans-current')
+        with tempfile.TemporaryDirectory() as directory:
+            frozen = Path(directory) / 'inputs' / live_plans.INDEPENDENT_PROOFS_FILE
+            proofs = live_plans.load_independent_proofs(manifest, frozen, plans=plans)
+            self.assertEqual({'projects.describe'}, set(proofs))
+            self.assertEqual('projects-qualification', proofs['projects.describe']['case'])
+            self.assertEqual(manifest.read_bytes(), frozen.read_bytes())
+            selections = live_plans.preflight(self.HOST, Path(directory) / 'preflight', operation='parties.list-parties')
+            self.assertEqual(['parties.list-parties'], [item['operation'] for item in selections])
+            self.assertTrue((Path(directory) / 'preflight/inputs' / live_plans.INDEPENDENT_PROOFS_FILE).is_file())
+            bindings = json.loads((Path(directory) / 'preflight/bindings.json').read_text())
+            self.assertEqual(sorted(plans), sorted(item['operation'] for item in bindings))
+            self.assertNotIn('projects.describe', {item['operation'] for item in bindings})
+
+    def test_missing_or_empty_independent_proofs_cannot_waive_uncovered_shape(self):
+        import live_plans
+        from unittest.mock import patch
+        from live_plans import HeadProcess
+        with tempfile.TemporaryDirectory() as home:
+            shapes = live_plans._manifest_shapes(HeadProcess(self.HOST, home, 30), 'Hexalith.Projects.Contracts')
+        expected_shape = shapes['projects.describe']
+        with patch.object(live_plans, 'INDEPENDENT_PROOFS_FILE', 'nonexistent-independent-proofs.json'), \
+                self.assertRaisesRegex(VectorError, 'missing or non-regular independent live proofs manifest'):
+            self.preflight()
+        with patch.object(live_plans, 'load_independent_proofs', return_value={}), \
+                self.assertRaises(VectorError) as failure:
+            self.preflight()
+        self.assertEqual(
+            f"projects: Operation Shape '{expected_shape}' has no live companion plan or independent proof (operations: projects.describe).",
+            str(failure.exception),
+        )
+
+    def test_invalid_independent_proof_bindings_are_rejected(self):
+        import live_plans
+        valid_manifest = json.loads((ROOT / 'tools/live-topology' / live_plans.INDEPENDENT_PROOFS_FILE).read_text())
+        valid_entry = valid_manifest['proofs'][0]
+        plans = live_plans.plan_operations(ROOT / 'tools/live-topology/plans-current')
+
+        # Direct manifest schema, case, duplicate, plan-overlap, symlink, and digest validation.
+        cases = [
+            ('non-dict-root', lambda _d: [], 'exact keys schemaVersion and proofs'),
+            ('non-dict-root-key-list', lambda _d: ['schemaVersion', 'proofs'], 'exact keys schemaVersion and proofs'),
+            ('non-list-proofs', lambda d: dict(d, proofs={}), 'proofs must be a JSON array'),
+            ('non-dict-entry', lambda d: dict(d, proofs=[sorted(live_plans.INDEPENDENT_PROOF_FIELDS)]), 'exact keys'),
+            ('unknown-top-key', lambda d: {**d, 'extra': True}, 'exact keys schemaVersion and proofs'),
+            ('wrong-schema-version', lambda d: {**d, 'schemaVersion': 2}, 'unsupported independent live proofs schemaVersion'),
+            ('bool-schema-version', lambda d: {**d, 'schemaVersion': True}, 'unsupported independent live proofs schemaVersion'),
+            ('unknown-entry-key', lambda d: {**d, 'proofs': [{**d['proofs'][0], 'waive': True}]}, 'exact keys'),
+            ('empty-string-field', lambda d: {**d, 'proofs': [{**d['proofs'][0], 'method': ''}]}, 'nonempty trimmed string'),
+            ('non-string-field', lambda d: {**d, 'proofs': [{**d['proofs'][0], 'method': 123}]}, 'nonempty trimmed string'),
+            ('blank-field', lambda d: {**d, 'proofs': [{**d['proofs'][0], 'method': '   '}]}, 'nonempty trimmed string'),
+            ('bad-hex-digest', lambda d: {**d, 'proofs': [{**d['proofs'][0], 'vectorSha256': 'Z' * 64}]}, '64 lowercase hexadecimal'),
+            ('unknown-case', lambda d: {**d, 'proofs': [{**d['proofs'][0], 'case': 'unknown-case'}]}, 'unknown CI independent case'),
+            ('unknown-class', lambda d: {**d, 'proofs': [{**d['proofs'][0], 'class': 'WrongClass'}]}, 'unknown CI independent case'),
+            ('unknown-method', lambda d: {**d, 'proofs': [{**d['proofs'][0], 'method': 'WrongMethod'}]}, 'unknown CI independent case'),
+            ('duplicate-operation', lambda d: {**d, 'proofs': [d['proofs'][0], copy.deepcopy(d['proofs'][0])]}, 'duplicate independent proof'),
+            ('plan-overlap', lambda d: {**d, 'proofs': [{**d['proofs'][0], 'operation': 'projects.list'}]}, 'overlaps with a companion plan'),
+        ]
+        for name, build_doc, expected_message in cases:
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                doc = build_doc(copy.deepcopy(valid_manifest))
+                path = Path(directory) / 'proofs.json'
+                path.write_text(json.dumps(doc))
+                with self.assertRaisesRegex(VectorError, expected_message):
+                    live_plans.load_independent_proofs(path, Path(directory) / 'frozen.json', plans=plans)
+
+        with self.subTest(case='symlink-manifest'), tempfile.TemporaryDirectory() as directory:
+            real_file = Path(directory) / 'real.json'
+            real_file.write_text(json.dumps(valid_manifest))
+            link = Path(directory) / 'link.json'
+            link.symlink_to(real_file)
+            with self.assertRaisesRegex(VectorError, 'missing or non-regular independent live proofs manifest'):
+                live_plans.load_independent_proofs(link, Path(directory) / 'frozen.json', plans=plans)
+
+        # End-to-end preflight checks for wrong vectorSha256, orphan entry, and plan overlap.
+        from unittest.mock import patch
+        with self.subTest(case='preflight-wrong-digest'):
+            bad = dict(valid_entry, vectorSha256='0' * 64)
+            with patch.object(live_plans, 'load_independent_proofs', return_value={'projects.describe': bad}), \
+                    self.assertRaisesRegex(VectorError, "projects.describe.*vectorSha256.*does not match approved vector digest"):
+                self.preflight()
+
+        with self.subTest(case='preflight-orphan-entry'):
+            orphan = dict(valid_entry, operation='projects.nonexistent')
+            with patch.object(live_plans, 'load_independent_proofs', return_value={
+                        'projects.describe': valid_entry,
+                        'projects.nonexistent': orphan,
+                    }), \
+                    self.assertRaisesRegex(VectorError, 'Independent live proof\\(s\\) without an approved vector: projects\\.nonexistent\\.'):
+                self.preflight()
+
+        with self.subTest(case='preflight-plan-overlap'):
+            with self.assertRaisesRegex(VectorError, "overlaps with a companion plan"):
+                self.preflight(lambda real: real | {'projects.describe'})
 
     def test_missing_live_kind_fails_naming_the_module_and_kind(self):
         # Derived from the approved vectors, so a Parties amendment that adds a planned query needs no edit here.

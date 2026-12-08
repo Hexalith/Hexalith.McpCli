@@ -83,7 +83,10 @@ then launches one new isolated process per approved live vector and the independ
 A failed early boundary stops before the vector sweep. Each case runs once.
 The current live plans cover `tenants.update-tenant`, `tenants.get-tenant-audit`,
 `tenants.list-tenants`, `tenants.get-tenant`, `parties.update-party`,
-`parties.get-party`, `parties.list-parties` and `projects.list`. The Tenants
+`parties.get-party`, `parties.list-parties` and `projects.list`, while
+`independent-live-proofs-current.json` declaratively binds `projects.describe` to
+the independent `projects-qualification` case so every declared Operation Shape across
+Tenants, Parties and Projects has verified live coverage. The Tenants
 audit and list plans exercise the FR-20 filters and paging. The Tenants and
 Parties update plans create an aggregate, submit an update with a caller-supplied
 canonical ULID idempotency key and read back the persisted change. The
@@ -159,12 +162,20 @@ Parties' SDK named projections; a legacy `actor-not-found-infrastructure` query
 error can mean a missing SDK read model rather than actor routing.
 
 `plans-current/*.json` are test-only companions bound to exact approved vector SHA-256
-digests. An approved live vector is an approved vector with a companion plan; a
-vector without one runs in loopback only. The preflight fails a plan that has no
-approved vector, and fails a module unless every Operation kind it declares has at
-least one approved live vector. It validates every approved vector against the
-restored package and its Operation Shapes, and binds each selection to the restored
-package version and archive hash. A version difference or an operation that no
+digests. `independent-live-proofs-current.json` (kept directly under
+`tools/live-topology/`, outside `plans-current/`) is a closed-schema manifest that
+declaratively binds any approved vector covered by an independent CI case
+(`ci.INDEPENDENT_CASES`) to its exact case, class, method and approved vector SHA-256
+without overlapping `plans-current/`. An approved live vector is an approved vector
+with a companion plan; a vector without one runs in loopback only unless covered by a
+verified independent live proof. The preflight freezes `independent-live-proofs-current.json`
+under `inputs/`, fails any plan or independent proof that has no approved vector,
+fails missing, malformed, duplicate, mismatched-hash, unknown-case or plan-overlapping
+independent proofs, fails a module unless every Operation kind it declares has at
+least one plan-backed live vector, and fails a module unless every declared Operation
+Shape has either a companion live plan or a verified independent live proof. It
+validates every approved vector against the restored package and its Operation Shapes,
+and binds each selection to the restored package version and archive hash. A version difference or an operation that no
 inventory row mentions is reported as a `reported: …` stderr line and in the
 `reported` array of `live-lane.json`; it never changes the exit code. Every original step occurs once in the original order. Read barriers
 check persisted state after Commands. A repeated idempotent Command step is
@@ -197,7 +208,12 @@ child logs. Receipts record complete coverage and every attempted outcome; by
 default `--max-failures 2` aborts the remaining sweep after two normal vector
 failures (or immediately on exit `124` or wrapper/fixture initialization
 failure), marking remaining entries `skipped-fail-fast` with
-`fullLiveAccepted: false` and exit `1` (`--max-failures 0` disables fail-fast).
+`fullLiveAccepted: false` and exit `1` (`--max-failures 0` disables threshold and
+artifact-classified fail-fast for ordinary child failures). Unconfirmed process-group
+teardown (`ProcessGroupTeardownError`) or a direct child-launch exception always
+preserves any attempted child `exitCode` and triggers immediate infrastructure
+fail-fast with zero subsequent vector launches (even under `--max-failures 0`, while
+a final-vector fault fails the run cleanly without `failFastTriggered`).
 The lane stops scheduling on fail-fast or SIGTERM and terminates its active
 process groups. Receipt updates are serialized and atomic. SIGTERM seals a
 non-accepting receipt and makes the vector supervisor exit `143`.
@@ -527,10 +543,18 @@ artifacts are `mcpcli-linux-conformance-diagnostics` and
 the monolithic action and reconciliation of its `--live-preparation` path.
 The vector aggregate may time out before the sum of every
 child's maximum budget; that is a failed lane, with partial evidence retained.
-Each hook's 30-second kill grace fits inside its Actions step deadline.
-On cancellation, detached-child cleanup waits at most 25 seconds after TERM,
-then kills the owned process group and waits at most one more second for its
-supervisor, so the hook can retain its failure receipt.
+Each outer hook (`action.yml`, `run-ci.sh`, `prepare-ci.sh`) uses a 30-second kill grace
+inside its Actions step deadline, while `ci.py`'s `bounded()` wrapper enforces a matching
+30-second inner kill-after bound (`BOUNDED_KILL_AFTER_SECONDS = 30`) around each child
+command. Shutdown budgets are strictly nested across all three layers:
+`run-isolated.py` allocates 10 seconds after TERM plus 5 seconds after KILL (15 seconds)
+to stop owned services; `run-vectors.py` allocates 17 seconds after TERM plus 4 seconds
+after KILL (21 seconds) to stop its detached child process group; and on cancellation,
+`ci.py` waits at most 25 seconds after TERM (`BOUNDED_CLEANUP_GRACE_SECONDS = 25`),
+leaving 4 seconds of cancellation-sealing headroom so `run-vectors.py` can seal
+`live-lane.json` even after consuming its full 21-second teardown grace, before killing
+the owned process group and waiting at most 1 more second (`BOUNDED_KILL_REAP_SECONDS = 1`)
+for its supervisor so the hook can retain its failure receipt within the 30-second outer bound.
 
 `ASPIRE_EVIDENCE_PATH` must be a repository-relative directory without traversal
 or symbolic links. Its default is `TestResults/live-ci`.
