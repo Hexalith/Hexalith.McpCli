@@ -3,7 +3,7 @@ title: 'Harden Conformance Tooling Reliability'
 type: bugfix
 ticket: 1
 created: '2026-12-07'
-status: built
+status: done
 baseline_revision: '67123cdd91954efde03a3c8e9f2a6451c014c068'
 route: full
 route_source: auto

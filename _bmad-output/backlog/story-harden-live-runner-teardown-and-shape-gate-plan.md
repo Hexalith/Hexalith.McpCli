@@ -3,7 +3,7 @@ title: 'Harden Live Runner Teardown and Shape Gate'
 type: bugfix
 ticket: 2
 created: '2026-12-08'
-status: built
+status: done
 baseline_revision: '2c01354f3c9ee0d17238ad38b361abddbd08a905'
 route: full
 route_source: auto
