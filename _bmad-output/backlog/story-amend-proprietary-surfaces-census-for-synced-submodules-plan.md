@@ -3,7 +3,7 @@ title: 'Amend Proprietary Surfaces Census for Synced Submodules'
 type: chore
 ticket: '3'
 created: '2026-12-08'
-status: built
+status: done
 baseline_revision: '8f60f1d5020f1fe3413d955f9e5d0056d0b2813f'
 route: full
 route_source: auto
