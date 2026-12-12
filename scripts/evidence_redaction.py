@@ -48,6 +48,7 @@ def private_key(key):
     return isinstance(key, str) and _PRIVATE.search(key) is not None
 
 
+@functools.lru_cache(maxsize=512)
 def is_credential_variable(name: str) -> bool:
     """Identify environment variables whose values are treated as credentials."""
     return _ENVIRONMENT.search(name) is not None
@@ -116,7 +117,7 @@ def _known_pattern(secrets: frozenset[str], marker: str) -> re.Pattern[str]:
 def _known(text, secrets, marker):
     # Match once so a shorter known credential cannot rewrite a marker just
     # inserted for a longer value in the same pass.
-    if not secrets:
+    if not secrets or not any(secret in text for secret in secrets):
         return text
     key = secrets if isinstance(secrets, frozenset) else frozenset(secrets)
     return _known_pattern(key, marker).sub(lambda match: match[0] if match[0] in _MARKERS
@@ -124,14 +125,20 @@ def _known(text, secrets, marker):
 
 
 def _scalar(text, secrets, marker):
-    pem_marker = '[REDACTED PEM]' if marker == '[REDACTED]' else marker
-    jwt_marker = '[REDACTED JWT]' if marker == '[REDACTED]' else marker
-    text = _PEM.sub(pem_marker, text)
-    text = _JWT.sub(jwt_marker, text)
-    text = _BEARER.sub('Bearer ' + marker, text)
+    if '-----BEGIN ' in text:
+        pem_marker = '[REDACTED PEM]' if marker == '[REDACTED]' else marker
+        text = _PEM.sub(pem_marker, text)
+    if 'eyJ' in text:
+        jwt_marker = '[REDACTED JWT]' if marker == '[REDACTED]' else marker
+        text = _JWT.sub(jwt_marker, text)
+    lower = text.lower()
+    if 'bearer' in lower:
+        text = _BEARER.sub('Bearer ' + marker, text)
     # Named arguments are accepted by the fixture hosts. Ordinary prose such as
     # "SigningKey is configured" must remain useful and byte-identical.
-    return _known(_arguments(text, marker), secrets, marker)
+    if 'key' in lower:
+        text = _arguments(text, marker)
+    return _known(text, secrets, marker)
 
 
 def _escaped_json_end(text, start, token, decoder):
@@ -262,10 +269,24 @@ def _text(text, secrets, marker, depth=0):
     if depth > 40:
         # Deeply nested diagnostics are not useful enough to retain ambiguously.
         return marker
-    strings = [(match.start(), match.end()) for match in _STRINGS.finditer(text)]
-    pem_marker = '[REDACTED PEM]' if marker == '[REDACTED]' else marker
-    text = _PEM.sub(lambda match: match[0] if any(start <= match.start() < end for start, end in strings)
-                    else pem_marker, text)
+    has_quote = '"' in text
+    if not has_quote:
+        if '-----BEGIN ' in text:
+            pem_marker = '[REDACTED PEM]' if marker == '[REDACTED]' else marker
+            text = _PEM.sub(pem_marker, text)
+        angle = text.find('<')
+        if angle != -1:
+            text = text[:angle] + _xml_fallback(text[angle:], secrets, marker)
+        if 'key' in text.lower():
+            text = _arguments(text, marker, protect_json=False)
+        if '<' in text or '&' in text:
+            text = _xml_fallback(text, secrets, marker)
+        return _scalar(text, secrets, marker)
+    if '-----BEGIN ' in text:
+        strings = [(match.start(), match.end()) for match in _STRINGS.finditer(text)]
+        pem_marker = '[REDACTED PEM]' if marker == '[REDACTED]' else marker
+        text = _PEM.sub(lambda match: match[0] if any(start <= match.start() < end for start, end in strings)
+                        else pem_marker, text)
     # XML fragments can follow quoted log prefixes. Protect only '<' signs
     # contained inside JSON tokens; those are handled after string decoding.
     angle = text.find('<')
@@ -279,41 +300,45 @@ def _text(text, secrets, marker, depth=0):
                     break
         if angle != -1:
             text = text[:angle] + _xml_fallback(text[angle:], secrets, marker)
-    text = _arguments(text, marker, protect_json=True)
+    if 'key' in text.lower():
+        text = _arguments(text, marker, protect_json=True)
     decoder = json.JSONDecoder()
     parts, cursor = [], 0
     # Redact raw spans, rather than parsing a whole object and losing duplicate
     # fields. This also replaces private objects and arrays in their entirety.
-    for match in _STRINGS.finditer(text):
-        if match.start() < cursor:
-            continue
-        try:
-            key = json.loads(match[0])
-        except ValueError:
-            continue
-        if not private_key(key):
-            continue
-        separator = _JSON_FIELD_SEPARATOR.match(text, match.end())
-        argv = separator is None and bool(_PRIVATE_OPTION.fullmatch(key))
-        if argv and text[:match.start()].rstrip().endswith(('[', ',')):
-            separator = _ARGV_SEPARATOR.match(text, match.end())
-        if separator is None:
-            continue
-        start = separator.end()
-        if argv and text[start:start + 1] != '"':
-            continue
-        try:
-            value, end = decoder.raw_decode(text, start)
-        except ValueError:
-            # An unfinished private value is unsafe through the input boundary.
-            value, end = None, len(text)
-        if argv and not _ARGV_VALUE_END.match(text, end):
-            continue
-        if isinstance(value, str) and (value in _MARKERS or value == marker):
-            continue
-        parts.extend((text[cursor:start], json.dumps(marker)))
-        cursor = end
-    text = ''.join([*parts, text[cursor:]])
+    lower = text.lower()
+    if 'key' in lower or '\\u' in text:
+        for match in _STRINGS.finditer(text):
+            if match.start() < cursor:
+                continue
+            try:
+                key = json.loads(match[0])
+            except ValueError:
+                continue
+            if not private_key(key):
+                continue
+            separator = _JSON_FIELD_SEPARATOR.match(text, match.end())
+            argv = separator is None and bool(_PRIVATE_OPTION.fullmatch(key))
+            if argv and text[:match.start()].rstrip().endswith(('[', ',')):
+                separator = _ARGV_SEPARATOR.match(text, match.end())
+            if separator is None:
+                continue
+            start = separator.end()
+            if argv and text[start:start + 1] != '"':
+                continue
+            try:
+                value, end = decoder.raw_decode(text, start)
+            except ValueError:
+                # An unfinished private value is unsafe through the input boundary.
+                value, end = None, len(text)
+            if argv and not _ARGV_VALUE_END.match(text, end):
+                continue
+            if isinstance(value, str) and (value in _MARKERS or value == marker):
+                continue
+            parts.extend((text[cursor:start], json.dumps(marker)))
+            cursor = end
+        if parts:
+            text = ''.join([*parts, text[cursor:]])
     def string(match):
         token = match[0]
         try:
@@ -339,7 +364,8 @@ def _text(text, secrets, marker, depth=0):
 
     def raw_span(raw):
         # Logs may retain escaped JSON fragments without their outer string quotes.
-        raw = _escaped_json(raw, marker, decoder)
+        if '\\"' in raw:
+            raw = _escaped_json(raw, marker, decoder)
         if '<' in raw or '&' in raw:
             raw = _xml_fallback(raw, secrets, marker)
         return _scalar(raw, secrets, marker)
@@ -352,6 +378,8 @@ def _text(text, secrets, marker, depth=0):
         parts.extend((raw_span(text[cursor:match.start()]), match[0]))
         cursor = match.end()
     result = ''.join([*parts, raw_span(text[cursor:])])
+    if not secrets or not any(secret in result for secret in secrets):
+        return result
     try:
         json.loads(result)
     except ValueError:

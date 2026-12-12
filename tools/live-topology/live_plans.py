@@ -198,48 +198,13 @@ def load_plan(path: Path, vector_path: Path) -> dict:
     return plan
 
 
-def validate_call(head: HeadProcess, call: dict) -> None:
-    """Run resolved calls through the production Core without contacting a Gateway."""
-    with tempfile.TemporaryDirectory(prefix='mcpcli-live-core-') as directory:
-        path = Path(directory) / 'call.json'
-        path.write_text(_encode_json({'prerequisites': [], 'invocation': call, 'postconditions': []}))
-        command = head._base() + ['--validate-vectors', str(path)]
-        process = subprocess.run(command, env=head.env,
-                                 capture_output=True, text=True, timeout=head.timeout, check=False)
-        def sanitize(value: str) -> str:
-            return sanitized(value, environment=head.env, marker='<redacted>')
-        diagnostic = json.dumps({'command': [sanitize(argument) for argument in command],
-                                 'exitCode': process.returncode, 'stdout': sanitize(process.stdout),
-                                 'stderr': sanitize(process.stderr)})
-        try:
-            result = json.loads(process.stdout)
-        except ValueError as error:
-            raise VectorError(f"{call['operation']}: Core live-call validation returned no valid document. {diagnostic}") from error
-        if not isinstance(result, dict):
-            raise VectorError(f"{call['operation']}: Core live-call validation returned no valid document. {diagnostic}")
-        if process.returncode or result.get('findings') or not isinstance(result.get('requests'), list) \
-                or len(result['requests']) != 1:
-            raise VectorError(f"{call['operation']}: resolved Core compatibility failed: {sanitize(str(result.get('findings')))}; {diagnostic}")
-
-
-_ORIGINAL_VALIDATE_CALL = validate_call
-
-
-def validate_calls(head: HeadProcess, calls: list[dict]) -> None:
-    """Validate one or more resolved calls through production Core in a single host invocation."""
-    if not calls:
-        return
-    if validate_call is not _ORIGINAL_VALIDATE_CALL:
-        for call in calls:
-            validate_call(head, call)
-        return
-    if len(calls) == 1:
-        validate_call(head, calls[0])
-        return
+def _run_validate_calls(head: HeadProcess, calls: list[dict]) -> None:
+    """Run one or more resolved calls through production Core without contacting a Gateway."""
     with tempfile.TemporaryDirectory(prefix='mcpcli-live-core-') as directory:
         paths = []
         for index, call in enumerate(calls):
-            path = Path(directory) / f'call-{index:04d}.json'
+            name = 'call.json' if len(calls) == 1 else f'call-{index:04d}.json'
+            path = Path(directory) / name
             path.write_text(_encode_json({'prerequisites': [], 'invocation': call, 'postconditions': []}))
             paths.append(path)
         command = head._base() + ['--validate-vectors', *[str(path) for path in paths]]
@@ -264,6 +229,28 @@ def validate_calls(head: HeadProcess, calls: list[dict]) -> None:
             raise VectorError(f"{label}: resolved Core compatibility failed: {sanitize(str(result.get('findings')))}; {diagnostic}")
 
 
+def validate_call(head: HeadProcess, call: dict) -> None:
+    """Run resolved calls through the production Core without contacting a Gateway."""
+    _run_validate_calls(head, [call])
+
+
+_ORIGINAL_VALIDATE_CALL = validate_call
+
+
+def validate_calls(head: HeadProcess, calls: list[dict]) -> None:
+    """Validate one or more resolved calls through production Core in a single host invocation."""
+    if not calls:
+        return
+    if validate_call is not _ORIGINAL_VALIDATE_CALL:
+        for call in calls:
+            validate_call(head, call)
+        return
+    if len(calls) == 1:
+        validate_call(head, calls[0])
+        return
+    _run_validate_calls(head, calls)
+
+
 def check_dependencies(assets: dict, policy: dict) -> None:
     """Require the reviewed exact production closure, including the Gateway client."""
     expected = {}
@@ -286,8 +273,7 @@ def check_dependencies(assets: dict, policy: dict) -> None:
         raise VectorError('Restored production dependency closure differs from tools/dependency-policy.json: ' + json.dumps(differences))
 
 
-@functools.lru_cache(maxsize=1)
-def _installed_runtime_assemblies() -> tuple[tuple[str, str, frozenset[str]], ...]:
+def _query_installed_runtime_assemblies() -> tuple[tuple[str, str, frozenset[str]], ...]:
     installed = subprocess.run(['dotnet', '--list-runtimes'], capture_output=True, text=True, timeout=30, check=True)
     runtimes = []
     for line in installed.stdout.splitlines():
@@ -297,12 +283,18 @@ def _installed_runtime_assemblies() -> tuple[tuple[str, str, frozenset[str]], ..
     return tuple(runtimes)
 
 
+@functools.lru_cache(maxsize=1)
+def _installed_runtime_assemblies() -> tuple[tuple[str, str, frozenset[str]], ...]:
+    return _query_installed_runtime_assemblies()
+
+
 def shared_runtime_assemblies(host: Path) -> set[str]:
     """Only declared installed shared frameworks may supply absent private assemblies."""
     options = _load_json(host.with_suffix('.runtimeconfig.json'))['runtimeOptions']
     frameworks = options.get('frameworks', []) + ([options['framework']] if 'framework' in options else [])
+    runtimes = _installed_runtime_assemblies() if subprocess.run is _ORIGINAL_SUBPROCESS_RUN else _query_installed_runtime_assemblies()
     names = set()
-    for name, version, assemblies in _installed_runtime_assemblies():
+    for name, version, assemblies in runtimes:
         if any(name == framework['name'] and version.split('.')[:2] == framework['version'].split('.')[:2]
                for framework in frameworks):
             names.update(assemblies)

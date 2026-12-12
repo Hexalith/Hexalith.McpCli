@@ -334,3 +334,26 @@ class EvidenceRedactionTests(unittest.TestCase):
         result = sanitized('long-canary E', environment=overlapping)
         self.assertEqual('[REDACTED] [REDACTED]', result)
         self.assertEqual(result, sanitized(result, environment=overlapping))
+
+    def test_unicode_escaped_private_keys_are_redacted_in_json_objects_and_argv(self):
+        cases = (
+            (r'{"Private\u004bey":"synthetic-secret","safe":"kept"}', 'object'),
+            (r'{"Private\u006bey":"synthetic-secret","safe":"kept"}', 'object'),
+            (r'{"SigningK\u0065y":"synthetic-secret","safe":"kept"}', 'object'),
+            (r'{"PrivateKe\u0079":"synthetic-secret","safe":"kept"}', 'object'),
+            (r'["--Private\u004bey", "synthetic-secret", "--safe", "kept"]', 'argv'),
+            (r'["--SigningK\u0065y", "synthetic-secret", "--safe", "kept"]', 'argv'),
+            (r'["--PrivateKe\u0079", "synthetic-secret", "--safe", "kept"]', 'argv'),
+        )
+        for original, kind in cases:
+            with self.subTest(kind=kind, original=original):
+                result = sanitized(original, environment={})
+                self.assertNotIn('synthetic-secret', result)
+                self.assertEqual(result, sanitized(result, environment={}))
+                parsed = json.loads(result)
+                if kind == 'object':
+                    self.assertEqual('[REDACTED]', next(v for k, v in parsed.items() if k != 'safe'))
+                    self.assertEqual('kept', parsed['safe'])
+                else:
+                    self.assertEqual('[REDACTED]', parsed[1])
+                    self.assertEqual(['--safe', 'kept'], parsed[2:])

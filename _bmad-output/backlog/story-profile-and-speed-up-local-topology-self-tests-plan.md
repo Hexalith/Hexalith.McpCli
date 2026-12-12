@@ -3,14 +3,15 @@ title: 'Profile and Speed Up Local Live-Topology Self-Tests'
 type: refactor
 ticket: '4'
 created: '2026-12-12'
-status: in-progress
+status: built
 baseline_revision: '9b6b37d4ad6518dcf862d3d0ae5354c7417d315a'
 route: full
 route_source: auto
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran:
+  - quick
 review_loop_iteration: 0
 context:
   - _bmad-output/initiative-mcpcli/deferred-work.md
@@ -69,22 +70,34 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/live-topology/test_ci.py` -- Cache base fixture template in `_CiHooksBase.setUpClass` (copy + patch paths in `setUp`), run `ci.main()` + unmodified-stub dispatcher in-process for `invoke()`/`invoke_ci()` with transparent fallback to real `subprocess` for modified/missing/non-stub tools or `cancel-vectors`, keep real `bash` on dedicated shell/PATH/venv/SIGTERM tests, and proportionally scale waits at `L3665-3756` and `L3758-3877` -- cuts `test_ci.py` from ~25m to ~15–25s.
-- [ ] `tools/live-topology/live_plans.py` -- Cache `PlanValidator` and `shared_runtime_assemblies`, reuse `head._manifest_catalog()` (`L481`), add batched `validate_calls()` (falling back to `validate_call` when monkeypatched), and parallelize `--inventory` and `operations --strict` in `ThreadPoolExecutor` -- removes redundant CLR startups.
-- [ ] `tools/live-topology/test_live_plans.py` -- Cache `inventory_reports()` and `expected_reports()` in `LiveKindCoverageTests.setUpClass` and batch `test_changed_companion_observations_pass_actual_core_validation` (`L355-365`) -- cuts `test_live_plans.py` from 107.6s to ~15–25s.
-- [ ] `tools/live-topology/test_live_runner.py` -- Batch Core validation of collected resolved calls in `L658-687` while keeping per-call refusal check at `L689-706` -- cuts `test_live_runner.py` from 18.6s to ~7–9s.
-- [ ] `tools/live-topology/test_lane.py` & `tools/live-topology/test_native_sources.py` -- Parallelize 8 `dotnet -list tests` calls (`test_lane.py:1034-1052`) and share 3 clean git repos via `NativeSourceTests.setUpClass` -- trims remaining avoidable serial work.
-- [ ] `tools/live-topology/msbuild_evaluation_tests.py` -- Keep `_CiHooksBase` template compatibility and parallelize independent `dotnet msbuild` loops so all 8 opt-in checks pass cleanly with 0 skips.
-- [ ] `tools/live-topology/README.md` & `_bmad-output/initiative-mcpcli/deferred-work.md` -- Record default/opt-in commands and measured runtime improvement; mark `deferred-work.md:1947` `status: done` with measured evidence.
+- [x] `tools/live-topology/test_ci.py` -- Cache base fixture template in `_CiHooksBase.setUpClass` (copy + patch paths in `setUp`), run `ci.main()` + unmodified-stub dispatcher in-process for `invoke()`/`invoke_ci()` with transparent fallback to real `subprocess` for modified/missing/non-stub tools or `cancel-vectors`, keep real `bash` on dedicated shell/PATH/venv/SIGTERM tests, and proportionally scale waits at `L3665-3756` and `L3758-3877` -- cuts `test_ci.py` from ~25m to ~15–25s.
+- [x] `tools/live-topology/live_plans.py` -- Cache `PlanValidator` and `shared_runtime_assemblies`, reuse `head._manifest_catalog()` (`L481`), add batched `validate_calls()` (falling back to `validate_call` when monkeypatched), and parallelize `--inventory` and `operations --strict` in `ThreadPoolExecutor` -- removes redundant CLR startups.
+- [x] `tools/live-topology/test_live_plans.py` -- Cache `inventory_reports()` and `expected_reports()` in `LiveKindCoverageTests.setUpClass` and batch `test_changed_companion_observations_pass_actual_core_validation` (`L355-365`) -- cuts `test_live_plans.py` from 107.6s to ~15–25s.
+- [x] `tools/live-topology/test_live_runner.py` -- Batch Core validation of collected resolved calls in `L658-687` while keeping per-call refusal check at `L689-706` -- cuts `test_live_runner.py` from 18.6s to ~7–9s.
+- [x] `tools/live-topology/test_lane.py` & `tools/live-topology/test_native_sources.py` -- Parallelize 8 `dotnet -list tests` calls (`test_lane.py:1034-1052`) and share 3 clean git repos via `NativeSourceTests.setUpClass` -- trims remaining avoidable serial work.
+- [x] `tools/live-topology/msbuild_evaluation_tests.py` -- Keep `_CiHooksBase` template compatibility and parallelize independent `dotnet msbuild` loops so all 8 opt-in checks pass cleanly with 0 skips.
+- [x] `tools/live-topology/README.md` & `_bmad-output/initiative-mcpcli/deferred-work.md` -- Record default/opt-in commands and measured runtime improvement; mark `deferred-work.md:1947` `status: done` with measured evidence.
 
 **Acceptance Criteria:**
 - REQ-01..REQ-08: WHEN all verification commands and the REQ-05 guard-removal spot check run, the default suite passes >= 424 tests (0 skips) in <= 180s, opt-in MSBuild passes 8/8 (0 skips), `scripts/tests` confirms product CI exclusion, guard removal fails loudly, and `README.md` plus `deferred-work.md:1947` reflect measured timings.
 
 ## Implementation Notes
 
+- First implementation pass hit 203.97s on an uncontended full run because in-process `test_ci.py` still leaked `/sbin/ldconfig -p` (from `ctypes.util.find_library`), `timeout ... shared-venv/bin/python --version`, and `fixtures/ci_runners.py:69`'s nested `python3 -c` probe, and `scripts/evidence_redaction.py:_text` ran full regex/JSON scans on plain strings.
+- Follow-up optimization added cached `ctypes.util.find_library` inside `_install_stub_dispatcher()` (overridden cleanly by tests patching `module.ctypes.util.find_library`), in-process matching for unmodified `shared-venv` `--version` and nested probe calls (keeping `run-ci.sh` on `real_subprocess=True` in `test_nested_python_uses_prepared_venv_and_its_installed_modules`), monkeypatch guard on `_installed_runtime_assemblies()` in `tools/live-topology/live_plans.py`, and literal-precondition fast paths plus `is_credential_variable` caching in `scripts/evidence_redaction.py`.
+- Final verified timings (after Quick review patches): default discovery **99.28s** (1m 39.47s real, 428 tests, 0 skips — ~80s under the 180s ceiling); opt-in MSBuild **20.90s** (8 tests, 0 skips); `run-vectors.py --preflight-only` **2.33s** (exit 0); `scripts/tests` **43.62s** (208 tests, 8 expected Windows-only skips on Linux); REQ-05 guard-removal checks on `ci.py` and `live_plans.py` failed loudly (exit 1) and passed (exit 0) upon clean restore.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### Pass 1 (`quick`, 2026-12-12) — Verdicts: 1 high, 2 medium, 0 low, 0 false, 0 maybe-false
+
+| # | Location | Verdict | Route | Evidence & Action |
+|---|---|---|---|---|
+| 1 | `scripts/evidence_redaction.py:309-340` | `high` | `patch` | Confirmed real: gating the JSON field/argv redaction loop on `'key' in text.lower()` skips `\uXXXX`-escaped private keys (e.g. `{"Private\u004bey":"synthetic-secret"}`) before `json.loads(match[0])` decodes them, leaking the value. Fix: gate on `'key' in lower or '\\u' in text` and add regression tests for Unicode-escaped keys/argv in `scripts/tests/test_evidence_redaction.py`. |
+| 2 | `tools/live-topology/test_ci.py:92, 775-787` | `medium` | `patch` | Confirmed real: `TOOL` compares resolved `pathlib.Path(executable).resolve().parent` against unresolved `root / 'stub-bin'`; under a symlinked `TMPDIR`, in-process `timeout ... <tool>` execution falls into `os.execvp` inside the unittest runner process. Fix: resolve `(root / 'stub-bin').resolve()` in `TOOL` line 92 (and verify `FIXTURE_ROOT` resolves cleanly) plus add a symlinked-`FIXTURE_ROOT` unit test. |
+| 3 | `tools/live-topology/live_plans.py:228-265`, `tools/live-topology/test_live_plans.py:268-314, 369-385` | `medium` | `patch` | Confirmed real: `validate_calls()` duplicates `validate_call()`'s malformed/non-dict/exit/length/redaction guards and has no tests covering malformed JSON, non-dict JSON, truncated `requests` (`len != len(calls)`), or diagnostic secret redaction on multi-call batches. Fix: extract shared `_run_validate_calls(head, calls)` helper used by both `validate_call` and `validate_calls`, and add multi-call guard & redaction tests in `tools/live-topology/test_live_plans.py`. |
 
 ## Design Notes
 

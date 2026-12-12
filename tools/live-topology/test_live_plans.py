@@ -383,6 +383,50 @@ class PlanTests(unittest.TestCase):
                 validate_calls(head, [valid_query, invalid_query])
             self.assertEqual(2, single.call_count)
 
+    def test_batched_validate_calls_guards_malformed_truncated_failed_and_secret_outputs(self):
+        import live_plans
+        import subprocess
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        head = SimpleNamespace(_base=lambda: ['dotnet', '/selected/adapter.dll'], timeout=30,
+                               env={'EVENTSTORE_TOKEN': 'private-token', 'CLIENT_SECRET': 'private-secret'})
+        calls = [{'operation': 'fixture.first'}, {'operation': 'fixture.second'}]
+        for stdout in ['not-json private-token', '["private-token"]']:
+            with self.subTest(malformed=stdout), patch.object(live_plans.subprocess, 'run', return_value=
+                    subprocess.CompletedProcess([], 2, stdout, 'adapter stderr private-secret')) as process:
+                with self.assertRaisesRegex(VectorError, 'no valid document') as failure:
+                    live_plans.validate_calls(head, calls)
+                message = str(failure.exception)
+                self.assertIn('fixture.first, fixture.second', message)
+                self.assertIn('"command": ["dotnet", "/selected/adapter.dll", "--validate-vectors",', message)
+                self.assertIn('"exitCode": 2', message)
+                self.assertIn(json.dumps(stdout.replace('private-token', '<redacted>')), message)
+                self.assertIn('"stderr": "adapter stderr <redacted>"', message)
+                self.assertNotIn('private-token', message)
+                self.assertNotIn('private-secret', message)
+                process.assert_called_once()
+                self.assertEqual(2, len(process.call_args.args[0]) - 3)
+        for code, result in [(7, {'findings': [], 'requests': [{}, {}]}),
+                             (0, {'findings': ['incompatible private-token'], 'requests': [{}, {}]}),
+                             (0, {'findings': [], 'requests': [{}]}),
+                             (0, {'findings': [], 'requests': []}),
+                             (0, {'findings': [], 'requests': [{}, {}, {}]}),
+                             (0, {'findings': [], 'requests': None}),
+                             (0, {'findings': [], 'requests': {'unexpected': 'shape'}})]:
+            stdout = json.dumps(result)
+            with self.subTest(code=code, result=result), patch.object(live_plans.subprocess, 'run', return_value=
+                    subprocess.CompletedProcess([], code, stdout, 'adapter stderr private-token')) as process:
+                with self.assertRaisesRegex(VectorError, 'resolved Core compatibility failed') as failure:
+                    live_plans.validate_calls(head, calls)
+                message = str(failure.exception)
+                self.assertIn('fixture.first, fixture.second', message)
+                self.assertIn(f'"exitCode": {code}', message)
+                self.assertIn(json.dumps(stdout.replace('private-token', '<redacted>')), message)
+                self.assertIn('"stderr": "adapter stderr <redacted>"', message)
+                self.assertNotIn('private-token', message)
+                process.assert_called_once()
+                self.assertEqual(2, len(process.call_args.args[0]) - 3)
+
 
 class LiveKindCoverageTests(unittest.TestCase):
     """Per-kind live coverage, plan-backed selections, orphan plans, reports and the restored binding."""

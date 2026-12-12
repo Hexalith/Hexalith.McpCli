@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import ast
+import ctypes.util
 import errno
+import functools
 import json
 import contextlib
 import base64
@@ -87,7 +89,7 @@ if name == 'timeout':
     # The synthetic tools share this script. Preserve both call records while
     # avoiding a second interpreter startup for unchanged fixture executables.
     executable = shutil.which(command[0])
-    if (executable is None or pathlib.Path(executable).resolve().parent != root / 'stub-bin'
+    if (executable is None or pathlib.Path(executable).resolve().parent != (root / 'stub-bin').resolve()
             or pathlib.Path(executable).read_bytes() != pathlib.Path(__file__).read_bytes()):
         os.execvp(command[0], command)
     name = pathlib.Path(executable).name
@@ -414,8 +416,16 @@ _REAL_SUBPROCESS_RUN = subprocess.run
 _REAL_SUBPROCESS_CHECK_OUTPUT = subprocess.check_output
 _REAL_SUBPROCESS_POPEN = subprocess.Popen
 _REAL_OS_KILLPG = os.killpg
+_REAL_FIND_LIBRARY = ctypes.util.find_library
+_SYS_EXECUTABLE_RESOLVED = Path(sys.executable).resolve()
+_NESTED_VENV_PROBE = 'import ci_prepared_only,json,sys; print(json.dumps({"prefix":sys.prefix,"executable":sys.executable,"marker":ci_prepared_only.marker}))'
 _IN_PROCESS_EXITED_PID = 2_000_000_000
 _REAL_ONLY_MODES = frozenset({'cancel-vectors', 'cancel-smoke-after-vector-failure'})
+
+
+@functools.lru_cache(maxsize=16)
+def _cached_find_library(name: str):
+    return _REAL_FIND_LIBRARY(name)
 
 
 @contextlib.contextmanager
@@ -851,10 +861,16 @@ class _CiHooksBase:
                         or ('-c' in inner and 'jsonschema' in inner[-1])):
                     return ('tool', resolved_exe, [resolved_exe, *t_args], work_dir)
                 inner_exe = shutil.which(inner[0], path=env_path)
-                if self._is_unmodified_tool_stub(inner_exe):
+                if (self._is_unmodified_tool_stub(inner_exe)
+                        and 'FIXTURE_ROOT' in env_map
+                        and (Path(env_map['FIXTURE_ROOT']) / 'stub-bin').resolve() == self._bin_resolved):
                     return ('tool', resolved_exe, [resolved_exe, *t_args], work_dir)
                 if (len(inner) >= 2 and Path(inner[0]).name.startswith('python')
                         and shutil.which(inner[0], path=env_path) is not None):
+                    if inner[1:] == ['--version']:
+                        py_resolved = Path(shutil.which(inner[0], path=env_path)).resolve()
+                        if py_resolved == _SYS_EXECUTABLE_RESOLVED:
+                            return ('timeout-python-version', resolved_exe, t_args, work_dir)
                     matched = self._match_python_fixture(inner[1], work_dir)
                     if matched is not None:
                         script_path, code_obj = matched
@@ -863,6 +879,14 @@ class _CiHooksBase:
             return ('tool', resolved_exe, [resolved_exe, *argv[1:]], work_dir)
         if (len(argv) >= 2 and Path(argv[0]).name.startswith('python')
                 and shutil.which(argv[0], path=env_path) is not None):
+            if argv[1:] == ['-c', _NESTED_VENV_PROBE]:
+                py_exe = Path(shutil.which(argv[0], path=env_path))
+                venv_prefix = py_exe.parent.parent
+                site_marker = venv_prefix / (
+                    f'lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages/ci_prepared_only.py'
+                )
+                if py_exe.resolve() == _SYS_EXECUTABLE_RESOLVED and site_marker.is_file():
+                    return ('nested-venv-probe', str(venv_prefix), str(py_exe))
             matched = self._match_python_fixture(argv[1], work_dir)
             if matched is not None:
                 script_path, code_obj = matched
@@ -872,6 +896,15 @@ class _CiHooksBase:
     def _exec_stub_in_process(self, match, env, *, merge_stderr: bool = False):
         env_map = os.environ if env is None else env
         kind = match[0]
+        if kind == 'timeout-python-version':
+            _, _, t_args, work_dir = match
+            with (Path(env_map['FIXTURE_ROOT']) / 'calls.jsonl').open('a') as log:
+                log.write(json.dumps(['timeout', str(work_dir), *t_args]) + '\n')
+            return 0, f'Python {sys.version.split()[0]}\n'.encode('utf-8'), b''
+        if kind == 'nested-venv-probe':
+            _, venv_prefix, py_exe = match
+            payload = json.dumps({'prefix': venv_prefix, 'executable': py_exe, 'marker': 'prepared-venv-only'}) + '\n'
+            return 0, payload.encode('utf-8'), b''
         if kind == 'tool':
             _, file_path, stub_argv, work_dir = match
             code_obj = _TOOL_CODE
@@ -1022,6 +1055,7 @@ class _CiHooksBase:
             (patch.object(subprocess, 'run', dispatch_run), None),
             (patch.object(subprocess, 'check_output', dispatch_check_output), None),
             (patch.object(os, 'killpg', dispatch_killpg), None),
+            (patch.object(ci.ctypes.util, 'find_library', _cached_find_library), None),
         ):
             target.start()
             self.addCleanup(target.stop)
@@ -1195,6 +1229,25 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
             ['timeout', '--signal=TERM', '--kill-after=30s', '30',
              self.env['HEXALITH_CI_PYTHON'], str(self.tools / 'run-vectors.py')],
             self.root, self.env))
+
+    def test_in_process_timeout_stub_handles_symlinked_fixture_root_without_execvp(self):
+        linked_root = Path(self.temporary.name) / 'symlink-module'
+        linked_root.symlink_to(self.root, target_is_directory=True)
+        env = {
+            **self.env,
+            'FIXTURE_ROOT': str(linked_root),
+            'PATH': str(linked_root / 'stub-bin') + os.pathsep + os.environ['PATH'],
+        }
+        self.ci_module()
+        with patch.object(os, 'execvp', side_effect=AssertionError('os.execvp must not run in-process')):
+            output = subprocess.check_output(
+                ['timeout', '--signal=TERM', '--kill-after=30s', '30', 'git', 'rev-parse', 'HEAD'],
+                cwd=linked_root, env=env, text=True)
+        self.assertEqual('a' * 40 + '\n', output)
+        recorded = self.calls()
+        self.assertEqual(['timeout', str(linked_root.resolve()), '--signal=TERM', '--kill-after=30s', '30',
+                          'git', 'rev-parse', 'HEAD'], recorded[0])
+        self.assertEqual(['git', str(linked_root.resolve()), 'rev-parse', 'HEAD'], recorded[1])
 
     def calls(self):
         return [json.loads(line) for line in (self.root / 'calls.jsonl').read_text().splitlines()]
@@ -3704,7 +3757,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                 self.assertIn(missing, receipt['error'])
 
     def test_nested_python_uses_prepared_venv_and_its_installed_modules(self):
-        prepared = self.prepare(real_subprocess=True)
+        prepared = self.prepare()
         result = self.invoke('run-ci.sh', real_subprocess=True)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         nested = json.loads((self.root / 'nested-python.json').read_text())
