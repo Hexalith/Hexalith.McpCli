@@ -430,26 +430,23 @@ def _cached_find_library(name: str):
 
 @contextlib.contextmanager
 def _swap_environ(target: dict[str, str] | None):
-    if target is None or target is os.environ:
-        yield
-        return
-    saved: dict[str, str | None] = {}
-    for key in list(os.environ):
-        if key not in target:
-            saved[key] = os.environ.pop(key)
-    for key, value in target.items():
-        current = os.environ.get(key)
-        if current != value:
-            saved[key] = current
-            os.environ[key] = value
+    original = dict(os.environ)
+    if target is not None and target is not os.environ:
+        for key in list(os.environ):
+            if key not in target:
+                del os.environ[key]
+        for key, value in target.items():
+            if os.environ.get(key) != value:
+                os.environ[key] = value
     try:
         yield
     finally:
-        for key, previous in saved.items():
-            if previous is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = previous
+        for key in list(os.environ):
+            if key not in original:
+                del os.environ[key]
+        for key, value in original.items():
+            if os.environ.get(key) != value:
+                os.environ[key] = value
 
 
 class _CompletedInProcessPopen:
@@ -865,7 +862,8 @@ class _CiHooksBase:
                         and 'FIXTURE_ROOT' in env_map
                         and (Path(env_map['FIXTURE_ROOT']) / 'stub-bin').resolve() == self._bin_resolved):
                     return ('tool', resolved_exe, [resolved_exe, *t_args], work_dir)
-                if (len(inner) >= 2 and Path(inner[0]).name.startswith('python')
+                if ('FIXTURE_ROOT' in env_map
+                        and len(inner) >= 2 and Path(inner[0]).name.startswith('python')
                         and shutil.which(inner[0], path=env_path) is not None):
                     if inner[1:] == ['--version']:
                         py_resolved = Path(shutil.which(inner[0], path=env_path)).resolve()
@@ -899,7 +897,7 @@ class _CiHooksBase:
         if kind == 'timeout-python-version':
             _, _, t_args, work_dir = match
             with (Path(env_map['FIXTURE_ROOT']) / 'calls.jsonl').open('a') as log:
-                log.write(json.dumps(['timeout', str(work_dir), *t_args]) + '\n')
+                log.write(json.dumps(['timeout', str(work_dir.resolve()), *t_args]) + '\n')
             return 0, f'Python {sys.version.split()[0]}\n'.encode('utf-8'), b''
         if kind == 'nested-venv-probe':
             _, venv_prefix, py_exe = match
@@ -911,7 +909,7 @@ class _CiHooksBase:
         elif kind == 'timeout-python':
             _, _, t_args, file_path, code_obj, stub_argv, work_dir = match
             with (Path(env_map['FIXTURE_ROOT']) / 'calls.jsonl').open('a') as log:
-                log.write(json.dumps(['timeout', str(work_dir), *t_args]) + '\n')
+                log.write(json.dumps(['timeout', str(work_dir.resolve()), *t_args]) + '\n')
         else:
             _, file_path, code_obj, stub_argv, work_dir = match
         out_buf = io.BytesIO()
@@ -962,6 +960,26 @@ class _CiHooksBase:
     def _install_stub_dispatcher(self):
         fixture = self
 
+        def _forward_stream(target, data: bytes, default_stream):
+            if target in (subprocess.PIPE, subprocess.DEVNULL):
+                return
+            if target is None:
+                if not data:
+                    return
+                if hasattr(default_stream, 'buffer'):
+                    default_stream.flush()
+                    default_stream.buffer.write(data)
+                    default_stream.buffer.flush()
+                else:
+                    default_stream.write(data.decode('utf-8', errors='replace'))
+                    default_stream.flush()
+            elif isinstance(target, io.TextIOBase):
+                target.write(data.decode('utf-8', errors='replace'))
+                target.flush()
+            else:
+                target.write(data)
+                target.flush()
+
         def dispatch_popen(args, *pargs, **kwargs):
             if pargs or kwargs.get('shell') or kwargs.get('stdin') not in (None, subprocess.DEVNULL):
                 return _REAL_SUBPROCESS_POPEN(args, *pargs, **kwargs)
@@ -973,23 +991,14 @@ class _CiHooksBase:
             merge_stderr = stderr_target == subprocess.STDOUT
             returncode, out_bytes, err_bytes = fixture._exec_stub_in_process(
                 match, kwargs.get('env'), merge_stderr=merge_stderr)
-            pipe_out = None
+            pipe_out = out_bytes if stdout_target == subprocess.PIPE else None
             pipe_err = None
-            if stdout_target == subprocess.PIPE:
-                pipe_out = out_bytes
-            elif stdout_target not in (None, subprocess.DEVNULL):
-                stdout_target.write(out_bytes)
-                stdout_target.flush()
-            elif stdout_target is None and out_bytes:
-                sys.stdout.buffer.write(out_bytes) if hasattr(sys.stdout, 'buffer') else sys.stdout.write(out_bytes.decode('utf-8', errors='replace'))
+            _forward_stream(stdout_target, out_bytes, sys.stdout)
             if not merge_stderr:
                 if stderr_target == subprocess.PIPE:
                     pipe_err = err_bytes
-                elif stderr_target not in (None, subprocess.DEVNULL):
-                    stderr_target.write(err_bytes)
-                    stderr_target.flush()
-                elif stderr_target is None and err_bytes:
-                    sys.stderr.buffer.write(err_bytes) if hasattr(sys.stderr, 'buffer') else sys.stderr.write(err_bytes.decode('utf-8', errors='replace'))
+                else:
+                    _forward_stream(stderr_target, err_bytes, sys.stderr)
             is_text = bool(kwargs.get('text') or kwargs.get('universal_newlines') or kwargs.get('encoding'))
             return _CompletedInProcessPopen(args, returncode, pipe_out, pipe_err, text=is_text)
 
@@ -1009,19 +1018,14 @@ class _CiHooksBase:
             encoding = kwargs.get('encoding') or 'utf-8'
             errors = kwargs.get('errors') or 'replace'
             decode = (lambda data: data.decode(encoding, errors=errors)) if is_text else (lambda data: data)
-            out_result = None
+            out_result = decode(out_bytes) if stdout_target == subprocess.PIPE else None
             err_result = None
-            if stdout_target == subprocess.PIPE:
-                out_result = decode(out_bytes)
-            elif stdout_target not in (None, subprocess.DEVNULL):
-                stdout_target.write(out_bytes)
-                stdout_target.flush()
+            _forward_stream(stdout_target, out_bytes, sys.stdout)
             if not merge_stderr:
                 if stderr_target == subprocess.PIPE:
                     err_result = decode(err_bytes)
-                elif stderr_target not in (None, subprocess.DEVNULL):
-                    stderr_target.write(err_bytes)
-                    stderr_target.flush()
+                else:
+                    _forward_stream(stderr_target, err_bytes, sys.stderr)
             if kwargs.get('check') and returncode != 0:
                 raise subprocess.CalledProcessError(returncode, args, output=out_result, stderr=err_result)
             return subprocess.CompletedProcess(args, returncode, out_result, err_result)
@@ -1040,7 +1044,12 @@ class _CiHooksBase:
             encoding = kwargs.get('encoding') or 'utf-8'
             errors = kwargs.get('errors') or 'replace'
             out_result = out_bytes.decode(encoding, errors=errors) if is_text else out_bytes
-            err_result = err_bytes.decode(encoding, errors=errors) if is_text else err_bytes
+            err_result = None
+            if not merge_stderr:
+                if stderr_target == subprocess.PIPE:
+                    err_result = err_bytes.decode(encoding, errors=errors) if is_text else err_bytes
+                else:
+                    _forward_stream(stderr_target, err_bytes, sys.stderr)
             if returncode != 0:
                 raise subprocess.CalledProcessError(returncode, args, output=out_result, stderr=err_result)
             return out_result
@@ -1088,7 +1097,7 @@ class _CiHooksBase:
     def _run_ci_in_process(self, display_args: list[str], command: str, deadline: str):
         module = self.ci_module()
         with (self.root / 'calls.jsonl').open('a') as log:
-            log.write(json.dumps(['timeout', str(self.root), '--signal=TERM', '--kill-after=30s', deadline,
+            log.write(json.dumps(['timeout', str(self.root.resolve()), '--signal=TERM', '--kill-after=30s', deadline,
                                   'python3', 'tools/live-topology/ci.py', command]) + '\n')
         out_buf = io.BytesIO()
         err_buf = io.BytesIO()
@@ -1248,6 +1257,64 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertEqual(['timeout', str(linked_root.resolve()), '--signal=TERM', '--kill-after=30s', '30',
                           'git', 'rev-parse', 'HEAD'], recorded[0])
         self.assertEqual(['git', str(linked_root.resolve()), 'rev-parse', 'HEAD'], recorded[1])
+
+    def test_in_process_dispatcher_preserves_env_isolation_missing_fixture_root_symlink_cwd_and_uncaptured_streams(self):
+        # 1. _swap_environ restores added keys and mutations to keys matching target on entry.
+        baseline_path = os.environ['PATH']
+        sentinel_key = 'MCPCLI_TEST_SWAP_ENVIRON_LEAK'
+        os.environ.pop(sentinel_key, None)
+        with _swap_environ({'PATH': baseline_path}):
+            os.environ[sentinel_key] = 'leaked'
+            os.environ['PATH'] = '/mutated-path'
+        self.assertNotIn(sentinel_key, os.environ)
+        self.assertEqual(baseline_path, os.environ['PATH'])
+
+        # 2. timeout-python* branches fall back (return None) instead of raising KeyError without FIXTURE_ROOT.
+        env_without_root = {k: v for k, v in self.env.items() if k != 'FIXTURE_ROOT'}
+        self.assertIsNone(self._match_in_process_stub(
+            ['timeout', '--signal=TERM', '--kill-after=30s', '30', sys.executable, '--version'],
+            self.root, env_without_root))
+        self.assertIsNone(self._match_in_process_stub(
+            ['timeout', '--signal=TERM', '--kill-after=30s', '30', sys.executable, str(self.tools / 'run-vectors.py')],
+            self.root, env_without_root))
+
+        # 3. timeout-python-version logs resolved symlink cwd matching TOOL's os.getcwd().
+        linked_root = Path(self.temporary.name) / 'symlink-cwd'
+        linked_root.symlink_to(self.root, target_is_directory=True)
+        self.ci_module()
+        out = subprocess.check_output(
+            ['timeout', '--signal=TERM', '--kill-after=30s', '30', sys.executable, '--version'],
+            cwd=linked_root, env=self.env, text=True)
+        self.assertTrue(out.startswith('Python '))
+        self.assertEqual(str(linked_root.resolve()), self.calls()[-1][1])
+
+        # 4. dispatch_run forwards uncaptured stdout/stderr, and dispatch_check_output forwards stderr.
+        captured_out = io.StringIO()
+        captured_err = io.StringIO()
+        with contextlib.redirect_stdout(captured_out), contextlib.redirect_stderr(captured_err):
+            result = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=self.root, env=self.env)
+        self.assertEqual(0, result.returncode)
+        self.assertIsNone(result.stdout)
+        self.assertEqual('a' * 40 + '\n', captured_out.getvalue())
+
+        fail_env = {**self.env, 'FIXTURE_MODE': 'catalog-bundle-preparation-failure'}
+        stderr_capture = io.StringIO()
+        with contextlib.redirect_stderr(stderr_capture):
+            with self.assertRaises(subprocess.CalledProcessError) as ctx:
+                subprocess.check_output(
+                    ['dotnet', 'run', '--Topology:PrepareNativeCatalog=true'],
+                    cwd=self.root, env=fail_env, text=True)
+        self.assertEqual(23, ctx.exception.returncode)
+        self.assertIsNone(ctx.exception.stderr)
+        self.assertIn('selected owner preparation refused', stderr_capture.getvalue())
+
+        stderr_file = self.root / 'check-output-stderr.bin'
+        with stderr_file.open('wb') as handle:
+            with self.assertRaises(subprocess.CalledProcessError):
+                subprocess.check_output(
+                    ['dotnet', 'run', '--Topology:PrepareNativeCatalog=true'],
+                    cwd=self.root, env=fail_env, stderr=handle)
+        self.assertIn(b'selected owner preparation refused', stderr_file.read_bytes())
 
     def calls(self):
         return [json.loads(line) for line in (self.root / 'calls.jsonl').read_text().splitlines()]
