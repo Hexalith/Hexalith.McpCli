@@ -1,4 +1,5 @@
 """Exercise actual private Git fixtures and byte/identity custody without starting services."""
+import copy
 import hashlib
 import json
 from pathlib import Path
@@ -10,14 +11,14 @@ import native_sources
 
 
 class NativeSourceTests(unittest.TestCase):
-    def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name) / 'module'
-        self.root.mkdir()
-        self.selection = {'sources': {}}
+    @classmethod
+    def setUpClass(cls):
+        cls._template_temporary = tempfile.TemporaryDirectory()
+        cls._template_root = Path(cls._template_temporary.name) / 'module'
+        cls._template_root.mkdir()
+        cls._template_selection = {'sources': {}}
         for module in native_sources.MODULES:
-            checkout = self.root / 'references' / module
+            checkout = cls._template_root / 'references' / module
             checkout.mkdir(parents=True)
             subprocess.run(['git', 'init', '--quiet', str(checkout)], check=True)
             project = checkout / 'src' / module / (module + '.csproj')
@@ -32,7 +33,18 @@ class NativeSourceTests(unittest.TestCase):
             subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
                             '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'test: fixture source'], cwd=checkout, check=True)
             commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=checkout).decode().strip()
-            self.selection['sources'][module] = {'commit': commit}
+            cls._template_selection['sources'][module] = {'commit': commit}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._template_temporary.cleanup()
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name) / 'module'
+        shutil.copytree(self._template_root, self.root)
+        self.selection = copy.deepcopy(self._template_selection)
         self.calls = []
 
     def bounded(self, command, _seconds, _output, *, cwd=None, **_kwargs):

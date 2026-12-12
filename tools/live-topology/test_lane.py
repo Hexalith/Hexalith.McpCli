@@ -1032,6 +1032,7 @@ lane.main(['--output',sys.argv[2],'--max-workers','2'])
                     self.assertEqual(replacement, target.read_bytes())
 
     def test_child_selector_lists_exactly_its_operation_case_from_built_tests(self):
+        from concurrent.futures import ThreadPoolExecutor
         import subprocess
         operations = lane.expected_operations()
         selections = [{'operation': operation, **{key: key for key in BINDING_KEYS}} for operation in operations]
@@ -1041,13 +1042,20 @@ lane.main(['--output',sys.argv[2],'--max-workers','2'])
                 patch.object(lane, 'bounded_child', return_value=1) as child:
             self.assertEqual(1, lane.main(['--output', directory, '--max-failures', '0']))
         self.assertEqual(len(operations), child.call_count)
-        for operation, call in zip(operations, child.call_args_list):
+        selectors = []
+        for call in child.call_args_list:
+            # Run the exact isolated selector against the built assembly, listing instead of writing results.
+            selector = list(call.args[0][call.args[0].index('--') + 1:])
+            index = selector.index('-result-xml')
+            selector[index:index + 2] = ['-list', 'tests']
+            selectors.append(selector)
+        with ThreadPoolExecutor(max_workers=min(8, len(selectors))) as pool:
+            results = list(pool.map(
+                lambda selector: subprocess.run(selector, cwd=lane.ROOT, capture_output=True, text=True, timeout=60, check=True),
+                selectors,
+            ))
+        for operation, listed in zip(operations, results):
             with self.subTest(operation=operation):
-                # Run the exact isolated selector against the built assembly, listing instead of writing results.
-                selector = call.args[0][call.args[0].index('--') + 1:]
-                index = selector.index('-result-xml')
-                selector[index:index + 2] = ['-list', 'tests']
-                listed = subprocess.run(selector, cwd=lane.ROOT, capture_output=True, text=True, timeout=60, check=True)
                 self.assertEqual(['Hexalith.McpCli.Integration.Tests.LiveVectorTests.ApprovedVectorHasPersistentSemantics(operation: "' + operation + '")'],
                                  [line for line in listed.stdout.splitlines() if line.startswith('Hexalith.McpCli.Integration.Tests.')])
 

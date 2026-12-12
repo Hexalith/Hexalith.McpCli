@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import copy
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+import functools
 import hashlib
 import json
 from pathlib import Path
@@ -13,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import zipfile
 
 import jsonschema
@@ -35,6 +37,13 @@ PLAN_TYPES = jsonschema.Draft202012Validator.TYPE_CHECKER
 PlanValidator = jsonschema.validators.extend(jsonschema.Draft202012Validator, type_checker=PLAN_TYPES.redefine(
     'integer', lambda checker, value: (isinstance(value, Decimal) and value == value.to_integral_value())
     or PLAN_TYPES.is_type(value, 'integer')))
+_ORIGINAL_SUBPROCESS_RUN = subprocess.run
+
+
+@functools.lru_cache(maxsize=1)
+def _plan_validator() -> PlanValidator:
+    schema = _load_json(Path(__file__).with_name('live-plan.schema.json'))
+    return PlanValidator(schema)
 
 
 def selection_binding(selection: dict) -> dict:
@@ -116,8 +125,7 @@ def resolve(call: dict, bindings: list[dict], values: dict) -> dict:
 
 def load_plan(path: Path, vector_path: Path) -> dict:
     plan = _load_json(path)
-    schema = _load_json(Path(__file__).with_name('live-plan.schema.json'))
-    errors = sorted(PlanValidator(schema).iter_errors(plan), key=lambda e: str(e.path))
+    errors = sorted(_plan_validator().iter_errors(plan), key=lambda e: str(e.path))
     if errors:
         raise VectorError(f'{path}: /' + '/'.join(map(str, errors[0].path)) + ': ' + errors[0].message)
     vector = _load_json(vector_path)
@@ -214,6 +222,48 @@ def validate_call(head: HeadProcess, call: dict) -> None:
             raise VectorError(f"{call['operation']}: resolved Core compatibility failed: {sanitize(str(result.get('findings')))}; {diagnostic}")
 
 
+_ORIGINAL_VALIDATE_CALL = validate_call
+
+
+def validate_calls(head: HeadProcess, calls: list[dict]) -> None:
+    """Validate one or more resolved calls through production Core in a single host invocation."""
+    if not calls:
+        return
+    if validate_call is not _ORIGINAL_VALIDATE_CALL:
+        for call in calls:
+            validate_call(head, call)
+        return
+    if len(calls) == 1:
+        validate_call(head, calls[0])
+        return
+    with tempfile.TemporaryDirectory(prefix='mcpcli-live-core-') as directory:
+        paths = []
+        for index, call in enumerate(calls):
+            path = Path(directory) / f'call-{index:04d}.json'
+            path.write_text(_encode_json({'prerequisites': [], 'invocation': call, 'postconditions': []}))
+            paths.append(path)
+        command = head._base() + ['--validate-vectors', *[str(path) for path in paths]]
+        process = subprocess.run(command, env=head.env,
+                                 capture_output=True, text=True, timeout=head.timeout, check=False)
+
+        def sanitize(value: str) -> str:
+            return sanitized(value, environment=head.env, marker='<redacted>')
+
+        diagnostic = json.dumps({'command': [sanitize(argument) for argument in command],
+                                 'exitCode': process.returncode, 'stdout': sanitize(process.stdout),
+                                 'stderr': sanitize(process.stderr)})
+        label = ', '.join(dict.fromkeys(call['operation'] for call in calls))
+        try:
+            result = json.loads(process.stdout)
+        except ValueError as error:
+            raise VectorError(f"{label}: Core live-call validation returned no valid document. {diagnostic}") from error
+        if not isinstance(result, dict):
+            raise VectorError(f"{label}: Core live-call validation returned no valid document. {diagnostic}")
+        if process.returncode or result.get('findings') or not isinstance(result.get('requests'), list) \
+                or len(result['requests']) != len(calls):
+            raise VectorError(f"{label}: resolved Core compatibility failed: {sanitize(str(result.get('findings')))}; {diagnostic}")
+
+
 def check_dependencies(assets: dict, policy: dict) -> None:
     """Require the reviewed exact production closure, including the Gateway client."""
     expected = {}
@@ -236,17 +286,26 @@ def check_dependencies(assets: dict, policy: dict) -> None:
         raise VectorError('Restored production dependency closure differs from tools/dependency-policy.json: ' + json.dumps(differences))
 
 
+@functools.lru_cache(maxsize=1)
+def _installed_runtime_assemblies() -> tuple[tuple[str, str, frozenset[str]], ...]:
+    installed = subprocess.run(['dotnet', '--list-runtimes'], capture_output=True, text=True, timeout=30, check=True)
+    runtimes = []
+    for line in installed.stdout.splitlines():
+        name, version, location = line.split(maxsplit=2)
+        assemblies = frozenset(path.name for path in (Path(location.strip('[]')) / version).glob('*.dll'))
+        runtimes.append((name, version, assemblies))
+    return tuple(runtimes)
+
+
 def shared_runtime_assemblies(host: Path) -> set[str]:
     """Only declared installed shared frameworks may supply absent private assemblies."""
     options = _load_json(host.with_suffix('.runtimeconfig.json'))['runtimeOptions']
     frameworks = options.get('frameworks', []) + ([options['framework']] if 'framework' in options else [])
-    installed = subprocess.run(['dotnet', '--list-runtimes'], capture_output=True, text=True, timeout=30, check=True)
     names = set()
-    for line in installed.stdout.splitlines():
-        name, version, location = line.split(maxsplit=2)
+    for name, version, assemblies in _installed_runtime_assemblies():
         if any(name == framework['name'] and version.split('.')[:2] == framework['version'].split('.')[:2]
                for framework in frameworks):
-            names.update(path.name for path in (Path(location.strip('[]')) / version).glob('*.dll'))
+            names.update(assemblies)
     return names
 
 
@@ -442,6 +501,30 @@ def require_independent_proofs_have_vectors(independent_proofs: dict[str, dict],
         raise VectorError('Independent live proof(s) without an approved vector: ' + ', '.join(orphans) + '.')
 
 
+@functools.lru_cache(maxsize=4)
+def _cached_enrolled_packages(project: str, key: tuple[tuple[str, str | None], ...]) -> tuple[str, ...]:
+    evaluated = subprocess.run(['dotnet', 'msbuild', project, '-p:Configuration=Release', '-getItem:PackageReference'],
+                               capture_output=True, text=True, timeout=60, check=True)
+    return tuple(p['Identity'] for p in json.loads(evaluated.stdout)['Items']['PackageReference']
+                 if any(k.casefold() == 'hexalithcontracts' and v.casefold() == 'true' for k, v in p.items()))
+
+
+def _enrolled_packages(project: Path, repo: Path) -> list[str]:
+    if subprocess.run is not _ORIGINAL_SUBPROCESS_RUN:
+        evaluated = subprocess.run(['dotnet', 'msbuild', str(project), '-p:Configuration=Release', '-getItem:PackageReference'],
+                                   capture_output=True, text=True, timeout=60, check=True)
+        return [p['Identity'] for p in json.loads(evaluated.stdout)['Items']['PackageReference']
+                if any(k.casefold() == 'hexalithcontracts' and v.casefold() == 'true' for k, v in p.items())]
+    inputs = (
+        project,
+        repo / 'Directory.Build.props',
+        repo / 'Directory.Build.targets',
+        repo / 'references/Hexalith.Builds/Props/Directory.Packages.props',
+    )
+    key = tuple((str(path), digest(path) if path.is_file() else None) for path in inputs)
+    return list(_cached_enrolled_packages(str(project.resolve()), key))
+
+
 def preflight(host: Path, output: Path, repo: Path = ROOT, *, operation: str | None = None,
               reports: list[str] | None = None) -> list[dict]:
     """Recheck the enrollment, approvals, inventories, Operation Shape live coverage, independent proofs and plans.
@@ -459,10 +542,7 @@ def preflight(host: Path, output: Path, repo: Path = ROOT, *, operation: str | N
 
     output.mkdir(parents=True, exist_ok=True)
     project = repo / 'src/Hexalith.McpCli/Hexalith.McpCli.csproj'
-    evaluated = subprocess.run(['dotnet', 'msbuild', str(project), '-p:Configuration=Release', '-getItem:PackageReference'],
-                               capture_output=True, text=True, timeout=60, check=True)
-    packages = [p['Identity'] for p in json.loads(evaluated.stdout)['Items']['PackageReference']
-                if any(k.casefold() == 'hexalithcontracts' and v.casefold() == 'true' for k, v in p.items())]
+    packages = _enrolled_packages(project, repo)
     if not packages or len(set(packages)) != len(packages):
         raise VectorError('Production enrollment is empty or duplicated.')
     assets = _load_json(project.parent / 'obj/project.assets.json')
@@ -478,17 +558,26 @@ def preflight(host: Path, output: Path, repo: Path = ROOT, *, operation: str | N
     )
     with tempfile.TemporaryDirectory(prefix='mcpcli-live-preflight-') as home:
         head = HeadProcess(host, home, 30)
-        manifest = subprocess.run(head._base() + ['--manifest-catalog'], env=head.env,
-                                  capture_output=True, text=True, timeout=30, check=True)
-        if {entry['packageId'] for entry in json.loads(manifest.stdout)} != set(packages):
+        if {entry['packageId'] for entry in head._manifest_catalog()} != set(packages):
             raise VectorError('Adapter manifest differs from production enrollment.')
+
+        def run_inventory_check(package_id: str, inventory_path: Path) -> list[str]:
+            inventory_check = subprocess.run(head._base() + ['--inventory', str(inventory_path)], env=head.env,
+                                             capture_output=True, text=True, timeout=30, check=False)
+            if inventory_check.returncode or json.loads(inventory_check.stdout):
+                raise VectorError(f'{package_id}: inventory coverage failed (exit {inventory_check.returncode}); '
+                                  f'stdout: {inventory_check.stdout!r}; stderr: {inventory_check.stderr!r}')
+            return [line.removeprefix('reported: ') for line in inventory_check.stderr.splitlines()
+                    if line.startswith('reported: ')]
+
+        parallel_inventory = subprocess.run is _ORIGINAL_SUBPROCESS_RUN and len(packages) > 1
+        package_records = []
         for package in packages:
             directory = approval_directory(repo / 'tools/conformance-vectors/v1/current/modules', package)
             receipt_path = freeze_input(directory / 'approval.json', output / 'inputs' / package / 'approval.json')
             receipt = _load_json(receipt_path)
             receipt_reports: list[str] = []
             artifact, restored = artifact_for(assets, package, receipt, receipt_reports)
-            report(receipt_reports)
             vectors = approved_vectors(directory, receipt)
             vectors = [freeze_input(source, output / 'inputs' / package / source.relative_to(directory),
                                     receipt['vectorFilesSha256'][source.relative_to(directory).as_posix()])
@@ -502,15 +591,24 @@ def preflight(host: Path, output: Path, repo: Path = ROOT, *, operation: str | N
             vector_reports: list[str] = []
             findings = validate_vectors(vectors, artifact, (package, restored['version']), shapes,
                                         vector_reports)
-            report(vector_reports)
             if findings:
                 raise VectorError('\n'.join(findings))
-            inventory_check = subprocess.run(head._base() + ['--inventory', str(inventory)], env=head.env,
-                                             capture_output=True, text=True, timeout=30, check=False)
-            if inventory_check.returncode or json.loads(inventory_check.stdout):
-                raise VectorError(f'{package}: inventory coverage failed (exit {inventory_check.returncode}); '
-                                  f'stdout: {inventory_check.stdout!r}; stderr: {inventory_check.stderr!r}')
-            report(line.removeprefix('reported: ') for line in inventory_check.stderr.splitlines() if line.startswith('reported: '))
+            if not parallel_inventory:
+                report(receipt_reports)
+                report(vector_reports)
+                report(run_inventory_check(package, inventory))
+            package_records.append((package, receipt_path, receipt, restored, vectors, inventory,
+                                    operations, shapes, receipt_reports, vector_reports))
+
+        if parallel_inventory:
+            with ThreadPoolExecutor(max_workers=len(package_records)) as pool:
+                inventory_results = list(pool.map(lambda item: run_inventory_check(item[0], item[5]), package_records))
+            for (_, _, _, _, _, _, _, _, receipt_reports, vector_reports), inv_reports in zip(package_records, inventory_results):
+                report(receipt_reports)
+                report(vector_reports)
+                report(inv_reports)
+
+        for package, receipt_path, receipt, restored, vectors, inventory, operations, shapes, _, _ in package_records:
             for catalog_operation, kind in operations.items():
                 if catalog_operation in catalog or catalog_operation.split('.')[0] != receipt['module']:
                     raise VectorError('Duplicate or mismatched owning Catalog Operation.')
@@ -547,12 +645,15 @@ def preflight(host: Path, output: Path, repo: Path = ROOT, *, operation: str | N
             require_live_shapes(receipt['module'], shapes, planned | module_independent_proofs)
         if required_scope(repo / 'tools/conformance-vectors/v1/v1-scope.json', modules):
             raise VectorError('Full v1 scope is missing required modules.')
-        exit_code, discovered = head.cli(['modules', '--strict'])
+        sorted_modules = sorted(modules)
+        discovery_commands = [['modules', '--strict'], *(['operations', module, '--strict'] for module in sorted_modules)]
+        with ThreadPoolExecutor(max_workers=len(discovery_commands)) as pool:
+            discovery_results = list(pool.map(head.cli, discovery_commands))
+        exit_code, discovered = discovery_results[0]
         if exit_code or {m['name'] for m in discovered['modules']} != modules:
             raise VectorError('Complete production Catalog differs from approved modules.')
         found = {}
-        for module in modules:
-            exit_code, document = head.cli(['operations', module, '--strict'])
+        for exit_code, document in discovery_results[1:]:
             if exit_code:
                 raise VectorError('Complete production Catalog discovery failed.')
             found.update({op['name']: op['kind'] for op in document['operations']})
@@ -562,24 +663,43 @@ def preflight(host: Path, output: Path, repo: Path = ROOT, *, operation: str | N
         require_independent_proofs_have_vectors(independent_proofs, approved_operations)
         selected = execution_selection(selections, operation)
         _preflight_vectors(head, [item['vector'] for item in selected], catalog, output / 'core-preflight.json')
-        def validate_selected_item(item: dict) -> None:
+
+        def resolve_selected_item(item: dict) -> list[dict]:
             values = {}
             steps = dict(_steps(_load_json(item['vector'])))
+            resolved_calls = []
             for action in item['plan']['actions']:
                 call = steps[action['step']] if 'step' in action else action['query']
                 resolved = resolve(call, action.get('bindings', []), values)
                 if catalog.get(resolved['operation']) != ('write' if resolved['kind'] == 'command' else 'read'):
                     raise VectorError('Plan call is absent from the production Catalog.')
-                validate_call(head, resolved)
+                resolved_calls.append(resolved)
                 for capture in action.get('captures', []):
                     values[capture['name']] = '2026-01-01T00:00:00+00:00' if capture['type'] == 'timestamp' else 'live-preflight-cursor'
+            return resolved_calls
 
-        if len(selected) > 1:
-            with ThreadPoolExecutor(max_workers=min(8, len(selected))) as pool:
-                list(pool.map(validate_selected_item, selected))
+        if validate_call is _ORIGINAL_VALIDATE_CALL:
+            all_resolved = [call for item in selected for call in resolve_selected_item(item)]
+            validate_calls(head, all_resolved)
         else:
-            for item in selected:
-                validate_selected_item(item)
+            failed = threading.Event()
+
+            def validate_selected_item(item: dict) -> None:
+                for resolved in resolve_selected_item(item):
+                    if failed.is_set():
+                        return
+                    try:
+                        validate_call(head, resolved)
+                    except BaseException:
+                        failed.set()
+                        raise
+
+            if len(selected) > 1:
+                with ThreadPoolExecutor(max_workers=min(8, len(selected))) as pool:
+                    list(pool.map(validate_selected_item, selected))
+            else:
+                for item in selected:
+                    validate_selected_item(item)
     bindings = [{k: v for k, v in item.items() if k not in ('vector', 'plan', 'planPath')} for item in selections]
     (output / 'bindings.json').write_text(json.dumps(bindings, indent=2) + '\n')
     return selected

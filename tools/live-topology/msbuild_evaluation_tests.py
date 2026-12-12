@@ -1,6 +1,7 @@
 """Opt-in checks of native build pins and targets evaluated by the installed .NET SDK."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -165,16 +166,6 @@ class MsbuildEvaluationTests(_CiHooksBase, unittest.TestCase):
                                     cwd=self.root, capture_output=True, text=True, timeout=30)
             return result, directory / 'remaining.txt'
 
-        selected, remaining = execute('selected', [telemetry, standard, metrics, other])
-        self.assertEqual(0, selected.returncode, selected.stdout + selected.stderr)
-        self.assertEqual('false', selected.stdout.strip())
-        self.assertEqual({'Microsoft.Extensions.Logging.Generators|Microsoft.NETCore.App.Ref|11.0.0',
-                          'Microsoft.Gen.Metrics|Microsoft.Extensions.Telemetry.Abstractions|11.0.1',
-                          'Other.Analyzer|Other.Analyzer|1.0.0'}, set(remaining.read_text().splitlines()))
-        unchanged, remaining = execute('unrelated', [telemetry, standard, metrics, other], 'Other.Host')
-        self.assertEqual(0, unchanged.returncode, unchanged.stdout + unchanged.stderr)
-        self.assertEqual('true', unchanged.stdout.strip())
-        self.assertEqual(4, len(remaining.read_text().splitlines()))
         cases = {
             'missing-telemetry': [standard, metrics, other],
             'missing-standard': [telemetry, metrics, other],
@@ -189,9 +180,25 @@ class MsbuildEvaluationTests(_CiHooksBase, unittest.TestCase):
             'wrong-standard-framework-version': [telemetry, standard],
             'missing-standard-framework-version': [telemetry, standard],
         }
-        for name, analyzers in cases.items():
+        tasks = [
+            ('selected', [telemetry, standard, metrics, other], 'Hexalith.Tenants'),
+            ('unrelated', [telemetry, standard, metrics, other], 'Other.Host'),
+            *((name, analyzers, 'Hexalith.Tenants') for name, analyzers in cases.items()),
+        ]
+        with ThreadPoolExecutor(max_workers=min(8, len(tasks))) as pool:
+            results = list(pool.map(lambda item: execute(*item), tasks))
+        selected, remaining = results[0]
+        self.assertEqual(0, selected.returncode, selected.stdout + selected.stderr)
+        self.assertEqual('false', selected.stdout.strip())
+        self.assertEqual({'Microsoft.Extensions.Logging.Generators|Microsoft.NETCore.App.Ref|11.0.0',
+                          'Microsoft.Gen.Metrics|Microsoft.Extensions.Telemetry.Abstractions|11.0.1',
+                          'Other.Analyzer|Other.Analyzer|1.0.0'}, set(remaining.read_text().splitlines()))
+        unchanged, remaining = results[1]
+        self.assertEqual(0, unchanged.returncode, unchanged.stdout + unchanged.stderr)
+        self.assertEqual('true', unchanged.stdout.strip())
+        self.assertEqual(4, len(remaining.read_text().splitlines()))
+        for name, (result, remaining) in zip(cases, results[2:]):
             with self.subTest(case=name):
-                result, remaining = execute(name, analyzers)
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn('The current Tenant fixture requires', result.stdout + result.stderr)
                 self.assertFalse(remaining.exists())
@@ -214,13 +221,20 @@ class MsbuildEvaluationTests(_CiHooksBase, unittest.TestCase):
         logging = next(item for item in effective['Items']['PackageReference'] if item['Identity'] == 'Microsoft.Extensions.Logging.Abstractions')
         self.assertEqual('all', logging.get('ExcludeAssets', ''))
         self.assertEqual('true', effective['Properties']['RestoreEnablePackagePruning'])
-        for name in ('Hexalith.McpCli.EventStoreGateway.TestHost', 'Hexalith.Tenants', 'Hexalith.Parties.EventStoreExtensions',
-                     'Hexalith.McpCli', 'Hexalith.McpCli.ConformanceHost', 'Hexalith.McpCli.AppHost'):
+        probe_names = ('Hexalith.McpCli.EventStoreGateway.TestHost', 'Hexalith.Tenants', 'Hexalith.Parties.EventStoreExtensions',
+                       'Hexalith.McpCli', 'Hexalith.McpCli.ConformanceHost', 'Hexalith.McpCli.AppHost')
+        dotnet = shutil.which('dotnet')
+
+        def evaluate_pruning(name):
+            probe = self.root / (name + '.csproj')
+            probe.write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>')
+            return subprocess.run([dotnet, 'msbuild', str(probe), '-nologo', '-getProperty:RestoreEnablePackagePruning'],
+                                  cwd=self.root, env=environment, capture_output=True, text=True, timeout=30)
+
+        with ThreadPoolExecutor(max_workers=len(probe_names)) as pool:
+            pruning_results = list(pool.map(evaluate_pruning, probe_names))
+        for name, actual in zip(probe_names, pruning_results):
             with self.subTest(project=name):
-                probe = self.root / (name + '.csproj')
-                probe.write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>')
-                actual = subprocess.run([shutil.which('dotnet'), 'msbuild', str(probe), '-nologo', '-getProperty:RestoreEnablePackagePruning'],
-                                        cwd=self.root, env=environment, capture_output=True, text=True, timeout=30)
                 self.assertEqual(0, actual.returncode, actual.stdout + actual.stderr)
                 self.assertEqual('true', actual.stdout.strip())
 
@@ -272,32 +286,42 @@ class MsbuildEvaluationTests(_CiHooksBase, unittest.TestCase):
             ('references/Hexalith.Tenants/src-extra/Other.Host', 'net11.0', False),
             ('references/Hexalith.Parties/src-extra/Other.Host', 'net11.0', False),
         ]
-        projects.extend((relative, 'net10.0', selected) for relative, _, selected in list(projects) if selected)
+        net11_projects = projects
+        net10_projects = [(relative, 'net10.0', selected) for relative, _, selected in net11_projects if selected]
+        dotnet = shutil.which('dotnet')
         for phase in ('overlay-only', 'hook-only', 'both'):
-            for relative, framework, selected in projects:
-                with self.subTest(phase=phase, project=relative):
-                    directory = self.root / relative
-                    directory.mkdir(parents=True, exist_ok=True)
-                    project = directory / (directory.name + '.csproj')
-                    # The initial catalog import precedes the owner's TargetFramework.
-                    document = ET.Element('Project', {'Sdk': 'Microsoft.NET.Sdk'})
-                    ET.SubElement(document, 'Import', {'Project': str(catalog if phase == 'hook-only' else overlay)})
-                    ET.SubElement(ET.SubElement(document, 'PropertyGroup'), 'TargetFramework').text = framework
-                    ET.ElementTree(document).write(project, encoding='utf-8', xml_declaration=True)
-                    environment = os.environ.copy()
-                    environment.pop('CustomAfterMicrosoftCommonTargets', None)
-                    if phase != 'overlay-only':
-                        environment['CustomAfterMicrosoftCommonTargets'] = str(override)
-                    result = subprocess.run([shutil.which('dotnet'), 'msbuild', str(project), '-nologo',
-                                             '-p:ImportDirectoryBuildProps=false', '-p:ImportDirectoryBuildTargets=false',
-                                             '-getItem:PackageVersion', '-getProperty:TargetFramework'],
-                                            cwd=self.root, env=environment, capture_output=True, text=True, timeout=30)
-                    self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-                    actual = json.loads(result.stdout)
-                    self.assertEqual(framework, actual['Properties']['TargetFramework'])
-                    self.assertEqual(expected_versions,
-                                     {item['Identity']: item['Version'] for item in actual['Items']['PackageVersion']})
-                    self.assertEqual(len(expected_versions), len(actual['Items']['PackageVersion']))
+            environment = os.environ.copy()
+            environment.pop('CustomAfterMicrosoftCommonTargets', None)
+            if phase != 'overlay-only':
+                environment['CustomAfterMicrosoftCommonTargets'] = str(override)
+            import_project = str(catalog if phase == 'hook-only' else overlay)
+
+            def evaluate_graph(entry):
+                relative, framework, _selected = entry
+                directory = self.root / relative
+                directory.mkdir(parents=True, exist_ok=True)
+                project = directory / (directory.name + '.csproj')
+                # The initial catalog import precedes the owner's TargetFramework.
+                document = ET.Element('Project', {'Sdk': 'Microsoft.NET.Sdk'})
+                ET.SubElement(document, 'Import', {'Project': import_project})
+                ET.SubElement(ET.SubElement(document, 'PropertyGroup'), 'TargetFramework').text = framework
+                ET.ElementTree(document).write(project, encoding='utf-8', xml_declaration=True)
+                return subprocess.run([dotnet, 'msbuild', str(project), '-nologo',
+                                       '-p:ImportDirectoryBuildProps=false', '-p:ImportDirectoryBuildTargets=false',
+                                       '-getItem:PackageVersion', '-getProperty:TargetFramework'],
+                                      cwd=self.root, env=environment, capture_output=True, text=True, timeout=30)
+
+            for group in (net11_projects, net10_projects):
+                with ThreadPoolExecutor(max_workers=min(8, len(group))) as pool:
+                    group_results = list(pool.map(evaluate_graph, group))
+                for (relative, framework, _selected), result in zip(group, group_results):
+                    with self.subTest(phase=phase, project=relative, framework=framework):
+                        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                        actual = json.loads(result.stdout)
+                        self.assertEqual(framework, actual['Properties']['TargetFramework'])
+                        self.assertEqual(expected_versions,
+                                         {item['Identity']: item['Version'] for item in actual['Items']['PackageVersion']})
+                        self.assertEqual(len(expected_versions), len(actual['Items']['PackageVersion']))
 
 
 if __name__ == '__main__':

@@ -1,0 +1,119 @@
+---
+title: 'Profile and Speed Up Local Live-Topology Self-Tests'
+type: refactor
+ticket: '4'
+created: '2026-12-12'
+status: in-progress
+baseline_revision: '9b6b37d4ad6518dcf862d3d0ae5354c7417d315a'
+route: full
+route_source: auto
+risk: low
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+context:
+  - _bmad-output/initiative-mcpcli/deferred-work.md
+  - _bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces-retrospective.md
+  - tools/live-topology/README.md
+---
+
+<frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
+
+## Intent
+
+**Traces:** REQ-01, REQ-02, REQ-03, REQ-04, REQ-05, REQ-06, REQ-07, REQ-08
+
+**Problem:** Default local discovery (`python3 -m unittest discover -v -s tools/live-topology -p 'test_*.py'`, 424 tests) takes ~25–29 minutes serially because `test_ci.py` spawns ~50k–55k CPython stub subprocesses across ~498 hook runs, `live_plans.py` and its tests repeat unbatched `dotnet` startups, and one cancellation test sleeps an unscaled 17s.
+
+**Approach:** Record the 11-module baseline profile, dispatch unmodified fixture stubs in-process and cache base fixtures in `test_ci.py` while keeping real shell/venv/PATH/SIGTERM coverage, batch/parallelize read-only `dotnet` host calls in `live_plans.py` and its tests, keep the 8 opt-in MSBuild checks intact, run negative guard-removal checks, and update the guide and deferred-work ledger.
+
+## Boundaries & Constraints
+
+**Always:**
+- Preserve all live-topology safety contracts (isolation, teardown, redaction, symlink/FIFO guards, provenance/drift refusal, receipt sealing, Operation Shape/kind gating) without weakening assertions.
+- Pass >= 424 default tests with 0 skips within 180s wall clock, and pass all 8 opt-in MSBuild checks separately with 0 skips.
+- Keep live-topology self-tests outside `scripts/product_ci.py` Linux conformance.
+
+**Never:**
+- Edit `src/`, approved conformance vectors, live companion plans, or `Hexalith.CiCd`-owned files.
+- Mock out real `ci.py` / `live_plans.py` safety guards or reach into Backlog 5 (`story-reconcile-split-live-ci-contracts-and-retire-monolithic-action.md`) or Backlog 6 (`spike-requalify-concurrent-native-live-vectors.md`).
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| REQ-01 | Baseline capture | Unmodified `test_*.py` (424 tests) | Per-module and slowest-test timings recorded | 0 failures/skips |
+| REQ-02 | Optimized default run | `unittest discover -v -s tools/live-topology -p 'test_*.py'` | Exit 0 in <= 180s wall clock | >180s or nonzero fails |
+| REQ-03 | Test count & skips | Default `test_*.py` discovery | >= 424 tests pass, 0 skipped | Any skip/drop fails |
+| REQ-04 | Opt-in MSBuild suite | `unittest -v tools/live-topology/msbuild_evaluation_tests.py` | All 8 checks pass, 0 skipped | Stays outside `test_*.py` |
+| REQ-05 | Guard-removal check | Disable a guard in `ci.py` and `live_plans.py` temporarily | Guarding tests fail loudly; revert cleanly | Passing fails verification |
+| REQ-06 | Product CI exclusion | `unittest discover -v -s scripts/tests -p 'test_*.py'` | Linux conformance omits live-topology self-tests | Any regression fails |
+| REQ-07 | Guide update | `tools/live-topology/README.md` | Exact default/opt-in commands + measured speedup | Matches measured run |
+| REQ-08 | Ledger closure | `_bmad-output/initiative-mcpcli/deferred-work.md:1947` | Story 5.26 local-speed entry `status: done` + timings | Sibling entries untouched |
+
+</frozen-after-approval>
+
+## Code Map
+
+- `tools/live-topology/test_ci.py` -- `_CiHooksBase` (`L390-678`), `TOOL` (`L47-377`), `CiHooksTests` (188 tests), `IndependentCaseTests` (9 tests). Keep real `bash`/subprocess on shell/PATH/venv/SIGTERM tests (`L734`, `L2555`, `L3189`, `L3217`, `L3319`, `L3517`, `L3601`, `L3665`, `L3758`); scale unscaled 17s wait (`L3665-3756`) and tighten `L3758-3877`.
+- `tools/live-topology/fixtures/ci_runners.py` -- Stub `run-vectors.py`/`run-isolated.py` (`L1-228`); run in-process when unmodified and not `cancel-vectors`.
+- `tools/live-topology/live_plans.py` -- `load_plan` (`L117-190`), `validate_call` (`L193-214`), `shared_runtime_assemblies` (`L239-250`), `preflight` (`L445-585`).
+- `tools/live-topology/test_live_plans.py` -- `PlanTests` (`L355-365`, 25 serial `validate_call`), `LiveKindCoverageTests` (`L395-449`, uncached `inventory_reports`/`expected_reports`).
+- `tools/live-topology/test_live_runner.py` -- `ExecutionTests` (`L658-687`, 23 serial `validate_call`).
+- `tools/live-topology/test_lane.py` -- `LaneTests` (`L1034-1052`, 8 serial `dotnet -list tests`).
+- `tools/live-topology/test_native_sources.py` -- `NativeSourceTests` (`L13-36`, rebuilds 3 git repos 5×).
+- `tools/live-topology/msbuild_evaluation_tests.py` -- 8 opt-in MSBuild checks inheriting `_CiHooksBase`.
+- `tools/live-topology/README.md` (`L62-75`) & `_bmad-output/initiative-mcpcli/deferred-work.md` (`L1947-1949`).
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/live-topology/test_ci.py` -- Cache base fixture template in `_CiHooksBase.setUpClass` (copy + patch paths in `setUp`), run `ci.main()` + unmodified-stub dispatcher in-process for `invoke()`/`invoke_ci()` with transparent fallback to real `subprocess` for modified/missing/non-stub tools or `cancel-vectors`, keep real `bash` on dedicated shell/PATH/venv/SIGTERM tests, and proportionally scale waits at `L3665-3756` and `L3758-3877` -- cuts `test_ci.py` from ~25m to ~15–25s.
+- [ ] `tools/live-topology/live_plans.py` -- Cache `PlanValidator` and `shared_runtime_assemblies`, reuse `head._manifest_catalog()` (`L481`), add batched `validate_calls()` (falling back to `validate_call` when monkeypatched), and parallelize `--inventory` and `operations --strict` in `ThreadPoolExecutor` -- removes redundant CLR startups.
+- [ ] `tools/live-topology/test_live_plans.py` -- Cache `inventory_reports()` and `expected_reports()` in `LiveKindCoverageTests.setUpClass` and batch `test_changed_companion_observations_pass_actual_core_validation` (`L355-365`) -- cuts `test_live_plans.py` from 107.6s to ~15–25s.
+- [ ] `tools/live-topology/test_live_runner.py` -- Batch Core validation of collected resolved calls in `L658-687` while keeping per-call refusal check at `L689-706` -- cuts `test_live_runner.py` from 18.6s to ~7–9s.
+- [ ] `tools/live-topology/test_lane.py` & `tools/live-topology/test_native_sources.py` -- Parallelize 8 `dotnet -list tests` calls (`test_lane.py:1034-1052`) and share 3 clean git repos via `NativeSourceTests.setUpClass` -- trims remaining avoidable serial work.
+- [ ] `tools/live-topology/msbuild_evaluation_tests.py` -- Keep `_CiHooksBase` template compatibility and parallelize independent `dotnet msbuild` loops so all 8 opt-in checks pass cleanly with 0 skips.
+- [ ] `tools/live-topology/README.md` & `_bmad-output/initiative-mcpcli/deferred-work.md` -- Record default/opt-in commands and measured runtime improvement; mark `deferred-work.md:1947` `status: done` with measured evidence.
+
+**Acceptance Criteria:**
+- REQ-01..REQ-08: WHEN all verification commands and the REQ-05 guard-removal spot check run, the default suite passes >= 424 tests (0 skips) in <= 180s, opt-in MSBuild passes 8/8 (0 skips), `scripts/tests` confirms product CI exclusion, guard removal fails loudly, and `README.md` plus `deferred-work.md:1947` reflect measured timings.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+### Baseline Profile (REQ-01, 2026-12-12 on `9b6b37d4`)
+
+424/424 default tests passed (0 skips). Non-`test_ci.py` modules ran serially (136.42s); `test_ci.py` ran across 8 shards (368.51s wall, 2111.43s cumulative) calibrated against 15 serial anchors (1.33×–1.86× contention → ~23–27m serial, matching the recorded 29m 04.88s full run):
+
+| Module | Tests | Baseline | Slowest Tests |
+|---|---:|---:|---|
+| `test_ci` | 197 | ~23–27m serial (2111.4s 8-shard) | `test_finally_isolates_diagnostics_and_redaction_and_preserves_errors_across_all_run_modes` (115.8s sharded), `test_vector_nonacceptance_and_nonzero_exits_still_run_smoke` (71.3s), `test_after_vector_source_and_selection_drift_refuse_before_independent_smoke` (31.01s serial), `test_archive_extracted_deployed_and_configuration_mutations_refuse_before_runners` (30.73s serial), `test_cancellation_waits_for_real_vector_runner_detached_child_cleanup` (17s unscaled wait) |
+| `test_live_plans` | 55 | 107.59s | `test_parallel_preflight_propagates_worker_validation_error` (12.03s), `test_actual_preflight_delegates_artifact_inventory_and_core_rejections` (10.75s), `test_changed_companion_observations_pass_actual_core_validation` (10.33s) |
+| `test_live_runner` | 35 | 18.59s | `test_dynamic_cursor_and_audit_windows_reach_cli_and_actual_core_validation` (10.91s), `test_resolved_core_refusal_prevents_that_phase_from_reaching_cli` (5.90s) |
+| `test_runtime` | 26 | 5.91s | `test_optimized_wrapper_preserves_safety_guards` (2.13s) — keep untouched |
+| `test_lane` | 55 | 3.55s | `test_child_selector_lists_exactly_its_operation_case_from_built_tests` (1.10s) |
+| `test_native_sources` | 5 | 0.55s | 3× real `git init`/`commit` per test |
+| Remaining 5 modules | 51 | 0.23s | Sub-second (`test_native_audit`, `test_native_cohort`, `test_capture_heads`, `test_current_cohort`, `test_current_runtime_profile`) |
+
+### In-Process Stub Dispatch Contract (`test_ci.py`)
+
+In-process `invoke()` / `invoke_ci()` runs `ci.main()` directly and intercepts `subprocess.{run,check_output,Popen}` **only** when the resolved executable is an unmodified executable fixture stub (`stub-bin/*` byte-equal to `TOOL`, or `tools/live-topology/{bootstrap-runtime,capture_heads,run-vectors,run-isolated}.py` byte-equal to fixture text) and `FIXTURE_MODE != 'cancel-vectors'`. Missing tools, modified stubs, non-executable files, and external binaries (`openssl`, FIFOs) fall through to real `subprocess`. Dedicated shell/PATH/venv/SIGTERM tests still invoke real `bash`/`subprocess`.
+
+## Verification
+
+**Commands:**
+- `time python3 -m unittest discover -v -s tools/live-topology -p 'test_*.py'` -- exit 0, >= 424 tests, 0 skips, <= 180s
+- `python3 -m unittest -v tools/live-topology/msbuild_evaluation_tests.py` -- exit 0, 8 tests, 0 skips
+- `python3 -m unittest discover -v -s scripts/tests -p 'test_*.py'` -- exit 0, Linux conformance excludes live-topology self-tests
+- `python3 tools/live-topology/run-vectors.py --output /tmp/mcpcli-live-preflight --preflight-only` -- exit 0
+
+**Manual checks (if no CLI):**
+- REQ-05: Temporarily disable a guard in `tools/live-topology/ci.py` and in `tools/live-topology/live_plans.py`, confirm affected tests fail, then revert cleanly.
+- Inspect `tools/live-topology/README.md` and `_bmad-output/initiative-mcpcli/deferred-work.md:1947` against REQ-07/REQ-08.

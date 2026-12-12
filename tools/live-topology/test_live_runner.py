@@ -656,12 +656,14 @@ class ExecutionTests(unittest.TestCase):
         return head, report
 
     def test_dynamic_cursor_and_audit_windows_reach_cli_and_actual_core_validation(self):
-        from live_plans import HeadProcess, ROOT, validate_call
+        import copy
+        from live_plans import HeadProcess, ROOT, validate_calls
         host = ROOT / 'tests/Hexalith.McpCli.ConformanceHost/bin/Release/net11.0/Hexalith.McpCli.ConformanceHost.dll'
         first = '2026-10-20T12:34:56.123456+00:00'
         last = '2026-10-20T12:35:57.654321+00:00'
+        collected = []
         for operation in ['tenants.list-tenants', 'tenants.get-tenant-audit']:
-            with self.subTest(operation=operation), tempfile.TemporaryDirectory() as home:
+            with self.subTest(operation=operation):
                 selection = self.selection(operation)
                 _, documents = self.documents(selection)
                 actions = selection['plan']['actions']
@@ -670,10 +672,9 @@ class ExecutionTests(unittest.TestCase):
                         value = {'continuation': 'signed-cursor-from-live-result',
                                  'firstTime': first, 'lastTime': last}[capture['name']]
                         self.put(document, capture['path'], value)
-                core = HeadProcess(host, home, 30)
-                def validate(_, call):
-                    validate_call(core, call)
-                head, report = self.execute(selection, documents, validation=validate)
+                def collect(_, call):
+                    collected.append(copy.deepcopy(call))
+                head, report = self.execute(selection, documents, validation=collect)
                 indices = {action.get('step', action.get('label')): index for index, action in enumerate(actions)}
                 continuation = head.calls[indices['/postconditions/0']][0][0]
                 self.assertIn('--cursor=signed-cursor-from-live-result', continuation)
@@ -685,6 +686,9 @@ class ExecutionTests(unittest.TestCase):
                         arguments = head.calls[indices[phase]][0][0]
                         payload = json.loads(arguments[arguments.index('--payload') + 1])
                         self.assertEqual(value, payload[field], phase)
+        self.assertTrue(collected)
+        with tempfile.TemporaryDirectory() as home:
+            validate_calls(HeadProcess(host, home, 30), collected)
 
     def test_resolved_core_refusal_prevents_that_phase_from_reaching_cli(self):
         from live_plans import HeadProcess, ROOT, validate_call

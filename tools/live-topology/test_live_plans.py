@@ -353,21 +353,85 @@ class PlanTests(unittest.TestCase):
             validate.assert_called_once()
 
     def test_changed_companion_observations_pass_actual_core_validation(self):
-        from live_plans import HeadProcess, validate_call
+        from live_plans import HeadProcess, validate_calls
         host = ROOT / 'tests/Hexalith.McpCli.ConformanceHost/bin/Release/net11.0/Hexalith.McpCli.ConformanceHost.dll'
+        queries = []
+        for path in sorted((ROOT / 'tools/live-topology/plans-current').glob('*.json')):
+            plan = json.loads(path.read_text())
+            for action in plan['actions']:
+                if 'query' in action:
+                    queries.append(action['query'])
+        self.assertTrue(queries)
         with tempfile.TemporaryDirectory() as home:
             head = HeadProcess(host, home, 30)
-            for path in sorted((ROOT / 'tools/live-topology/plans-current').glob('*.json')):
-                plan = json.loads(path.read_text())
-                for action in plan['actions']:
-                    if 'query' in action:
-                        with self.subTest(operation=path.stem, label=action['label']):
-                            validate_call(head, action['query'])
+            validate_calls(head, queries)
+
+    def test_batched_validate_calls_rejects_invalid_item_and_falls_back_when_patched(self):
+        import live_plans
+        from unittest.mock import patch
+        from live_plans import HeadProcess, validate_calls
+        host = ROOT / 'tests/Hexalith.McpCli.ConformanceHost/bin/Release/net11.0/Hexalith.McpCli.ConformanceHost.dll'
+        plan = json.loads((ROOT / 'tools/live-topology/plans-current/tenants.list-tenants.json').read_text())
+        valid_query = next(action['query'] for action in plan['actions'] if 'query' in action)
+        invalid_query = copy.deepcopy(valid_query)
+        invalid_query['payload']['UnexpectedProperty'] = True
+        with tempfile.TemporaryDirectory() as home:
+            head = HeadProcess(host, home, 30)
+            with self.assertRaisesRegex(VectorError, 'resolved Core compatibility failed'):
+                validate_calls(head, [valid_query, invalid_query])
+            with patch.object(live_plans, 'validate_call') as single:
+                validate_calls(head, [valid_query, invalid_query])
+            self.assertEqual(2, single.call_count)
 
 
 class LiveKindCoverageTests(unittest.TestCase):
     """Per-kind live coverage, plan-backed selections, orphan plans, reports and the restored binding."""
     HOST = ROOT / 'tests/Hexalith.McpCli.ConformanceHost/bin/Release/net11.0/Hexalith.McpCli.ConformanceHost.dll'
+
+    @classmethod
+    def setUpClass(cls):
+        from concurrent.futures import ThreadPoolExecutor
+        import subprocess
+        from live_plans import HeadProcess
+        policy = json.loads((ROOT / 'tools/dependency-policy.json').read_text())
+        project = ROOT / 'src/Hexalith.McpCli/Hexalith.McpCli.csproj'
+        packages_list = list(policy['modules'])
+
+        def read_inventory(package):
+            receipt = json.loads((ROOT / 'tools/conformance-vectors/v1/current/modules' / package / 'approval.json').read_text())
+            inventory = ROOT / 'tools/inventory-coverage/v1' / (receipt['module'] + '-approved.json')
+            with tempfile.TemporaryDirectory() as home:
+                head = HeadProcess(cls.HOST, home, 30)
+                result = subprocess.run(head._base() + ['--inventory', str(inventory)], env=head.env,
+                                        capture_output=True, text=True, timeout=30)
+            if result.returncode != 0 or json.loads(result.stdout) != []:
+                raise AssertionError(f'{package}: unexpected inventory result ({result.returncode}): {result.stdout!r}')
+            return package, (inventory, tuple(line.removeprefix('reported: ') for line in result.stderr.splitlines()
+                                              if line.startswith('reported: ')))
+
+        def read_enrolled():
+            evaluation = subprocess.run(['dotnet', 'msbuild', str(project), '-p:Configuration=Release', '-getItem:PackageReference'],
+                                        cwd=ROOT, capture_output=True, text=True, check=True)
+            return tuple(item['Identity'] for item in json.loads(evaluation.stdout)['Items']['PackageReference']
+                         if any(key.casefold() == 'hexalithcontracts' and value.casefold() == 'true'
+                                for key, value in item.items()))
+
+        with ThreadPoolExecutor(max_workers=len(packages_list) + 1) as pool:
+            enrolled_future = pool.submit(read_enrolled)
+            inventory_futures = [pool.submit(read_inventory, package) for package in packages_list]
+            cls._cached_enrolled_packages = enrolled_future.result()
+            cls._cached_inventory_reports = dict(future.result() for future in inventory_futures)
+
+        assets = json.loads((project.parent / 'obj/project.assets.json').read_text())
+        cls._cached_restored_versions = {identity.rsplit('/', 1)[0].casefold(): identity.rsplit('/', 1)[1]
+                                         for identity, library in assets['libraries'].items() if library['type'] == 'package'}
+        cls._cached_package_vectors = {}
+        for package in cls._cached_enrolled_packages:
+            directory = ROOT / 'tools/conformance-vectors/v1/current/modules' / package
+            receipt = json.loads((directory / 'approval.json').read_text())
+            vectors = [(relative, json.loads((directory / relative).read_text()))
+                       for relative in sorted(receipt['vectorFilesSha256'])]
+            cls._cached_package_vectors[package] = (receipt, vectors)
 
     def test_each_declared_kind_needs_a_plan_backed_vector(self):
         from live_plans import require_live_kinds
@@ -394,45 +458,19 @@ class LiveKindCoverageTests(unittest.TestCase):
 
     def inventory_reports(self):
         """Read the inventory producer directly, independently of runner report forwarding."""
-        import subprocess
-        from live_plans import HeadProcess
-        policy = json.loads((ROOT / 'tools/dependency-policy.json').read_text())
-        reports = {}
-        with tempfile.TemporaryDirectory() as home:
-            head = HeadProcess(self.HOST, home, 30)
-            for package in policy['modules']:
-                receipt = json.loads((ROOT / 'tools/conformance-vectors/v1/current/modules' / package / 'approval.json').read_text())
-                inventory = ROOT / 'tools/inventory-coverage/v1' / (receipt['module'] + '-approved.json')
-                result = subprocess.run(head._base() + ['--inventory', str(inventory)], env=head.env,
-                                        capture_output=True, text=True, timeout=30)
-                self.assertEqual((0, []), (result.returncode, json.loads(result.stdout)))
-                reports[package] = (inventory, [line.removeprefix('reported: ') for line in result.stderr.splitlines()
-                                                if line.startswith('reported: ')])
-        return reports
+        return {package: (inventory, list(reports)) for package, (inventory, reports) in self._cached_inventory_reports.items()}
 
     def expected_reports(self, output, inventory_reports, approval_version=None, vector_version=None, extra_inventory_reports=()):
         """Require every current report in its phase order, including controlled version mutations."""
-        import subprocess
-        project = ROOT / 'src/Hexalith.McpCli/Hexalith.McpCli.csproj'
-        evaluation = subprocess.run(['dotnet', 'msbuild', str(project), '-p:Configuration=Release', '-getItem:PackageReference'],
-                                    cwd=ROOT, capture_output=True, text=True, check=True)
-        packages = [item['Identity'] for item in json.loads(evaluation.stdout)['Items']['PackageReference']
-                    if any(key.casefold() == 'hexalithcontracts' and value.casefold() == 'true'
-                           for key, value in item.items())]
-        assets = json.loads((project.parent / 'obj/project.assets.json').read_text())
-        restored = {identity.rsplit('/', 1)[0].casefold(): identity.rsplit('/', 1)[1]
-                    for identity, library in assets['libraries'].items() if library['type'] == 'package'}
         expected = []
-        for package in packages:
-            directory = ROOT / 'tools/conformance-vectors/v1/current/modules' / package
-            receipt = json.loads((directory / 'approval.json').read_text())
-            version = restored[package.casefold()]
+        for package in self._cached_enrolled_packages:
+            receipt, vectors = self._cached_package_vectors[package]
+            version = self._cached_restored_versions[package.casefold()]
             approved = receipt['version'] if approval_version is None else approval_version
             if approved != version:
                 expected.append(f'{package}: approval receipt version {approved} differs from restored package version '
                                 f'{version}; reported, not failed.')
-            for relative in sorted(receipt['vectorFilesSha256']):
-                vector = json.loads((directory / relative).read_text())
+            for relative, vector in vectors:
                 selected = vector['package']['version'] if vector_version is None else vector_version
                 if selected != version:
                     frozen = output / 'inputs' / package / relative

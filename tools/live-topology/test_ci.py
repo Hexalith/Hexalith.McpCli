@@ -20,6 +20,7 @@ import tempfile
 import textwrap
 import threading
 import time
+import traceback
 import unittest
 import xml.etree.ElementTree as ET
 from unittest.mock import patch
@@ -386,71 +387,177 @@ for row in json.loads(pathlib.Path(__file__).with_name('binaries-current.json').
 
 RUNNERS = (HERE / 'fixtures/ci_runners.py').read_text(encoding='utf-8')
 
-
-class _CiHooksBase:
-    def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name) / 'module'
-        self.root.mkdir()
-        self.runner_temp = Path(self.temporary.name) / 'runner-temp'
-        self.runner_temp.mkdir()
-        self.tools = self.root / 'tools/live-topology'
-        self.tools.mkdir(parents=True)
-        for name in ('prepare-ci.sh', 'run-ci.sh', 'ci.py', 'native_cohort.py', 'native_audit.py', 'native_sources.py'):
-            shutil.copyfile(HERE / name, self.tools / name)
-        (self.root / 'scripts').mkdir()
-        for name in ('evidence_redaction.py', 'product_packages.py', 'retained_output.py'):
-            shutil.copyfile(HERE.parents[1] / 'scripts' / name, self.root / 'scripts' / name)
-        for name, content in [('bootstrap-runtime.py', BOOTSTRAP), ('run-vectors.py', RUNNERS), ('run-isolated.py', RUNNERS)]:
-            (self.tools / name).write_text(content)
-        (self.tools / 'capture_heads.py').write_text('''import hashlib, json, pathlib, sys
+CAPTURE_HEADS = '''import hashlib, json, pathlib, sys
 if __import__('os').environ.get('FIXTURE_MODE') == 'catalog-capture-failure': raise SystemExit(21)
 host = pathlib.Path(sys.argv[sys.argv.index('--host') + 1])
 binaries = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in host.parent.glob('*.dll')}
 pathlib.Path(sys.argv[sys.argv.index('--output') + 1]).write_text(json.dumps({'result': 'passed', 'catalogSha256': 'a' * 64, 'binariesSha256': binaries}))
-''')
+'''
+
+_TOOL_BYTES = TOOL.encode('utf-8')
+_TOOL_CODE = compile(TOOL, '<fixture-tool>', 'exec')
+_BOOTSTRAP_BYTES = BOOTSTRAP.encode('utf-8')
+_BOOTSTRAP_CODE = compile(BOOTSTRAP, '<fixture-bootstrap>', 'exec')
+_CAPTURE_HEADS_BYTES = CAPTURE_HEADS.encode('utf-8')
+_CAPTURE_HEADS_CODE = compile(CAPTURE_HEADS, '<fixture-capture-heads>', 'exec')
+_RUNNERS_BYTES = RUNNERS.encode('utf-8')
+_RUNNERS_CODE = compile(RUNNERS, '<fixture-runners>', 'exec')
+_PYTHON_FIXTURES = {
+    'bootstrap-runtime.py': (_BOOTSTRAP_BYTES, _BOOTSTRAP_CODE),
+    'capture_heads.py': (_CAPTURE_HEADS_BYTES, _CAPTURE_HEADS_CODE),
+    'run-vectors.py': (_RUNNERS_BYTES, _RUNNERS_CODE),
+    'run-isolated.py': (_RUNNERS_BYTES, _RUNNERS_CODE),
+}
+_PREPARE_CI_BYTES = (HERE / 'prepare-ci.sh').read_bytes()
+_RUN_CI_BYTES = (HERE / 'run-ci.sh').read_bytes()
+_REAL_SUBPROCESS_RUN = subprocess.run
+_REAL_SUBPROCESS_CHECK_OUTPUT = subprocess.check_output
+_REAL_SUBPROCESS_POPEN = subprocess.Popen
+_REAL_OS_KILLPG = os.killpg
+_IN_PROCESS_EXITED_PID = 2_000_000_000
+_REAL_ONLY_MODES = frozenset({'cancel-vectors', 'cancel-smoke-after-vector-failure'})
+
+
+@contextlib.contextmanager
+def _swap_environ(target: dict[str, str] | None):
+    if target is None or target is os.environ:
+        yield
+        return
+    saved: dict[str, str | None] = {}
+    for key in list(os.environ):
+        if key not in target:
+            saved[key] = os.environ.pop(key)
+    for key, value in target.items():
+        current = os.environ.get(key)
+        if current != value:
+            saved[key] = current
+            os.environ[key] = value
+    try:
+        yield
+    finally:
+        for key, previous in saved.items():
+            if previous is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = previous
+
+
+class _CompletedInProcessPopen:
+    def __init__(self, args, returncode: int, stdout_bytes: bytes | None, stderr_bytes: bytes | None, *, text: bool = False):
+        self.args = args
+        self.pid = _IN_PROCESS_EXITED_PID
+        self.returncode = returncode
+        self._stdout_bytes = stdout_bytes
+        self._stderr_bytes = stderr_bytes
+        self._text = text
+        if stdout_bytes is None:
+            self.stdout = None
+        else:
+            self.stdout = io.StringIO(stdout_bytes.decode('utf-8', errors='replace')) if text else io.BytesIO(stdout_bytes)
+        if stderr_bytes is None:
+            self.stderr = None
+        else:
+            self.stderr = io.StringIO(stderr_bytes.decode('utf-8', errors='replace')) if text else io.BytesIO(stderr_bytes)
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+    def communicate(self, input=None, timeout=None):
+        out = None if self._stdout_bytes is None else (
+            self._stdout_bytes.decode('utf-8', errors='replace') if self._text else self._stdout_bytes)
+        err = None if self._stderr_bytes is None else (
+            self._stderr_bytes.decode('utf-8', errors='replace') if self._text else self._stderr_bytes)
+        return out, err
+
+    def send_signal(self, sig):
+        raise ProcessLookupError(errno.ESRCH, 'No such process')
+
+    def terminate(self):
+        raise ProcessLookupError(errno.ESRCH, 'No such process')
+
+    def kill(self):
+        raise ProcessLookupError(errno.ESRCH, 'No such process')
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        if self.stdout is not None:
+            self.stdout.close()
+        if self.stderr is not None:
+            self.stderr.close()
+
+
+class _CiHooksBase:
+    _template_temporary = None
+    _template_root = None
+    _template_runner_temp = None
+    _template_cache_json_fragment = None
+    _template_assets_relpaths = None
+    _template_aspire_sha256 = None
+    _template_ci_bytes = None
+
+    @classmethod
+    def _build_template(cls):
+        temporary = tempfile.TemporaryDirectory(prefix='mcpcli-ci-template-')
+        root = Path(temporary.name) / 'module'
+        root.mkdir()
+        runner_temp = Path(temporary.name) / 'runner-temp'
+        runner_temp.mkdir()
+        tools = root / 'tools/live-topology'
+        tools.mkdir(parents=True)
+        for name in ('prepare-ci.sh', 'run-ci.sh', 'ci.py', 'native_cohort.py', 'native_audit.py', 'native_sources.py'):
+            shutil.copyfile(HERE / name, tools / name)
+        (root / 'scripts').mkdir()
+        for name in ('evidence_redaction.py', 'product_packages.py', 'retained_output.py'):
+            shutil.copyfile(HERE.parents[1] / 'scripts' / name, root / 'scripts' / name)
+        for name, content in [('bootstrap-runtime.py', BOOTSTRAP), ('run-vectors.py', RUNNERS),
+                              ('run-isolated.py', RUNNERS), ('capture_heads.py', CAPTURE_HEADS)]:
+            (tools / name).write_text(content)
         binaries = [{'source': '/' + name, 'sha256': hashlib.sha256(b'qualified-fixture').hexdigest()}
                     for name in ('redis-server', 'sentry', 'placement', 'scheduler')]
-        (self.tools / 'binaries-current.json').write_text(json.dumps(binaries))
-        modules = self.root / 'tools/conformance-vectors/v1/current/modules'
+        (tools / 'binaries-current.json').write_text(json.dumps(binaries))
+        modules = root / 'tools/conformance-vectors/v1/current/modules'
         modules.mkdir(parents=True)
         (modules.parent.parent / 'requirements.txt').write_text('jsonschema==4.26.0\n')
-        plans = self.tools / 'plans-current'
+        plans = tools / 'plans-current'
         plans.mkdir()
         for index in range(21):
             (modules / f'{index}.vector.json').write_text(json.dumps({'operation': f'sample.operation-{index:02}'}))
             (plans / f'sample.operation-{index:02}.json').write_text('{}')
-        (self.root / 'global.json').write_text('{"sdk":{"version":"11.0.100","rollForward":"latestPatch"}}')
-        (self.root / '.gitmodules').touch()
-        (self.root / 'Directory.Build.props').write_text(
+        (root / 'global.json').write_text('{"sdk":{"version":"11.0.100","rollForward":"latestPatch"}}')
+        (root / '.gitmodules').touch()
+        (root / 'Directory.Build.props').write_text(
             '<Project><PropertyGroup><HexalithMcpCliVersion>5.0.3</HexalithMcpCliVersion>'
             '<HexalithTenantsVersion>8.1.3</HexalithTenantsVersion></PropertyGroup>'
             '<ItemGroup>' + ''.join('<PackageVersion ' + mode + '="' + package + '" Version="' + version + '" />'
                                    for package, (mode, version) in SOURCE_PACKAGE_VERSIONS.items()) + '</ItemGroup></Project>')
-        builds = self.root / 'references/Hexalith.Builds'
+        builds = root / 'references/Hexalith.Builds'
         (builds / 'Props').mkdir(parents=True)
         (builds / 'Props/Directory.Packages.props').write_text('<Project><ItemGroup /></Project>')
         (builds / 'Props/ContainerProvenance.targets').write_text('<Project />')
         for module in ('EventStore', 'Tenants', 'Parties', 'Platform'):
-            checkout = self.root / 'references' / ('Hexalith.' + module)
+            checkout = root / 'references' / ('Hexalith.' + module)
             project = checkout / 'src' / checkout.name / (checkout.name + '.csproj')
             project.parent.mkdir(parents=True)
             project.touch()
             (checkout / '.git').touch()
-        projects_host = self.root / 'references/Hexalith.Projects/src/Hexalith.Projects.Server'
+        projects_host = root / 'references/Hexalith.Projects/src/Hexalith.Projects.Server'
         projects_host.mkdir(parents=True)
         (projects_host / 'Hexalith.Projects.Server.csproj').touch()
-        projects_worker = self.root / 'references/Hexalith.Projects/src/Hexalith.Projects.Workers'
+        projects_worker = root / 'references/Hexalith.Projects/src/Hexalith.Projects.Workers'
         projects_worker.mkdir()
         (projects_worker / 'Hexalith.Projects.Workers.csproj').touch()
-        tests = self.root / 'tests/Hexalith.McpCli.Integration.Tests/bin/Release/net11.0/Hexalith.McpCli.Integration.Tests.dll'
+        tests = root / 'tests/Hexalith.McpCli.Integration.Tests/bin/Release/net11.0/Hexalith.McpCli.Integration.Tests.dll'
         tests.parent.mkdir(parents=True)
         tests.touch()
-        gateway = self.root / 'tests/Hexalith.McpCli.EventStoreGateway.TestHost'
+        gateway = root / 'tests/Hexalith.McpCli.EventStoreGateway.TestHost'
         (gateway / 'obj').mkdir(parents=True)
         (gateway / 'Hexalith.McpCli.EventStoreGateway.TestHost.csproj').touch()
-        cache = self.root / 'package-cache'
+        cache = root / 'package-cache'
         assemblies = ('Gateway', 'Server', 'DomainService', 'Contracts', 'ServiceDefaults')
         for suffix in assemblies:
             name = 'Hexalith.EventStore.' + suffix
@@ -466,10 +573,10 @@ pathlib.Path(sys.argv[sys.argv.index('--output') + 1]).write_text(json.dumps({'r
             with ZipFile(package / (name.lower() + '.6.0.0.nupkg'), 'w') as archive:
                 archive.writestr(name + '.nuspec', nuspec)
                 archive.writestr('lib/net11.0/' + name + '.dll', payload)
-        projects = [gateway, *(self.root / 'references' / ('Hexalith.' + module) / 'src' / ('Hexalith.' + module)
+        projects = [gateway, *(root / 'references' / ('Hexalith.' + module) / 'src' / ('Hexalith.' + module)
                               for module in ('Tenants', 'Parties'))]
         apphost = gateway / 'bin/Release/net11.0/Hexalith.McpCli.EventStoreGateway.TestHost'
-        adapter = self.root / 'references/Hexalith.Parties/src/Hexalith.Parties.EventStoreExtensions'
+        adapter = root / 'references/Hexalith.Parties/src/Hexalith.Parties.EventStoreExtensions'
         adapter.mkdir()
         (adapter / 'Hexalith.Parties.EventStoreExtensions.csproj').touch()
         projects.append(adapter)
@@ -493,13 +600,13 @@ pathlib.Path(sys.argv[sys.argv.index('--output') + 1]).write_text(json.dumps({'r
             for suffix in assemblies:
                 name = 'Hexalith.EventStore.' + suffix
                 (output / (name + '.dll')).write_bytes((name + '-qualified-fixture').encode())
-        platform = self.root / 'references/Hexalith.Platform/src/Hexalith.Platform.CatalogBuilder'
+        platform = root / 'references/Hexalith.Platform/src/Hexalith.Platform.CatalogBuilder'
         platform.mkdir(parents=True)
         (platform / 'Hexalith.Platform.CatalogBuilder.csproj').touch()
         (platform / 'Program.cs').touch()
         (platform / 'OwnerPackageLock.cs').write_text('namespace Hexalith.Platform.CatalogArtifacts;')
         (platform / 'PublishedCatalogArtifactCohort.cs').write_text('// inert cohort fixture')
-        (self.root / 'Directory.Packages.props').write_text('<Project />')
+        (root / 'Directory.Packages.props').write_text('<Project />')
         tenants_package = cache / 'hexalith.tenants.contracts/8.1.3'
         tenants_package.mkdir(parents=True)
         with ZipFile(tenants_package / 'hexalith.tenants.contracts.8.1.3.nupkg', 'w') as archive:
@@ -520,7 +627,7 @@ pathlib.Path(sys.argv[sys.argv.index('--output') + 1]).write_text(json.dumps({'r
             archive.writestr('Hexalith.EventStore.Aspire.nuspec', '<package><metadata><id>Hexalith.EventStore.Aspire</id><version>6.0.0</version><repository url="https://github.com/Hexalith/Hexalith.EventStore.git" commit="' + 'a' * 40 + '" /></metadata></package>')
         selection['packages'].append({'id': 'Hexalith.EventStore.Aspire', 'version': '6.0.0', 'sourceCommit': 'a' * 40,
                                       'sha256': hashlib.sha256((folder / 'hexalith.eventstore.aspire.6.0.0.nupkg').read_bytes()).hexdigest()})
-        (self.tools / 'native-runtime-current.json').write_text(json.dumps(selection))
+        (tools / 'native-runtime-current.json').write_text(json.dumps(selection))
         for project_name, package_name in [('AppHost', 'Aspire'), ('ConformanceHost', 'Contracts')]:
             package_id = 'Hexalith.Tenants.' + package_name
             folder = cache / package_id.lower() / '8.1.3'
@@ -539,7 +646,7 @@ pathlib.Path(sys.argv[sys.argv.index('--output') + 1]).write_text(json.dumps({'r
             if previous is not None: selection['packages'].remove(previous)
             selection['packages'].append({'id': package_id, 'version': '8.1.3', 'sourceCommit': 'a' * 40,
                                           'sha256': hashlib.sha256(archive.read_bytes()).hexdigest()})
-            project = self.root / 'tests' / ('Hexalith.McpCli.' + project_name)
+            project = root / 'tests' / ('Hexalith.McpCli.' + project_name)
             (project / 'obj').mkdir(parents=True, exist_ok=True)
             output = project / 'bin/Release/net11.0'
             output.mkdir(parents=True, exist_ok=True)
@@ -547,8 +654,9 @@ pathlib.Path(sys.argv[sys.argv.index('--output') + 1]).write_text(json.dumps({'r
             identity = package_id + '/8.1.3'
             (project / 'obj/project.assets.json').write_text(json.dumps({'libraries': {identity: {'type': 'package'}},
                 'targets': {'net11.0': {identity: {'runtime': {asset: {}}}}}, 'packageFolders': {str(cache): {}}}))
-        (self.tools / 'native-runtime-current.json').write_text(json.dumps(selection))
-        for assets_path in self.root.rglob('obj/project.assets.json'):
+        (tools / 'native-runtime-current.json').write_text(json.dumps(selection))
+        assets_relpaths = []
+        for assets_path in sorted(root.rglob('obj/project.assets.json')):
             assets = json.loads(assets_path.read_text())
             assets['project'] = {'frameworks': {'net11.0': {}}, 'restore': {'restoreAuditProperties':
                 {'enableAudit': 'true', 'auditLevel': 'low', 'auditMode': 'all'},
@@ -556,10 +664,12 @@ pathlib.Path(sys.argv[sys.argv.index('--output') + 1]).write_text(json.dumps({'r
             for identity, package in assets['libraries'].items():
                 package['sha512'] = base64.b64encode(hashlib.sha512(identity.encode()).digest()).decode()
             assets_path.write_text(json.dumps(assets))
-        integration_assets = self.root / 'tests/Hexalith.McpCli.Integration.Tests/obj/project.assets.json'
+            assets_relpaths.append(assets_path.relative_to(root))
+        integration_assets = root / 'tests/Hexalith.McpCli.Integration.Tests/obj/project.assets.json'
         integration_assets.parent.mkdir()
-        shutil.copyfile(self.root / 'tests/Hexalith.McpCli.ConformanceHost/obj/project.assets.json', integration_assets)
-        native = self.root / 'references/Hexalith.EventStore/src/Hexalith.EventStore'
+        shutil.copyfile(root / 'tests/Hexalith.McpCli.ConformanceHost/obj/project.assets.json', integration_assets)
+        assets_relpaths.append(integration_assets.relative_to(root))
+        native = root / 'references/Hexalith.EventStore/src/Hexalith.EventStore'
         (native / 'Properties').mkdir()
         (native / 'appsettings.json').write_text('{"nativeDefaults":true}')
         (native / 'Properties/launchSettings.json').write_text('{"profiles":{}}')
@@ -577,17 +687,17 @@ pathlib.Path(sys.argv[sys.argv.index('--output') + 1]).write_text(json.dumps({'r
             'sourceRepository': 'https://github.com/Hexalith/Hexalith.EventStore.git', 'sourceCommit': 'a' * 40,
             'files': {relative: {'sourcePath': original, 'sha256': hashlib.sha256((gateway / relative).read_bytes()).hexdigest()}
                       for relative, original in files.items()}}))
-        apphost = self.root / 'tests/Hexalith.McpCli.AppHost'
-        (apphost / 'DaprComponents').mkdir(parents=True)
-        (apphost / 'appsettings.json').write_text('{"testOwned":true}')
-        (apphost / 'DaprComponents/accesscontrol.published.yaml').write_text('{"defaultAction":"deny"}')
-        self.bin = self.root / 'stub-bin'
-        self.bin.mkdir()
+        apphost_dir = root / 'tests/Hexalith.McpCli.AppHost'
+        (apphost_dir / 'DaprComponents').mkdir(parents=True)
+        (apphost_dir / 'appsettings.json').write_text('{"testOwned":true}')
+        (apphost_dir / 'DaprComponents/accesscontrol.published.yaml').write_text('{"defaultAction":"deny"}')
+        stub_bin = root / 'stub-bin'
+        stub_bin.mkdir()
         for tool in ('timeout', 'git', 'dotnet', 'docker', 'dapr', 'aspire', 'unshare', 'ip', 'daprd', 'sudo', 'curl'):
-            path = self.bin / tool
+            path = stub_bin / tool
             path.write_text(TOOL)
             path.chmod(0o700)
-        archive = self.root / 'aspire-fixture.tar.gz'
+        archive = root / 'aspire-fixture.tar.gz'
         with tarfile.open(archive, 'w:gz') as release:
             member = tarfile.TarInfo('aspire')
             payload = TOOL.encode()
@@ -597,32 +707,23 @@ pathlib.Path(sys.argv[sys.argv.index('--output') + 1]).write_text(json.dumps({'r
         profile = json.loads((HERE / 'runtime-profile-current.json').read_text())
         for item in profile['tools'].values(): item['binarySha256'] = hashlib.sha256(TOOL.encode()).hexdigest()
         profile['tools']['aspire']['archiveSha256'] = hashlib.sha256(archive.read_bytes()).hexdigest()
-        profile['binaries']['sha256'] = hashlib.sha256((self.tools / 'binaries-current.json').read_bytes()).hexdigest()
-        (self.tools / 'runtime-profile-current.json').write_text(json.dumps(profile))
-        self.aspire_cli_sha256 = hashlib.sha256(archive.read_bytes()).hexdigest()
-        self.ci_bound = False
-        fixture_ci = self.tools / 'ci.py'
+        profile['binaries']['sha256'] = hashlib.sha256((tools / 'binaries-current.json').read_bytes()).hexdigest()
+        (tools / 'runtime-profile-current.json').write_text(json.dumps(profile))
+        aspire_cli_sha256 = hashlib.sha256(archive.read_bytes()).hexdigest()
+        fixture_ci = tools / 'ci.py'
         fixture_ci.write_text(fixture_ci.read_text().replace(
             "ASPIRE_CLI_SHA256 = '4ac8848f88ed56312c42bffa72916483f14ffd58fab98228a50efe555c0dc3d7'",
-            'ASPIRE_CLI_SHA256 = ' + repr(self.aspire_cli_sha256)))
-        fixture_home = self.root / 'home'
-        self.fixture_home = fixture_home
-        home_patch = patch('pathlib.Path.home', return_value=fixture_home)
-        home_patch.start()
-        self.addCleanup(home_patch.stop)
+            'ASPIRE_CLI_SHA256 = ' + repr(aspire_cli_sha256)))
+        fixture_home = root / 'home'
         (fixture_home / '.dapr/bin').mkdir(parents=True)
-        (fixture_home / '.dapr/bin/daprd').symlink_to(self.bin / 'daprd')
+        (fixture_home / '.dapr/bin/daprd').symlink_to(stub_bin / 'daprd')
         for name in ('dcp/dcp', 'dashboard/Aspire.Dashboard', 'managed/aspire-managed'):
             file = fixture_home / '.aspire/bundle' / name
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text('qualified bundle')
-        self.env = os.environ.copy()
-        self.env.update(FIXTURE_ROOT=str(self.root), RUNNER_TEMP=str(self.runner_temp),
-                        PATH=str(self.bin) + os.pathsep + self.env['PATH'], ASPIRE_EVIDENCE_PATH='evidence',
-                        GITHUB_ENV=str(self.root / 'github-env'), TEST_SECRET_TOKEN='fixture-secret-token')
-        qualified = self.root / 'shared-qualified-bundle'
+        qualified = root / 'shared-qualified-bundle'
         shutil.copytree(fixture_home / '.aspire/bundle', qualified)
-        shared_python = self.runner_temp / 'shared-venv/bin/python'
+        shared_python = runner_temp / 'shared-venv/bin/python'
         shared_python.parent.mkdir(parents=True)
         shared_python.symlink_to(sys.executable)
         shared_python.with_name('python3').symlink_to(sys.executable)
@@ -630,6 +731,68 @@ pathlib.Path(sys.argv[sys.argv.index('--output') + 1]).write_text(json.dumps({'r
         shared_site = shared_python.parent.parent / ('lib/python' + str(sys.version_info.major) + '.' + str(sys.version_info.minor) + '/site-packages')
         shared_site.mkdir(parents=True)
         (shared_site / 'ci_prepared_only.py').write_text('marker = "prepared-venv-only"\n')
+        cls._template_temporary = temporary
+        cls._template_root = root
+        cls._template_runner_temp = runner_temp
+        cls._template_cache_json_fragment = json.dumps(str(cache))[1:-1]
+        cls._template_assets_relpaths = tuple(assets_relpaths)
+        cls._template_aspire_sha256 = aspire_cli_sha256
+        cls._template_ci_bytes = fixture_ci.read_bytes()
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        if cls._template_temporary is None:
+            cls._build_template()
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls._template_temporary is not None:
+            cls._template_temporary.cleanup()
+            cls._template_temporary = None
+            cls._template_root = None
+            cls._template_runner_temp = None
+            cls._template_cache_json_fragment = None
+            cls._template_assets_relpaths = None
+            cls._template_aspire_sha256 = None
+            cls._template_ci_bytes = None
+        super().tearDownClass()
+
+    def setUp(self):
+        cls = type(self)
+        if cls._template_temporary is None:
+            cls._build_template()
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name) / 'module'
+        self.runner_temp = Path(self.temporary.name) / 'runner-temp'
+        shutil.copytree(cls._template_root, self.root, symlinks=True)
+        shutil.copytree(cls._template_runner_temp, self.runner_temp, symlinks=True)
+        cache_json_fragment = json.dumps(str(self.root / 'package-cache'))[1:-1]
+        for relative in cls._template_assets_relpaths:
+            assets_path = self.root / relative
+            assets_path.write_text(assets_path.read_text().replace(cls._template_cache_json_fragment, cache_json_fragment))
+        self.tools = self.root / 'tools/live-topology'
+        self.bin = self.root / 'stub-bin'
+        self._bin_resolved = self.bin.resolve()
+        self._tools_resolved = self.tools.resolve()
+        self.aspire_cli_sha256 = cls._template_aspire_sha256
+        self.fixture_ci_bytes = cls._template_ci_bytes
+        self.ci_bound = False
+        fixture_home = self.root / 'home'
+        self.fixture_home = fixture_home
+        daprd_link = fixture_home / '.dapr/bin/daprd'
+        daprd_link.unlink()
+        daprd_link.symlink_to(self.bin / 'daprd')
+        home_patch = patch('pathlib.Path.home', return_value=fixture_home)
+        home_patch.start()
+        self.addCleanup(home_patch.stop)
+        self.env = os.environ.copy()
+        self.env.update(FIXTURE_ROOT=str(self.root), RUNNER_TEMP=str(self.runner_temp),
+                        PATH=str(self.bin) + os.pathsep + self.env['PATH'], ASPIRE_EVIDENCE_PATH='evidence',
+                        GITHUB_ENV=str(self.root / 'github-env'), TEST_SECRET_TOKEN='fixture-secret-token')
+        qualified = self.root / 'shared-qualified-bundle'
+        shared_python = self.runner_temp / 'shared-venv/bin/python'
         self.env.update(HEXALITH_CI_PYTHON=str(shared_python), HEXALITH_CI_ASPIRE_QUALIFIED_BUNDLE=str(qualified))
         self.env.pop('MCPCLI_CI_PREPARATION', None)
         self.env.pop('ASPIRE_TEST_PROJECT', None)
@@ -637,15 +800,321 @@ pathlib.Path(sys.argv[sys.argv.index('--output') + 1]).write_text(json.dumps({'r
         self.env.pop('GITHUB_ACTIONS', None)
         self.env.pop('RUNNER_ENVIRONMENT', None)
 
-    def invoke(self, script, mode=''):
-        self.env['FIXTURE_MODE'] = mode
-        return subprocess.run(['bash', str(self.tools / script)], env=self.env, text=True, capture_output=True, timeout=60)
+    def _is_unmodified_tool_stub(self, exe_path: str | None) -> bool:
+        if not exe_path:
+            return False
+        path = Path(exe_path)
+        try:
+            return (os.access(path, os.X_OK) and path.is_file()
+                    and path.resolve().parent == self._bin_resolved
+                    and path.read_bytes() == _TOOL_BYTES)
+        except OSError:
+            return False
 
-    def invoke_ci(self, command, mode=''):
+    def _match_python_fixture(self, script_arg: str, work_dir: Path):
+        candidate = Path(script_arg)
+        try:
+            resolved = (work_dir / candidate).resolve() if not candidate.is_absolute() else candidate.resolve()
+            if resolved.parent != self._tools_resolved:
+                return None
+            entry = _PYTHON_FIXTURES.get(resolved.name)
+            if entry is None:
+                return None
+            expected_bytes, code_obj = entry
+            if not resolved.is_file() or resolved.read_bytes() != expected_bytes:
+                return None
+            return resolved, code_obj
+        except OSError:
+            return None
+
+    def _match_in_process_stub(self, args, cwd, env):
+        if not isinstance(args, (list, tuple)) or not args:
+            return None
+        argv = [os.fspath(item) for item in args]
+        env_map = os.environ if env is None else env
+        mode = env_map.get('FIXTURE_MODE', '')
+        if mode in _REAL_ONLY_MODES:
+            return None
+        env_path = env_map.get('PATH', '')
+        work_dir = Path(os.getcwd()) if cwd is None else Path(os.fspath(cwd))
+        resolved_exe = shutil.which(argv[0], path=env_path)
+        if self._is_unmodified_tool_stub(resolved_exe):
+            if Path(resolved_exe).name == 'timeout':
+                t_args = argv[1:]
+                if len(t_args) < 4:
+                    return None
+                inner = t_args[3:]
+                if ((mode == 'build-timeout' and inner[:2] == ['dotnet', 'build'])
+                        or (mode == 'vector-timeout' and any(value.endswith('run-vectors.py') for value in inner))
+                        or ('-m' in inner and 'venv' in inner)
+                        or ('-m' in inner and 'pip' in inner)
+                        or ('-c' in inner and 'jsonschema' in inner[-1])):
+                    return ('tool', resolved_exe, [resolved_exe, *t_args], work_dir)
+                inner_exe = shutil.which(inner[0], path=env_path)
+                if self._is_unmodified_tool_stub(inner_exe):
+                    return ('tool', resolved_exe, [resolved_exe, *t_args], work_dir)
+                if (len(inner) >= 2 and Path(inner[0]).name.startswith('python')
+                        and shutil.which(inner[0], path=env_path) is not None):
+                    matched = self._match_python_fixture(inner[1], work_dir)
+                    if matched is not None:
+                        script_path, code_obj = matched
+                        return ('timeout-python', resolved_exe, t_args, script_path, code_obj, inner[1:], work_dir)
+                return None
+            return ('tool', resolved_exe, [resolved_exe, *argv[1:]], work_dir)
+        if (len(argv) >= 2 and Path(argv[0]).name.startswith('python')
+                and shutil.which(argv[0], path=env_path) is not None):
+            matched = self._match_python_fixture(argv[1], work_dir)
+            if matched is not None:
+                script_path, code_obj = matched
+                return ('python', script_path, code_obj, argv[1:], work_dir)
+        return None
+
+    def _exec_stub_in_process(self, match, env, *, merge_stderr: bool = False):
+        env_map = os.environ if env is None else env
+        kind = match[0]
+        if kind == 'tool':
+            _, file_path, stub_argv, work_dir = match
+            code_obj = _TOOL_CODE
+        elif kind == 'timeout-python':
+            _, _, t_args, file_path, code_obj, stub_argv, work_dir = match
+            with (Path(env_map['FIXTURE_ROOT']) / 'calls.jsonl').open('a') as log:
+                log.write(json.dumps(['timeout', str(work_dir), *t_args]) + '\n')
+        else:
+            _, file_path, code_obj, stub_argv, work_dir = match
+        out_buf = io.BytesIO()
+        err_buf = out_buf if merge_stderr else io.BytesIO()
+        out_text = io.TextIOWrapper(out_buf, encoding='utf-8', errors='surrogateescape', write_through=True)
+        err_text = out_text if merge_stderr else io.TextIOWrapper(err_buf, encoding='utf-8', errors='surrogateescape', write_through=True)
+        old_cwd = os.getcwd()
+        work_dir_str = str(work_dir)
+        old_argv = sys.argv
+        old_stdout = sys.stdout
+        old_stderr = sys.stderr
+        returncode = 0
+        try:
+            if work_dir_str != old_cwd:
+                os.chdir(work_dir_str)
+            sys.argv = list(stub_argv)
+            sys.stdout = out_text
+            sys.stderr = err_text
+            with _swap_environ(None if env is None else env):
+                namespace = {'__name__': '__main__', '__file__': str(file_path)}
+                try:
+                    exec(code_obj, namespace)
+                except SystemExit as exit_exc:
+                    if exit_exc.code is None:
+                        returncode = 0
+                    elif isinstance(exit_exc.code, int):
+                        returncode = exit_exc.code
+                    else:
+                        err_text.write(str(exit_exc.code) + '\n')
+                        returncode = 1
+                except Exception:
+                    traceback.print_exc(file=err_text)
+                    returncode = 1
+        finally:
+            out_text.flush()
+            if not merge_stderr:
+                err_text.flush()
+            out_text.detach()
+            if not merge_stderr:
+                err_text.detach()
+            sys.stdout = old_stdout
+            sys.stderr = old_stderr
+            sys.argv = old_argv
+            if work_dir_str != old_cwd:
+                os.chdir(old_cwd)
+        return returncode, out_buf.getvalue(), b'' if merge_stderr else err_buf.getvalue()
+
+    def _install_stub_dispatcher(self):
+        fixture = self
+
+        def dispatch_popen(args, *pargs, **kwargs):
+            if pargs or kwargs.get('shell') or kwargs.get('stdin') not in (None, subprocess.DEVNULL):
+                return _REAL_SUBPROCESS_POPEN(args, *pargs, **kwargs)
+            match = fixture._match_in_process_stub(args, kwargs.get('cwd'), kwargs.get('env'))
+            if match is None:
+                return _REAL_SUBPROCESS_POPEN(args, *pargs, **kwargs)
+            stdout_target = kwargs.get('stdout')
+            stderr_target = kwargs.get('stderr')
+            merge_stderr = stderr_target == subprocess.STDOUT
+            returncode, out_bytes, err_bytes = fixture._exec_stub_in_process(
+                match, kwargs.get('env'), merge_stderr=merge_stderr)
+            pipe_out = None
+            pipe_err = None
+            if stdout_target == subprocess.PIPE:
+                pipe_out = out_bytes
+            elif stdout_target not in (None, subprocess.DEVNULL):
+                stdout_target.write(out_bytes)
+                stdout_target.flush()
+            elif stdout_target is None and out_bytes:
+                sys.stdout.buffer.write(out_bytes) if hasattr(sys.stdout, 'buffer') else sys.stdout.write(out_bytes.decode('utf-8', errors='replace'))
+            if not merge_stderr:
+                if stderr_target == subprocess.PIPE:
+                    pipe_err = err_bytes
+                elif stderr_target not in (None, subprocess.DEVNULL):
+                    stderr_target.write(err_bytes)
+                    stderr_target.flush()
+                elif stderr_target is None and err_bytes:
+                    sys.stderr.buffer.write(err_bytes) if hasattr(sys.stderr, 'buffer') else sys.stderr.write(err_bytes.decode('utf-8', errors='replace'))
+            is_text = bool(kwargs.get('text') or kwargs.get('universal_newlines') or kwargs.get('encoding'))
+            return _CompletedInProcessPopen(args, returncode, pipe_out, pipe_err, text=is_text)
+
+        def dispatch_run(args, *pargs, **kwargs):
+            if pargs or kwargs.get('shell') or kwargs.get('input') is not None:
+                return _REAL_SUBPROCESS_RUN(args, *pargs, **kwargs)
+            match = fixture._match_in_process_stub(args, kwargs.get('cwd'), kwargs.get('env'))
+            if match is None:
+                return _REAL_SUBPROCESS_RUN(args, *pargs, **kwargs)
+            capture = kwargs.get('capture_output', False)
+            stdout_target = subprocess.PIPE if capture else kwargs.get('stdout')
+            stderr_target = subprocess.PIPE if capture else kwargs.get('stderr')
+            merge_stderr = stderr_target == subprocess.STDOUT
+            returncode, out_bytes, err_bytes = fixture._exec_stub_in_process(
+                match, kwargs.get('env'), merge_stderr=merge_stderr)
+            is_text = bool(kwargs.get('text') or kwargs.get('universal_newlines') or kwargs.get('encoding'))
+            encoding = kwargs.get('encoding') or 'utf-8'
+            errors = kwargs.get('errors') or 'replace'
+            decode = (lambda data: data.decode(encoding, errors=errors)) if is_text else (lambda data: data)
+            out_result = None
+            err_result = None
+            if stdout_target == subprocess.PIPE:
+                out_result = decode(out_bytes)
+            elif stdout_target not in (None, subprocess.DEVNULL):
+                stdout_target.write(out_bytes)
+                stdout_target.flush()
+            if not merge_stderr:
+                if stderr_target == subprocess.PIPE:
+                    err_result = decode(err_bytes)
+                elif stderr_target not in (None, subprocess.DEVNULL):
+                    stderr_target.write(err_bytes)
+                    stderr_target.flush()
+            if kwargs.get('check') and returncode != 0:
+                raise subprocess.CalledProcessError(returncode, args, output=out_result, stderr=err_result)
+            return subprocess.CompletedProcess(args, returncode, out_result, err_result)
+
+        def dispatch_check_output(args, *pargs, **kwargs):
+            if pargs or kwargs.get('shell') or kwargs.get('input') is not None:
+                return _REAL_SUBPROCESS_CHECK_OUTPUT(args, *pargs, **kwargs)
+            match = fixture._match_in_process_stub(args, kwargs.get('cwd'), kwargs.get('env'))
+            if match is None:
+                return _REAL_SUBPROCESS_CHECK_OUTPUT(args, *pargs, **kwargs)
+            stderr_target = kwargs.get('stderr')
+            merge_stderr = stderr_target == subprocess.STDOUT
+            returncode, out_bytes, err_bytes = fixture._exec_stub_in_process(
+                match, kwargs.get('env'), merge_stderr=merge_stderr)
+            is_text = bool(kwargs.get('text') or kwargs.get('universal_newlines') or kwargs.get('encoding'))
+            encoding = kwargs.get('encoding') or 'utf-8'
+            errors = kwargs.get('errors') or 'replace'
+            out_result = out_bytes.decode(encoding, errors=errors) if is_text else out_bytes
+            err_result = err_bytes.decode(encoding, errors=errors) if is_text else err_bytes
+            if returncode != 0:
+                raise subprocess.CalledProcessError(returncode, args, output=out_result, stderr=err_result)
+            return out_result
+
+        def dispatch_killpg(pgid, sig):
+            if pgid == _IN_PROCESS_EXITED_PID:
+                raise ProcessLookupError(errno.ESRCH, 'No such process')
+            return _REAL_OS_KILLPG(pgid, sig)
+
+        for target, replacement in (
+            (patch.object(subprocess, 'Popen', dispatch_popen), None),
+            (patch.object(subprocess, 'run', dispatch_run), None),
+            (patch.object(subprocess, 'check_output', dispatch_check_output), None),
+            (patch.object(os, 'killpg', dispatch_killpg), None),
+        ):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def _can_invoke_ci_in_process(self) -> bool:
+        ci_script = self.tools / 'ci.py'
+        try:
+            if not ci_script.is_file() or ci_script.read_bytes() != self.fixture_ci_bytes:
+                return False
+        except OSError:
+            return False
+        env_path = self.env.get('PATH', '')
+        timeout_exe = shutil.which('timeout', path=env_path)
+        if not self._is_unmodified_tool_stub(timeout_exe):
+            return False
+        return shutil.which('python3', path=env_path) is not None
+
+    def _can_invoke_in_process(self, script: str) -> bool:
+        if script not in ('prepare-ci.sh', 'run-ci.sh'):
+            return False
+        script_path = self.tools / script
+        expected = _PREPARE_CI_BYTES if script == 'prepare-ci.sh' else _RUN_CI_BYTES
+        try:
+            if not script_path.is_file() or script_path.read_bytes() != expected:
+                return False
+        except OSError:
+            return False
+        return self._can_invoke_ci_in_process()
+
+    def _run_ci_in_process(self, display_args: list[str], command: str, deadline: str):
+        module = self.ci_module()
+        with (self.root / 'calls.jsonl').open('a') as log:
+            log.write(json.dumps(['timeout', str(self.root), '--signal=TERM', '--kill-after=30s', deadline,
+                                  'python3', 'tools/live-topology/ci.py', command]) + '\n')
+        out_buf = io.BytesIO()
+        err_buf = io.BytesIO()
+        out_text = io.TextIOWrapper(out_buf, encoding='utf-8', errors='surrogateescape', write_through=True)
+        err_text = io.TextIOWrapper(err_buf, encoding='utf-8', errors='surrogateescape', write_through=True)
+        old_cwd = os.getcwd()
+        root_str = str(self.root)
+        old_argv = sys.argv
+        old_stdout = sys.stdout
+        old_stderr = sys.stderr
+        old_sigterm = signal.getsignal(signal.SIGTERM)
+        returncode = 0
+        try:
+            if root_str != old_cwd:
+                os.chdir(root_str)
+            sys.argv = ['tools/live-topology/ci.py', command]
+            sys.stdout = out_text
+            sys.stderr = err_text
+            with _swap_environ(self.env):
+                try:
+                    returncode = module.main()
+                except SystemExit as exit_exc:
+                    if exit_exc.code is None:
+                        returncode = 0
+                    elif isinstance(exit_exc.code, int):
+                        returncode = exit_exc.code
+                    else:
+                        err_text.write(str(exit_exc.code) + '\n')
+                        returncode = 1
+        finally:
+            out_text.flush()
+            err_text.flush()
+            out_text.detach()
+            err_text.detach()
+            signal.signal(signal.SIGTERM, old_sigterm)
+            sys.stdout = old_stdout
+            sys.stderr = old_stderr
+            sys.argv = old_argv
+            if root_str != old_cwd:
+                os.chdir(old_cwd)
+        return subprocess.CompletedProcess(
+            display_args, returncode,
+            out_buf.getvalue().decode('utf-8', errors='replace'),
+            err_buf.getvalue().decode('utf-8', errors='replace'),
+        )
+
+    def invoke(self, script, mode='', *, real_subprocess: bool = False):
         self.env['FIXTURE_MODE'] = mode
-        return subprocess.run(['timeout', '--signal=TERM', '--kill-after=30s', '1500',
-                               'python3', 'tools/live-topology/ci.py', command],
-                              cwd=self.root, env=self.env, text=True, capture_output=True, timeout=60)
+        if real_subprocess or mode in _REAL_ONLY_MODES or not self._can_invoke_in_process(script):
+            return _REAL_SUBPROCESS_RUN(['bash', str(self.tools / script)], env=self.env, text=True, capture_output=True, timeout=60)
+        command, deadline = ('prepare', '2280') if script == 'prepare-ci.sh' else ('run', '13800')
+        return self._run_ci_in_process(['bash', str(self.tools / script)], command, deadline)
+
+    def invoke_ci(self, command, mode='', *, real_subprocess: bool = False):
+        self.env['FIXTURE_MODE'] = mode
+        cmd = ['timeout', '--signal=TERM', '--kill-after=30s', '1500',
+               'python3', 'tools/live-topology/ci.py', command]
+        if real_subprocess or mode in _REAL_ONLY_MODES or not self._can_invoke_ci_in_process():
+            return _REAL_SUBPROCESS_RUN(cmd, cwd=self.root, env=self.env, text=True, capture_output=True, timeout=60)
+        return self._run_ci_in_process(cmd, command, '1500')
 
     @property
     def evidence(self):
@@ -670,10 +1139,11 @@ pathlib.Path(sys.argv[sys.argv.index('--output') + 1]).write_text(json.dumps({'r
                             patch.dict(ci.bounded.__kwdefaults__, cwd=self.root)):
                 setting.start()
                 self.addCleanup(setting.stop)
+            self._install_stub_dispatcher()
         return ci
 
-    def prepare(self):
-        result = self.invoke('prepare-ci.sh')
+    def prepare(self, *, real_subprocess: bool = False):
+        result = self.invoke('prepare-ci.sh', real_subprocess=real_subprocess)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         return json.loads((self.evidence / 'preparation.json').read_text())
 
@@ -707,6 +1177,25 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                     bindings.add(name + '.<positional>')
         self.assertEqual({'ROOT', 'TESTS', 'NATIVE_SELECTION', 'bounded.cwd'}, bindings)
 
+    def test_in_process_stub_dispatcher_falls_back_for_modified_missing_nonexecutable_and_external_tools(self):
+        # Unmodified stub matches; cancel-vectors, external binary, missing, non-executable, and modified stubs fall back.
+        self.assertIsNotNone(self._match_in_process_stub(['git', 'rev-parse', 'HEAD'], self.root, self.env))
+        self.assertIsNone(self._match_in_process_stub(
+            ['git', 'rev-parse', 'HEAD'], self.root, {**self.env, 'FIXTURE_MODE': 'cancel-vectors'}))
+        self.assertIsNone(self._match_in_process_stub([sys.executable, '-c', 'pass'], self.root, self.env))
+        (self.bin / 'ip').chmod(0o600)
+        self.assertIsNone(self._match_in_process_stub(['ip', 'link'], self.root, self.env))
+        (self.bin / 'ip').unlink()
+        self.assertIsNone(self._match_in_process_stub(['ip', 'link'], self.root, self.env))
+        (self.bin / 'git').write_text('#!/usr/bin/env python3\nprint("modified")\n')
+        (self.bin / 'git').chmod(0o700)
+        self.assertIsNone(self._match_in_process_stub(['git', 'rev-parse', 'HEAD'], self.root, self.env))
+        (self.tools / 'run-vectors.py').write_text('print("modified")\n')
+        self.assertIsNone(self._match_in_process_stub(
+            ['timeout', '--signal=TERM', '--kill-after=30s', '30',
+             self.env['HEXALITH_CI_PYTHON'], str(self.tools / 'run-vectors.py')],
+            self.root, self.env))
+
     def calls(self):
         return [json.loads(line) for line in (self.root / 'calls.jsonl').read_text().splitlines()]
 
@@ -732,7 +1221,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                 self.assert_no_build_or_live()
 
     def test_preparation_order_bounds_source_flags_and_nonsecret_exports(self):
-        prepared = self.prepare()
+        prepared = self.prepare(real_subprocess=True)
         calls = self.calls()
         source_projects = [
             'src/Hexalith.Tenants/Hexalith.Tenants.csproj',
@@ -2558,7 +3047,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
             (self.bin / tool).symlink_to(shutil.which(tool))
         self.env['PATH'] = str(self.bin)
         (self.bin / 'ip').unlink()
-        result = self.invoke('prepare-ci.sh')
+        result = self.invoke('prepare-ci.sh', real_subprocess=True)
         self.assertNotEqual(0, result.returncode)
         self.assertIn('Missing prerequisite: ip', result.stderr)
 
@@ -3191,7 +3680,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         for tool in ('python3', 'bash', 'dirname'):
             (self.bin / tool).symlink_to(shutil.which(tool))
         self.env['PATH'] = str(self.bin)
-        result = self.invoke('prepare-ci.sh')
+        result = self.invoke('prepare-ci.sh', real_subprocess=True)
         self.assertNotEqual(0, result.returncode)
         self.assertIn('Missing prerequisite: aspire', result.stderr)
         self.assertFalse(any(call[0] == 'curl' for call in self.calls()))
@@ -3215,8 +3704,8 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                 self.assertIn(missing, receipt['error'])
 
     def test_nested_python_uses_prepared_venv_and_its_installed_modules(self):
-        prepared = self.prepare()
-        result = self.invoke('run-ci.sh')
+        prepared = self.prepare(real_subprocess=True)
+        result = self.invoke('run-ci.sh', real_subprocess=True)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         nested = json.loads((self.root / 'nested-python.json').read_text())
         self.assertEqual(str(Path(prepared['python']).parent / 'python3'), nested['executable'])
@@ -3663,6 +4152,8 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                 self.assertEqual('failed', receipt['vectors']['result'])
 
     def test_cancellation_waits_for_real_vector_runner_detached_child_cleanup(self):
+        # Scale every production teardown/cleanup constant by 0.12x so the ratios match exactly.
+        scale = 0.12
         output = self.root / 'nested-cancellation'
         wrapper = output / 'tools/live-topology/run-isolated.py'
         wrapper.parent.mkdir(parents=True)
@@ -3687,7 +4178,7 @@ staged_pid.replace(output / 'child.pid')
 time.sleep(120)
 ''')
         runner = output / 'vector.py'
-        runner.write_text('''
+        runner.write_text(f'''
 import importlib.util
 import os
 from pathlib import Path
@@ -3699,19 +4190,25 @@ lane = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(lane)
 from live_plans import BINDING_KEYS
 
+lane.STOP_GROUP_GRACE_SECONDS = lane.STOP_GROUP_GRACE_SECONDS * {scale!r}
+lane.KILL_GROUP_GRACE_SECONDS = lane.KILL_GROUP_GRACE_SECONDS * {scale!r}
+
 output = Path(sys.argv[2]).parent
 lane.ROOT = output
 os.environ['MCPCLI_ISOLATED_RUNTIME_DIR'] = str(output)
 operation = 'fixture.operation'
 lane.expected_operations = lambda: [operation]
-lane.preflight = lambda *args, **kwargs: [{'operation': operation, **dict.fromkeys(BINDING_KEYS, 'fixture')}]
+lane.preflight = lambda *args, **kwargs: [{{'operation': operation, **dict.fromkeys(BINDING_KEYS, 'fixture')}}]
 sys.exit(lane.main(['--output', str(output / 'vectors'), '--max-workers', '1']))
 ''')
         supervisor = output / 'ci.py'
-        supervisor.write_text('''
+        supervisor.write_text(f'''
 import importlib.util,pathlib,signal,sys
 spec=importlib.util.spec_from_file_location('ci',pathlib.Path(sys.argv[1])/'ci.py')
 ci=importlib.util.module_from_spec(spec);spec.loader.exec_module(ci)
+ci.BOUNDED_KILL_AFTER_SECONDS = int(round(ci.BOUNDED_KILL_AFTER_SECONDS * {scale!r}))
+ci.BOUNDED_CLEANUP_GRACE_SECONDS = ci.BOUNDED_CLEANUP_GRACE_SECONDS * {scale!r}
+ci.BOUNDED_KILL_REAP_SECONDS = ci.BOUNDED_KILL_REAP_SECONDS * {scale!r}
 signal.signal(signal.SIGTERM,lambda *_:sys.exit(143))
 ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path(sys.argv[3]).parent/'process')
 ''')
@@ -3756,8 +4253,8 @@ ci.bounded([sys.executable,sys.argv[2],sys.argv[1],sys.argv[3]],120,pathlib.Path
                     pass
 
     def test_full_stop_and_kill_teardown_still_seals_cancellation_before_sigkill(self):
-        # Scale every production teardown/cleanup constant by 0.2x so the ratios match exactly.
-        scale = 0.2
+        # Scale every production teardown/cleanup constant by 0.12x so the ratios match exactly.
+        scale = 0.12
         output = self.root / 'full-teardown-sealing'
         wrapper = output / 'tools/live-topology/run-isolated.py'
         wrapper.parent.mkdir(parents=True)

@@ -1,6 +1,7 @@
 """Shared credential redaction for retained diagnostic and operator evidence."""
 from __future__ import annotations
 
+import functools
 import html
 import json
 import os
@@ -105,15 +106,21 @@ def _arguments(text, marker, *, protect_json=False):
     return ''.join([*parts, text[cursor:]])
 
 
+@functools.lru_cache(maxsize=64)
+def _known_pattern(secrets: frozenset[str], marker: str) -> re.Pattern[str]:
+    alternatives = [r'\[REDACTED(?: PEM| JWT)?\]|<redacted>', re.escape(marker),
+                    *(re.escape(value) for value in sorted(secrets, key=lambda item: (-len(item), item)))]
+    return re.compile('|'.join(alternatives))
+
+
 def _known(text, secrets, marker):
     # Match once so a shorter known credential cannot rewrite a marker just
     # inserted for a longer value in the same pass.
     if not secrets:
         return text
-    alternatives = [r'\[REDACTED(?: PEM| JWT)?\]|<redacted>', re.escape(marker),
-                    *(re.escape(value) for value in sorted(secrets, key=lambda item: (-len(item), item)))]
-    return re.sub('|'.join(alternatives), lambda match: match[0] if match[0] in _MARKERS
-                  or match[0] == marker else marker, text)
+    key = secrets if isinstance(secrets, frozenset) else frozenset(secrets)
+    return _known_pattern(key, marker).sub(lambda match: match[0] if match[0] in _MARKERS
+                                           or match[0] == marker else marker, text)
 
 
 def _scalar(text, secrets, marker):
@@ -359,35 +366,40 @@ def _text(text, secrets, marker, depth=0):
 
 def sanitized(text: str, *, environment=None, marker='[REDACTED]') -> str:
     """Redact credentials while retaining safe JSON strings and duplicate fields."""
-    return _text(text, known_credentials(environment), marker)
+    return _text(text, frozenset(known_credentials(environment)), marker)
 
 
 def sanitized_values(value, *, environment=None, marker='[REDACTED]'):
     """Redact decoded operator evidence, including named private containers."""
-    if isinstance(value, dict):
-        return {sanitized_values(key, environment=environment, marker=marker):
-                item if isinstance(item, str) and (item in _MARKERS or item == marker)
-                else marker if private_key(key) else sanitized_values(item, environment=environment, marker=marker)
-                for key, item in value.items()}
-    if isinstance(value, list):
-        result = []
-        private_argument = False
-        for item in value:
-            if private_argument and isinstance(item, str):
-                result.append(item if item in _MARKERS or item == marker else marker)
-                private_argument = False
-            else:
-                result.append(sanitized_values(item, environment=environment, marker=marker))
-                private_argument = isinstance(item, str) and bool(_PRIVATE_OPTION.fullmatch(item))
-        return result
-    if not isinstance(value, str):
-        return value
-    return sanitized(value, environment=environment, marker=marker)
+    secrets = frozenset(known_credentials(environment))
+
+    def _walk(item_value):
+        if isinstance(item_value, dict):
+            return {_walk(key):
+                    item if isinstance(item, str) and (item in _MARKERS or item == marker)
+                    else marker if private_key(key) else _walk(item)
+                    for key, item in item_value.items()}
+        if isinstance(item_value, list):
+            result = []
+            private_argument = False
+            for item in item_value:
+                if private_argument and isinstance(item, str):
+                    result.append(item if item in _MARKERS or item == marker else marker)
+                    private_argument = False
+                else:
+                    result.append(_walk(item))
+                    private_argument = isinstance(item, str) and bool(_PRIVATE_OPTION.fullmatch(item))
+            return result
+        if not isinstance(item_value, str):
+            return item_value
+        return _text(item_value, secrets, marker)
+
+    return _walk(value)
 
 
 def sanitized_xml(text: str, *, environment=None, marker='[REDACTED]') -> str:
     """Redact decoded XML values, preserving the exact original bytes when safe."""
-    secrets = known_credentials(environment)
+    secrets = frozenset(known_credentials(environment))
     try:
         root = ET.fromstring(text)
     except ET.ParseError:
