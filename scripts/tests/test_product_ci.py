@@ -333,6 +333,26 @@ else:
         self.assertEqual(['validate-release-packages.py', 'smoke-paired-tool.py', 'smoke_bootstrap_consumer.py'], finished_children)
         self.assertFalse(self.prepared.exists())
 
+    def test_controller_refuses_mutated_package_bytes_after_consumer_succeeds(self):
+        finished_children = []
+        original_receipt = self.prepared.read_bytes()
+        staged_package = self.staged / 'packages' / fixtures.PACKAGE
+
+        def execute(command, **_kwargs):
+            script = Path(command[1]).name
+            finished_children.append(script)
+            if script == 'smoke-paired-tool.py':
+                self.captures(Path(command[command.index('--output') + 1]) / 'discovery')
+            elif script == 'smoke_bootstrap_consumer.py':
+                staged_package.write_bytes(staged_package.read_bytes() + b'tampered')
+            return subprocess.CompletedProcess(command, 0, stdout='', stderr='')
+
+        with patch.object(product_ci, 'execute', side_effect=execute):
+            with self.assertRaisesRegex(ValueError, '^Preparation receipt does not bind these package bytes and source\\.$'):
+                product_ci.package_checks()
+        self.assertEqual(['validate-release-packages.py', 'smoke-paired-tool.py', 'smoke_bootstrap_consumer.py'], finished_children)
+        self.assertEqual(original_receipt, self.prepared.read_bytes())
+
     def test_controller_smoke_call_reaches_the_real_cli_parser_and_propagates_failure(self):
         calls = []
         def execute(command, **kwargs):
