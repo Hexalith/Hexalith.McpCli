@@ -93,16 +93,31 @@ Parties update plans create an aggregate, submit an update with a caller-supplie
 canonical ULID idempotency key and read back the persisted change. The
 [loopback gate](../conformance-vectors/v1/README.md) replays all 25 approved vectors.
 
-The qualified CI hooks run one full vector topology at a time to leave CPU
-capacity for the five-host startup within the fixture deadline. Direct
-`run-vectors.py` invocations default to two workers on Linux with at least four
-available CPUs and one elsewhere. Use `--max-workers` to set a positive
-diagnostic worker limit. Each wrapper puts `TMPDIR`,
-`TEMP` and `TMP` in its own runtime directory so fixture locks are private
-to that run. Use a short path for `RUNNER_TEMP` when overriding it so that
-Aspire can create its Unix logging socket in the case's temporary directory.
-All three independent cases keep separate runtimes: `boundary` executes before the
-vector sweep, and `projects-qualification` and `smoke` execute after it.
+The qualified CI hooks formally retain `--max-workers 1` (one full vector
+topology at a time) on 4-vCPU / 16 GiB hosted `ubuntu-latest` runners to
+protect five-host startup headroom and memory margin within the 360-second
+fixture deadline. In the 2026-12-13 Spike 6 4-vCPU (`taskset -c 0-3`)
+qualification across all eight companion plans, repeated `--max-workers 2`
+sweeps passed with 100% pass rate, zero cleanup errors, distinct private
+`TMPDIR`s, and zero concurrent namespace collisions, but run 1 breached the
+`>= 25%` (`<= 270.0s`) five-host startup headroom bar (`277.2s` and `280.7s`,
+`22.04%` min headroom). Although external load on the shared dev host also
+spiked local `serial-w1` to `290.21s` (`19.39%` headroom) while quieter
+`parallel-w2-run2` stayed at `193.3–228.2s` (`36.62%` min headroom), two
+concurrent workers unconfoundedly doubled active sweep-tree RSS from
+`5.44 GiB` (47 processes) to `10.54–10.67 GiB` (89 processes); combined with
+tight startup margin under contention, that makes `--max-workers 2` unsafe on
+16 GiB hosted runners ahead of Folders enrollment. Direct `run-vectors.py`
+invocations default to two workers on Linux when at least four CPUs are
+available and one elsewhere (`default_workers()` checks OS and CPU affinity
+only and does not probe RAM; pass `--max-workers 1` on memory-constrained
+16 GiB Linux hosts). Use `--max-workers` to set a positive diagnostic worker
+limit. Each wrapper puts `TMPDIR`, `TEMP` and `TMP` in its own runtime
+directory so fixture locks are private to that run. Use a short path for
+`RUNNER_TEMP` when overriding it so that Aspire can create its Unix logging
+socket in the case's temporary directory. All three independent cases keep
+separate runtimes: `boundary` executes before the vector sweep, and
+`projects-qualification` and `smoke` execute after it.
 
 Use the bounded preparation/execution hooks
 below; direct default/native launches do not establish the canonical profile.
