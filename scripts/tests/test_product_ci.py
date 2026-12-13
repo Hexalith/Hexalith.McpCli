@@ -1177,7 +1177,7 @@ class ProductPlatformTests(unittest.TestCase):
         github_token = 'ghp_fail_closed_secret_12345'
         nuget_secret = 'nuget_fail_closed_secret_67890'
 
-        for failure_mode in ('xml-runtime', 'xml-value', 'stdout-stderr', 'command-json', 'xml-binary', 'xml-symlink'):
+        for failure_mode in ('xml-runtime', 'xml-value', 'stdout-stderr', 'command-json', 'xml-binary', 'xml-symlink', 'xml-directory'):
             output = self.root / ('fail-closed-' + failure_mode)
             staged_paths = []
             symlink_target = self.root / f'sensitive-target-{failure_mode}.txt'
@@ -1191,6 +1191,9 @@ class ProductPlatformTests(unittest.TestCase):
                     staged_xml.write_bytes(b'\x80\x81raw-' + github_token.encode('utf-8'))
                 elif failure_mode == 'xml-symlink':
                     staged_xml.symlink_to(symlink_target)
+                elif failure_mode == 'xml-directory':
+                    staged_xml.mkdir()
+                    (staged_xml / 'nested.xml').write_text(f'<raw>{github_token}</raw>', encoding='utf-8')
                 else:
                     staged_xml.write_text(
                         f'<assemblies><assembly><test name="t" result="Pass"><output>{github_token}</output></test></assembly></assemblies>',
