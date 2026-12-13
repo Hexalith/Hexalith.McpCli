@@ -2173,6 +2173,8 @@ catalog, behavior, or retirement gates.
 - source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md`
   summary: Requalify concurrent native vectors within the five-host startup budget.
   evidence: `tools/live-topology/ci.py:1834` deliberately limits qualified execution to one worker. The standalone two-worker tests do not establish concurrent real topology startup or the original lane timing target.
+  status: done 2026-12-13
+  resolution: Evaluated in Spike 6 (`_bmad-output/backlog/spike-requalify-concurrent-native-live-vectors-plan.md`) across 1× `--max-workers 1` and 2× `--max-workers 2` eight-plan native sweeps pinned to 4 CPUs (`taskset -c 0-3`), calibrated against hosted run `48130775945` (`055c6a7c`). All 24 isolated runs passed with `fullLiveAccepted: true`, 0 cleanup errors, distinct `TMPDIR`s, and 0 concurrent namespace collisions, and `--max-workers 2` breached the `>= 25%` (`<= 270.0s`) five-host startup headroom bar on run 1 (`277.15s`–`280.66s`, `22.04%` min headroom). Although shared-host background load also spiked local `serial-w1` to `290.21s` (`19.39%` headroom) while quieter `parallel-w2-run2` stayed at `193.3–228.2s` (`36.62%` min headroom), two concurrent workers unconfoundedly doubled active sweep-tree RSS from `5.44 GiB` (47 procs) to `10.54–10.67 GiB` (89 procs) against 16 GiB hosted `ubuntu-latest`. Maintainer HITL sign-off on 2026-12-13 recorded **NO-GO**: formally keep `--max-workers 1` in qualified live CI (`tools/live-topology/ci.py:1845`, zero `ci.py` edits) and retain the 2-worker Linux `>= 4`-CPU default for direct `run-vectors.py` runs (advising `--max-workers 1` on 16 GiB hosts), documented in `tools/live-topology/README.md`.
 
 - source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md`
   summary: Require live proof for each Operation Shape promised by the active qualification policy.
@@ -2215,3 +2217,9 @@ catalog, behavior, or retirement gates.
 - source_spec: `_bmad-output/initiative-mcpcli/plan-repair-hosted-ci-47529308070-test-harnesses.md`
   summary: Confirm the repaired CLI output fixtures in a hosted macOS run.
   evidence: `tests/Hexalith.McpCli.Cli.Tests/CliOutputContractTests.cs:3183` retains the platform condition. Linux verified the two applicable linked-temp fixtures and the full CLI suite but cannot execute the macOS case-variant row.
+
+## Deferred from: Spike 6 live topology qualification (2026-12-13)
+
+- source_plan: `_bmad-output/backlog/spike-requalify-concurrent-native-live-vectors-plan.md`
+  summary: Unblock `prepare-ci.sh` on `GHSA-jhxf-6qff-p2jg` (`NU1903` on `Microsoft.Bcl.Cryptography` 10.0.2 in `Hexalith.Projects.EventStoreExtensions`).
+  evidence: `tools/live-topology/native-runtime-current.json:18` pins `Hexalith.Projects` at `d4c5d47a7d9850e4f83a2b53f91ac28c68a30556`, where `Hexalith.Projects.EventStoreExtensions.csproj` sets `CentralPackageTransitivePinningEnabled=false` and bypasses `references/Hexalith.Builds/Props/Directory.Packages.props:406` (`Microsoft.Bcl.Cryptography` 11.0.1), causing `prepare-ci.sh` to fail closed on `NU1903`. Upstream `Hexalith.Projects` fixed this in `750f59a7bbcfdf11443ed2fe022b6f92eb75fb5c`; advance the `Hexalith.Projects` pin or add the conditional private `PackageReference` override in `tools/live-topology/ci.py` in a dedicated PR.
