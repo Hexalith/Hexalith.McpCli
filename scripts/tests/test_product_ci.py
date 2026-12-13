@@ -16,7 +16,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from evidence_redaction import is_credential_variable
+from evidence_redaction import ShortEvidenceCredentialError, is_credential_variable
 import product_ci
 import product_packages
 import test_product_packages as fixtures
@@ -954,7 +954,7 @@ class ProductPlatformTests(unittest.TestCase):
                     patch.object(self.runner.platform, 'system', return_value='Windows'), \
                     patch.object(self.runner, 'digest', side_effect=digest_xml), \
                     patch.object(product_packages, 'read_json_with_digest', side_effect=read_receipt), \
-                    patch.dict(os.environ, {'MCPCLI_FIXTURE_TOKEN': 'removed', 'EVENTSTORE_FIXTURE_URL': 'removed',
+                    patch.dict(os.environ, {'MCPCLI_FIXTURE_TOKEN': 'removed-fixture-token', 'EVENTSTORE_FIXTURE_URL': 'removed',
                                             'PLATFORM_FIXTURE_KEPT': 'kept'}), \
                     patch.object(self.runner.subprocess, 'run', side_effect=execute):
                 if mode == 'passed':
@@ -978,6 +978,272 @@ class ProductPlatformTests(unittest.TestCase):
                 for suite in ('Core', 'Cli'):
                     for suffix in ('.command.json', '.stdout.txt', '.stderr.txt'):
                         self.assertTrue((output / ('Hexalith.McpCli.' + suite + '.Tests' + suffix)).is_file())
+
+    def test_platform_runner_refuses_short_credentials_before_creating_output_or_children(self):
+        output = self.root / 'short-cred-output'
+        with patch.object(self.runner, 'source_sha', return_value=SHA), \
+                patch.object(self.runner.platform, 'system', return_value='Windows'), \
+                patch.dict(os.environ, {'GITHUB_TOKEN': 'short'}), \
+                patch.object(self.runner.subprocess, 'run') as execute:
+            with self.assertRaises(ShortEvidenceCredentialError):
+                self.runner.run_tests(self.prepared_path, output, expected_sha256=self.preparation_hash)
+            execute.assert_not_called()
+            self.assertFalse(output.exists())
+
+        cli_output = self.root / 'short-cred-cli-output'
+        with patch.object(sys, 'argv', ['run-paired-platform-tests.py', '--prepared', str(self.prepared_path),
+                                        '--preparation-sha256', self.preparation_hash, '--output', str(cli_output)]), \
+                patch.dict(os.environ, {'GITHUB_TOKEN': 'a'}), \
+                patch.object(self.runner.subprocess, 'run') as execute, \
+                contextlib.redirect_stderr(io.StringIO()) as stderr:
+            self.assertEqual(1, self.runner.main())
+            execute.assert_not_called()
+            self.assertFalse(cli_output.exists())
+            self.assertIn('Structured evidence requires known environment credentials of at least eight characters.',
+                          stderr.getvalue())
+
+    def test_platform_runner_strips_credential_and_nuget_env_vars_and_stages_xml_privately(self):
+        output = self.root / 'env-filter-output'
+        seen_envs = []
+        staged_paths = []
+
+        def execute(argv, **kwargs):
+            seen_envs.append(dict(kwargs['env']))
+            staged_xml = Path(argv[argv.index('-xml') + 1])
+            staged_paths.append(staged_xml)
+            self.assertFalse(staged_xml.resolve().is_relative_to(output.resolve()),
+                             'Raw child XML must be staged outside the output artifact directory.')
+            suite = 'Core' if '.Core.Tests/' in argv[1] else 'Cli'
+            root = ElementTree.Element('assemblies')
+            assembly = ElementTree.SubElement(root, 'assembly')
+            for name in (item for item in self.runner.WINDOWS_REQUIRED if f'.{suite}.Tests.' in item):
+                ElementTree.SubElement(assembly, 'test', name=name, result='Pass')
+            ElementTree.ElementTree(root).write(staged_xml, encoding='utf-8')
+            return subprocess.CompletedProcess(argv, 0, stdout=b'clean stdout\n', stderr=b'')
+
+        host_vars = {
+            'NUGET_API_KEY': 'nuget_api_key_fixture_12345',
+            'NUGET_PACKAGES': str(self.root / 'host-nuget-packages'),
+            'GITHUB_TOKEN': 'ghp_host_github_token_12345',
+            'GH_TOKEN': 'gho_host_gh_token_67890',
+            'CUSTOM_SECRET': 'custom_secret_fixture_12345',
+            'DB_PASSWORD': 'db_password_fixture_12345',
+            'APP_PRIVATE_KEY': 'private_key_fixture_12345',
+            'CERT_KEY': 'cert_key_fixture_12345',
+            'SIGNINGKEY': 'signing_key_fixture_12345',
+            'EVENTSTORE_GATEWAY': 'https://fixture.example.invalid',
+            'MCPCLI_PROFILE': 'host-profile',
+            'SystemRoot': r'C:\Windows',
+            'PLATFORM_FIXTURE_KEPT': 'kept-value',
+            'DOTNET_ROOT': '/usr/share/dotnet',
+        }
+        with patch.object(self.runner, 'source_sha', return_value=SHA), \
+                patch.object(self.runner.platform, 'system', return_value='Windows'), \
+                patch.dict(os.environ, host_vars), \
+                patch.object(self.runner.subprocess, 'run', side_effect=execute):
+            self.runner.run_tests(self.prepared_path, output, expected_sha256=self.preparation_hash)
+
+        self.assertEqual(2, len(seen_envs))
+        stripped = ('NUGET_API_KEY', 'NUGET_PACKAGES', 'GITHUB_TOKEN', 'GH_TOKEN', 'CUSTOM_SECRET',
+                    'DB_PASSWORD', 'APP_PRIVATE_KEY', 'CERT_KEY', 'SIGNINGKEY', 'EVENTSTORE_GATEWAY', 'MCPCLI_PROFILE')
+        for child_env in seen_envs:
+            for key in stripped:
+                self.assertNotIn(key, child_env)
+            self.assertEqual(str(output.resolve() / 'home'), child_env['MCPCLI_HOME'])
+            self.assertEqual(r'C:\Windows', child_env['SystemRoot'])
+            self.assertEqual('kept-value', child_env['PLATFORM_FIXTURE_KEPT'])
+            self.assertEqual('/usr/share/dotnet', child_env['DOTNET_ROOT'])
+        for staged_xml in staged_paths:
+            self.assertFalse(staged_xml.exists())
+            self.assertFalse(staged_xml.parent.exists())
+
+    def test_platform_runner_redacts_secrets_across_all_retained_artifacts_on_pass_and_fail(self):
+        github_token = 'ghp_platform_secret_alpha_12345'
+        nuget_secret = 'nuget_secret&entity<beta>67890'
+        nuget_xml_named = 'nuget_secret&amp;entity&lt;beta&gt;67890'
+        nuget_xml_numeric = 'nuget_secret&#x26;entity&#x3c;beta&#x3e;67890'
+        path_secret = 'custom_path_secret_gamma_99999'
+        bearer_secret = 'synthetic-bearer-token-987654'
+        xml_bearer_secret = 'xml-bearer-token-543210'
+        signing_secret = 'raw-signing-key-value'
+        private_secret = 'raw-private-key-value'
+        secret_temp = self.root / f'temp-{path_secret}'
+        secret_temp.mkdir()
+
+        forbidden_markers = (
+            github_token, nuget_secret, nuget_xml_named, nuget_xml_numeric,
+            path_secret, bearer_secret, xml_bearer_secret, signing_secret, private_secret,
+        )
+
+        for mode in ('passed', 'failing-exit', 'malformed-xml', 'launch-error'):
+            output = self.root / ('redact-' + mode)
+
+            def execute(argv, **_kwargs):
+                suite = 'Core' if '.Core.Tests/' in argv[1] else 'Cli'
+                if suite == 'Core' and mode == 'launch-error':
+                    raise OSError(f'launch failed with {github_token} at {path_secret}')
+                staged_xml = Path(argv[argv.index('-xml') + 1])
+                if suite == 'Core' and mode == 'malformed-xml':
+                    staged_xml.write_text(
+                        f'<malformed token="{github_token}" key="{nuget_xml_named}" auth="Bearer {xml_bearer_secret}"',
+                        encoding='utf-8',
+                    )
+                else:
+                    names = [item for item in self.runner.WINDOWS_REQUIRED if f'.{suite}.Tests.' in item]
+                    test_nodes = ''.join(f'<test name="{item}" result="Pass"/>' for item in names)
+                    if mode == 'failing-exit' and suite == 'Core':
+                        extra = (
+                            f'<test name="fixture.CoreFailure" result="Fail">'
+                            f'<failure><message>Leaked {github_token} and {nuget_xml_named} '
+                            f'and {nuget_xml_numeric} and Bearer {xml_bearer_secret}</message></failure>'
+                            f'</test>'
+                        )
+                    else:
+                        extra = (
+                            f'<test name="fixture.{suite}Diagnostic" result="Pass">'
+                            f'<output>Diagnostic {github_token} {nuget_xml_named} {nuget_xml_numeric} '
+                            f'Bearer {xml_bearer_secret}</output>'
+                            f'</test>'
+                        )
+                    staged_xml.write_text(
+                        f'<assemblies><assembly>{test_nodes}{extra}</assembly></assemblies>',
+                        encoding='utf-8',
+                    )
+                stdout = f'{suite} out {github_token} Bearer {bearer_secret} SigningKey={signing_secret}\n'.encode('utf-8')
+                stderr = f'{suite} err {nuget_secret} PrivateKey={private_secret}\n'.encode('utf-8')
+                return subprocess.CompletedProcess(
+                    argv,
+                    1 if suite == 'Core' and mode == 'failing-exit' else 0,
+                    stdout=stdout,
+                    stderr=stderr,
+                )
+
+            with self.subTest(mode=mode), \
+                    patch.object(self.runner, 'source_sha', return_value=SHA), \
+                    patch.object(self.runner.platform, 'system', return_value='Windows'), \
+                    patch.dict(os.environ, {
+                        'GITHUB_TOKEN': github_token,
+                        'NUGET_API_KEY': nuget_secret,
+                        'CUSTOM_SECRET': path_secret,
+                        'RUNNER_TEMP': str(secret_temp),
+                    }), \
+                    patch.object(self.runner.subprocess, 'run', side_effect=execute):
+                if mode == 'passed':
+                    self.runner.run_tests(self.prepared_path, output, expected_sha256=self.preparation_hash)
+                    receipt = json.loads((output / 'tests.json').read_text(encoding='utf-8'))
+                    self.assertEqual('passed', receipt['status'])
+                    for xml_name, expected_hash in receipt['xml'].items():
+                        xml_path = output / xml_name
+                        self.assertEqual(expected_hash, product_packages.digest(xml_path))
+                        self.runner.inspect_xml(xml_path)
+                else:
+                    with self.assertRaises(ValueError) as raised:
+                        self.runner.run_tests(self.prepared_path, output, expected_sha256=self.preparation_hash)
+                    for secret in forbidden_markers:
+                        self.assertNotIn(secret, str(raised.exception))
+                    self.assertFalse((output / 'tests.json').exists())
+
+            retained_files = [path for path in sorted(output.rglob('*')) if path.is_file()]
+            self.assertTrue(retained_files)
+            for retained in retained_files:
+                text = retained.read_text(encoding='utf-8')
+                for secret in forbidden_markers:
+                    self.assertNotIn(secret, text, f'Secret leaked into {retained.name} (mode={mode})')
+
+            for suite in ('Core', 'Cli'):
+                prefix = 'Hexalith.McpCli.' + suite + '.Tests'
+                self.assertIn('[REDACTED]', (output / (prefix + '.command.json')).read_text(encoding='utf-8'))
+                if not (suite == 'Core' and mode == 'launch-error'):
+                    self.assertIn('[REDACTED]', (output / (prefix + '.stdout.txt')).read_text(encoding='utf-8'))
+                    self.assertIn('[REDACTED]', (output / (prefix + '.stderr.txt')).read_text(encoding='utf-8'))
+                    self.assertIn('[REDACTED]', (output / (prefix + '.xml')).read_text(encoding='utf-8'))
+                else:
+                    self.assertIn('[REDACTED]', (output / (prefix + '.stderr.txt')).read_text(encoding='utf-8'))
+                    self.assertIn('[REDACTED]', (output / 'suite-outcomes.json').read_text(encoding='utf-8'))
+
+        cli_output = self.root / 'redact-cli-main'
+        with patch.object(sys, 'argv', ['run-paired-platform-tests.py', '--prepared', str(self.prepared_path),
+                                        '--preparation-sha256', self.preparation_hash, '--output', str(cli_output)]), \
+                patch.object(self.runner, 'source_sha', return_value=SHA), \
+                patch.object(self.runner.platform, 'system', return_value='Windows'), \
+                patch.dict(os.environ, {'GITHUB_TOKEN': github_token, 'RUNNER_TEMP': str(secret_temp)}), \
+                patch.object(self.runner.subprocess, 'run', side_effect=OSError(f'secret error {github_token}')), \
+                contextlib.redirect_stderr(io.StringIO()) as stderr:
+            self.assertEqual(1, self.runner.main())
+            self.assertNotIn(github_token, stderr.getvalue())
+            self.assertIn('[REDACTED]', stderr.getvalue())
+
+    def test_platform_runner_fails_closed_without_persisting_raw_artifacts_when_redaction_fails(self):
+        github_token = 'ghp_fail_closed_secret_12345'
+        nuget_secret = 'nuget_fail_closed_secret_67890'
+
+        for failure_mode in ('xml-runtime', 'xml-value', 'stdout-stderr', 'command-json', 'xml-binary', 'xml-symlink'):
+            output = self.root / ('fail-closed-' + failure_mode)
+            staged_paths = []
+            symlink_target = self.root / f'sensitive-target-{failure_mode}.txt'
+            symlink_target.write_text(f'<assemblies><assembly><test name="{github_token}" result="Pass"/></assembly></assemblies>',
+                                      encoding='utf-8')
+
+            def execute(argv, **_kwargs):
+                staged_xml = Path(argv[argv.index('-xml') + 1])
+                staged_paths.append(staged_xml)
+                if failure_mode == 'xml-binary':
+                    staged_xml.write_bytes(b'\x80\x81raw-' + github_token.encode('utf-8'))
+                elif failure_mode == 'xml-symlink':
+                    staged_xml.symlink_to(symlink_target)
+                else:
+                    staged_xml.write_text(
+                        f'<assemblies><assembly><test name="t" result="Pass"><output>{github_token}</output></test></assembly></assemblies>',
+                        encoding='utf-8',
+                    )
+                return subprocess.CompletedProcess(
+                    argv, 0,
+                    stdout=f'raw stdout {github_token}\n'.encode('utf-8'),
+                    stderr=f'raw stderr {nuget_secret}\n'.encode('utf-8'),
+                )
+
+            patches = [
+                patch.object(self.runner, 'source_sha', return_value=SHA),
+                patch.object(self.runner.platform, 'system', return_value='Windows'),
+                patch.dict(os.environ, {'GITHUB_TOKEN': github_token, 'NUGET_API_KEY': nuget_secret}),
+                patch.object(self.runner.subprocess, 'run', side_effect=execute),
+            ]
+            if failure_mode == 'xml-runtime':
+                patches.append(patch.object(self.runner, 'sanitized_xml', side_effect=RuntimeError('synthetic xml failure')))
+                expected_exc = RuntimeError
+            elif failure_mode == 'xml-value':
+                patches.append(patch.object(self.runner, 'sanitized_xml', side_effect=ValueError('synthetic xml value failure')))
+                expected_exc = ValueError
+            elif failure_mode == 'stdout-stderr':
+                patches.append(patch.object(self.runner, 'sanitized', side_effect=RuntimeError('synthetic stream failure')))
+                expected_exc = RuntimeError
+            elif failure_mode == 'command-json':
+                patches.append(patch.object(self.runner, 'sanitized_values', side_effect=RuntimeError('synthetic command failure')))
+                expected_exc = RuntimeError
+            elif failure_mode == 'xml-binary':
+                expected_exc = UnicodeDecodeError
+            else:
+                expected_exc = ValueError
+
+            with self.subTest(failure_mode=failure_mode), contextlib.ExitStack() as stack:
+                for active in patches:
+                    stack.enter_context(active)
+                with self.assertRaises(expected_exc):
+                    self.runner.run_tests(self.prepared_path, output, expected_sha256=self.preparation_hash)
+
+            self.assertEqual(1, len(staged_paths))
+            self.assertFalse(staged_paths[0].exists())
+            self.assertFalse(staged_paths[0].parent.exists())
+            self.assertFalse((output / 'Hexalith.McpCli.Core.Tests.xml').exists())
+            self.assertFalse((output / 'tests.json').exists())
+            if failure_mode in ('stdout-stderr', 'command-json'):
+                for suffix in ('.stdout.txt', '.stderr.txt', '.command.json'):
+                    self.assertFalse((output / ('Hexalith.McpCli.Core.Tests' + suffix)).exists())
+            for retained in output.rglob('*'):
+                if retained.is_file():
+                    raw_bytes = retained.read_bytes()
+                    self.assertNotIn(github_token.encode('utf-8'), raw_bytes)
+                    self.assertNotIn(nuget_secret.encode('utf-8'), raw_bytes)
 
     def test_xml_errors_or_empty_execution_are_rejected(self):
         for data in ('<assemblies/>', '<assemblies><assembly errors="1"><test result="Pass"/></assembly></assemblies>',
