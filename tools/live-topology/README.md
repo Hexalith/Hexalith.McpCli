@@ -66,9 +66,9 @@ python3 -m pip install -r tools/conformance-vectors/v1/requirements.txt
 python3 -m unittest discover -v -s tools/live-topology -p 'test_*.py'
 ```
 
-The default Python suite checks the generated build props and targets as XML, dispatches unmodified CI fixture stubs in-process while keeping dedicated shell, `PATH`, venv, and `SIGTERM` checks on real subprocesses, and batches read-only Core validation calls. Measured locally on 2026-12-12, the default discovery suite dropped from 29m 04.88s (415 tests) / ~23–27m serial (424 tests) to **1m 54.84s** (114.65s, 429 tests, 0 skips) while staying outside `scripts/product_ci.py` Linux conformance.
+The default Python suite checks the generated build props and targets as XML, dispatches unmodified CI fixture stubs in-process while keeping dedicated shell, `PATH`, venv, and `SIGTERM` checks on real subprocesses, and batches read-only Core validation calls. Measured locally on 2026-12-13, the default discovery suite dropped from 29m 04.88s (415 tests) / ~23–27m serial (424 tests) to **1m 44.29s** (104.11s, 431 tests, 0 skips) while staying outside `scripts/product_ci.py` Linux conformance.
 Run the eight checks that evaluate those props and targets through the installed
-.NET SDK separately from the repository root (measured 30.66s, 8 tests, 0 skips):
+.NET SDK separately from the repository root (measured 20.13s, 8 tests, 0 skips):
 
 ```sh
 python3 -m unittest -v tools/live-topology/msbuild_evaluation_tests.py

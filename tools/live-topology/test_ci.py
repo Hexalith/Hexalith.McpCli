@@ -863,32 +863,37 @@ class _CiHooksBase:
                         and (Path(env_map['FIXTURE_ROOT']) / 'stub-bin').resolve() == self._bin_resolved):
                     return ('tool', resolved_exe, [resolved_exe, *t_args], work_dir)
                 if ('FIXTURE_ROOT' in env_map
-                        and len(inner) >= 2 and Path(inner[0]).name.startswith('python')
-                        and shutil.which(inner[0], path=env_path) is not None):
-                    if inner[1:] == ['--version']:
-                        py_resolved = Path(shutil.which(inner[0], path=env_path)).resolve()
-                        if py_resolved == _SYS_EXECUTABLE_RESOLVED:
+                        and len(inner) >= 2 and Path(inner[0]).name.startswith('python')):
+                    inner_py = shutil.which(inner[0], path=env_path)
+                    if inner_py is not None and Path(inner_py).resolve() == _SYS_EXECUTABLE_RESOLVED:
+                        if inner[1:] == ['--version']:
                             return ('timeout-python-version', resolved_exe, t_args, work_dir)
-                    matched = self._match_python_fixture(inner[1], work_dir)
-                    if matched is not None:
-                        script_path, code_obj = matched
-                        return ('timeout-python', resolved_exe, t_args, script_path, code_obj, inner[1:], work_dir)
+                        matched = self._match_python_fixture(inner[1], work_dir)
+                        if matched is not None:
+                            script_path, code_obj = matched
+                            return ('timeout-python', resolved_exe, t_args, script_path, code_obj, inner[1:], work_dir)
                 return None
             return ('tool', resolved_exe, [resolved_exe, *argv[1:]], work_dir)
-        if (len(argv) >= 2 and Path(argv[0]).name.startswith('python')
-                and shutil.which(argv[0], path=env_path) is not None):
-            if argv[1:] == ['-c', _NESTED_VENV_PROBE]:
-                py_exe = Path(shutil.which(argv[0], path=env_path))
-                venv_prefix = py_exe.parent.parent
-                site_marker = venv_prefix / (
-                    f'lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages/ci_prepared_only.py'
-                )
-                if py_exe.resolve() == _SYS_EXECUTABLE_RESOLVED and site_marker.is_file():
-                    return ('nested-venv-probe', str(venv_prefix), str(py_exe))
-            matched = self._match_python_fixture(argv[1], work_dir)
-            if matched is not None:
-                script_path, code_obj = matched
-                return ('python', script_path, code_obj, argv[1:], work_dir)
+        if len(argv) >= 2 and Path(argv[0]).name.startswith('python'):
+            argv_py = shutil.which(argv[0], path=env_path)
+            if argv_py is not None and Path(argv_py).resolve() == _SYS_EXECUTABLE_RESOLVED:
+                if argv[1:] == ['-c', _NESTED_VENV_PROBE]:
+                    py_exe = Path(argv_py)
+                    venv_prefix = py_exe.parent.parent
+                    site_marker = venv_prefix / (
+                        f'lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages/ci_prepared_only.py'
+                    )
+                    try:
+                        if ((venv_prefix / 'pyvenv.cfg').is_file()
+                                and site_marker.is_file()
+                                and site_marker.read_bytes() == b'marker = "prepared-venv-only"\n'):
+                            return ('nested-venv-probe', str(venv_prefix), str(py_exe))
+                    except OSError:
+                        return None
+                matched = self._match_python_fixture(argv[1], work_dir)
+                if matched is not None:
+                    script_path, code_obj = matched
+                    return ('python', script_path, code_obj, argv[1:], work_dir)
         return None
 
     def _exec_stub_in_process(self, match, env, *, merge_stderr: bool = False):
@@ -980,8 +985,14 @@ class _CiHooksBase:
                 target.write(data)
                 target.flush()
 
+        def _unsupported_stream_target(target) -> bool:
+            return isinstance(target, int) and target not in (subprocess.PIPE, subprocess.DEVNULL, subprocess.STDOUT)
+
         def dispatch_popen(args, *pargs, **kwargs):
-            if pargs or kwargs.get('shell') or kwargs.get('stdin') not in (None, subprocess.DEVNULL):
+            if (pargs or kwargs.get('shell')
+                    or kwargs.get('stdin') not in (None, subprocess.DEVNULL)
+                    or _unsupported_stream_target(kwargs.get('stdout'))
+                    or _unsupported_stream_target(kwargs.get('stderr'))):
                 return _REAL_SUBPROCESS_POPEN(args, *pargs, **kwargs)
             match = fixture._match_in_process_stub(args, kwargs.get('cwd'), kwargs.get('env'))
             if match is None:
@@ -1003,7 +1014,11 @@ class _CiHooksBase:
             return _CompletedInProcessPopen(args, returncode, pipe_out, pipe_err, text=is_text)
 
         def dispatch_run(args, *pargs, **kwargs):
-            if pargs or kwargs.get('shell') or kwargs.get('input') is not None:
+            if (pargs or kwargs.get('shell')
+                    or kwargs.get('input') is not None
+                    or kwargs.get('stdin') not in (None, subprocess.DEVNULL)
+                    or _unsupported_stream_target(kwargs.get('stdout'))
+                    or _unsupported_stream_target(kwargs.get('stderr'))):
                 return _REAL_SUBPROCESS_RUN(args, *pargs, **kwargs)
             match = fixture._match_in_process_stub(args, kwargs.get('cwd'), kwargs.get('env'))
             if match is None:
@@ -1031,7 +1046,10 @@ class _CiHooksBase:
             return subprocess.CompletedProcess(args, returncode, out_result, err_result)
 
         def dispatch_check_output(args, *pargs, **kwargs):
-            if pargs or kwargs.get('shell') or kwargs.get('input') is not None:
+            if (pargs or kwargs.get('shell')
+                    or kwargs.get('input') is not None
+                    or kwargs.get('stdin') not in (None, subprocess.DEVNULL)
+                    or _unsupported_stream_target(kwargs.get('stderr'))):
                 return _REAL_SUBPROCESS_CHECK_OUTPUT(args, *pargs, **kwargs)
             match = fixture._match_in_process_stub(args, kwargs.get('cwd'), kwargs.get('env'))
             if match is None:
@@ -1076,11 +1094,16 @@ class _CiHooksBase:
                 return False
         except OSError:
             return False
+        if 'FIXTURE_ROOT' not in self.env:
+            return False
+        if (Path(self.env['FIXTURE_ROOT']) / 'stub-bin').resolve() != self._bin_resolved:
+            return False
         env_path = self.env.get('PATH', '')
         timeout_exe = shutil.which('timeout', path=env_path)
         if not self._is_unmodified_tool_stub(timeout_exe):
             return False
-        return shutil.which('python3', path=env_path) is not None
+        py3 = shutil.which('python3', path=env_path)
+        return py3 is not None and Path(py3).resolve() == _SYS_EXECUTABLE_RESOLVED
 
     def _can_invoke_in_process(self, script: str) -> bool:
         if script not in ('prepare-ci.sh', 'run-ci.sh'):
@@ -1315,6 +1338,93 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                     ['dotnet', 'run', '--Topology:PrepareNativeCatalog=true'],
                     cwd=self.root, env=fail_env, stderr=handle)
         self.assertIn(b'selected owner preparation refused', stderr_file.read_bytes())
+
+    def test_in_process_dispatcher_falls_back_for_custom_python_wrappers_corrupted_venv_probe_stdin_and_fd_targets(self):
+        # 1. Custom python wrapper falls back across timeout-python, direct python, and _can_invoke_ci_in_process.
+        wrapper_bin = Path(self.temporary.name) / 'wrapper-bin'
+        wrapper_bin.mkdir()
+        wrapper_py = wrapper_bin / 'python3'
+        wrapper_py.write_text('#!/bin/sh\nexit 99\n')
+        wrapper_py.chmod(0o700)
+        wrapper_env = {**self.env, 'PATH': str(self.bin) + os.pathsep + str(wrapper_bin) + os.pathsep + os.environ['PATH']}
+        self.assertIsNone(self._match_in_process_stub(
+            ['timeout', '--signal=TERM', '--kill-after=30s', '30', str(wrapper_py), str(self.tools / 'run-vectors.py')],
+            self.root, wrapper_env))
+        self.assertIsNone(self._match_in_process_stub(
+            [str(wrapper_py), str(self.tools / 'run-vectors.py')],
+            self.root, wrapper_env))
+        original_env = self.env
+        try:
+            self.env = wrapper_env
+            self.assertFalse(self._can_invoke_ci_in_process())
+            # 2. Missing or repointed FIXTURE_ROOT disables in-process ci.py invocation.
+            self.env = {k: v for k, v in original_env.items() if k != 'FIXTURE_ROOT'}
+            self.assertFalse(self._can_invoke_ci_in_process())
+            other_root = Path(self.temporary.name) / 'other-root'
+            (other_root / 'stub-bin').mkdir(parents=True)
+            self.env = {**original_env, 'FIXTURE_ROOT': str(other_root)}
+            self.assertFalse(self._can_invoke_ci_in_process())
+        finally:
+            self.env = original_env
+
+        # 3. nested-venv-probe falls back when pyvenv.cfg is missing or ci_prepared_only.py is mutated.
+        venv_root = self.runner_temp / 'shared-venv'
+        venv_env = {**self.env, 'PATH': str(venv_root / 'bin') + os.pathsep + self.env['PATH']}
+        probe_cmd = ['python3', '-c', _NESTED_VENV_PROBE]
+        self.assertIsNotNone(self._match_in_process_stub(probe_cmd, self.root, venv_env))
+        pyvenv_cfg = venv_root / 'pyvenv.cfg'
+        saved_cfg = pyvenv_cfg.read_bytes()
+        pyvenv_cfg.unlink()
+        self.assertIsNone(self._match_in_process_stub(probe_cmd, self.root, venv_env))
+        pyvenv_cfg.write_bytes(saved_cfg)
+        site_marker = venv_root / f'lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages/ci_prepared_only.py'
+        site_marker.write_text('marker = "mutated"\n')
+        self.assertIsNone(self._match_in_process_stub(probe_cmd, self.root, venv_env))
+
+        # 4. Custom stdin and raw integer fd stdout/stderr fall back cleanly to real subprocess.
+        self.ci_module()
+        stdin_file = self.root / 'stdin-input.txt'
+        stdin_file.write_text('payload\n')
+        with stdin_file.open('rb') as sin:
+            with patch.object(sys.modules[__name__], '_REAL_SUBPROCESS_RUN', wraps=_REAL_SUBPROCESS_RUN) as real_run:
+                res = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=self.root, env=self.env, stdin=sin, capture_output=True, text=True)
+                self.assertEqual(1, real_run.call_count)
+                self.assertEqual('a' * 40 + '\n', res.stdout)
+        with stdin_file.open('rb') as sin:
+            with patch.object(sys.modules[__name__], '_REAL_SUBPROCESS_CHECK_OUTPUT', wraps=_REAL_SUBPROCESS_CHECK_OUTPUT) as real_co:
+                out = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=self.root, env=self.env, stdin=sin, text=True)
+                self.assertEqual(1, real_co.call_count)
+                self.assertEqual('a' * 40 + '\n', out)
+
+        fd_out_path = self.root / 'fd-stdout.txt'
+        fd = os.open(fd_out_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            res = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=self.root, env=self.env, stdout=fd)
+            self.assertEqual(0, res.returncode)
+        finally:
+            os.close(fd)
+        self.assertEqual('a' * 40 + '\n', fd_out_path.read_text())
+
+        fd_popen_path = self.root / 'fd-popen.txt'
+        fd = os.open(fd_popen_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            proc = subprocess.Popen(['git', 'rev-parse', 'HEAD'], cwd=self.root, env=self.env, stdout=fd)
+            self.assertEqual(0, proc.wait())
+        finally:
+            os.close(fd)
+        self.assertEqual('a' * 40 + '\n', fd_popen_path.read_text())
+
+        fd_err_path = self.root / 'fd-stderr.txt'
+        fail_env = {**self.env, 'FIXTURE_MODE': 'catalog-bundle-preparation-failure'}
+        fd = os.open(fd_err_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            with self.assertRaises(subprocess.CalledProcessError) as ctx:
+                subprocess.check_output(['dotnet', 'run', '--Topology:PrepareNativeCatalog=true'],
+                                        cwd=self.root, env=fail_env, stderr=fd)
+            self.assertEqual(23, ctx.exception.returncode)
+        finally:
+            os.close(fd)
+        self.assertIn('selected owner preparation refused', fd_err_path.read_text())
 
     def calls(self):
         return [json.loads(line) for line in (self.root / 'calls.jsonl').read_text().splitlines()]

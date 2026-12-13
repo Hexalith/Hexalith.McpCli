@@ -511,7 +511,9 @@ def _enrolled_packages(project: Path, repo: Path) -> list[str]:
         project,
         repo / 'Directory.Build.props',
         repo / 'Directory.Build.targets',
+        repo / 'Directory.Packages.props',
         repo / 'references/Hexalith.Builds/Props/Directory.Packages.props',
+        project.parent / 'Build/ModuleAssemblyManifest.targets',
     )
     key = tuple((str(path), digest(path) if path.is_file() else None) for path in inputs)
     return list(_cached_enrolled_packages(str(project.resolve()), key))

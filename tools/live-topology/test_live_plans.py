@@ -427,6 +427,46 @@ class PlanTests(unittest.TestCase):
                 process.assert_called_once()
                 self.assertEqual(2, len(process.call_args.args[0]) - 3)
 
+    def test_enrolled_packages_cache_invalidates_on_directory_packages_props_and_manifest_targets(self):
+        import live_plans
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            project = repo / 'src/Hexalith.McpCli/Hexalith.McpCli.csproj'
+            project.parent.mkdir(parents=True)
+            project.write_text('<Project />')
+            (repo / 'Directory.Build.props').write_text('<Project />')
+            (repo / 'Directory.Build.targets').write_text('<Project />')
+            packages_props = repo / 'Directory.Packages.props'
+            packages_props.write_text('<Project><PropertyGroup><A>1</A></PropertyGroup></Project>')
+            builds_props = repo / 'references/Hexalith.Builds/Props/Directory.Packages.props'
+            builds_props.parent.mkdir(parents=True)
+            builds_props.write_text('<Project />')
+            manifest_targets = project.parent / 'Build/ModuleAssemblyManifest.targets'
+            manifest_targets.parent.mkdir(parents=True)
+            manifest_targets.write_text('<Project><PropertyGroup><B>1</B></PropertyGroup></Project>')
+
+            seen_keys = []
+
+            def fake_cached(project_str, key):
+                seen_keys.append(key)
+                return ('Hexalith.Tenants.Contracts',)
+
+            with patch.object(live_plans, '_cached_enrolled_packages', side_effect=fake_cached):
+                live_plans._enrolled_packages(project, repo)
+                live_plans._enrolled_packages(project, repo)
+                packages_props.write_text('<Project><PropertyGroup><A>2</A></PropertyGroup></Project>')
+                live_plans._enrolled_packages(project, repo)
+                manifest_targets.write_text('<Project><PropertyGroup><B>2</B></PropertyGroup></Project>')
+                live_plans._enrolled_packages(project, repo)
+
+            self.assertEqual(seen_keys[0], seen_keys[1])
+            self.assertNotEqual(seen_keys[1], seen_keys[2])
+            self.assertNotEqual(seen_keys[2], seen_keys[3])
+            key_paths = {entry[0] for entry in seen_keys[0]}
+            self.assertIn(str(packages_props), key_paths)
+            self.assertIn(str(manifest_targets), key_paths)
+
 
 class LiveKindCoverageTests(unittest.TestCase):
     """Per-kind live coverage, plan-backed selections, orphan plans, reports and the restored binding."""
