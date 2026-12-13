@@ -16,8 +16,8 @@ import tempfile
 
 from product_process import run as run_owned
 from evidence_redaction import require_evidence_credentials, sanitized_values
-from product_packages import (canonical_digest, check_prepared_with_digest, digest, failure_detail, git, packages, read_json,
-                              read_json_with_digest, require_unchanged_preparation, source_changes, source_sha,
+from product_packages import (check_prepared_with_digest, digest, failure_detail, git, packages, read_json,
+                              require_unchanged_preparation, source_changes, source_sha,
                               validate_version, write_new)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -158,37 +158,6 @@ def linux_packages() -> None:
     package_checks()
 
 
-def sealed_live_source(preparation_path: Path) -> tuple[dict, tuple[str, str, str]]:
-    if preparation_path.name != 'preparation.json':
-        raise ValueError('Split conformance requires a preparation.json receipt sealed by the passing live boundary.')
-    preparation, preparation_sha256 = read_json_with_digest(preparation_path)
-    boundary_path = preparation_path.with_name('boundary-receipt.json')
-    boundary, boundary_sha256 = read_json_with_digest(boundary_path)
-    report, report_sha256 = read_json_with_digest(preparation_path.with_name('ci-live.json'))
-    preparation_id = preparation.get('runId')
-    boundary_id = boundary.get('boundaryRunId')
-    payload = {key: value for key, value in boundary.items() if key != 'contentSha256'}
-    if (preparation.get('result') != 'prepared'
-            or not isinstance(preparation.get('source_sha'), str)
-            or re.fullmatch(r'[0-9a-f]{40}', preparation['source_sha']) is None
-            or not isinstance(preparation_id, str) or re.fullmatch(r'[0-9a-f]{32}', preparation_id) is None
-            or not isinstance(boundary_id, str) or re.fullmatch(r'[0-9a-f]{32}', boundary_id) is None
-            or boundary.get('schema') != 'mcpcli-live-boundary/v1'
-            or boundary.get('result') != 'passed'
-            or boundary.get('fullLiveAccepted') is not False
-            or boundary.get('contentSha256') != canonical_digest(payload)
-            or boundary.get('preparationRunId') != preparation_id
-            or boundary.get('preparationSha256') != preparation_sha256
-            or report.get('phase') != 'boundary'
-            or report.get('result') != 'boundary-passed'
-            or report.get('fullLiveAccepted') is not False
-            or report.get('preparationRunId') != preparation_id
-            or report.get('runId') != boundary_id
-            or report.get('boundaryReceipt') != {'path': str(boundary_path.resolve()), 'sha256': boundary_sha256}):
-        raise ValueError('Split conformance requires the preparation receipt sealed by the passing live boundary.')
-    return preparation, (preparation_sha256, boundary_sha256, report_sha256)
-
-
 def run_catalog_benchmark(source: str) -> None:
     staging = staging_root()
     staging.mkdir(parents=True, exist_ok=True)
@@ -240,12 +209,8 @@ def run_catalog_benchmark(source: str) -> None:
         write_new(published, sanitized)
 
 
-def linux_conformance(live_preparation: Path | None = None) -> None:
-    if live_preparation is None:
-        source = {'source_sha': source_sha(cwd=ROOT)}
-    else:
-        live_preparation = ROOT / live_preparation
-        source, sealed_evidence = sealed_live_source(live_preparation)
+def linux_conformance() -> None:
+    source = {'source_sha': source_sha(cwd=ROOT)}
     require_source(source)
     run_catalog_benchmark(source['source_sha'])
     # Unit tests start without the variables that locate the runner's workflow command files.
@@ -258,8 +223,6 @@ def linux_conformance(live_preparation: Path | None = None) -> None:
              staging_root() / 'enrolled'], timeout=1800)
     execute([sys.executable, ROOT / 'tools/live-topology/run-vectors.py', '--output', staging_root() / 'preflight', '--preflight-only'])
     require_source(source)
-    if live_preparation is not None and sealed_live_source(live_preparation)[1] != sealed_evidence:
-        raise ValueError('The sealed live boundary evidence changed during split conformance.')
 
 
 def direct_submodule_paths(cwd: Path = ROOT) -> dict[str, str]:
@@ -362,10 +325,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('phase', choices=('stage', 'linux', 'linux-packages', 'linux-census', 'linux-conformance', 'platform'))
     parser.add_argument('--expected-os', choices=('Windows', 'Darwin'))
-    parser.add_argument('--live-preparation', type=Path, help='Check conformance against the SHA sealed by the live boundary.')
     arguments = parser.parse_args()
-    if arguments.live_preparation is not None and arguments.phase != 'linux-conformance':
-        parser.error('--live-preparation requires linux-conformance')
     try:
         # The GitHub-hosted Windows image exports this public default for its
         # disabled PostgreSQL service. The product checks do not use PostgreSQL.
@@ -385,7 +345,7 @@ def main() -> int:
         elif arguments.phase == 'linux': linux_checks()
         elif arguments.phase == 'linux-packages': linux_packages()
         elif arguments.phase == 'linux-census': linux_census()
-        elif arguments.phase == 'linux-conformance': linux_conformance(arguments.live_preparation)
+        elif arguments.phase == 'linux-conformance': linux_conformance()
         else: package_checks(platform_checks=True, expected_os=arguments.expected_os)
         return 0
     except Exception as error:

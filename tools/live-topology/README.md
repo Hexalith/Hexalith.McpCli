@@ -79,7 +79,8 @@ python3 -m unittest -v tools/live-topology/msbuild_evaluation_tests.py
 After successful qualified preparation, `run-ci.sh` invokes `run-vectors.py`
 with the inherited native profile and fresh package cache. It preflights the entire
 production-enrolled set, runs the shared-head boundary in a fresh isolated process,
-then launches one new isolated process per approved live vector and the independent smoke.
+then launches one new isolated process per approved live vector and each post-vector
+independent case (`projects-qualification` and `smoke`).
 A failed early boundary stops before the vector sweep. Each case runs once.
 The current live plans cover `tenants.update-tenant`, `tenants.get-tenant-audit`,
 `tenants.list-tenants`, `tenants.get-tenant`, `parties.update-party`,
@@ -100,8 +101,8 @@ diagnostic worker limit. Each wrapper puts `TMPDIR`,
 `TEMP` and `TMP` in its own runtime directory so fixture locks are private
 to that run. Use a short path for `RUNNER_TEMP` when overriding it so that
 Aspire can create its Unix logging socket in the case's temporary directory.
-The boundary and smoke keep separate runtimes and execute before
-and after the vector sweep respectively.
+All three independent cases keep separate runtimes: `boundary` executes before the
+vector sweep, and `projects-qualification` and `smoke` execute after it.
 
 Use the bounded preparation/execution hooks
 below; direct default/native launches do not establish the canonical profile.
@@ -143,7 +144,7 @@ The same smoke case also sends one valid signed nonmember
 administrator hint through the real owner command boundary. It requires the exact
 permission rejection and independently reads the target tenant as the persisted
 administrator before and after to prove it remains absent. Anonymous and forged
-requests still require 401; the selection includes every approved live vector plus independent smoke and shared-head boundary cases. This infrastructure proof does not enroll
+requests still require 401; the selection includes every approved live vector plus all three independent cases (shared-head boundary, Projects read qualification, and authenticated smoke). This infrastructure proof does not enroll
 the excluded Query in the Catalog. The shared composition binds the finite actual
 SDK domain-service route inventory to EventStore's real sidecar identity and the
 required bound-bootstrap, stream-read and query routes to their actual peer
@@ -222,15 +223,18 @@ assertion path, query attempts, sanitized documents and immutable input bindings
 credentials are excluded. Failed vectors also print their sanitized phase and
 assertion diagnostics so they appear in the selected test failure. Namespace and service cleanup details remain under
 `$private_runtime/runs/`. The non-live CI job discovers every approved live vector case plus
-smoke and shared-head boundary; the required CI lane executes them through the hooks below.
+all three independent cases (shared-head boundary, Projects read qualification, and authenticated smoke); the required CI lane executes them through the hooks below.
 
 ## Required CI lane
 
-The caller pins the qualified Builds workflow and supplies the Integration.Tests
-project, `microsoft-testing-platform` and `aspire-continue-on-error: false`.
-Builds keeps the six non-live Release test projects ahead of its Aspire tier,
-builds the Release solution again in that fresh job and initializes Dapr CLI
-1.19.1/runtime 1.19.2 before invoking preparation. Linux amd64, Python 3.11.4+
+In the active 6-job split workflow, `.github/hexalith-ci.json` excludes
+`tests/Hexalith.McpCli.Integration.Tests/Hexalith.McpCli.Integration.Tests.csproj`
+from the shared `ci` job (`tests.exclude` -> `linux-live`) and runs the six
+ordinary Release test projects in `ci` ahead of the dedicated `custom-linux-live`
+job (`.github/actions/linux-live/action.yml`). That job sets up Aspire and Dapr
+CLI 1.19.1/runtime 1.19.2, prepares the shared Release build and four case-safe
+direct submodules, initializes `references/Hexalith.Projects` non-recursively,
+and then runs preparation and both split live phases. Linux amd64, Python 3.11.4+
 with `venv` and `ensurepip` support, OpenSSL 3, zlib/zstd, Docker,
 GNU or uutils coreutils `timeout`, Git, curl, `unshare`, `ip` and working
 user/PID/network/mount namespaces are required. The hooks name missing tools,
@@ -363,7 +367,8 @@ owner preparation and later Aspire child rebuilds, clearing owner-appended
 `WarningsNotAsErrors` exemptions so their compiler policy and deterministic bytes
 match preparation. Preparation hashes both private
 catalog files and the pinned catalog; execution rejects source or file drift
-before vectors and again before smoke. Server build commands retain their
+before each independent case (`boundary`, `projects-qualification`, and `smoke`),
+before vectors, and after the post-vector independent cases pass. Server build commands retain their
 separate 300-second bounds. The owned gateway's mandatory
 configuration snapshot is verified against native source commit
 `c1faa0bf14cf189b24453d50611c8613e58be545`, matching the public 6.0.0 archive
@@ -402,7 +407,8 @@ independent gates.
 
 Preparation seals actual archive hashes, all deployed host DLL/JSON hashes,
 selected sources and used settings/sidecar configurations. Execution rechecks
-those identities before vectors, before independent smoke and after smoke passes.
+those identities before each independent case (`boundary`, `projects-qualification`,
+and `smoke`), before vectors, and after the post-vector independent cases pass.
 The `head-catalog.json` receipt also captures discovery from those compiled CLI
 and MCP heads, requiring equal documents, and records SHA-256 for every head DLL
 and each module's exact `list_operations` structured content. Its full Catalog digest
@@ -483,23 +489,20 @@ Its prepared runtime must
 have no previous runs and still contain the qualified binaries. The standalone
 `run-ci.sh` (`ci.py run`) hook has a 13800-second outer deadline, giving
 `run-vectors.py` the outer budget minus 960 seconds for each independent case and
-600 seconds of provenance/cleanup headroom (10320 seconds). In the retained monolithic
-`after-unit-tests` hook (inactive under the delivered `hooks: []` split CI workflow), `ci.py run-boundary` runs first
+600 seconds of provenance/cleanup headroom (10320 seconds). In the active split
+live CI hook (`.github/actions/linux-live/action.yml`), `ci.py run-boundary` runs first
 (1080-second outer deadline, writing
-hash-bound `boundary-receipt.json` with `fullLiveAccepted: false`) ahead of
-`product_ci.py linux-conformance --live-preparation TestResults/live-ci/preparation.json`
-and then `ci.py run-remaining` (12840-second outer deadline, giving
+hash-bound `boundary-receipt.json` with `fullLiveAccepted: false`), followed directly by
+`ci.py run-remaining` (12840-second outer deadline, giving
 `run-vectors.py` 12840 minus 960 each for `projects-qualification` and `smoke` minus 600 headroom = 10320 seconds).
-Preparation records the clean McpCli root checkout SHA. Both live phases and
-the monolithic hook's conformance step require that SHA and a clean root on
-entry and exit. The standalone `run-ci.sh` is the local invocation, not the
-split CI entry point.
+Preparation records the clean McpCli root checkout SHA, and both live phases
+require that SHA and a clean root on entry and exit. The standalone `run-ci.sh`
+is the local invocation, not the split CI entry point.
 If boundary output redaction fails, the boundary remains failed. Cleanup retries
 redaction for diagnostics only. If that retry also fails, the raw generation
 stays outside the upload tree even if removing it fails. The failed phase report
 remains available separately.
-Conformance verifies that the successful boundary sealed the supplied preparation
-receipt. The remaining phase verifies the sealed boundary artifacts before
+The remaining phase verifies the sealed boundary artifacts before
 vectors and again before granting full live acceptance. It also requires a
 fresh boundary-only runtime before vectors. After smoke, the run directories
 must match the verified receipts for every approved live vector and independent
@@ -512,7 +515,7 @@ The vector runner's 960-second child and wrapper's 900-second command limits
 remain enforced. Under the delivered 6-job parallel split from
 [Hexalith/Hexalith.CiCd#12](https://github.com/Hexalith/Hexalith.CiCd/issues/12) (closed as `completed`),
 `.github/hexalith-ci.json` sets `hooks: []` and gives the shared `ci` job a 30-minute budget
-(replacing the previous 360-minute monolithic `ci` job with `after-unit-tests`).
+(replacing the retired 360-minute monolithic `ci` job).
 `custom-linux-live` verifies that `HEXALITH_CI_PYTHON` is executable and has
 `jsonschema==4.26.0`. After Builds prepares the four shared direct roots
 (EventStore, Tenants, Parties, and Platform), the Linux live action initializes
@@ -526,8 +529,8 @@ guarded `finally` sealing. Its 300-minute job budget covers about 283 minutes
 of setup, inner deadlines, and 30-second kill graces.
 
 `custom-linux-conformance` runs `linux-census` (900 seconds) and
-`linux-conformance` (3300 seconds against clean `HEAD`, without a
-`--live-preparation` receipt) in its own 90-minute job. Conformance runs the
+`linux-conformance` (3300 seconds against clean `HEAD`, verifying the clean root
+checkout SHA on entry and exit) in its own 90-minute job. Conformance runs the
 strict 500 ms cold Catalog benchmark before the remaining checks and retains its
 source-bound acceptance receipt under the diagnostic upload. On failure it
 retains redacted test output without publishing a timing acceptance receipt. `custom-linux-packages`
@@ -538,9 +541,10 @@ artifacts are `mcpcli-linux-conformance-diagnostics` and
 `windows-windows-product` and `windows-macos-product` depend on
 `[ci, custom-linux-packages]`.
 
-`.github/actions/after-unit-tests/action.yml` stays intact (inactive under
-`hooks: []`) until a green hosted run across all six jobs confirms retirement of
-the monolithic action and reconciliation of its `--live-preparation` path.
+The former monolithic `.github/actions/after-unit-tests/action.yml` hook and
+`--live-preparation` conformance flag in `scripts/product_ci.py` have been
+retired after green six-job hosted runs (`d9fea1af` run `47671777075` and
+`4470b49f` run `47787129247`) confirmed the split workflow.
 The vector aggregate may time out before the sum of every
 child's maximum budget; that is a failed lane, with partial evidence retained.
 Each outer hook (`action.yml`, `run-ci.sh`, `prepare-ci.sh`) uses a 30-second kill grace
@@ -578,7 +582,7 @@ redaction succeeds. Acceptance
 requires every approved live vector outcome to pass, complete coverage, fresh matching
 semantic receipts, successful cleanup and separate one-case, unskipped passing
 authenticated smoke, Projects read qualification, and shared-head boundary XML. Each declared Query observation runs through CLI and MCP; MCP never submits a vector Command. The early boundary already has its own result before vectors;
-vector assertion failures still allow the post-vector independent cases (`projects-qualification` and `smoke`) to run. Neither independent case nor preflight/subset evidence can replace vectors.
+vector assertion failures still allow the post-vector independent cases (`projects-qualification` and `smoke`) to run. No independent case nor preflight/subset evidence can replace vectors.
 Each independent child receives its current generation's `boundary/`, `projects-qualification/`, or `smoke/` directory as
 `MCPCLI_LIVE_OUTPUT` for the writer-bootstrap receipt, after inherited live and
 Gateway settings have been removed.
@@ -589,10 +593,12 @@ records `SystemExit: 143`. The hook's own `timeout` then exits 143 under GNU
 coreutils and 124 under uutils.
 The runner refuses reused private runtimes. Rerun preparation to retry a lane.
 
-The `aspire-hook-evidence` artifact is retained seven days on success and failure
-after hook paths have passed upstream validation. It contains `preparation.json`,
-per-command sanitized stdout/stderr and exit/deadline records, `ci-live.json`,
-generation-specific vector receipts and smoke XML, and allowlisted runtime logs
+The `mcpcli-linux-live-diagnostics` artifact is uploaded on success and failure
+from `TestResults/live-ci/` (excluding `**/private/**`). It contains
+`preparation.json`, `boundary-receipt.json`, per-command sanitized stdout/stderr
+and exit/deadline records, `ci-live.json`, generation-specific vector receipts
+and XML for all three independent cases (`boundary`, `projects-qualification`,
+and `smoke`), and allowlisted runtime logs
 under `<generation>/runtime-diagnostics/`. Runtime keys, certificate material,
 Redis RDB files and scheduler data are excluded; JWTs, opaque Bearer credentials,
 complete or truncated PEM material and known credential values are redacted from
