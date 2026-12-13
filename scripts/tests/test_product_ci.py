@@ -672,10 +672,13 @@ else:
         self.assertFalse(product_ci.submodule_initialized('linked-refs/valid', pinned_sha, cwd=workspace))
 
     def test_linux_conformance_refuses_dirty_or_drifted_checkout(self):
+        self.assertFalse(hasattr(product_ci, 'sealed_live_source'))
         with patch.object(product_ci, 'source_changes', return_value=' M dirty.cs'), \
+                patch.object(product_ci, 'run_catalog_benchmark') as benchmark, \
                 patch.object(product_ci, 'execute') as execute:
             with self.assertRaisesRegex(ValueError, 'exact clean checkout SHA'):
                 product_ci.linux_conformance()
+            benchmark.assert_not_called()
             execute.assert_not_called()
         calls = 0
         def drift_during_run(command, **_):
@@ -684,184 +687,59 @@ else:
             return subprocess.CompletedProcess(command, 0, stdout='', stderr='')
         with patch.object(product_ci, 'source_changes', side_effect=['', '?? drifted.txt']), \
                 patch.object(product_ci, 'execute', side_effect=drift_during_run), \
-                patch.object(product_ci, 'run_catalog_benchmark'):
+                patch.object(product_ci, 'run_catalog_benchmark') as benchmark:
             with self.assertRaisesRegex(ValueError, 'exact clean checkout SHA'):
                 product_ci.linux_conformance()
-        self.assertGreater(calls, 0)
+        benchmark.assert_called_once_with(SHA)
+        self.assertEqual(5, calls)
 
-    def test_split_conformance_checks_sealed_preparation_sha_on_entry_and_exit(self):
-        preparation = self.root / 'preparation.json'
-        preparation_id, boundary_id = '1' * 32, '2' * 32
-        preparation_data = {'result': 'prepared', 'runId': preparation_id, 'source_sha': SHA}
-        preparation.write_text(json.dumps(preparation_data))
-        boundary = self.root / 'boundary-receipt.json'
-        report = self.root / 'ci-live.json'
-        boundary_data = {'schema': 'mcpcli-live-boundary/v1', 'result': 'passed', 'fullLiveAccepted': False,
-                         'boundaryRunId': boundary_id, 'preparationRunId': preparation_id,
-                         'preparationSha256': product_packages.digest(preparation)}
-        report_data = {'result': 'boundary-passed', 'phase': 'boundary', 'fullLiveAccepted': False,
-                       'runId': boundary_id, 'preparationRunId': preparation_id}
-
-        def seal(boundary_payload, prior, *, digest=None):
-            boundary.write_text(json.dumps({**boundary_payload,
-                'contentSha256': product_packages.canonical_digest(boundary_payload) if digest is None else digest}))
-            report.write_text(json.dumps({**prior,
-                'boundaryReceipt': {'path': str(boundary.resolve()), 'sha256': product_packages.digest(boundary)}}))
-
-        invalid = 'receipt sealed by the passing live boundary'
-
-        for mode, heads, changes, calls, message in (
-                ('complete', [SHA, SHA], ['', ''], 5, ''),
-                ('head-before', ['b' * 40], [''], 0, 'exact clean checkout SHA'),
-                ('dirty-before', [SHA], [' M source.cs'], 0, 'exact clean checkout SHA'),
-                ('head-after', [SHA, 'b' * 40], [''], 5, 'exact clean checkout SHA'),
-                ('dirty-after', [SHA, SHA], ['', '?? source.cs'], 5, 'exact clean checkout SHA'),
-                ('changed-evidence', [SHA, SHA], ['', ''], 5, 'evidence changed during split conformance'),
-                ('unsealed-preparation', ['b' * 40], [''], 0, invalid),
-                ('wrong-prep-name', [SHA, SHA], ['', ''], 0, invalid),
-                ('failed-preparation', [SHA, SHA], ['', ''], 0, invalid),
-                ('invalid-source-sha', ['not-a-sha', 'not-a-sha'], ['', ''], 0, invalid),
-                ('invalid-prep-id', [SHA, SHA], ['', ''], 0, invalid),
-                ('invalid-boundary-id', [SHA, SHA], ['', ''], 0, invalid),
-                ('failed-boundary', [SHA, SHA], ['', ''], 0, invalid),
-                ('boundary-full-live-true', [SHA, SHA], ['', ''], 0, invalid),
-                ('boundary-prep-run-mismatch', [SHA, SHA], ['', ''], 0, invalid),
-                ('wrong-phase', [SHA, SHA], ['', ''], 0, invalid),
-                ('report-result-not-boundary-passed', [SHA, SHA], ['', ''], 0, invalid),
-                ('report-full-live-true', [SHA, SHA], ['', ''], 0, invalid),
-                ('report-prep-run-mismatch', [SHA, SHA], ['', ''], 0, invalid),
-                ('wrong-schema', [SHA, SHA], ['', ''], 0, invalid),
-                ('content-hash', [SHA, SHA], ['', ''], 0, invalid),
-                ('wrong-receipt-path', [SHA, SHA], ['', ''], 0, invalid),
-                ('wrong-receipt-digest', [SHA, SHA], ['', ''], 0, invalid),
-                ('different-boundary-run', [SHA, SHA], ['', ''], 0, invalid),
-                ('missing-run-ids', [SHA, SHA], ['', ''], 0, invalid),
-                ('symlink-preparation', [SHA, SHA], ['', ''], 0, 'Evidence must be a regular file.'),
-                ('symlink-boundary', [SHA, SHA], ['', ''], 0, 'Evidence must be a regular file.'),
-                ('symlink-report', [SHA, SHA], ['', ''], 0, 'Evidence must be a regular file.')):
+    def test_linux_conformance_enforces_clean_head_sha_on_entry_and_exit(self):
+        for mode, heads, changes, expected_exit, expected_benchmark, expected_calls, expected_stderr in (
+                ('clean', [SHA, SHA, SHA], ['', ''], 0, 1, 5, ''),
+                ('dirty-before', [SHA, SHA], [' M source.cs'], 1, 0, 0, 'exact clean checkout SHA'),
+                ('head-drift-before', [SHA, 'b' * 40], [''], 1, 0, 0, 'exact clean checkout SHA'),
+                ('head-drift-after', [SHA, SHA, 'b' * 40], ['', ''], 1, 1, 5, 'exact clean checkout SHA'),
+                ('dirty-after', [SHA, SHA, SHA], ['', '?? drifted.txt'], 1, 1, 5, 'exact clean checkout SHA')):
             with self.subTest(mode=mode):
-                for path in (preparation, boundary, report, self.root / 'other.json', self.root / 'link-target.json'):
-                    if path.is_symlink() or path.exists():
-                        path.unlink()
-                prep_doc = preparation_data.copy()
-                payload, prior = boundary_data.copy(), report_data.copy()
-                target_prep = preparation
-                if mode == 'wrong-prep-name':
-                    target_prep = self.root / 'other.json'
-                if mode == 'failed-preparation':
-                    prep_doc['result'] = 'failed'
-                if mode == 'invalid-source-sha':
-                    prep_doc['source_sha'] = 'not-a-sha'
-                if mode == 'invalid-prep-id':
-                    prep_doc['runId'] = 'not-32-hex'
-                    payload['preparationRunId'] = 'not-32-hex'
-                    prior['preparationRunId'] = 'not-32-hex'
-                if mode == 'invalid-boundary-id':
-                    payload['boundaryRunId'] = 'not-32-hex'
-                    prior['runId'] = 'not-32-hex'
-                if mode == 'failed-boundary':
-                    payload['result'] = 'failed'
-                if mode == 'boundary-full-live-true':
-                    payload['fullLiveAccepted'] = True
-                if mode == 'boundary-prep-run-mismatch':
-                    payload['preparationRunId'] = '9' * 32
-                if mode == 'wrong-phase':
-                    prior['phase'] = 'remaining'
-                if mode == 'report-result-not-boundary-passed':
-                    prior['result'] = 'passed'
-                if mode == 'report-full-live-true':
-                    prior['fullLiveAccepted'] = True
-                if mode == 'report-prep-run-mismatch':
-                    prior['preparationRunId'] = '9' * 32
-                if mode == 'wrong-schema':
-                    payload['schema'] = 'unknown'
-                if mode == 'different-boundary-run':
-                    prior['runId'] = '3' * 32
-                if mode == 'missing-run-ids':
-                    prep_doc.pop('runId')
-                    for document, keys in ((payload, ('preparationRunId', 'boundaryRunId')), (prior, ('preparationRunId', 'runId'))):
-                        for key in keys:
-                            document.pop(key)
-                target_prep.write_text(json.dumps(prep_doc))
-                payload['preparationSha256'] = product_packages.digest(target_prep)
-                seal(payload, prior, digest='invalid' if mode == 'content-hash' else None)
-                if mode in ('wrong-receipt-path', 'wrong-receipt-digest'):
-                    report_document = json.loads(report.read_bytes())
-                    if mode == 'wrong-receipt-path':
-                        report_document['boundaryReceipt']['path'] = str(boundary.with_name('different-receipt.json'))
-                    else:
-                        report_document['boundaryReceipt']['sha256'] = '0' * 64
-                    report.write_text(json.dumps(report_document))
-                if mode == 'unsealed-preparation':
-                    preparation.write_text(json.dumps({**preparation_data, 'source_sha': 'b' * 40}))
-                if mode in ('symlink-preparation', 'symlink-boundary', 'symlink-report'):
-                    linked = {'symlink-preparation': preparation, 'symlink-boundary': boundary, 'symlink-report': report}[mode]
-                    backing = self.root / 'link-target.json'
-                    linked.rename(backing)
-                    linked.symlink_to(backing)
-
-                def execute(*_args, **_kwargs):
-                    if mode == 'changed-evidence':
-                        report.write_bytes(report.read_bytes() + b' ')
-
-                argv = ['product_ci.py', 'linux-conformance', '--live-preparation', str(target_prep)]
-                with patch.object(sys, 'argv', argv), \
+                with patch.object(sys, 'argv', ['product_ci.py', 'linux-conformance']), \
                         patch.dict(os.environ, {'HEXALITH_CI_PYTHON': sys.executable}), \
                         patch('importlib.metadata.version', return_value='4.26.0'), \
                         patch.object(product_ci.signal, 'signal'), \
                         patch.object(product_ci, 'source_sha', side_effect=heads), \
                         patch.object(product_ci, 'source_changes', side_effect=changes), \
-                        patch.object(product_ci, 'execute', side_effect=execute) as child, \
-                        patch.object(product_ci, 'run_catalog_benchmark'), \
+                        patch.object(product_ci, 'run_catalog_benchmark') as benchmark, \
+                        patch.object(product_ci, 'execute') as child, \
+                        contextlib.redirect_stdout(io.StringIO()) as stdout, \
                         contextlib.redirect_stderr(io.StringIO()) as stderr:
-                    error = int(bool(message))
-                    self.assertEqual(error, product_ci.main(), stderr.getvalue())
-                    if error:
-                        self.assertIn(message, stderr.getvalue())
+                    self.assertEqual(expected_exit, product_ci.main(), stderr.getvalue())
+                    self.assertEqual('', stdout.getvalue())
+                    if expected_stderr:
+                        self.assertIn(expected_stderr, stderr.getvalue())
                     else:
                         self.assertEqual('', stderr.getvalue())
-                    self.assertEqual(calls, child.call_count)
+                    self.assertEqual(expected_benchmark, benchmark.call_count)
+                    if expected_benchmark:
+                        benchmark.assert_called_once_with(SHA)
+                    self.assertEqual(expected_calls, child.call_count)
+                    if expected_calls:
+                        self.assertIn('--preflight-only', child.call_args.args[0])
 
-    def test_live_preparation_requires_linux_conformance_phase(self):
-        for phase in ('stage', 'linux', 'linux-packages', 'linux-census', 'platform'):
+    def test_live_preparation_flag_is_rejected_for_all_phases(self):
+        for phase in ('stage', 'linux', 'linux-packages', 'linux-census', 'linux-conformance', 'platform'):
             with self.subTest(phase=phase), \
                     patch.object(sys, 'argv', ['product_ci.py', phase, '--live-preparation', 'TestResults/live-ci/preparation.json']), \
                     patch.object(product_ci.signal, 'signal'), \
+                    patch.object(product_ci, 'run_catalog_benchmark') as benchmark, \
                     patch.object(product_ci, 'execute') as execute, \
+                    contextlib.redirect_stdout(io.StringIO()) as stdout, \
                     contextlib.redirect_stderr(io.StringIO()) as stderr:
                 with self.assertRaises(SystemExit) as raised:
                     product_ci.main()
                 self.assertEqual(2, raised.exception.code)
-                self.assertIn('--live-preparation requires linux-conformance', stderr.getvalue())
+                self.assertEqual('', stdout.getvalue())
+                self.assertIn('unrecognized arguments: --live-preparation', stderr.getvalue())
+                benchmark.assert_not_called()
                 execute.assert_not_called()
-
-    def test_split_conformance_resolves_relative_live_preparation_against_root(self):
-        evidence = self.fixture.root / 'relative-evidence'
-        evidence.mkdir()
-        preparation = evidence / 'preparation.json'
-        boundary = evidence / 'boundary-receipt.json'
-        report = evidence / 'ci-live.json'
-        preparation_id, boundary_id = '1' * 32, '2' * 32
-        preparation.write_text(json.dumps({'result': 'prepared', 'runId': preparation_id, 'source_sha': SHA}))
-        boundary_payload = {'schema': 'mcpcli-live-boundary/v1', 'result': 'passed', 'fullLiveAccepted': False,
-                            'boundaryRunId': boundary_id, 'preparationRunId': preparation_id,
-                            'preparationSha256': product_packages.digest(preparation)}
-        boundary.write_text(json.dumps({**boundary_payload, 'contentSha256': product_packages.canonical_digest(boundary_payload)}))
-        report.write_text(json.dumps({'result': 'boundary-passed', 'phase': 'boundary', 'fullLiveAccepted': False,
-                                      'runId': boundary_id, 'preparationRunId': preparation_id,
-                                      'boundaryReceipt': {'path': str(boundary.resolve()), 'sha256': product_packages.digest(boundary)}}))
-        self.assertFalse((Path.cwd() / 'relative-evidence/preparation.json').exists())
-        argv = ['product_ci.py', 'linux-conformance', '--live-preparation', 'relative-evidence/preparation.json']
-        with patch.object(sys, 'argv', argv), \
-                patch.dict(os.environ, {'HEXALITH_CI_PYTHON': sys.executable}), \
-                patch('importlib.metadata.version', return_value='4.26.0'), \
-                patch.object(product_ci.signal, 'signal'), \
-                patch.object(product_ci, 'execute') as child, \
-                patch.object(product_ci, 'run_catalog_benchmark'), \
-                contextlib.redirect_stderr(io.StringIO()) as stderr:
-            self.assertEqual(0, product_ci.main(), stderr.getvalue())
-            self.assertEqual('', stderr.getvalue())
-            self.assertEqual(5, child.call_count)
 
     def test_read_json_with_digest_refuses_symlinks_fifos_oversized_and_deep_nesting(self):
         regular = self.root / 'valid.json'

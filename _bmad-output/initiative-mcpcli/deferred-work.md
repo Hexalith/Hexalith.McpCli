@@ -1014,6 +1014,8 @@ status: resolved (2026-11-23) in `spec-close-cli-mcp-execution-deferrals.md`.
   summary: When the Gateway URL and token come from flags or the environment, the selected profile still supplies the session tenant, actor, `allowTenantOverride` and `allowedExtensions`, so one environment's identity settings can accompany another environment's Gateway.
   owner: McpCli maintainer.
   evidence: Medium, pre-existing; found by the Story 5.3 review (EC4). `src/Hexalith.McpCli.Core/Settings/SettingsResolver.cs:92-93` resolves tenant and actor (and `:107` `allowTenantOverride`) from the flag, then the variable, then the selected profile regardless of the URL source, and `:119` and `:132` take `allowedExtensions` only from the selected profile. With an active profile for environment A and `--url`/`--token` (or `EVENTSTORE_URL`/`EVENTSTORE_TOKEN`) for environment B, profile A's tenant, actor, override permission and extension allowlist reach B's Gateway. The Gateway still authorizes the token and tenant independently, and Story 5.3's frozen matrix keeps one-source resolution "as today", so the change needs its own decision: ignore or refuse profile identity fields when the connection does not come from that profile, with full-document tests through both heads.
+  status: done 2026-12-13
+  resolution: Resolved by Story 3.7 slice 1 atomic v2 profile binding (`9b30527f`, merged via `4d467f39`, hardened in PR #11 `f37b3054`). `SettingsResolver.Resolve` (`src/Hexalith.McpCli.Core/Settings/SettingsResolver.cs:123-179`) forbids mixing flag/environment connection settings with a profile selection, keeps `profile = null` without reading the profile store whenever connection settings come from flags or environment (preventing active-profile tenant, `allowTenantOverride`, or `allowedExtensions` leakage), and refuses all caller-supplied `actor`/`surface` overrides (`ValidateDisallowedOverrides`).
 
 ## Deferred from: planning of spec-5-4-prove-shared-head-parity-and-safety.md (2026-11-09)
 
@@ -2175,26 +2177,38 @@ catalog, behavior, or retirement gates.
 - source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md`
   summary: Require live proof for each Operation Shape promised by the active qualification policy.
   evidence: `tools/live-topology/live_plans.py:417` checks shapes before plan selection and `tools/live-topology/live_plans.py:448` checks only kinds of selected vectors. `tools/live-topology/test_live_plans.py:467` accepts removing the only Parties property-ID Query companion plan. Account explicitly for the independent Projects proof.
+  status: done 2026-12-13
+  resolution: Implemented in PR #14 (`9d82fbfb`). `tools/live-topology/independent-live-proofs-current.json` declaratively binds `projects.describe` to `projects-qualification` (`ci.INDEPENDENT_CASES`), and `tools/live-topology/live_plans.py` requires every declared Operation Shape to have either a companion live plan or a verified hash-bound independent live proof (covered by `tools/live-topology/test_live_plans.py` and `--preflight-only`).
 
 - source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md`
   summary: Reconcile the historical exact independent-case count with the active Projects qualification.
   evidence: `tools/live-topology/ci.py:1508` deliberately retains boundary, Projects qualification and smoke. Story 5.27 records the original two cases. Preserve all three while reconciling the two acceptance records.
+  status: done 2026-12-13
+  resolution: Reconciled in Backlog 5 (`_bmad-output/backlog/story-reconcile-split-live-ci-contracts-and-retire-monolithic-action-plan.md`), confirmed by green six-job hosted runs (`d9fea1af` run `47671777075` and `4470b49f` run `47787129247`) recording `fullLiveAccepted: true` with all 8 companion-plan vectors and all 3 independent cases (`boundary`, `projects-qualification`, `smoke`). Updated stale two-case wording in `tools/live-topology/ci.py`, `tools/live-topology/test_ci.py`, `README.md`, and `tools/live-topology/README.md` while preserving all three isolated independent cases.
 
 - source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md`
   summary: Reconcile the live-preparation binding with the split hosted conformance lane.
   evidence: The Story 5.28 Linux conformance action at `.github/actions/linux-conformance/action.yml:11` runs independently of live preparation. Establish the current acceptance contract or equivalent proof without weakening either gate.
+  status: done 2026-12-13
+  resolution: Reconciled in Backlog 5 (`_bmad-output/backlog/story-reconcile-split-live-ci-contracts-and-retire-monolithic-action-plan.md`) following green six-job hosted runs (`d9fea1af` run `47671777075` and `4470b49f` run `47787129247`). Retired inactive `.github/actions/after-unit-tests/`, removed `sealed_live_source` and `--live-preparation` from `scripts/product_ci.py`, preserved clean-`HEAD` SHA entry/exit verification and all conformance steps in `linux-conformance`, and guarded the split contract with unit tests in `scripts/tests/test_product_ci.py` and `tools/live-topology/test_ci.py`.
 
 - source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md`
   summary: Classify unconfirmed vector process-group shutdown as an immediate infrastructure failure.
   evidence: `tools/live-topology/run-vectors.py:170` and `tools/live-topology/run-vectors.py:342` can lose the attempted child status when teardown raises. The scheduler at `tools/live-topology/run-vectors.py:505` then classifies from child artifacts, which may all have been written before the teardown failed. Add proof of no subsequent vector launch.
+  status: done 2026-12-13
+  resolution: Implemented in PR #14 (`9d82fbfb`). Unconfirmed process-group teardown (`ProcessGroupTeardownError`) or direct child-launch exceptions preserve any attempted child `exitCode` and trigger immediate infrastructure fail-fast with zero subsequent vector launches even under `--max-failures 0`, with regression tests in `tools/live-topology/test_lane.py`.
 
 - source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md`
   summary: Reserve outer CI shutdown headroom for the vector runner to seal cancellation.
   evidence: `tools/live-topology/ci.py:381` allows 25 seconds after TERM, while `tools/live-topology/run-vectors.py:29` and `tools/live-topology/run-vectors.py:30` already allocate a combined 25 seconds, excluding detection and publication time. Qualify teardown when KILL consumes the entire remaining grace.
+  status: done 2026-12-13
+  resolution: Implemented in PR #14 (`9d82fbfb`). Shutdown budgets are strictly nested across `run-isolated.py` (10s TERM + 5s KILL = 15s), `run-vectors.py` (17s TERM + 4s KILL = 21s), and `ci.py` (`BOUNDED_CLEANUP_GRACE_SECONDS = 25`, `BOUNDED_KILL_REAP_SECONDS = 1`, `BOUNDED_KILL_AFTER_SECONDS = 30`), leaving 4 seconds of cancellation-sealing headroom even when KILL consumes its full grace, covered by `tools/live-topology/test_ci.py` and `tools/live-topology/test_lane.py`.
 
 - source_spec: `_bmad-output/initiative-mcpcli/tickets/epic-migrate-and-retire-proprietary-hexalith-mcp-and-cli-surfaces/tickets/story-reduce-live-vector-plans-to-shape-fr20-coverage-and-optimize-isolated-execution-plan.md`
   summary: Align the documented active live CI path with the split Linux workflow.
   evidence: `tools/live-topology/README.md:471` calls the monolithic hook inactive and `tools/live-topology/README.md:496` calls it active. `.github/actions/linux-live/action.yml:21` documents the current split route. The separate historical independent-case count reconciliation remains tracked above.
+  status: done 2026-12-13
+  resolution: Reconciled in `d9fea1af` and Backlog 5 (`_bmad-output/backlog/story-reconcile-split-live-ci-contracts-and-retire-monolithic-action-plan.md`). `README.md`, `tools/live-topology/README.md`, and `tools/proprietary-surfaces/v1/README.md` now consistently document the active 6-job split workflow, the retired monolithic `.github/actions/after-unit-tests/` action and `--live-preparation` flag, and the 8-plan + 3-independent-case live lane.
 
 ## Deferred from: hosted CI test harness repair (2026-12-05)
 

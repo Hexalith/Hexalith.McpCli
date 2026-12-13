@@ -29,7 +29,6 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 import ci
-import product_ci
 
 HERE = Path(__file__).resolve().parent
 SOURCE_PACKAGE_VERSIONS = {
@@ -1444,8 +1443,11 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                 self.fresh_evidence()
                 result = self.invoke('prepare-ci.sh', mode)
                 self.assertNotEqual(0, result.returncode)
+                self.assertIn('Running (60s):', result.stdout)
+                self.assertIn('-list full/json', result.stdout)
+                self.assertNotIn('Prepared live CI:', result.stdout)
                 message = ('The built Integration test binary changed during discovery.' if mode == 'changed-discovery-binary'
-                           else 'Integration test discovery must equal every approved companion-plan vector')
+                           else 'Integration test discovery must equal every approved companion-plan vector and the exact independent boundary, Projects qualification, and smoke cases; extra, duplicate or missing tests refuse delegation.')
                 self.assertIn(message, result.stderr)
                 self.assertFalse((self.evidence / 'integration-discovery.json').exists())
                 self.assert_no_build_or_live()
@@ -4726,11 +4728,19 @@ ci.bounded([sys.executable, sys.argv[2], sys.argv[1], sys.argv[3]], 120, pathlib
         self.assertEqual('a' * 40, prepared['source_sha'])
         boundary_result = self.invoke_ci('run-boundary')
         self.assertEqual(0, boundary_result.returncode, boundary_result.stdout + boundary_result.stderr)
+        self.assertIn('Running (960s):', boundary_result.stdout)
+        self.assertIn('-class Hexalith.McpCli.Integration.Tests.SharedHeadBoundaryTests', boundary_result.stdout)
+        self.assertNotIn('run-vectors.py', boundary_result.stdout)
+        self.assertNotIn('ProjectsReadQualificationTests', boundary_result.stdout)
+        self.assertNotIn('GatewaySmokeTests', boundary_result.stdout)
+        self.assertEqual('', boundary_result.stderr)
         boundary_ci = json.loads((self.evidence / 'ci-live.json').read_text())
         self.assertEqual('boundary-passed', boundary_ci['result'])
         self.assertIs(False, boundary_ci['fullLiveAccepted'])
         self.assertEqual('passed', boundary_ci['boundary']['result'])
         self.assertEqual('not-run', boundary_ci['vectors']['result'])
+        self.assertEqual('Boundary phase only; remaining live vectors, Projects qualification, and smoke have not executed yet.',
+                         boundary_ci['vectors']['reason'])
         receipt_path = self.evidence / 'boundary-receipt.json'
         self.assertTrue(receipt_path.is_file())
         boundary_receipt = json.loads(receipt_path.read_text())
@@ -4749,20 +4759,14 @@ ci.bounded([sys.executable, sys.argv[2], sys.argv[1], sys.argv[3]], 120, pathlib
         self.assertEqual(original_report, report_path.read_bytes())
         self.assertEqual(original_receipt, receipt_path.read_bytes())
 
-        relative_preparation = self.evidence.relative_to(self.root) / 'preparation.json'
-        argv = ['product_ci.py', 'linux-conformance', '--live-preparation', str(relative_preparation)]
-        with patch.dict(os.environ, {**self.env, 'HEXALITH_CI_PYTHON': sys.executable}, clear=True), \
-                patch.object(sys, 'argv', argv), patch.object(product_ci, 'ROOT', self.root), \
-                patch.object(product_ci.signal, 'signal'), patch('importlib.metadata.version', return_value='4.26.0'), \
-                patch.object(product_ci, 'execute') as conformance, \
-                patch.object(product_ci, 'run_catalog_benchmark') as benchmark:
-            self.assertEqual(0, product_ci.main())
-        benchmark.assert_called_once_with(json.loads((self.evidence / "preparation.json").read_text())["source_sha"])
-        self.assertEqual(5, conformance.call_count)
-        self.assertIn('--preflight-only', conformance.call_args.args[0])
-
         remaining_result = self.invoke_ci('run-remaining')
         self.assertEqual(0, remaining_result.returncode, remaining_result.stdout + remaining_result.stderr)
+        self.assertIn('Running (10320s):', remaining_result.stdout)
+        self.assertIn('run-vectors.py', remaining_result.stdout)
+        self.assertIn('-class Hexalith.McpCli.Integration.Tests.ProjectsReadQualificationTests', remaining_result.stdout)
+        self.assertIn('-class Hexalith.McpCli.Integration.Tests.GatewaySmokeTests', remaining_result.stdout)
+        self.assertNotIn('SharedHeadBoundaryTests', remaining_result.stdout)
+        self.assertEqual('', remaining_result.stderr)
         final_ci = json.loads((self.evidence / 'ci-live.json').read_text())
         self.assertEqual('passed', final_ci['result'])
         self.assertIs(True, final_ci['fullLiveAccepted'])

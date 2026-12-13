@@ -915,7 +915,7 @@ def discover_integration(evidence: Path) -> dict:
     found = sorted(row['DisplayName'] for row in discovered)
     if found != expected_discovery() or any(row['Explicit'] or
             row['DisplayName'].partition('(')[0].rsplit('.', 1) != [row['Class'], row['Method']] for row in discovered):
-        raise ValueError('Integration test discovery must equal every approved companion-plan vector and the exact independent smoke/boundary cases; extra, duplicate or missing tests refuse delegation.')
+        raise ValueError('Integration test discovery must equal every approved companion-plan vector and the exact independent boundary, Projects qualification, and smoke cases; extra, duplicate or missing tests refuse delegation.')
     path = evidence / 'integration-discovery.json'
     save(path, {'tests': found, 'binarySha256': binary_sha256})
     return {'path': str(path.resolve()), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
@@ -2049,7 +2049,7 @@ def run_boundary(evidence: Path) -> None:
         runtime = prepared_runtime
         generation = LiveGeneration(evidence, report['runId'])
         report.update(preparationRunId=prepared['runId'], output=str(generation.output))
-        report['vectors'] = {'result': 'not-run', 'reason': 'Boundary phase only; remaining live vectors and smoke have not executed yet.'}
+        report['vectors'] = {'result': 'not-run', 'reason': 'Boundary phase only; remaining live vectors, Projects qualification, and smoke have not executed yet.'}
         independent_errors: list[str] = []
         independent_receipts: list[Path] = []
         execute_independent_cases(PRE_VECTOR_CASES, evidence=evidence, generation=generation.staging, output=generation.output,
