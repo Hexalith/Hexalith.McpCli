@@ -396,12 +396,6 @@ class LinuxTree:
                 continue
             time.sleep(min(.02, self._cleanup_remaining(cleanup_deadline)))
 
-    def _best_effort_owned(self, child) -> dict[int, str]:
-        try:
-            return self.owned(child)
-        except Exception:
-            return {}
-
     def _safe_identity(self, pid: int) -> str | None:
         try:
             return self.identity(pid)
@@ -415,19 +409,92 @@ class LinuxTree:
         except (ChildProcessError, OSError):
             return False
 
+    def _probe_direct_owned_children(self, child) -> dict[int, str | None]:
+        options = os.WEXITED | os.WNOHANG | os.WNOWAIT
+        candidates: set[int] = set()
+        if child.poll() is None:
+            candidates.add(child.pid)
+        try:
+            result = os.waitid(os.P_ALL, 0, options)
+        except ChildProcessError:
+            return {}
+        except OSError:
+            result = None
+        else:
+            if result is not None:
+                candidates.add(result.si_pid)
+        try:
+            candidates.update(self._read_self_children(os.getpid(), phase='cleanup'))
+        except Exception:
+            pass
+        try:
+            with os.scandir(self.proc_root) as entries:
+                for entry in entries:
+                    if entry.name.isascii() and entry.name.isdigit():
+                        candidates.add(int(entry.name))
+        except OSError:
+            pass
+        candidates.discard(os.getpid())
+        found: dict[int, str | None] = {}
+        for pid in sorted(candidates):
+            if pid == child.pid and child.returncode is None:
+                found[pid] = self._safe_identity(pid)
+                continue
+            if not self._is_direct_child(pid):
+                continue
+            identity = self._safe_identity(pid)
+            if identity is not None:
+                if not self._is_direct_child(pid) or self._safe_identity(pid) != identity:
+                    continue
+                if self.baseline.get(pid) == identity:
+                    continue
+                found[pid] = identity
+            elif pid not in self.baseline:
+                found[pid] = None
+        return found
+
+    def _discover_fallback_owned(
+        self,
+        child,
+        errors: list[BaseException],
+        recorded_owned_errors: set[tuple[type[BaseException], str]],
+    ) -> dict[int, str | None]:
+        try:
+            return self.owned(child)
+        except Exception as exc:
+            key = (type(exc), str(exc))
+            if key not in recorded_owned_errors:
+                recorded_owned_errors.add(key)
+                errors.append(exc)
+            return self._probe_direct_owned_children(child)
+
     def force_kill_owned(self, child) -> list[BaseException]:
         """Best-effort SIGKILL and reap of tracked/discoverable owned descendants without touching baseline."""
         errors: list[BaseException] = []
+        recorded_owned_errors: set[tuple[type[BaseException], str]] = set()
         deadline = time.monotonic() + 5
-        targets: dict[int, str] = dict(self._known_owned)
-        targets.update(self._best_effort_owned(child))
+        targets: dict[int, str | None] = dict(self._known_owned)
+        for pid, identity in self._discover_fallback_owned(child, errors, recorded_owned_errors).items():
+            targets.setdefault(pid, identity)
+            if identity is not None:
+                self._known_owned.setdefault(pid, identity)
+        if child.poll() is None:
+            targets.setdefault(child.pid, self._safe_identity(child.pid))
         if not targets:
             return errors
         while targets:
             for pid, identity in list(targets.items()):
+                if pid == child.pid and child.poll() is not None:
+                    targets.pop(pid, None)
+                    self._known_owned.pop(pid, None)
+                    continue
                 current = self._safe_identity(pid)
-                if current is not None:
+                if identity is not None and current is not None:
                     same = (current == identity)
+                elif pid == child.pid and child.returncode is None:
+                    same = True
+                elif identity is None:
+                    same = pid not in self.baseline and self._is_direct_child(pid)
                 else:
                     # /proc unreadable for this PID: only act if still our direct child
                     # (cannot be PID-recycled while unreaped, and already excluded from baseline).
@@ -459,15 +526,12 @@ class LinuxTree:
                         if reaped:
                             targets.pop(pid, None)
                             self._known_owned.pop(pid, None)
-            for pid, identity in self._best_effort_owned(child).items():
+            for pid, identity in self._discover_fallback_owned(child, errors, recorded_owned_errors).items():
                 if pid not in targets:
                     targets[pid] = identity
-                    self._known_owned[pid] = identity
-            remaining_descendants = {
-                pid for pid in targets
-                if pid != child.pid or child.returncode is not None
-            }
-            if not remaining_descendants:
+                    if identity is not None:
+                        self._known_owned[pid] = identity
+            if not targets:
                 break
             if time.monotonic() >= deadline:
                 errors.append(RuntimeError('Owned product descendants did not stop during fallback cleanup.'))
@@ -556,8 +620,9 @@ class WindowsJob:
         if not self.handle: raise ctypes.WinError(ctypes.get_last_error())
         limit = Extended(); limit.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         if not self.kernel.SetInformationJobObject(self.handle, 9, ctypes.byref(limit), ctypes.sizeof(limit)):
-            self.kernel.CloseHandle(self.handle)
-            raise ctypes.WinError(ctypes.get_last_error())
+            error = ctypes.get_last_error()
+            self.restore()
+            raise ctypes.WinError(error)
 
     def assign(self, child):
         handle = self.kernel.OpenProcess(0x0101, False, child.pid)  # SET_QUOTA | TERMINATE
@@ -567,7 +632,17 @@ class WindowsJob:
                 raise ctypes.WinError(ctypes.get_last_error())
         finally: self.kernel.CloseHandle(handle)
 
+    def restore(self) -> None:
+        if self.handle is None:
+            return
+        handle = self.handle
+        self.handle = None
+        self.kernel.CloseHandle(handle)
+
     def close(self, child, grace):
+        if self.handle is None:
+            raise RuntimeError('Windows job handle is already closed.')
+        interrupted = False
         try:
             if not self.kernel.TerminateJobObject(self.handle, 1):
                 raise ctypes.WinError(ctypes.get_last_error())
@@ -580,7 +655,12 @@ class WindowsJob:
                 if time.monotonic() >= deadline: raise RuntimeError('Owned Windows product processes did not stop.')
                 time.sleep(.02)
             child.wait(timeout=5)
-        finally: self.kernel.CloseHandle(self.handle)
+        except (SystemExit, KeyboardInterrupt):
+            interrupted = True
+            raise
+        finally:
+            if not interrupted:
+                self.restore()
 
 
 _GATE = """import pathlib,subprocess,sys,time
@@ -675,26 +755,62 @@ class _CancellationGuard:
                 return True
         return False
 
-    def close(self) -> None:
+    def close(self, *, suppress_delivery: bool = False) -> None:
         deferred = list(self._deferred_signals)
         self._deferred_signals.clear()
         saved = dict(self._saved_handlers)
         self._saved_handlers.clear()
         self._shielded = False
-        if self._is_main_thread:
-            for sig, handler in saved.items():
-                signal.signal(sig, handler)
-        if self._has_sigmask and self._old_mask is not None:
-            old_mask = self._old_mask
-            self._old_mask = None
-            self._newly_blocked.clear()
-            signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
+        old_mask = self._old_mask
+        newly_blocked = set(self._newly_blocked)
+        self._old_mask = None
+        self._newly_blocked.clear()
+        temp_ignored: dict[int, object] = {}
+        try:
+            if self._is_main_thread:
+                for sig, handler in saved.items():
+                    signal.signal(sig, handler)
+            if self._has_sigmask and old_mask is not None:
+                if suppress_delivery and newly_blocked:
+                    if hasattr(signal, 'sigtimedwait'):
+                        while True:
+                            try:
+                                if signal.sigtimedwait(newly_blocked, 0) is None:
+                                    break
+                            except InterruptedError:
+                                continue
+                    elif self._is_main_thread:
+                        for sig in set(signal.sigpending()) & newly_blocked:
+                            temp_ignored[sig] = signal.getsignal(sig)
+                            signal.signal(sig, signal.SIG_IGN)
+                if suppress_delivery:
+                    try:
+                        signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
+                    except (SystemExit, KeyboardInterrupt):
+                        pass
+                else:
+                    signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
+        finally:
+            if self._is_main_thread:
+                for sig, handler in temp_ignored.items():
+                    signal.signal(sig, handler)
+        if suppress_delivery:
+            return
         for sig in deferred:
             handler = saved.get(sig, signal.getsignal(sig) if self._is_main_thread else None)
             if callable(handler):
                 handler(sig, None)
             elif handler == signal.SIG_DFL:
                 os.kill(os.getpid(), sig)
+
+
+def _record_cleanup_errors(cleanup_errors: list[BaseException], new_errors: list[BaseException]) -> None:
+    seen = {(type(err), str(err)) for err in cleanup_errors}
+    for err in new_errors:
+        key = (type(err), str(err))
+        if key not in seen:
+            seen.add(key)
+            cleanup_errors.append(err)
 
 
 def _fallback_cleanup(supervisor, child) -> list[BaseException]:
@@ -709,17 +825,17 @@ def _fallback_cleanup(supervisor, child) -> list[BaseException]:
         child.kill()
     except BaseException as error:
         errors.append(error)
-    if isinstance(supervisor, LinuxTree):
-        try:
-            errors.extend(supervisor.force_kill_owned(child))
-        except BaseException as error:
-            errors.append(error)
     try:
         child.wait(timeout=5)
         if killed_group:
             supervisor.reap_owned_group(child.pid)
     except BaseException as error:
         errors.append(error)
+    if isinstance(supervisor, LinuxTree):
+        try:
+            errors.extend(supervisor.force_kill_owned(child))
+        except BaseException as error:
+            errors.append(error)
     return errors
 
 
@@ -775,20 +891,18 @@ def run(command, *, cwd: Path, output: Path, timeout: float, environment=None, g
                             try:
                                 supervisor.close(child, 0)
                             except BaseException as error:
-                                cleanup_errors.append(error)
-                                cleanup_errors.extend(_fallback_cleanup(supervisor, child))
+                                _record_cleanup_errors(cleanup_errors, [error])
+                                _record_cleanup_errors(cleanup_errors, _fallback_cleanup(supervisor, child))
                         except BaseException as error:
-                            cleanup_errors.append(error)
-                            cleanup_errors.extend(_fallback_cleanup(supervisor, child))
+                            _record_cleanup_errors(cleanup_errors, [error])
+                            _record_cleanup_errors(cleanup_errors, _fallback_cleanup(supervisor, child))
                     finally:
                         if hasattr(supervisor, '_cancel_requested'):
                             supervisor._cancel_requested = None
-                if isinstance(supervisor, LinuxTree):
+                if isinstance(supervisor, (LinuxTree, WindowsJob)):
                     try: supervisor.restore()
                     except BaseException as error:
-                        cleanup_errors.append(error)
-                elif child is None and isinstance(supervisor, WindowsJob):
-                    supervisor.kernel.CloseHandle(supervisor.handle)
+                        _record_cleanup_errors(cleanup_errors, [error])
                 captured, omitted = {}, {}
                 for name, stream in (('stdout', stdout), ('stderr', stderr)):
                     content, size = read_capped(stream, OUTPUT_LIMIT)
@@ -813,7 +927,7 @@ def run(command, *, cwd: Path, output: Path, timeout: float, environment=None, g
                 output.with_suffix('.command.json').write_text(sanitized(json.dumps(receipt), environment=redaction_env)+'\n',
                     encoding='utf-8', newline='\n')
             finally:
-                guard.close()
+                guard.close(suppress_delivery=bool(cleanup_errors))
             if cleanup_errors:
                 cause = (cleanup_errors[0] if len(cleanup_errors) == 1
                          else BaseExceptionGroup('Product process cleanup errors', cleanup_errors))

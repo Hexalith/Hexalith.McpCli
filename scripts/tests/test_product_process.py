@@ -1592,6 +1592,293 @@ class ProductProcessTests(unittest.TestCase):
                         foreign.kill()
                     foreign.wait(timeout=5)
 
+    def test_pending_and_deferred_sigterm_during_failed_cleanup_do_not_mask_cleanup_error(self):
+        self.assertTrue(sys.platform.startswith('linux'))
+        before_subreaper = _linux_subreaper_state()
+        prev_handler = signal.getsignal(signal.SIGTERM)
+        prev_mask = set(signal.pthread_sigmask(signal.SIG_BLOCK, set()))
+        try:
+            def _term_handler(_signum, _frame):
+                sys.exit(143)
+
+            with self.subTest('pending kernel SIGTERM during failed cleanup'):
+                signal.signal(signal.SIGTERM, _term_handler)
+                output = self.root / 'pending-sigterm-cleanup-fail'
+                original_close = product_process.LinuxTree.close
+
+                def fail_with_pending_sigterm(tree_self, child, grace):
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    self.assertIn(signal.SIGTERM, signal.sigpending())
+                    try:
+                        original_close(tree_self, child, grace)
+                    finally:
+                        raise RuntimeError('simulated cleanup failure with pending SIGTERM')
+
+                with patch.object(product_process.LinuxTree, 'close', new=fail_with_pending_sigterm), \
+                        self.assertRaisesRegex(RuntimeError, 'Product process cleanup failed') as caught:
+                    product_process.run(
+                        [sys.executable, '-c', 'print("ok")'],
+                        cwd=self.root, output=output, timeout=5,
+                    )
+                self.assertIn('simulated cleanup failure with pending SIGTERM', str(caught.exception.__cause__))
+                self.assertIs(_term_handler, signal.getsignal(signal.SIGTERM))
+                self.assertEqual(prev_mask, set(signal.pthread_sigmask(signal.SIG_BLOCK, set())))
+                self.assertNotIn(signal.SIGTERM, signal.sigpending())
+                receipt = json.loads(output.with_suffix('.command.json').read_text(encoding='utf-8'))
+                self.assertEqual('failed', receipt['cleanup'])
+                self.assertIn('simulated cleanup failure with pending SIGTERM', receipt['cleanupError'])
+                self.assertEqual(before_subreaper, _linux_subreaper_state())
+
+            with self.subTest('deferred Python handler SIGTERM during failed cleanup'):
+                signal.signal(signal.SIGTERM, _term_handler)
+                output = self.root / 'deferred-sigterm-cleanup-fail'
+                original_close = product_process.LinuxTree.close
+                original_init = product_process._CancellationGuard.__init__
+                guards = []
+
+                def track_guard(guard_self):
+                    original_init(guard_self)
+                    guard_self._has_sigmask = False
+                    guards.append(guard_self)
+
+                def fail_with_deferred_sigterm(tree_self, child, grace):
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    try:
+                        original_close(tree_self, child, grace)
+                    finally:
+                        raise RuntimeError('simulated cleanup failure with deferred SIGTERM')
+
+                with patch.object(product_process._CancellationGuard, '__init__', new=track_guard), \
+                        patch.object(product_process.LinuxTree, 'close', new=fail_with_deferred_sigterm), \
+                        self.assertRaisesRegex(RuntimeError, 'Product process cleanup failed') as caught:
+                    product_process.run(
+                        [sys.executable, '-c', 'print("ok")'],
+                        cwd=self.root, output=output, timeout=5,
+                    )
+                self.assertEqual(1, len(guards))
+                self.assertIn('simulated cleanup failure with deferred SIGTERM', str(caught.exception.__cause__))
+                self.assertIs(_term_handler, signal.getsignal(signal.SIGTERM))
+                self.assertEqual(prev_mask, set(signal.pthread_sigmask(signal.SIG_BLOCK, set())))
+                self.assertEqual(before_subreaper, _linux_subreaper_state())
+
+            with self.subTest('pending kernel SIGTERM with SIG_DFL is drained when suppressed'):
+                signal.signal(signal.SIGTERM, signal.SIG_DFL)
+                guard = product_process._CancellationGuard()
+                guard.arm()
+                guard.begin_cleanup()
+                os.kill(os.getpid(), signal.SIGTERM)
+                self.assertIn(signal.SIGTERM, signal.sigpending())
+                guard.close(suppress_delivery=True)
+                self.assertEqual(signal.SIG_DFL, signal.getsignal(signal.SIGTERM))
+                self.assertEqual(prev_mask, set(signal.pthread_sigmask(signal.SIG_BLOCK, set())))
+                self.assertNotIn(signal.SIGTERM, signal.sigpending())
+        finally:
+            signal.signal(signal.SIGTERM, prev_handler)
+            signal.pthread_sigmask(signal.SIG_SETMASK, prev_mask)
+
+    def test_fallback_cleanup_and_force_kill_owned_reap_reparented_grandchild_and_handle_first_call_owned_failure(self):
+        self.assertTrue(sys.platform.startswith('linux'))
+        before = _linux_subreaper_state()
+
+        def _spawn_parent_with_detached_grandchild(case_dir: Path):
+            grandchild_marker = case_dir / 'grandchild.pid'
+            ready_marker = case_dir / 'ready'
+            grandchild_code = (
+                'import os,signal,time;from pathlib import Path;'
+                'signal.signal(signal.SIGTERM,signal.SIG_IGN);'
+                f'm=Path({str(grandchild_marker)!r});t=m.with_suffix(".tmp");'
+                't.write_text(str(os.getpid()),encoding="utf-8");os.replace(t,m);time.sleep(60)'
+            )
+            parent_code = (
+                'import subprocess,sys,time;from pathlib import Path;'
+                f'subprocess.Popen([sys.executable,"-c",{grandchild_code!r}],start_new_session=True);'
+                f'gm=Path({str(grandchild_marker)!r});deadline=time.monotonic()+10\n'
+                'while not gm.is_file() and time.monotonic()<deadline: time.sleep(.01)\n'
+                'if not gm.is_file(): sys.exit(1)\n'
+                f'Path({str(ready_marker)!r}).touch();time.sleep(60)'
+            )
+            return grandchild_marker, ready_marker, [sys.executable, '-c', parent_code]
+
+        with self.subTest('force_kill_owned does not break early before child exits and reparented grandchild is reaped'):
+            case_dir = self.root / 'force-kill-reparented'
+            case_dir.mkdir(parents=True, exist_ok=True)
+            grandchild_marker, ready_marker, command = _spawn_parent_with_detached_grandchild(case_dir)
+            foreign = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+            supervisor = _prepared_linux_tree()
+            child = None
+            try:
+                child = subprocess.Popen(command, cwd=case_dir, start_new_session=True)
+                deadline = time.monotonic() + 10
+                while not ready_marker.is_file() and child.poll() is None and time.monotonic() < deadline:
+                    time.sleep(.01)
+                self.assertTrue(ready_marker.is_file())
+                grandchild_pid = int(grandchild_marker.read_text(encoding='utf-8'))
+                original_owned = supervisor.owned
+                scan_calls = {'count': 0}
+
+                def owned_only_child_before_exit(target_child):
+                    scan_calls['count'] += 1
+                    if target_child.returncode is None:
+                        ident = supervisor.identity(target_child.pid)
+                        return {target_child.pid: ident} if ident is not None else {}
+                    return original_owned(target_child)
+
+                with patch.object(supervisor, 'owned', side_effect=owned_only_child_before_exit):
+                    errors = supervisor.force_kill_owned(child)
+                self.assertEqual([], errors)
+                self.assertIsNotNone(child.returncode)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(grandchild_pid, 0)
+                with self.assertRaises(ChildProcessError):
+                    os.waitpid(grandchild_pid, os.WNOHANG)
+                self.assertIsNone(foreign.poll())
+            finally:
+                if child is not None:
+                    if child.poll() is None:
+                        child.kill()
+                    child.wait(timeout=5)
+                _clean_fixture_pid(grandchild_marker)
+                supervisor.restore()
+                if foreign.poll() is None:
+                    foreign.kill()
+                foreign.wait(timeout=5)
+            self.assertEqual(before, _linux_subreaper_state())
+
+        with self.subTest('owned failing on call 1 surfaces error and still terminates/reaps owned descendants while preserving baseline'):
+            case_dir = self.root / 'owned-call-1-failure'
+            case_dir.mkdir(parents=True, exist_ok=True)
+            grandchild_marker, ready_marker, command = _spawn_parent_with_detached_grandchild(case_dir)
+            foreign = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+            supervisor = _prepared_linux_tree()
+            child = None
+            try:
+                child = subprocess.Popen(command, cwd=case_dir, start_new_session=True)
+                deadline = time.monotonic() + 10
+                while not ready_marker.is_file() and child.poll() is None and time.monotonic() < deadline:
+                    time.sleep(.01)
+                self.assertTrue(ready_marker.is_file())
+                grandchild_pid = int(grandchild_marker.read_text(encoding='utf-8'))
+                self.assertEqual({}, supervisor._known_owned)
+
+                with patch.object(supervisor, 'owned', side_effect=RuntimeError('first-call owned failure')):
+                    errors = supervisor.force_kill_owned(child)
+                self.assertEqual(1, len(errors))
+                self.assertIn('first-call owned failure', str(errors[0]))
+                self.assertIsNotNone(child.returncode)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(grandchild_pid, 0)
+                with self.assertRaises(ChildProcessError):
+                    os.waitpid(grandchild_pid, os.WNOHANG)
+                self.assertIsNone(foreign.poll())
+            finally:
+                if child is not None:
+                    if child.poll() is None:
+                        child.kill()
+                    child.wait(timeout=5)
+                _clean_fixture_pid(grandchild_marker)
+                supervisor.restore()
+                if foreign.poll() is None:
+                    foreign.kill()
+                foreign.wait(timeout=5)
+            self.assertEqual(before, _linux_subreaper_state())
+
+        with self.subTest('run fallback cleanup with owned failing on call 1 kills and reaps reparented grandchild and preserves baseline'):
+            case_dir = self.root / 'run-owned-call-1-failure'
+            case_dir.mkdir(parents=True, exist_ok=True)
+            grandchild_marker, ready_marker, command = _spawn_parent_with_detached_grandchild(case_dir)
+            output = case_dir / 'out'
+            foreign = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+            try:
+                with patch.object(
+                    product_process.LinuxTree,
+                    'owned',
+                    side_effect=RuntimeError('first-call owned visibility failure'),
+                ), self._wait_after_fixture_ready(ready_marker), \
+                        self.assertRaisesRegex(RuntimeError, 'Product process cleanup failed') as caught:
+                    product_process.run(command, cwd=case_dir, output=output, timeout=.2, grace=20)
+                self.assertIn('first-call owned visibility failure', str(caught.exception.__cause__))
+                grandchild_pid = int(grandchild_marker.read_text(encoding='utf-8'))
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(grandchild_pid, 0)
+                with self.assertRaises(ChildProcessError):
+                    os.waitpid(grandchild_pid, os.WNOHANG)
+                self.assertIsNone(foreign.poll())
+                receipt = json.loads(output.with_suffix('.command.json').read_text(encoding='utf-8'))
+                self.assertEqual('failed', receipt['cleanup'])
+                self.assertIn('first-call owned visibility failure', receipt['cleanupError'])
+                self.assertEqual(before, _linux_subreaper_state())
+            finally:
+                _clean_fixture_pid(grandchild_marker)
+                if foreign.poll() is None:
+                    foreign.kill()
+                foreign.wait(timeout=5)
+
+    def test_windows_job_close_preserves_handle_on_interrupt_and_closes_once(self):
+        class FakeAccounting(ctypes.Structure):
+            _fields_ = [('active', ctypes.c_uint32)]
+
+        def _make_fake_windows_job(interrupt_on_query_calls):
+            job = product_process.WindowsJob.__new__(product_process.WindowsJob)
+            job.accounting = FakeAccounting
+            job.handle = 0x1234
+            state = {'open_handles': {0x1234}, 'terminate_calls': 0, 'query_calls': 0, 'close_calls': 0}
+
+            class FakeKernel:
+                def TerminateJobObject(self, handle, exit_code):
+                    assert handle in state['open_handles'], f'TerminateJobObject called on closed handle {handle!r}'
+                    state['terminate_calls'] += 1
+                    return 1
+
+                def QueryInformationJobObject(self, handle, info_class, info_ptr, size, return_length):
+                    assert handle in state['open_handles'], f'QueryInformationJobObject called on closed handle {handle!r}'
+                    state['query_calls'] += 1
+                    exc = interrupt_on_query_calls.get(state['query_calls'])
+                    if exc is not None:
+                        raise exc
+                    info_ptr._obj.active = 0
+                    return 1
+
+                def CloseHandle(self, handle):
+                    assert handle in state['open_handles'], f'CloseHandle called on already-closed handle {handle!r}'
+                    state['open_handles'].remove(handle)
+                    state['close_calls'] += 1
+                    return 1
+
+            job.kernel = FakeKernel()
+            return job, state
+
+        with self.subTest('first close interrupted by SystemExit retries on live handle and closes once'):
+            job, state = _make_fake_windows_job({1: SystemExit(143)})
+            output = self.root / 'winjob-retry-ok'
+            with patch.object(product_process.sys, 'platform', 'darwin'), \
+                    patch.object(product_process, 'PosixGroup', return_value=job), \
+                    self.assertRaises(SystemExit) as caught:
+                product_process.run([sys.executable, '-c', 'print("ok")'], cwd=self.root, output=output, timeout=5)
+            self.assertEqual(143, caught.exception.code)
+            self.assertEqual(2, state['terminate_calls'])
+            self.assertEqual(2, state['query_calls'])
+            self.assertEqual(1, state['close_calls'])
+            self.assertEqual(set(), state['open_handles'])
+            self.assertIsNone(job.handle)
+            receipt = json.loads(output.with_suffix('.command.json').read_text(encoding='utf-8'))
+            self.assertEqual('complete', receipt['cleanup'])
+            self.assertIsNone(receipt['cleanupError'])
+
+        with self.subTest('double KeyboardInterrupt still closes handle once via restore without leak or double-close'):
+            job, state = _make_fake_windows_job({1: KeyboardInterrupt('first'), 2: KeyboardInterrupt('second')})
+            output = self.root / 'winjob-double-interrupt'
+            with patch.object(product_process.sys, 'platform', 'darwin'), \
+                    patch.object(product_process, 'PosixGroup', return_value=job), \
+                    self.assertRaisesRegex(RuntimeError, 'Product process cleanup failed'):
+                product_process.run([sys.executable, '-c', 'print("ok")'], cwd=self.root, output=output, timeout=5)
+            self.assertEqual(2, state['terminate_calls'])
+            self.assertEqual(2, state['query_calls'])
+            self.assertEqual(1, state['close_calls'])
+            self.assertEqual(set(), state['open_handles'])
+            self.assertIsNone(job.handle)
+            receipt = json.loads(output.with_suffix('.command.json').read_text(encoding='utf-8'))
+            self.assertEqual('failed', receipt['cleanup'])
+
     def test_missing_executable_records_failure_and_restores_supervision_state(self):
         before = None
         if sys.platform.startswith('linux'):
