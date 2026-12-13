@@ -3,7 +3,7 @@ title: 'Reconcile Split Live CI Contracts and Retire Inactive Monolithic Action'
 type: chore
 ticket: '5'
 created: '2026-12-13'
-status: built
+status: done
 baseline_revision: 'd80ed97bb1724738df89d7653b288119d921c1d6'
 route: full
 route_source: auto

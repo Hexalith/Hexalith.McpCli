@@ -3,7 +3,7 @@ title: 'Can Qualified Live CI Safely Run Two Concurrent Native Vector Workers?'
 type: chore
 ticket: '6'
 created: '2026-12-13'
-status: built
+status: done
 baseline_revision: '76a56a041bdd7f64086058470e18176cc12597b2'
 route: full
 route_source: auto

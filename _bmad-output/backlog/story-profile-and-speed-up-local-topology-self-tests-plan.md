@@ -3,7 +3,7 @@ title: 'Profile and Speed Up Local Live-Topology Self-Tests'
 type: refactor
 ticket: '4'
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: '9b6b37d4ad6518dcf862d3d0ae5354c7417d315a'
 route: full
 route_source: auto
