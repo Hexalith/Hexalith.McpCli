@@ -24,6 +24,8 @@ class LinuxTree:
         self.proc_root = self.PROC_ROOT if proc_root is None else Path(proc_root)
         self.previous: int | None = None
         self.baseline: dict[int, str] = {}
+        self._known_owned: dict[int, str] = {}
+        self._cancel_requested = None
         try:
             self.libc = ctypes.CDLL(None, use_errno=True)
             self._prctl = self.libc.prctl
@@ -342,9 +344,15 @@ class LinuxTree:
     def close(self, child, grace):
         term_deadline = time.monotonic() + grace
         cleanup_deadline = term_deadline + 5
-        known: dict[int, str] = {}
+        known: dict[int, str] = dict(self._known_owned)
+        escalated = False
         empty_with_baseline = False
         while True:
+            if not escalated and self._cancel_requested is not None and self._cancel_requested():
+                escalated = True
+                now = time.monotonic()
+                term_deadline = min(term_deadline, now)
+                cleanup_deadline = min(cleanup_deadline, now + 5)
             self._cleanup_remaining(cleanup_deadline)
             child.poll()
             owned = self.owned(child)
@@ -357,15 +365,17 @@ class LinuxTree:
                 if childless or (not owned and baseline_present and empty_with_baseline):
                     child.wait(timeout=min(5, self._cleanup_remaining(cleanup_deadline)))
                     self._cleanup_remaining(cleanup_deadline)
+                    self._known_owned.clear()
                     return
                 # A known foreign child prevents ECHILD. Require a second fresh observation.
                 empty_with_baseline = baseline_present
             known = owned.copy()
+            self._known_owned = known.copy()
             if owned:
                 empty_with_baseline = False
                 for pid, identity in owned.items():
                     if self._descendant_alive(pid, identity):
-                        current_signal = signal.SIGTERM if time.monotonic() < term_deadline else signal.SIGKILL
+                        current_signal = signal.SIGKILL if escalated or time.monotonic() >= term_deadline else signal.SIGTERM
                         self._cleanup_remaining(cleanup_deadline)
                         try:
                             os.kill(pid, current_signal)
@@ -381,7 +391,89 @@ class LinuxTree:
                         else:
                             if reaped:
                                 del known[pid]
+                                self._known_owned.pop(pid, None)
+            if not escalated and self._cancel_requested is not None and self._cancel_requested():
+                continue
             time.sleep(min(.02, self._cleanup_remaining(cleanup_deadline)))
+
+    def _best_effort_owned(self, child) -> dict[int, str]:
+        try:
+            return self.owned(child)
+        except Exception:
+            return {}
+
+    def _safe_identity(self, pid: int) -> str | None:
+        try:
+            return self.identity(pid)
+        except Exception:
+            return None
+
+    def _is_direct_child(self, pid: int) -> bool:
+        try:
+            os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            return True
+        except (ChildProcessError, OSError):
+            return False
+
+    def force_kill_owned(self, child) -> list[BaseException]:
+        """Best-effort SIGKILL and reap of tracked/discoverable owned descendants without touching baseline."""
+        errors: list[BaseException] = []
+        deadline = time.monotonic() + 5
+        targets: dict[int, str] = dict(self._known_owned)
+        targets.update(self._best_effort_owned(child))
+        if not targets:
+            return errors
+        while targets:
+            for pid, identity in list(targets.items()):
+                current = self._safe_identity(pid)
+                if current is not None:
+                    same = (current == identity)
+                else:
+                    # /proc unreadable for this PID: only act if still our direct child
+                    # (cannot be PID-recycled while unreaped, and already excluded from baseline).
+                    same = self._is_direct_child(pid)
+                if not same:
+                    targets.pop(pid, None)
+                    self._known_owned.pop(pid, None)
+                    continue
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                except BaseException as error:
+                    errors.append(error)
+                if pid == child.pid and child.returncode is None:
+                    if child.poll() is not None:
+                        targets.pop(pid, None)
+                        self._known_owned.pop(pid, None)
+                else:
+                    try:
+                        reaped, _ = os.waitpid(pid, os.WNOHANG)
+                    except ChildProcessError:
+                        if current is None and not self._process_exists(pid):
+                            targets.pop(pid, None)
+                            self._known_owned.pop(pid, None)
+                    except BaseException as error:
+                        errors.append(error)
+                    else:
+                        if reaped:
+                            targets.pop(pid, None)
+                            self._known_owned.pop(pid, None)
+            for pid, identity in self._best_effort_owned(child).items():
+                if pid not in targets:
+                    targets[pid] = identity
+                    self._known_owned[pid] = identity
+            remaining_descendants = {
+                pid for pid in targets
+                if pid != child.pid or child.returncode is not None
+            }
+            if not remaining_descendants:
+                break
+            if time.monotonic() >= deadline:
+                errors.append(RuntimeError('Owned product descendants did not stop during fallback cleanup.'))
+                break
+            time.sleep(min(.02, max(0.0, deadline - time.monotonic())))
+        return errors
 
     def kill_owned_group(self, child) -> bool:
         # A live session leader keeps its original group ID reserved through the signal.
@@ -407,11 +499,20 @@ class LinuxTree:
 
 
 class PosixGroup:
+    def __init__(self):
+        self._cancel_requested = None
+
     def close(self, child, grace):
         try: os.killpg(child.pid, signal.SIGTERM)
         except ProcessLookupError: pass
-        try: child.wait(timeout=grace)
-        except subprocess.TimeoutExpired: pass
+        deadline = time.monotonic() + grace
+        while child.poll() is None and time.monotonic() < deadline:
+            if self._cancel_requested is not None and self._cancel_requested():
+                break
+            try:
+                child.wait(timeout=min(.05, max(0.0, deadline - time.monotonic())))
+            except subprocess.TimeoutExpired:
+                pass
         try: os.killpg(child.pid, signal.SIGKILL)
         except ProcessLookupError: pass
         child.wait(timeout=5)
@@ -491,6 +592,111 @@ sys.exit(subprocess.call(sys.argv[2:]))
 """
 
 
+_CANCELLATION_SIGNALS = tuple(
+    sig for sig in (getattr(signal, 'SIGTERM', None), getattr(signal, 'SIGINT', None))
+    if sig is not None
+)
+
+
+class _CancellationGuard:
+    """Shield cleanup from repeated cancellation while escalating grace waits to SIGKILL."""
+
+    def __init__(self) -> None:
+        self._has_sigmask = hasattr(signal, 'pthread_sigmask') and hasattr(signal, 'sigpending')
+        self._is_main_thread = threading.current_thread() is threading.main_thread()
+        self._armed = False
+        self._watched: tuple[int, ...] = ()
+        self._saved_handlers: dict[int, object] = {}
+        self._old_mask: set[int] | None = None
+        self._newly_blocked: set[int] = set()
+        self._shielded = False
+        self._deferred_signals: list[int] = []
+
+    def _block_signals(self) -> None:
+        if not self._has_sigmask or self._old_mask is not None or not self._watched:
+            return
+        self._old_mask = set(signal.pthread_sigmask(signal.SIG_BLOCK, self._watched))
+        self._newly_blocked = set(self._watched) - self._old_mask
+
+    def _unblock_only(self) -> None:
+        if not self._has_sigmask or self._old_mask is None:
+            return
+        old_mask = self._old_mask
+        self._old_mask = None
+        self._newly_blocked.clear()
+        signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
+
+    def _make_wrapper(self, original):
+        def _handle(signum, frame):
+            if self._shielded:
+                self._deferred_signals.append(signum)
+                return
+            self._shielded = True
+            self._block_signals()
+            try:
+                original(signum, frame)
+            except BaseException:
+                raise
+            else:
+                self._shielded = False
+                self._unblock_only()
+        return _handle
+
+    def arm(self) -> None:
+        """Install signal wrappers after Popen so children never inherit a blocked signal mask."""
+        if self._armed:
+            return
+        self._armed = True
+        if not self._is_main_thread:
+            self._watched = _CANCELLATION_SIGNALS
+            return
+        watched = []
+        for sig in _CANCELLATION_SIGNALS:
+            handler = signal.getsignal(sig)
+            if handler == signal.SIG_IGN:
+                continue
+            watched.append(sig)
+            if callable(handler):
+                self._saved_handlers[sig] = handler
+                signal.signal(sig, self._make_wrapper(handler))
+        self._watched = tuple(watched)
+
+    def begin_cleanup(self) -> None:
+        if not self._armed:
+            self.arm()
+        self._shielded = True
+        self._block_signals()
+
+    def cancelled(self) -> bool:
+        if self._deferred_signals:
+            return True
+        if self._has_sigmask and self._newly_blocked:
+            if set(signal.sigpending()) & self._newly_blocked:
+                return True
+        return False
+
+    def close(self) -> None:
+        deferred = list(self._deferred_signals)
+        self._deferred_signals.clear()
+        saved = dict(self._saved_handlers)
+        self._saved_handlers.clear()
+        self._shielded = False
+        if self._is_main_thread:
+            for sig, handler in saved.items():
+                signal.signal(sig, handler)
+        if self._has_sigmask and self._old_mask is not None:
+            old_mask = self._old_mask
+            self._old_mask = None
+            self._newly_blocked.clear()
+            signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
+        for sig in deferred:
+            handler = saved.get(sig, signal.getsignal(sig) if self._is_main_thread else None)
+            if callable(handler):
+                handler(sig, None)
+            elif handler == signal.SIG_DFL:
+                os.kill(os.getpid(), sig)
+
+
 def _fallback_cleanup(supervisor, child) -> list[BaseException]:
     errors: list[BaseException] = []
     killed_group = False
@@ -503,6 +709,11 @@ def _fallback_cleanup(supervisor, child) -> list[BaseException]:
         child.kill()
     except BaseException as error:
         errors.append(error)
+    if isinstance(supervisor, LinuxTree):
+        try:
+            errors.extend(supervisor.force_kill_owned(child))
+        except BaseException as error:
+            errors.append(error)
     try:
         child.wait(timeout=5)
         if killed_group:
@@ -531,6 +742,7 @@ def run(command, *, cwd: Path, output: Path, timeout: float, environment=None, g
     supervisor = None
     child = None; timed_out = False
     cleanup_errors: list[BaseException] = []
+    guard = _CancellationGuard()
     with tempfile.TemporaryDirectory(prefix='mcpcli-process-', dir=os.environ.get('RUNNER_TEMP') or os.environ.get('TMPDIR')) as temporary, \
             tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
         gate = Path(temporary) / 'assigned'
@@ -541,51 +753,73 @@ def run(command, *, cwd: Path, output: Path, timeout: float, environment=None, g
                 supervisor.prepare()
             child = subprocess.Popen(actual, cwd=cwd, env=environment, stdout=stdout, stderr=stderr,
                                      start_new_session=os.name != 'nt')
+            guard.arm()
             if os.name == 'nt': supervisor.assign(child); gate.touch()
             try: child.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 timed_out = True
                 raise
         finally:
+            guard.begin_cleanup()
             failure = sys.exc_info()[1]
-            if child is not None:
-                try: supervisor.close(child, grace)
-                except BaseException as error:
-                    cleanup_errors.append(error)
-                    cleanup_errors.extend(_fallback_cleanup(supervisor, child))
-            if isinstance(supervisor, LinuxTree):
-                try: supervisor.restore()
-                except BaseException as error:
-                    cleanup_errors.append(error)
-            elif child is None and isinstance(supervisor, WindowsJob):
-                supervisor.kernel.CloseHandle(supervisor.handle)
-            captured, omitted = {}, {}
-            for name, stream in (('stdout', stdout), ('stderr', stderr)):
-                content, size = read_capped(stream, OUTPUT_LIMIT)
-                if content is None:
-                    # Full-channel redaction cannot safely retain a fragment of a credential.
-                    retained = f'[Output omitted: {size} bytes exceed the {OUTPUT_LIMIT}-byte limit.]\n'
-                    omitted[name] = size
-                else:
-                    retained = sanitized(content.decode(errors='replace'), environment=redaction_env)
-                output.with_suffix(f'.{name}.txt').write_text(retained, encoding='utf-8', newline='\n')
-                captured[name] = retained.replace('\r\n', '\n').replace('\r', '\n')
-            incomplete = None
-            if require_complete_output and omitted:
-                incomplete = 'Product command output required by a caller exceeded the evidence capture limit: ' + ', '.join(omitted)
-            receipt = {'command': command,
-                'exitCode': child.returncode if child else None, 'timeoutSeconds': timeout, 'timedOut': timed_out,
-                'error': str(failure) if failure else incomplete,
-                'cleanup': 'failed' if cleanup_errors else 'complete',
-                'cleanupError': '\n'.join(map(str, cleanup_errors)) if cleanup_errors else None}
-            if omitted:
-                receipt['omittedOutputBytes'] = omitted
-            output.with_suffix('.command.json').write_text(sanitized(json.dumps(receipt), environment=redaction_env)+'\n',
-                encoding='utf-8', newline='\n')
+            deferred_cancel: BaseException | None = None
+            try:
+                if child is not None:
+                    if hasattr(supervisor, '_cancel_requested'):
+                        supervisor._cancel_requested = guard.cancelled
+                    try:
+                        try:
+                            supervisor.close(child, grace)
+                        except (SystemExit, KeyboardInterrupt) as cancel_error:
+                            deferred_cancel = cancel_error
+                            try:
+                                supervisor.close(child, 0)
+                            except BaseException as error:
+                                cleanup_errors.append(error)
+                                cleanup_errors.extend(_fallback_cleanup(supervisor, child))
+                        except BaseException as error:
+                            cleanup_errors.append(error)
+                            cleanup_errors.extend(_fallback_cleanup(supervisor, child))
+                    finally:
+                        if hasattr(supervisor, '_cancel_requested'):
+                            supervisor._cancel_requested = None
+                if isinstance(supervisor, LinuxTree):
+                    try: supervisor.restore()
+                    except BaseException as error:
+                        cleanup_errors.append(error)
+                elif child is None and isinstance(supervisor, WindowsJob):
+                    supervisor.kernel.CloseHandle(supervisor.handle)
+                captured, omitted = {}, {}
+                for name, stream in (('stdout', stdout), ('stderr', stderr)):
+                    content, size = read_capped(stream, OUTPUT_LIMIT)
+                    if content is None:
+                        # Full-channel redaction cannot safely retain a fragment of a credential.
+                        retained = f'[Output omitted: {size} bytes exceed the {OUTPUT_LIMIT}-byte limit.]\n'
+                        omitted[name] = size
+                    else:
+                        retained = sanitized(content.decode(errors='replace'), environment=redaction_env)
+                    output.with_suffix(f'.{name}.txt').write_text(retained, encoding='utf-8', newline='\n')
+                    captured[name] = retained.replace('\r\n', '\n').replace('\r', '\n')
+                incomplete = None
+                if require_complete_output and omitted:
+                    incomplete = 'Product command output required by a caller exceeded the evidence capture limit: ' + ', '.join(omitted)
+                receipt = {'command': command,
+                    'exitCode': child.returncode if child else None, 'timeoutSeconds': timeout, 'timedOut': timed_out,
+                    'error': str(failure) if failure else incomplete,
+                    'cleanup': 'failed' if cleanup_errors else 'complete',
+                    'cleanupError': '\n'.join(map(str, cleanup_errors)) if cleanup_errors else None}
+                if omitted:
+                    receipt['omittedOutputBytes'] = omitted
+                output.with_suffix('.command.json').write_text(sanitized(json.dumps(receipt), environment=redaction_env)+'\n',
+                    encoding='utf-8', newline='\n')
+            finally:
+                guard.close()
             if cleanup_errors:
                 cause = (cleanup_errors[0] if len(cleanup_errors) == 1
                          else BaseExceptionGroup('Product process cleanup errors', cleanup_errors))
                 raise RuntimeError('Product process cleanup failed; see ' + str(output)) from cause
+            if deferred_cancel is not None and not isinstance(failure, (SystemExit, KeyboardInterrupt)):
+                raise deferred_cancel
     if child.returncode:
         raise subprocess.CalledProcessError(child.returncode, command,
                                             output=captured['stdout'], stderr=captured['stderr'])

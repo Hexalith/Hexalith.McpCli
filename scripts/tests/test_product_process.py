@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -1344,6 +1345,252 @@ class ProductProcessTests(unittest.TestCase):
         finally:
             supervisor.restore()
             foreign.kill(); foreign.wait(timeout=5)
+
+    def test_repeated_sigterm_during_cleanup_kills_and_reaps_detached_descendant_while_preserving_foreign(self):
+        self.assertTrue(sys.platform.startswith('linux'), 'This retained suite runs in the Linux product hook.')
+        scripts_dir = str(Path(__file__).resolve().parents[1])
+        for child_exits_on_term in (False, True):
+            with self.subTest(child_exits_on_term=child_exits_on_term):
+                case_dir = self.root / ('child-exits' if child_exits_on_term else 'child-traps')
+                case_dir.mkdir(parents=True, exist_ok=True)
+                grandchild_marker = case_dir / 'grandchild.pid'
+                ready_marker = case_dir / 'ready'
+                in_close_marker = case_dir / 'in-close'
+                status_file = case_dir / 'runner-status.json'
+                output = case_dir / 'repeated-sigterm'
+
+                grandchild_code = (
+                    'import os,signal,time;from pathlib import Path;'
+                    'signal.signal(signal.SIGTERM,signal.SIG_IGN);'
+                    f'm=Path({str(grandchild_marker)!r});t=m.with_suffix(".tmp");'
+                    't.write_text(str(os.getpid()),encoding="utf-8");os.replace(t,m);'
+                    'time.sleep(60)'
+                )
+                on_term_action = 'sys.exit(0)' if child_exits_on_term else 'pass'
+                parent_code = (
+                    'import os,signal,subprocess,sys,time;from pathlib import Path\n'
+                    f'in_close = Path({str(in_close_marker)!r})\n'
+                    'def _on_term(_signum, _frame):\n'
+                    '    tmp = in_close.with_suffix(".tmp")\n'
+                    '    tmp.write_text("closing", encoding="utf-8")\n'
+                    '    os.replace(tmp, in_close)\n'
+                    f'    {on_term_action}\n'
+                    'signal.signal(signal.SIGTERM, _on_term)\n'
+                    f'subprocess.Popen([sys.executable, "-c", {grandchild_code!r}], start_new_session=True)\n'
+                    f'gm = Path({str(grandchild_marker)!r})\n'
+                    'deadline = time.monotonic() + 10\n'
+                    'while not gm.is_file() and time.monotonic() < deadline:\n'
+                    '    time.sleep(0.01)\n'
+                    'if not gm.is_file():\n'
+                    '    sys.exit(2)\n'
+                    f'ready = Path({str(ready_marker)!r})\n'
+                    'tmp = ready.with_suffix(".tmp")\n'
+                    'tmp.write_text("ready", encoding="utf-8")\n'
+                    'os.replace(tmp, ready)\n'
+                    'while True:\n'
+                    '    time.sleep(1)\n'
+                )
+                runner_code = (
+                    'import ctypes,json,os,signal,subprocess,sys;from pathlib import Path\n'
+                    f'sys.path.insert(0, {scripts_dir!r})\n'
+                    'import product_process\n'
+                    'def _subreaper():\n'
+                    '    v = ctypes.c_int()\n'
+                    '    if ctypes.CDLL(None, use_errno=True).prctl(37, ctypes.byref(v), 0, 0, 0) != 0:\n'
+                    '        raise OSError(ctypes.get_errno(), "prctl failed")\n'
+                    '    return v.value\n'
+                    'signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))\n'
+                    'before = _subreaper()\n'
+                    'baseline_foreign = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])\n'
+                    f'gm = Path({str(grandchild_marker)!r})\n'
+                    f'status_path = Path({str(status_file)!r})\n'
+                    'try:\n'
+                    '    try:\n'
+                    f'        product_process.run([sys.executable, "-c", {parent_code!r}], '
+                    f'cwd=Path({str(case_dir)!r}), output=Path({str(output)!r}), timeout=60, grace=20)\n'
+                    '    except BaseException as exc:\n'
+                    '        gpid = int(gm.read_text(encoding="utf-8")) if gm.is_file() else None\n'
+                    '        g_exists = None\n'
+                    '        g_reaped = None\n'
+                    '        if gpid is not None:\n'
+                    '            try:\n'
+                    '                os.kill(gpid, 0)\n'
+                    '                g_exists = True\n'
+                    '            except ProcessLookupError:\n'
+                    '                g_exists = False\n'
+                    '            try:\n'
+                    '                os.waitpid(gpid, os.WNOHANG)\n'
+                    '                g_reaped = False\n'
+                    '            except ChildProcessError:\n'
+                    '                g_reaped = True\n'
+                    '        payload = {\n'
+                    '            "exc_type": type(exc).__name__,\n'
+                    '            "exit_code": exc.code if isinstance(exc, SystemExit) else None,\n'
+                    '            "grandchild_exists": g_exists,\n'
+                    '            "grandchild_reaped": g_reaped,\n'
+                    '            "baseline_foreign_alive": baseline_foreign.poll() is None,\n'
+                    '            "subreaper_restored": _subreaper() == before,\n'
+                    '        }\n'
+                    '        tmp = status_path.with_suffix(".tmp")\n'
+                    '        tmp.write_text(json.dumps(payload), encoding="utf-8")\n'
+                    '        os.replace(tmp, status_path)\n'
+                    '        raise\n'
+                    'finally:\n'
+                    '    if baseline_foreign.poll() is None:\n'
+                    '        baseline_foreign.kill()\n'
+                    '    baseline_foreign.wait(timeout=5)\n'
+                )
+
+                outer_foreign = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+                runner = None
+                try:
+                    runner = subprocess.Popen(
+                        [sys.executable, '-c', runner_code],
+                        cwd=case_dir,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                    )
+                    deadline = time.monotonic() + 10
+                    while not ready_marker.is_file() and runner.poll() is None and time.monotonic() < deadline:
+                        time.sleep(.01)
+                    self.assertTrue(ready_marker.is_file(), f'Fixture did not become ready (rc={runner.poll()})')
+                    self.assertTrue(grandchild_marker.is_file())
+                    grandchild_pid = int(grandchild_marker.read_text(encoding='utf-8'))
+                    os.kill(grandchild_pid, 0)
+                    self.assertEqual(grandchild_pid, os.getsid(grandchild_pid))
+                    self.assertNotEqual(os.getsid(runner.pid), os.getsid(grandchild_pid))
+
+                    # 1st SIGTERM triggers product_process.run finally -> supervisor.close(child, grace=20).
+                    os.kill(runner.pid, signal.SIGTERM)
+                    close_deadline = time.monotonic() + 10
+                    while not in_close_marker.is_file() and runner.poll() is None and time.monotonic() < close_deadline:
+                        time.sleep(.01)
+                    self.assertTrue(
+                        in_close_marker.is_file(),
+                        f'supervisor.close did not deliver SIGTERM to child (rc={runner.poll()})',
+                    )
+
+                    # 2nd and 3rd SIGTERM while supervisor.close is inside its 20s grace wait.
+                    escalation_start = time.monotonic()
+                    os.kill(runner.pid, signal.SIGTERM)
+                    os.kill(runner.pid, signal.SIGTERM)
+
+                    stdout_text, stderr_text = runner.communicate(timeout=10)
+                    escalation_elapsed = time.monotonic() - escalation_start
+
+                    self.assertEqual(143, runner.returncode, f'stderr={stderr_text!r} stdout={stdout_text!r}')
+                    self.assertLess(escalation_elapsed, 5.0, 'Repeated SIGTERM did not escalate promptly to SIGKILL')
+                    self.assertTrue(status_file.is_file(), 'Runner did not record post-cleanup status')
+                    status = json.loads(status_file.read_text(encoding='utf-8'))
+                    self.assertEqual('SystemExit', status['exc_type'])
+                    self.assertEqual(143, status['exit_code'])
+                    self.assertIs(False, status['grandchild_exists'])
+                    self.assertIs(True, status['grandchild_reaped'])
+                    self.assertIs(True, status['baseline_foreign_alive'])
+                    self.assertIs(True, status['subreaper_restored'])
+
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(grandchild_pid, 0)
+                    self.assertIsNone(outer_foreign.poll())
+
+                    receipt = json.loads(output.with_suffix('.command.json').read_text(encoding='utf-8'))
+                    self.assertEqual('complete', receipt['cleanup'])
+                    self.assertIsNone(receipt['cleanupError'])
+                    self.assertFalse(receipt['timedOut'])
+                    self.assertIsNotNone(receipt['exitCode'])
+                finally:
+                    if runner is not None and runner.poll() is None:
+                        runner.kill()
+                        runner.wait(timeout=5)
+                    _clean_fixture_pid(grandchild_marker)
+                    if outer_foreign.poll() is None:
+                        outer_foreign.kill()
+                    outer_foreign.wait(timeout=5)
+
+    def test_interrupted_close_and_fallback_cleanup_reap_detached_descendant_and_preserve_foreign(self):
+        self.assertTrue(sys.platform.startswith('linux'))
+        before = _linux_subreaper_state()
+        for mode in ('direct-system-exit', 'mid-cleanup-fallback'):
+            with self.subTest(mode=mode):
+                case_dir = self.root / mode
+                case_dir.mkdir(parents=True, exist_ok=True)
+                grandchild_marker = case_dir / 'grandchild.pid'
+                ready_marker = case_dir / 'ready'
+                output = case_dir / 'out'
+                grandchild_code = (
+                    'import os,signal,time;from pathlib import Path;'
+                    'signal.signal(signal.SIGTERM,signal.SIG_IGN);'
+                    f'm=Path({str(grandchild_marker)!r});t=m.with_suffix(".tmp");'
+                    't.write_text(str(os.getpid()),encoding="utf-8");os.replace(t,m);time.sleep(60)'
+                )
+                parent_code = (
+                    'import subprocess,sys,time;from pathlib import Path;'
+                    f'subprocess.Popen([sys.executable,"-c",{grandchild_code!r}],start_new_session=True);'
+                    f'gm=Path({str(grandchild_marker)!r});deadline=time.monotonic()+10\n'
+                    'while not gm.is_file() and time.monotonic()<deadline: time.sleep(.01)\n'
+                    'if not gm.is_file(): sys.exit(1)\n'
+                    f'Path({str(ready_marker)!r}).touch();time.sleep(60)'
+                )
+                foreign = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+                try:
+                    if mode == 'direct-system-exit':
+                        original_close = product_process.LinuxTree.close
+                        calls = {'count': 0}
+
+                        def interrupt_first_close(tree_self, child, grace):
+                            calls['count'] += 1
+                            if calls['count'] == 1:
+                                raise SystemExit(143)
+                            return original_close(tree_self, child, grace)
+
+                        with patch.object(product_process.LinuxTree, 'close', new=interrupt_first_close), \
+                                self._wait_after_fixture_ready(ready_marker), \
+                                self.assertRaises(SystemExit) as caught:
+                            product_process.run(
+                                [sys.executable, '-c', parent_code],
+                                cwd=case_dir, output=output, timeout=.2, grace=20,
+                            )
+                        self.assertEqual(143, caught.exception.code)
+                        self.assertEqual(2, calls['count'])
+                        receipt = json.loads(output.with_suffix('.command.json').read_text(encoding='utf-8'))
+                        self.assertEqual('complete', receipt['cleanup'])
+                        self.assertIsNone(receipt['cleanupError'])
+                    else:
+                        original_owned = product_process.LinuxTree.owned
+                        owned_calls = {'count': 0}
+
+                        def fail_second_owned_scan(tree_self, child):
+                            owned_calls['count'] += 1
+                            if owned_calls['count'] == 2:
+                                raise RuntimeError('simulated mid-cleanup visibility loss')
+                            return original_owned(tree_self, child)
+
+                        with patch.object(product_process.LinuxTree, 'owned', new=fail_second_owned_scan), \
+                                self._wait_after_fixture_ready(ready_marker), \
+                                self.assertRaisesRegex(RuntimeError, 'Product process cleanup failed'):
+                            product_process.run(
+                                [sys.executable, '-c', parent_code],
+                                cwd=case_dir, output=output, timeout=.2, grace=20,
+                            )
+                        self.assertGreaterEqual(owned_calls['count'], 2)
+                        receipt = json.loads(output.with_suffix('.command.json').read_text(encoding='utf-8'))
+                        self.assertEqual('failed', receipt['cleanup'])
+                        self.assertIn('simulated mid-cleanup visibility loss', receipt['cleanupError'])
+
+                    self.assertTrue(grandchild_marker.is_file())
+                    grandchild_pid = int(grandchild_marker.read_text(encoding='utf-8'))
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(grandchild_pid, 0)
+                    with self.assertRaises(ChildProcessError):
+                        os.waitpid(grandchild_pid, os.WNOHANG)
+                    self.assertIsNone(foreign.poll())
+                    self.assertEqual(before, _linux_subreaper_state())
+                finally:
+                    _clean_fixture_pid(grandchild_marker)
+                    if foreign.poll() is None:
+                        foreign.kill()
+                    foreign.wait(timeout=5)
 
     def test_missing_executable_records_failure_and_restores_supervision_state(self):
         before = None
