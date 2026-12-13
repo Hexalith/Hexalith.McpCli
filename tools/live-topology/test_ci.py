@@ -1967,22 +1967,28 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertEqual(4, len(reader_doc['nativeAudits']))
         self.ci_module().require_reader_audit(prepared)
 
-        run_result = self.invoke('run-ci.sh')
-        self.assertEqual(0, run_result.returncode, run_result.stdout + run_result.stderr)
-        inherited_restore = [json.loads(line) for line in (self.root / 'runner-restore.jsonl').read_text().splitlines()]
-        config = str(private / 'source-restore.config')
-        self.assertEqual([{'config': config, 'httpCache': expected_http}] * 4, inherited_restore)
         with patch.dict(os.environ, self.env, clear=True):
             _, _, _, env_map, _, _ = self.ci_module().load_prepared_context(self.evidence)
         self.assertEqual(expected_packages, env_map['NUGET_PACKAGES'])
         self.assertEqual(expected_http, env_map['NUGET_HTTP_CACHE_PATH'])
 
-        for field, previous_cache, label in (('nugetPackages', 'packages', 'package'),
-                                              ('nugetHttpCache', 'source-http', 'HTTP')):
-            with self.subTest(field=field), patch.dict(os.environ, self.env, clear=True):
-                preparation.write_text(json.dumps({**prepared, field: str(private / previous_cache)}))
-                with self.assertRaisesRegex(ValueError, f'Prepared NuGet {label} cache .* verified restore attempt'):
-                    self.ci_module().load_prepared_context(self.evidence)
+        original_preparation = preparation.read_bytes()
+        try:
+            for field, previous_cache, label in (('nugetPackages', 'packages', 'package'),
+                                                  ('nugetHttpCache', 'source-http', 'HTTP')):
+                with self.subTest(field=field), patch.dict(os.environ, self.env, clear=True):
+                    preparation.write_text(json.dumps({**prepared, field: str(private / previous_cache)}))
+                    with self.assertRaisesRegex(ValueError, f'Prepared NuGet {label} cache .* verified restore attempt'):
+                        self.ci_module().load_prepared_context(self.evidence)
+        finally:
+            preparation.write_bytes(original_preparation)
+
+        run_result = self.invoke('run-ci.sh')
+        self.assertEqual(0, run_result.returncode, run_result.stdout + run_result.stderr)
+        inherited_restore = [json.loads(line) for line in (self.root / 'runner-restore.jsonl').read_text().splitlines()]
+        config = str(private / 'source-restore.config')
+        self.assertEqual([{'config': config, 'httpCache': expected_http}] * 4, inherited_restore)
+        self.assertFalse(private.exists())
 
     def test_source_restore_caches_require_an_exact_supported_attempt(self):
         for attempt in (None, True, '1', 2):
@@ -2253,14 +2259,17 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertIn(relative.replace('PublishedCatalogArtifactCohort.cs', 'Program.cs'), audit['inputs'])
         self.assertIn(relative.replace('PublishedCatalogArtifactCohort.cs', 'OwnerPackageLock.cs'), audit['inputs'])
         self.ci_module().require_reader_audit(prepared)
+        (self.root / relative).write_text('// unexpected new source')
+        try:
+            with self.assertRaisesRegex(ValueError, 'online audit proof changed'):
+                self.ci_module().require_reader_audit(prepared)
+        finally:
+            (self.root / relative).unlink()
         result = self.invoke('run-ci.sh')
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         inherited = [json.loads(line) for line in (self.root / 'runner-reader-audit.jsonl').read_text().splitlines()]
         self.assertEqual(4, len(inherited))
         self.assertTrue(all(item == prepared['readerAudit'] for item in inherited))
-        (self.root / relative).write_text('// unexpected new source')
-        with self.assertRaisesRegex(ValueError, 'online audit proof changed'):
-            self.ci_module().require_reader_audit(prepared)
 
     def test_current_source_policy_refuses_changed_missing_duplicate_conditional_and_unknown_root_rows(self):
         module = self.ci_module()
@@ -3392,7 +3401,8 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertEqual(str(Path(receipt['output']) / 'vectors/live-lane.json'), receipt['vectors']['receipt'])
         self.assertIn(['timeout', str(self.root), '--signal=TERM', '--kill-after=30s', '13800',
                        'python3', 'tools/live-topology/ci.py', 'run'], self.calls())
-        self.assertTrue(Path(prepared['runtime']).is_dir())
+        self.assertFalse(Path(prepared['privateDirectory']).exists())
+        self.assertFalse(Path(prepared['runtime']).exists())
         self.fresh_evidence()
         failed_preparation = self.invoke('prepare-ci.sh', 'wrong-dapr')
         self.assertNotEqual(0, failed_preparation.returncode)
@@ -3543,12 +3553,11 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertFalse(any(any(value.endswith('run-vectors.py') for value in call) for call in self.calls()))
 
     def test_vector_nonacceptance_and_nonzero_exits_still_run_smoke(self):
-        self.prepare()
-        preparation = json.loads((self.evidence / 'preparation.json').read_text())
         for mode in ('partial-vectors', 'skipped-vector', 'incomplete-vectors', 'failed-vectors', 'missing-vectors', 'malformed-vectors', 'vector-exit', 'vector-timeout',
                      'duplicate-isolation', 'aliased-isolation', 'stale-isolation'):
             with self.subTest(mode=mode):
-                shutil.rmtree(Path(preparation['runtime']) / 'runs', ignore_errors=True)
+                self.fresh_evidence()
+                self.prepare()
                 result = self.invoke('run-ci.sh', mode)
                 self.assertNotEqual(0, result.returncode)
                 receipt = json.loads((self.evidence / 'ci-live.json').read_text())
@@ -3566,11 +3575,11 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                                        'error': 'phase observe-party: gateway_error 500'}], receipt['vectors']['failures'])
 
     def test_each_vector_acceptance_field_is_independently_required(self):
-        prepared = self.prepare()
         for mode in ('wrong-coverage', 'wrong-lane-result', 'wrong-passed-count', 'wrong-failed-count',
                      'wrong-outcome-operation', 'wrong-outcome-exit', 'extra-approved-vector', 'duplicate-approved-operation'):
             with self.subTest(mode=mode):
-                shutil.rmtree(Path(prepared['runtime']) / 'runs', ignore_errors=True)
+                self.fresh_evidence()
+                self.prepare()
                 modules = self.root / 'tools/conformance-vectors/v1/current/modules'
                 extra = modules / 'extra.vector.json'
                 if mode == 'extra-approved-vector':
@@ -3578,6 +3587,12 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                 original = (modules / '0.vector.json').read_text()
                 if mode == 'duplicate-approved-operation':
                     (modules / '0.vector.json').write_text((modules / '1.vector.json').read_text())
+                if mode in ('extra-approved-vector', 'duplicate-approved-operation'):
+                    prior_generation = self.evidence / 'prior-generation'
+                    prior_generation.mkdir()
+                    (prior_generation / 'prior.json').write_text('{"retained":true}\n')
+                    (self.evidence / 'ci-live.json').write_text(json.dumps(
+                        {'result': 'failed', 'fullLiveAccepted': False, 'output': str(prior_generation)}))
                 try:
                     before_calls = len(self.calls())
                     preparation_bytes = (self.evidence / 'preparation.json').read_bytes()
@@ -3606,10 +3621,10 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                     (modules / '0.vector.json').write_text(original)
 
     def test_lane_level_errors_are_named_and_only_failed_operations_are_failures(self):
-        prepared = self.prepare()
         for mode in ('lane-preflight', 'lane-admission', 'lane-coverage', 'lane-runtime'):
             with self.subTest(mode=mode):
-                shutil.rmtree(Path(prepared['runtime']) / 'runs', ignore_errors=True)
+                self.fresh_evidence()
+                self.prepare()
                 result = self.invoke('run-ci.sh', mode)
                 self.assertNotEqual(0, result.returncode)
                 message = 'named ' + mode + ' prerequisite failure'
@@ -3646,10 +3661,10 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertNotIn('sample.operation-02', result.stderr)
 
     def test_smoke_requires_exactly_one_runtime_receipt(self):
-        prepared = self.prepare()
         for mode in ('missing-smoke-receipt', 'duplicate-smoke-receipt'):
             with self.subTest(mode=mode):
-                shutil.rmtree(Path(prepared['runtime']) / 'runs', ignore_errors=True)
+                self.fresh_evidence()
+                self.prepare()
                 result = self.invoke('run-ci.sh', mode)
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn('Independent smoke omitted its isolated runtime receipt.', result.stderr)
@@ -3658,11 +3673,11 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                 self.assertIs(False, receipt['fullLiveAccepted'])
 
     def test_smoke_skips_missing_receipts_nonzero_and_cleanup_fail_closed(self):
-        preparation = self.prepare()
         for mode in ('skipped-smoke', 'missing-smoke', 'smoke-exit', 'missing-cleanup', 'wrong-smoke-case', 'skipped-smoke-count', 'empty-smoke',
                      'smoke-assembly-error', 'wrong-smoke-type'):
             with self.subTest(mode=mode):
-                shutil.rmtree(Path(preparation['runtime']) / 'runs', ignore_errors=True)
+                self.fresh_evidence()
+                self.prepare()
                 result = self.invoke('run-ci.sh', mode)
                 self.assertNotEqual(0, result.returncode)
                 self.assertIs(False, json.loads((self.evidence / 'ci-live.json').read_text())['fullLiveAccepted'])
@@ -3700,9 +3715,14 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                     self.assertEqual('passed', report['smoke']['result'])
                 else:
                     self.assertEqual('not-run', report['vectors']['result'])
-                runtime = Path(prepared['runtime'])
-                target = runtime / 'runs/valid-receipt-target/result.json'
-                self.assertIs(True, ci.require_owned(target, runtime)['prerequisitesReady'])
+                if phase == 'run-boundary':
+                    runtime = Path(prepared['runtime'])
+                    target = runtime / 'runs/valid-receipt-target/result.json'
+                    self.assertIs(True, ci.require_owned(target, runtime)['prerequisitesReady'])
+                else:
+                    self.assertFalse(Path(prepared['privateDirectory']).exists())
+                    copied_target = Path(report['output']) / 'runtime-diagnostics/valid-receipt-target/result.json'
+                    self.assertIs(True, json.loads(copied_target.read_text())['prerequisitesReady'])
 
     def test_smoke_runtime_must_be_distinct_from_every_vector_runtime(self):
         self.prepare()
@@ -3715,10 +3735,10 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertIn('An independent case reused a vector isolated runtime directory.', result.stderr)
 
     def test_complete_lane_requires_exactly_the_verified_runtime_directories(self):
-        prepared = self.prepare()
         for mode in ('extra-runtime', 'renamed-vector-runtime', 'linked-vector-runtime', 'file-instead-of-vector-runtime'):
             with self.subTest(mode=mode):
-                shutil.rmtree(Path(prepared['runtime']) / 'runs', ignore_errors=True)
+                self.fresh_evidence()
+                self.prepare()
                 result = self.invoke('run-ci.sh', mode)
                 self.assertNotEqual(0, result.returncode)
                 receipt = json.loads((self.evidence / 'ci-live.json').read_text())
@@ -4203,8 +4223,10 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertIn('Qualified Aspire bundle mismatch', result.stderr)
         receipt = json.loads((self.evidence / 'preparation.json').read_text())
         self.assertEqual('failed', receipt['result'])
-        self.assertTrue(Path(receipt['privateDirectory']).is_dir())
-        self.assertFalse(Path(receipt['privateDirectory']).is_relative_to(self.evidence))
+        private = Path(receipt['privateDirectory'])
+        self.assertFalse(private.is_relative_to(self.evidence))
+        self.assertFalse(private.exists())
+        self.assertFalse(private.is_symlink())
 
     def test_hosted_product_preparation_rejects_stale_shared_bundle_without_repairing_it(self):
         self.env.update(GITHUB_ACTIONS='true', RUNNER_ENVIRONMENT='github-hosted')
@@ -4393,13 +4415,13 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
             process.stderr.close()
 
     def test_smoke_control_exceptions_are_not_combined_with_vector_failure(self):
-        prepared = self.prepare()
         module = self.ci_module()
         bounded = module.bounded
-        self.env['FIXTURE_MODE'] = 'failed-vectors'
         for error in (SystemExit(143), KeyboardInterrupt()):
             with self.subTest(error=type(error).__name__):
-                shutil.rmtree(Path(prepared['runtime']) / 'runs', ignore_errors=True)
+                self.fresh_evidence()
+                self.prepare()
+                self.env['FIXTURE_MODE'] = 'failed-vectors'
                 def execute(command, *args, **kwargs):
                     if 'Hexalith.McpCli.Integration.Tests.GatewaySmokeTests' in command:
                         raise error
@@ -4966,26 +4988,34 @@ ci.bounded([sys.executable, sys.argv[2], sys.argv[1], sys.argv[3]], 120, pathlib
                     drift.unlink(missing_ok=True)
 
     def test_run_remaining_rechecks_root_and_every_sealed_boundary_artifact_after_smoke(self):
-        prepared = self.prepare()
-        boundary = self.invoke_ci('run-boundary')
-        self.assertEqual(0, boundary.returncode, boundary.stderr)
-        report_path = self.evidence / 'ci-live.json'
-        prior_report = report_path.read_bytes()
-        seal = self.evidence / 'boundary-receipt.json'
-        case = json.loads(seal.read_text())['cases']['boundary']
-        runtime_receipt = Path(case['receipt'])
-        boundary_run = runtime_receipt.parent
         drift = self.root / 'source-drift.json'
         module = self.ci_module()
         bounded = module.bounded
-        for artifact, expected in (
-                (Path(case['testsXml']), 'boundary tests.xml artifact changed'),
-                (runtime_receipt, 'boundary runtime receipt changed'),
-                (boundary_run / 'outside.json', 'boundary namespace proof changed'),
-                (seal, 'verified boundary-passed ci-live.json matching boundary-receipt.json is required'),
-                (self.evidence / 'preparation.json', 'preparation.json receipt changed'),
-                (drift, 'exact clean McpCli checkout SHA')):
-            with self.subTest(artifact=artifact.name):
+        for artifact_kind, expected in (
+                ('testsXml', 'boundary tests.xml artifact changed'),
+                ('runtimeReceipt', 'boundary runtime receipt changed'),
+                ('outside', 'boundary namespace proof changed'),
+                ('seal', 'verified boundary-passed ci-live.json matching boundary-receipt.json is required'),
+                ('preparation', 'preparation.json receipt changed'),
+                ('drift', 'exact clean McpCli checkout SHA')):
+            with self.subTest(artifact=artifact_kind):
+                self.fresh_evidence()
+                self.prepare()
+                boundary = self.invoke_ci('run-boundary')
+                self.assertEqual(0, boundary.returncode, boundary.stderr)
+                report_path = self.evidence / 'ci-live.json'
+                seal = self.evidence / 'boundary-receipt.json'
+                case = json.loads(seal.read_text())['cases']['boundary']
+                runtime_receipt = Path(case['receipt'])
+                boundary_run = runtime_receipt.parent
+                artifact = {
+                    'testsXml': Path(case['testsXml']),
+                    'runtimeReceipt': runtime_receipt,
+                    'outside': boundary_run / 'outside.json',
+                    'seal': seal,
+                    'preparation': self.evidence / 'preparation.json',
+                    'drift': drift,
+                }[artifact_kind]
                 content = artifact.read_bytes() if artifact != drift else None
 
                 def execute(command, *args, **kwargs):
@@ -5008,25 +5038,19 @@ ci.bounded([sys.executable, sys.argv[2], sys.argv[1], sys.argv[3]], 120, pathlib
                 finally:
                     if content is None:
                         artifact.unlink(missing_ok=True)
-                    else:
-                        artifact.write_bytes(content)
-                    report_path.write_bytes(prior_report)
-                    for run_dir in (Path(prepared['runtime']) / 'runs').iterdir():
-                        if run_dir != boundary_run:
-                            shutil.rmtree(run_dir)
 
     def test_run_remaining_attempts_smoke_after_failed_vector_receipt_read(self):
-        prepared = self.prepare()
-        boundary = self.invoke_ci('run-boundary')
-        self.assertEqual(0, boundary.returncode, boundary.stderr)
         module = self.ci_module()
         read_receipt = module.read_receipt_bytes
-        report_path = self.evidence / 'ci-live.json'
-        prior_report = report_path.read_bytes()
-        boundary_run = Path(json.loads(prior_report)['boundary']['receipt']).parent
 
         for mode in ('unreadable', 'nested', 'oversized'):
             with self.subTest(mode=mode):
+                self.fresh_evidence()
+                self.prepare()
+                boundary = self.invoke_ci('run-boundary')
+                self.assertEqual(0, boundary.returncode, boundary.stderr)
+                report_path = self.evidence / 'ci-live.json'
+
                 def read(path):
                     if path.name == 'live-lane.json':
                         if mode == 'unreadable':
@@ -5050,23 +5074,18 @@ ci.bounded([sys.executable, sys.argv[2], sys.argv[1], sys.argv[3]], 120, pathlib
                 self.assertNotIn('.mcpcli-live-stage-', report['vectors']['error'])
                 self.assertNotIn('denied reading', report['error'])
                 self.assertEqual('passed', report['smoke']['result'])
-                report_path.write_bytes(prior_report)
-                for run_dir in (Path(prepared['runtime']) / 'runs').iterdir():
-                    if run_dir != boundary_run:
-                        shutil.rmtree(run_dir)
 
     def test_run_remaining_preserves_primary_failure_when_copying_diagnostics_fails(self):
-        prepared = self.prepare()
-        boundary = self.invoke_ci('run-boundary')
-        self.assertEqual(0, boundary.returncode, boundary.stderr)
         module = self.ci_module()
-        report_path = self.evidence / 'ci-live.json'
-        prior_report = report_path.read_bytes()
-        boundary_run = Path(json.loads(prior_report)['boundary']['receipt']).parent
         secondary = PermissionError('fixture diagnostics copying failed')
 
         for mode in ('vector-exit', ''):
             with self.subTest(mode=mode):
+                self.fresh_evidence()
+                self.prepare()
+                boundary = self.invoke_ci('run-boundary')
+                self.assertEqual(0, boundary.returncode, boundary.stderr)
+                report_path = self.evidence / 'ci-live.json'
                 with patch.dict(os.environ, {**self.env, 'FIXTURE_MODE': mode}, clear=True), \
                         patch.object(module, 'copy_diagnostics', side_effect=secondary):
                     if mode:
@@ -5085,10 +5104,6 @@ ci.bounded([sys.executable, sys.argv[2], sys.argv[1], sys.argv[3]], 120, pathlib
                     self.assertEqual(f'PermissionError: {secondary}', report['diagnosticsError'])
                 else:
                     self.assertEqual(f'PermissionError: {secondary}', report['error'])
-                report_path.write_bytes(prior_report)
-                for run_dir in (Path(prepared['runtime']) / 'runs').iterdir():
-                    if run_dir != boundary_run:
-                        shutil.rmtree(run_dir)
 
     def test_run_boundary_preserves_primary_failure_when_copying_diagnostics_fails(self):
         self.prepare()
@@ -5286,30 +5301,32 @@ ci.bounded([sys.executable, sys.argv[2], sys.argv[1], sys.argv[3]], 120, pathlib
                     if tests_xml_path.is_symlink():
                         tests_xml_path.unlink()
                     tests_xml_path.write_bytes(original_tests_xml)
-                    runtime_receipt_path.write_bytes(original_runtime_receipt)
-                    outside_path.write_bytes(original_outside)
+                    if runs_dir.is_dir():
+                        runtime_receipt_path.write_bytes(original_runtime_receipt)
+                        outside_path.write_bytes(original_outside)
+                        for child in list(runs_dir.iterdir()):
+                            if child.name not in expected_run_names:
+                                shutil.rmtree(child, ignore_errors=True)
                     prep_path.write_bytes(original_prep)
                     gateway.write_bytes(original_gateway)
                     symlink_target.unlink(missing_ok=True)
-                    for child in list(runs_dir.iterdir()):
-                        if child.name not in expected_run_names:
-                            shutil.rmtree(child, ignore_errors=True)
                     final_ci = json.loads(ci_live_path.read_text())
                     ci_live_path.write_bytes(original_ci_live)
                 self.assertNotEqual(0, remaining.returncode)
                 self.assertIn(expected_stderr, remaining.stderr)
                 self.assertEqual('failed', final_ci['result'])
                 self.assertIs(False, final_ci['fullLiveAccepted'])
-                if defect != 'smoke-reuses-boundary-receipt':
+                if defect == 'smoke-reuses-boundary-receipt':
+                    self.assertFalse(Path(prepared['privateDirectory']).exists())
+                else:
                     self.assertFalse(any(any(value.endswith('run-vectors.py') for value in call)
                                          for call in self.calls()[before_calls:]))
 
     def test_fail_fast_vectors_surface_skipped_summary_and_still_run_smoke(self):
-        prepared = self.prepare()
         for invocation in ('run-ci.sh', 'run-remaining'):
             with self.subTest(invocation=invocation):
-                shutil.rmtree(Path(prepared['runtime']) / 'runs', ignore_errors=True)
-                (self.evidence / 'boundary-receipt.json').unlink(missing_ok=True)
+                self.fresh_evidence()
+                self.prepare()
                 if invocation == 'run-remaining':
                     boundary = self.invoke_ci('run-boundary')
                     self.assertEqual(0, boundary.returncode, boundary.stderr)
@@ -5328,11 +5345,11 @@ ci.bounded([sys.executable, sys.argv[2], sys.argv[1], sys.argv[3]], 120, pathlib
                 self.assertIn('fail-fast reason: reached --max-failures 2 after sample.operation-01', result.stderr)
 
     def test_forged_fail_fast_lane_cannot_grant_acceptance(self):
-        prepared = self.prepare()
         for mode in ('forged-fail-fast-passed', 'forged-fail-fast-flag-only', 'forged-fail-fast-nonbool',
                      'forged-skipped-only', 'forged-skipped-bool'):
             with self.subTest(mode=mode):
-                shutil.rmtree(Path(prepared['runtime']) / 'runs', ignore_errors=True)
+                self.fresh_evidence()
+                self.prepare()
                 result = self.invoke('run-ci.sh', mode)
                 self.assertNotEqual(0, result.returncode)
                 receipt = json.loads((self.evidence / 'ci-live.json').read_text())
@@ -5341,7 +5358,7 @@ ci.bounded([sys.executable, sys.argv[2], sys.argv[1], sys.argv[3]], 120, pathlib
                 self.assertIn('Complete current passing evidence for every approved live vector is required', result.stderr)
 
     def test_standalone_run_refuses_root_drift_on_entry_and_exit(self):
-        prepared = self.prepare()
+        self.prepare()
         drift = self.root / 'source-drift.json'
         report_path = self.evidence / 'ci-live.json'
         prior_report = report_path.read_bytes()
@@ -5364,14 +5381,16 @@ ci.bounded([sys.executable, sys.argv[2], sys.argv[1], sys.argv[3]], 120, pathlib
 
         module = self.ci_module()
         bounded = module.bounded
-        prep_path = self.evidence / 'preparation.json'
-        original_prep = prep_path.read_bytes()
         for mode, expected in (
                 ('moved-source', 'exact clean McpCli checkout SHA'),
                 ('dirty-source', 'exact clean McpCli checkout SHA'),
                 ('preparation', 'preparation.json receipt changed')):
             with self.subTest(stage='exit', mode=mode):
-                shutil.rmtree(Path(prepared['runtime']) / 'runs', ignore_errors=True)
+                self.fresh_evidence()
+                self.prepare()
+                report_path = self.evidence / 'ci-live.json'
+                prep_path = self.evidence / 'preparation.json'
+                original_prep = prep_path.read_bytes()
 
                 def execute(command, *args, **kwargs):
                     result = bounded(command, *args, **kwargs)
@@ -5393,8 +5412,6 @@ ci.bounded([sys.executable, sys.argv[2], sys.argv[1], sys.argv[3]], 120, pathlib
                     self.assertIn(expected, report['error'])
                 finally:
                     drift.unlink(missing_ok=True)
-                    prep_path.write_bytes(original_prep)
-                    report_path.write_bytes(prior_report)
 
     def test_finally_isolates_diagnostics_and_redaction_and_preserves_errors_across_all_run_modes(self):
         secret = 'fixture-secret-token-value'
@@ -6097,6 +6114,229 @@ ci.bounded([sys.executable, sys.argv[2], sys.argv[1], sys.argv[3]], 120, pathlib
                 self.assertEqual(errno.ELOOP, err.exception.errno)
                 self.assertFalse((self.evidence / 'boundary-receipt.json').exists())
 
+    def test_prepare_failure_writes_receipt_before_removing_private_scratch_without_masking_primary(self):
+        module = self.ci_module()
+        # 1. Failed prepare writes its failure receipt to evidence first, then deletes privateDirectory.
+        with patch.dict(os.environ, {**self.env, 'FIXTURE_MODE': 'catalog-capture-failure'}, clear=True):
+            module.evidence_directory(preparing=True)
+            events: list[tuple[str, str | None]] = []
+            real_save = module.save
+            real_cleanup = module.cleanup_private_directory
+
+            def track_save(path: Path, value, **kwargs):
+                real_save(path, value, **kwargs)
+                if Path(path) == self.evidence / 'preparation.json':
+                    events.append(('save', value.get('result')))
+
+            def track_cleanup(private, evidence, **kwargs):
+                receipt_on_disk = json.loads((evidence / 'preparation.json').read_text())
+                events.append(('cleanup', receipt_on_disk.get('result')))
+                self.assertIsNotNone(private)
+                self.assertTrue(private.is_dir())
+                return real_cleanup(private, evidence, **kwargs)
+
+            with patch.object(module, 'save', side_effect=track_save), \
+                    patch.object(module, 'cleanup_private_directory', side_effect=track_cleanup):
+                with self.assertRaisesRegex(RuntimeError, r'capture_heads\.py .* exited 21'):
+                    module.prepare(self.evidence)
+        self.assertEqual([('save', 'preparing'), ('save', 'preparing'), ('save', 'failed'), ('cleanup', 'failed')], events)
+        receipt = json.loads((self.evidence / 'preparation.json').read_text())
+        self.assertEqual('failed', receipt['result'])
+        self.assertIn('exited 21', receipt['error'])
+        private = Path(receipt['privateDirectory'])
+        self.assertFalse(private.exists())
+        self.assertFalse(private.is_symlink())
+
+        # 2. Cleanup failure during failed prepare preserves the primary error and redacts secondary notes.
+        self.fresh_evidence()
+        canary = 'prepare-cleanup-secret-canary'
+        with patch.dict(os.environ, {**self.env, 'FIXTURE_MODE': 'catalog-capture-failure', 'MCPCLI_LIVE_TOKEN': canary}, clear=True):
+            module.evidence_directory(preparing=True)
+            with patch.object(module, 'remove_private_directory', side_effect=PermissionError(f'denied {canary}')):
+                with self.assertRaisesRegex(RuntimeError, r'capture_heads\.py .* exited 21') as raised:
+                    module.prepare(self.evidence)
+        notes = '\n'.join(getattr(raised.exception, '__notes__', ()))
+        self.assertIn(f'{module.PRIVATE_SCRATCH_CLEANUP_NOTE}: PermissionError: denied [REDACTED]', notes)
+        self.assertNotIn(canary, notes)
+        receipt = json.loads((self.evidence / 'preparation.json').read_text())
+        self.assertEqual('failed', receipt['result'])
+        self.assertTrue(Path(receipt['privateDirectory']).is_dir())
+        shutil.rmtree(receipt['privateDirectory'])
+
+        # 3. SIGTERM (SystemExit 143) during prepare with cleanup failure keeps exit 143 and emits sanitized note.
+        self.fresh_evidence()
+        real_bounded = module.bounded
+        interruption = SystemExit(143)
+
+        def cancel_capture(command, *args, **kwargs):
+            if any(str(part).endswith('capture_heads.py') for part in command):
+                raise interruption
+            return real_bounded(command, *args, **kwargs)
+
+        stderr = io.StringIO()
+        with patch.dict(os.environ, {**self.env, 'MCPCLI_LIVE_TOKEN': canary}, clear=True), \
+                patch.object(sys, 'argv', ['tools/live-topology/ci.py', 'prepare']), \
+                patch.object(module, 'bounded', side_effect=cancel_capture), \
+                patch.object(module, 'remove_private_directory', side_effect=PermissionError(f'denied {canary}')), \
+                contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as raised_exit:
+                module.main()
+        self.assertIs(interruption, raised_exit.exception)
+        self.assertEqual(143, raised_exit.exception.code)
+        self.assertEqual(f'{module.PRIVATE_SCRATCH_CLEANUP_NOTE}: PermissionError: denied [REDACTED]\n', stderr.getvalue())
+        self.assertNotIn(canary, stderr.getvalue())
+        receipt = json.loads((self.evidence / 'preparation.json').read_text())
+        self.assertEqual('failed', receipt['result'])
+        shutil.rmtree(receipt['privateDirectory'])
+
+        # 4. Successful prepare retains privateDirectory for subsequent run / run-boundary.
+        self.fresh_evidence()
+        prepared = self.prepare()
+        self.assertTrue(Path(prepared['privateDirectory']).is_dir())
+
+    def test_standalone_run_cleans_private_scratch_after_diagnostics_on_success_and_failure(self):
+        module = self.ci_module()
+        # 1. Success and failure both call collect_live_diagnostics before deleting privateDirectory, preserving evidence.
+        for mode, expect_pass in (('', True), ('failed-vectors', False)):
+            with self.subTest(mode=mode or 'success'):
+                self.fresh_evidence()
+                prepared = self.prepare()
+                private = Path(prepared['privateDirectory'])
+                self.assertTrue(private.is_dir())
+                order: list[str] = []
+                real_collect = module.collect_live_diagnostics
+                real_cleanup = module.cleanup_private_directory
+
+                def track_collect(runtime, generation, **kwargs):
+                    self.assertTrue(private.is_dir())
+                    order.append('collect')
+                    return real_collect(runtime, generation, **kwargs)
+
+                def track_cleanup(target, evidence, **kwargs):
+                    order.append('cleanup')
+                    return real_cleanup(target, evidence, **kwargs)
+
+                with patch.dict(os.environ, {**self.env, 'FIXTURE_MODE': mode}, clear=True), \
+                        patch.object(module, 'collect_live_diagnostics', side_effect=track_collect), \
+                        patch.object(module, 'cleanup_private_directory', side_effect=track_cleanup):
+                    if expect_pass:
+                        module.run(self.evidence)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'sample.operation-00'):
+                            module.run(self.evidence)
+                self.assertEqual(['collect', 'cleanup'], order)
+                self.assertFalse(private.exists())
+                self.assertFalse(private.is_symlink())
+                report = json.loads((self.evidence / 'ci-live.json').read_text())
+                self.assertEqual('passed' if expect_pass else 'failed', report['result'])
+                self.assertIs(expect_pass, report['fullLiveAccepted'])
+                self.assertTrue((self.evidence / 'preparation.json').is_file())
+                diagnostics = list((Path(report['output']) / 'runtime-diagnostics').glob('*/result.json'))
+                self.assertGreater(len(diagnostics), 0)
+                if expect_pass:
+                    self.assertEqual(24, len(diagnostics))
+
+        # 2. Failed run with secondary cleanup error does not mask the primary failure.
+        self.fresh_evidence()
+        prepared = self.prepare()
+        private = Path(prepared['privateDirectory'])
+        with patch.dict(os.environ, {**self.env, 'FIXTURE_MODE': 'failed-vectors'}, clear=True), \
+                patch.object(module, 'remove_private_directory', side_effect=PermissionError('synthetic scratch rmtree denied')):
+            with self.assertRaisesRegex(RuntimeError, 'sample.operation-00') as raised:
+                module.run(self.evidence)
+        notes = '\n'.join(getattr(raised.exception, '__notes__', ()))
+        self.assertIn(f'{module.PRIVATE_SCRATCH_CLEANUP_NOTE}: PermissionError: synthetic scratch rmtree denied', notes)
+        report = json.loads((self.evidence / 'ci-live.json').read_text())
+        self.assertEqual('failed', report['result'])
+        self.assertIs(False, report['fullLiveAccepted'])
+        self.assertTrue((Path(report['output']) / 'runtime-diagnostics').is_dir())
+        shutil.rmtree(private)
+
+        # 3. Passing run with cleanup error surfaces the cleanup error and does not claim passed acceptance.
+        self.fresh_evidence()
+        prepared = self.prepare()
+        private = Path(prepared['privateDirectory'])
+        with patch.dict(os.environ, self.env, clear=True), \
+                patch.object(module, 'remove_private_directory', side_effect=PermissionError('synthetic scratch rmtree denied')):
+            with self.assertRaisesRegex(PermissionError, 'synthetic scratch rmtree denied'):
+                module.run(self.evidence)
+        report = json.loads((self.evidence / 'ci-live.json').read_text())
+        self.assertEqual('failed', report['result'])
+        self.assertIs(False, report['fullLiveAccepted'])
+        self.assertIn('synthetic scratch rmtree denied', report['error'])
+        self.assertEqual(24, len(list((Path(report['output']) / 'runtime-diagnostics').glob('*/result.json'))))
+        shutil.rmtree(private)
+
+    def test_split_run_boundary_retains_private_scratch_and_run_remaining_cleans_it(self):
+        # 1. Passing run-boundary retains privateDirectory for run-remaining; run-remaining cleans it on success.
+        prepared = self.prepare()
+        private = Path(prepared['privateDirectory'])
+        self.assertTrue(private.is_dir())
+        boundary = self.invoke_ci('run-boundary')
+        self.assertEqual(0, boundary.returncode, boundary.stdout + boundary.stderr)
+        self.assertTrue(private.is_dir())
+        self.assertTrue((self.evidence / 'boundary-receipt.json').is_file())
+
+        remaining = self.invoke_ci('run-remaining')
+        self.assertEqual(0, remaining.returncode, remaining.stdout + remaining.stderr)
+        self.assertFalse(private.exists())
+        self.assertFalse(private.is_symlink())
+        report = json.loads((self.evidence / 'ci-live.json').read_text())
+        self.assertEqual('passed', report['result'])
+        self.assertIs(True, report['fullLiveAccepted'])
+        self.assertTrue((self.evidence / 'boundary-receipt.json').is_file())
+        self.assertTrue((self.evidence / 'preparation.json').is_file())
+        self.assertEqual(24, len(list((Path(report['output']) / 'runtime-diagnostics').glob('*/result.json'))))
+
+        # 2. Failed run-boundary still retains privateDirectory.
+        self.fresh_evidence()
+        prepared_fail_boundary = self.prepare()
+        private_fail_boundary = Path(prepared_fail_boundary['privateDirectory'])
+        failed_boundary = self.invoke_ci('run-boundary', 'skipped-boundary')
+        self.assertNotEqual(0, failed_boundary.returncode)
+        self.assertTrue(private_fail_boundary.is_dir())
+        shutil.rmtree(private_fail_boundary)
+
+        # 3. Failed run-remaining cleans privateDirectory after collecting diagnostics without masking failure.
+        self.fresh_evidence()
+        prepared_fail_remaining = self.prepare()
+        private_fail_remaining = Path(prepared_fail_remaining['privateDirectory'])
+        boundary_ok = self.invoke_ci('run-boundary')
+        self.assertEqual(0, boundary_ok.returncode, boundary_ok.stdout + boundary_ok.stderr)
+        self.assertTrue(private_fail_remaining.is_dir())
+        failed_remaining = self.invoke_ci('run-remaining', 'failed-vectors')
+        self.assertNotEqual(0, failed_remaining.returncode)
+        self.assertIn('sample.operation-00', failed_remaining.stderr)
+        self.assertFalse(private_fail_remaining.exists())
+        report = json.loads((self.evidence / 'ci-live.json').read_text())
+        self.assertEqual('failed', report['result'])
+        self.assertIs(False, report['fullLiveAccepted'])
+        self.assertGreater(len(list((Path(report['output']) / 'runtime-diagnostics').glob('*/result.json'))), 0)
+
+    def test_run_refuses_to_delete_evidence_when_private_directory_aliases_evidence(self):
+        module = self.ci_module()
+        evidence = self.root / 'live-aliased-evidence'
+        evidence.mkdir()
+        sentinel = evidence / 'evidence-sentinel.txt'
+        sentinel.write_text('preserve evidence\n')
+        runtime = self.root / 'runtime-for-alias-test'
+        runtime.mkdir()
+        prepared = {'runId': 'prepared', 'source_sha': 'source', 'privateDirectory': str(evidence)}
+        with patch.object(module, 'load_prepared_context',
+                          return_value=(prepared, runtime, Path(sys.executable), {}, 'owner', 'preparation-hash')), \
+                patch.object(module, 'execute_independent_cases'), \
+                patch.object(module, 'execute_vectors_and_post_cases'), \
+                patch.object(module, 'require_prepared_provenance'), \
+                patch.object(module, 'require_preparation_digest'), \
+                patch.object(module, 'require_prepared_source'):
+            with self.assertRaisesRegex(ValueError, 'must not alias or overlap the evidence directory'):
+                module.run(evidence)
+        self.assertTrue(evidence.is_dir())
+        self.assertEqual('preserve evidence\n', sentinel.read_text())
+        report = json.loads((evidence / 'ci-live.json').read_text())
+        self.assertEqual('failed', report['result'])
+        self.assertIs(False, report['fullLiveAccepted'])
+
 
 class IndependentCaseTests(unittest.TestCase):
     def test_bundle_verification_refuses_incomplete_or_invalid_file_inventories(self):
@@ -6558,6 +6798,134 @@ class IndependentCaseTests(unittest.TestCase):
                     path.write_text(invalid)
                     with self.assertRaisesRegex(ValueError, 'exactly one passing, unskipped'):
                         module.require_independent_case(path, class_name, method)
+
+    def test_remove_private_directory_path_safety_guards_protect_evidence_and_root(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            fake_root = base / 'live-repo-root'
+            fake_root.mkdir()
+            root_sentinel = fake_root / 'root-file.txt'
+            root_sentinel.write_text('keep root\n')
+            evidence = fake_root / 'evidence'
+            evidence.mkdir()
+            evidence_sentinel = evidence / 'evidence-file.txt'
+            evidence_sentinel.write_text('keep evidence\n')
+            scratch_parent = base / 'scratch'
+            scratch_parent.mkdir()
+
+            with patch.object(ci, 'ROOT', fake_root):
+                # 1. Missing directory is a clean no-op.
+                ci.remove_private_directory(scratch_parent / 'live-missing', evidence)
+
+                # 2. Relative, non-Path, traversal, and root paths are refused.
+                for bad in (str(scratch_parent / 'live-string'), Path('live-relative'), scratch_parent / 'live-a' / '..' / 'live-b', Path('/')):
+                    with self.subTest(bad=repr(bad)), self.assertRaisesRegex(ValueError, 'absolute normalized directory path'):
+                        ci.remove_private_directory(bad, evidence)
+
+                # 3. Non-live-* directory names and empty 'live-' suffix are refused without deletion.
+                for name in ('not-live-dir', 'live-'):
+                    with self.subTest(name=name):
+                        non_live = scratch_parent / name
+                        non_live.mkdir()
+                        marker = non_live / 'keep.txt'
+                        marker.write_text('keep\n')
+                        with self.assertRaisesRegex(ValueError, r'live-\* scratch directory'):
+                            ci.remove_private_directory(non_live, evidence)
+                        self.assertEqual('keep\n', marker.read_text())
+
+                # 4. Regular file named live-* is refused without deletion.
+                regular_file = scratch_parent / 'live-regular-file'
+                regular_file.write_text('keep file\n')
+                with self.assertRaisesRegex(ValueError, 'must be an unlinked directory'):
+                    ci.remove_private_directory(regular_file, evidence)
+                self.assertEqual('keep file\n', regular_file.read_text())
+
+                # 5. Symlink named live-* pointing to evidence (or another dir) is refused without touching target or link.
+                link_to_evidence = scratch_parent / 'live-link-to-evidence'
+                link_to_evidence.symlink_to(evidence, target_is_directory=True)
+                with self.assertRaisesRegex(ValueError, 'must be an unlinked directory'):
+                    ci.remove_private_directory(link_to_evidence, evidence)
+                self.assertTrue(link_to_evidence.is_symlink())
+                self.assertEqual('keep evidence\n', evidence_sentinel.read_text())
+
+                # 6. Path traversing a symlinked parent is refused without touching target.
+                linked_parent = base / 'linked-scratch'
+                linked_parent.symlink_to(scratch_parent, target_is_directory=True)
+                real_child = scratch_parent / 'live-under-linked-parent'
+                real_child.mkdir()
+                (real_child / 'keep.txt').write_text('keep\n')
+                with self.assertRaisesRegex(ValueError, 'must not traverse symbolic links'):
+                    ci.remove_private_directory(linked_parent / 'live-under-linked-parent', evidence)
+                self.assertEqual('keep\n', (real_child / 'keep.txt').read_text())
+
+                # 7. Outside expected_parent is refused without deletion.
+                other_parent = base / 'other-scratch'
+                other_parent.mkdir()
+                outside_dir = other_parent / 'live-outside'
+                outside_dir.mkdir()
+                (outside_dir / 'keep.txt').write_text('keep\n')
+                with self.assertRaisesRegex(ValueError, 'outside the expected temporary root'):
+                    ci.remove_private_directory(outside_dir, evidence, expected_parent=scratch_parent)
+                self.assertEqual('keep\n', (outside_dir / 'keep.txt').read_text())
+
+                # 8. Aliasing evidence directly (evidence named live-*) is refused without deletion.
+                live_evidence = base / 'live-evidence-alias'
+                live_evidence.mkdir()
+                (live_evidence / 'keep.txt').write_text('keep evidence alias\n')
+                with self.assertRaisesRegex(ValueError, 'must not alias or overlap the evidence directory'):
+                    ci.remove_private_directory(live_evidence, live_evidence)
+                self.assertEqual('keep evidence alias\n', (live_evidence / 'keep.txt').read_text())
+
+                # 9. Private directory being an ancestor of evidence is refused without deletion.
+                ancestor_private = base / 'live-ancestor'
+                nested_evidence = ancestor_private / 'nested/evidence'
+                nested_evidence.mkdir(parents=True)
+                (nested_evidence / 'keep.txt').write_text('keep nested evidence\n')
+                with self.assertRaisesRegex(ValueError, 'must not alias or overlap the evidence directory'):
+                    ci.remove_private_directory(ancestor_private, nested_evidence)
+                self.assertEqual('keep nested evidence\n', (nested_evidence / 'keep.txt').read_text())
+
+                # 10. Private directory nested inside evidence is refused without deletion.
+                inside_evidence = evidence / 'live-inside-evidence'
+                inside_evidence.mkdir()
+                (inside_evidence / 'keep.txt').write_text('keep inside\n')
+                with self.assertRaisesRegex(ValueError, 'must not alias or overlap the evidence directory'):
+                    ci.remove_private_directory(inside_evidence, evidence)
+                self.assertEqual('keep inside\n', (inside_evidence / 'keep.txt').read_text())
+
+                # 11. Private directory aliasing or containing ROOT is refused without deletion.
+                with self.assertRaisesRegex(ValueError, 'must not alias or contain the repository root'):
+                    ci.remove_private_directory(fake_root, base / 'separate-evidence')
+                self.assertEqual('keep root\n', root_sentinel.read_text())
+                ancestor_root = base / 'live-root-parent'
+                child_repo = ancestor_root / 'repo'
+                child_repo.mkdir(parents=True)
+                (child_repo / 'keep.txt').write_text('keep repo\n')
+                with patch.object(ci, 'ROOT', child_repo):
+                    with self.assertRaisesRegex(ValueError, 'must not alias or contain the repository root'):
+                        ci.remove_private_directory(ancestor_root, base / 'separate-evidence')
+                self.assertEqual('keep repo\n', (child_repo / 'keep.txt').read_text())
+
+                # 12. Swapped directory inode is refused when expected_identity does not match.
+                swapped = scratch_parent / 'live-swapped'
+                swapped.mkdir()
+                original_identity = swapped.lstat()
+                swapped.rename(swapped.with_suffix('.original'))
+                swapped.mkdir()
+                (swapped / 'replacement.txt').write_text('keep replacement\n')
+                with self.assertRaisesRegex(ValueError, 'identity changed before cleanup'):
+                    ci.remove_private_directory(swapped, evidence, expected_identity=original_identity)
+                self.assertEqual('keep replacement\n', (swapped / 'replacement.txt').read_text())
+
+                # 13. Valid unlinked canonical live-* scratch directory is removed cleanly while preserving evidence and ROOT.
+                valid = scratch_parent / 'live-valid123'
+                (valid / 'runtime/runs/case').mkdir(parents=True)
+                (valid / 'runtime/runs/case/result.json').write_text('{}')
+                valid_identity = valid.lstat()
+                ci.remove_private_directory(valid, evidence, expected_identity=valid_identity, expected_parent=scratch_parent)
+                self.assertFalse(valid.exists())
+                self.assertEqual('keep evidence\n', evidence_sentinel.read_text())
+                self.assertEqual('keep root\n', root_sentinel.read_text())
 
 
 if __name__ == '__main__':

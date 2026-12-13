@@ -167,6 +167,77 @@ BOUNDARY_STAGE_CLEANUP_NOTE = 'Unable to remove staged boundary receipt'
 BOUNDARY_ROLLBACK_NOTE = 'Unable to roll back boundary receipt'
 LIVE_STAGE_CLEANUP_NOTE = 'Unable to remove private live diagnostics'
 LIVE_DIAGNOSTICS_FAILURE_NOTE = 'Additional live diagnostics failure'
+PRIVATE_SCRATCH_CLEANUP_NOTE = 'Unable to remove private scratch directory'
+
+
+def remove_private_directory(private: Path, evidence: Path, *,
+                             expected_identity: os.stat_result | None = None,
+                             expected_parent: Path | None = None) -> None:
+    """Remove only an unlinked canonical live-* scratch directory distinct from evidence and ROOT."""
+    if not isinstance(private, Path) or not private.is_absolute() or private.parent == private or '..' in private.parts:
+        raise ValueError('Private scratch directory must be an absolute normalized directory path.')
+    if not private.name.startswith('live-') or len(private.name) <= len('live-'):
+        raise ValueError('Private scratch directory must be a live-* scratch directory.')
+    try:
+        status = private.lstat()
+    except FileNotFoundError:
+        return
+    if stat.S_ISLNK(status.st_mode) or not stat.S_ISDIR(status.st_mode):
+        raise ValueError('Private scratch directory must be an unlinked directory.')
+    if any(folder.is_symlink() for folder in private.parents):
+        raise ValueError('Private scratch directory must not traverse symbolic links.')
+    resolved_private = private.resolve(strict=True)
+    if resolved_private != private:
+        raise ValueError('Private scratch directory must be an unlinked canonical directory.')
+    if expected_parent is not None:
+        if any(folder.is_symlink() for folder in (expected_parent, *expected_parent.parents)):
+            raise ValueError('Expected private scratch parent must not traverse symbolic links.')
+        if resolved_private.parent != expected_parent.resolve(strict=True):
+            raise ValueError('Private scratch directory is outside the expected temporary root.')
+    resolved_evidence = evidence.resolve()
+    if (resolved_private == resolved_evidence
+            or resolved_evidence.is_relative_to(resolved_private)
+            or resolved_private.is_relative_to(resolved_evidence)):
+        raise ValueError('Private scratch directory must not alias or overlap the evidence directory.')
+    resolved_root = ROOT.resolve()
+    if resolved_private == resolved_root or resolved_root.is_relative_to(resolved_private):
+        raise ValueError('Private scratch directory must not alias or contain the repository root.')
+    for protected, label in ((resolved_evidence, 'the evidence directory'), (resolved_root, 'the repository root')):
+        for ancestor in (protected, *protected.parents):
+            try:
+                protected_stat = ancestor.stat()
+            except FileNotFoundError:
+                continue
+            if os.path.samestat(status, protected_stat):
+                raise ValueError(f'Private scratch directory must not alias or contain {label}.')
+    with diagnostic_directory(private.parent) as parent:
+        with diagnostic_directory(private.name, parent=parent, missing_ok=True) as target:
+            if target is None:
+                return
+            target_stat = os.fstat(target)
+            if not stat.S_ISDIR(target_stat.st_mode) or not os.path.samestat(target_stat, status):
+                raise ValueError('Private scratch directory changed before cleanup.')
+            if expected_identity is not None and not os.path.samestat(target_stat, expected_identity):
+                raise ValueError('Private scratch directory identity changed before cleanup.')
+            shutil.rmtree(private.name, dir_fd=parent)
+
+
+def cleanup_private_directory(private: Path | None, evidence: Path, *,
+                              expected_identity: os.stat_result | None = None,
+                              expected_parent: Path | None = None,
+                              active_failure: BaseException | None = None) -> None:
+    if private is None:
+        return
+    try:
+        remove_private_directory(private, evidence,
+                                 expected_identity=expected_identity,
+                                 expected_parent=expected_parent)
+    except BaseException as cleanup_error:
+        if active_failure is None:
+            raise
+        if not isinstance(cleanup_error, Exception):
+            raise_diagnostic_failures(active_failure, cleanup_error)
+        add_live_publication_note(active_failure, PRIVATE_SCRATCH_CLEANUP_NOTE, cleanup_error)
 
 
 def render_live_diagnostic(message: Callable[[], str], fallback: str) -> str:
@@ -926,6 +997,9 @@ def prepare(evidence: Path) -> None:
                'ownershipId': (evidence / OWNER_FILE).read_text().strip()}
     save(evidence / 'preparation.json', receipt)
     save_live_report(evidence, {'result': 'not-run', 'fullLiveAccepted': False})
+    private = None
+    private_identity = None
+    temporary_root = None
     try:
         if os.environ.get('MCPCLI_QUALIFY_PARTIES_C05') == '1':
             receipt['partiesC05Qualification'] = True
@@ -972,6 +1046,7 @@ def prepare(evidence: Path) -> None:
             raise RuntimeError('RUNNER_TEMP must be outside the evidence upload directory; no private directory was created.')
         # Leave room for Aspire's Unix logging socket below each private run's temp directory.
         private = Path(tempfile.mkdtemp(prefix='live-', dir=temporary_root)).resolve()
+        private_identity = private.lstat()
         receipt['privateDirectory'] = str(private)
         save(evidence / 'preparation.json', receipt)
         tools['aspire'] = bounded(['aspire', '--version'], 30, evidence / 'aspire-version')
@@ -1408,7 +1483,15 @@ def prepare(evidence: Path) -> None:
         print(f'Prepared live CI: {evidence / "preparation.json"}', flush=True)
     except BaseException as error:
         receipt.update(result='failed', error=f'{type(error).__name__}: {error}')
-        save(evidence / 'preparation.json', receipt)
+        try:
+            save(evidence / 'preparation.json', receipt)
+        finally:
+            cleanup_private_directory(
+                private, evidence,
+                expected_identity=private_identity,
+                expected_parent=temporary_root,
+                active_failure=sys.exception() or error,
+            )
         raise
 
 
@@ -2147,12 +2230,23 @@ def run_remaining(evidence: Path) -> None:
     save_live_report(evidence, report)
     runtime = None
     generation = None
+    private_directory = None
+    private_identity = None
     try:
         prepared, prepared_runtime, python, environment, ownership_id, preparation_sha256 = load_prepared_context(evidence)
         boundary_document, receipt_sha256, independent_receipts = verify_boundary_receipt(
             evidence, prepared, preparation_sha256, prepared_runtime, ownership_id, prior_report)
         require_fresh_boundary_runtime(prepared_runtime, independent_receipts)
+        raw_private = prepared.get('privateDirectory')
+        if isinstance(raw_private, str) and raw_private.strip():
+            candidate_private = Path(raw_private)
+            candidate_identity = candidate_private.lstat()
+        else:
+            candidate_private = None
+            candidate_identity = None
         runtime = prepared_runtime
+        private_directory = candidate_private
+        private_identity = candidate_identity
         generation = LiveGeneration(evidence, report['runId'])
         report.update(preparationRunId=prepared['runId'], output=str(generation.output),
                       boundaryReceipt={'path': str((evidence / BOUNDARY_RECEIPT_FILE).resolve()), 'sha256': receipt_sha256})
@@ -2183,12 +2277,19 @@ def run_remaining(evidence: Path) -> None:
     finally:
         primary = sys.exception()
         try:
-            collect_live_diagnostics(runtime, generation)
-            if report['result'] == 'running':
-                require_prepared_provenance(prepared, evidence)
-                verify_boundary_receipt(evidence, prepared, preparation_sha256, runtime, ownership_id, prior_report)
-                require_prepared_source(prepared['source_sha'])
-                report.update(result='passed', fullLiveAccepted=True)
+            try:
+                collect_live_diagnostics(runtime, generation)
+                if report['result'] == 'running':
+                    require_prepared_provenance(prepared, evidence)
+                    verify_boundary_receipt(evidence, prepared, preparation_sha256, runtime, ownership_id, prior_report)
+                    require_prepared_source(prepared['source_sha'])
+                    report.update(result='passed', fullLiveAccepted=True)
+            finally:
+                cleanup_private_directory(
+                    private_directory, evidence,
+                    expected_identity=private_identity,
+                    active_failure=sys.exception() or primary,
+                )
         except BaseException as error:
             if report_live_diagnostics_failure(report, error, primary):
                 raise
@@ -2201,12 +2302,23 @@ def run(evidence: Path) -> None:
     save_live_report(evidence, report)
     runtime = None
     generation = None
+    private_directory = None
+    private_identity = None
     try:
         prepared, prepared_runtime, python, environment, _, preparation_sha256 = load_prepared_context(evidence)
         runs_dir = prepared_runtime / 'runs'
         if runs_dir.is_symlink() or runs_dir.exists():
             raise ValueError('CI requires a fresh prepared runtime with no previous runs.')
+        raw_private = prepared.get('privateDirectory')
+        if isinstance(raw_private, str) and raw_private.strip():
+            candidate_private = Path(raw_private)
+            candidate_identity = candidate_private.lstat()
+        else:
+            candidate_private = None
+            candidate_identity = None
         runtime = prepared_runtime
+        private_directory = candidate_private
+        private_identity = candidate_identity
         generation = LiveGeneration(evidence, report['runId'])
         report.update(preparationRunId=prepared['runId'], output=str(generation.output))
         report['vectors'] = {'result': 'not-run', 'reason': 'Pre-vector safety and provenance checks have not passed.'}
@@ -2235,12 +2347,19 @@ def run(evidence: Path) -> None:
     finally:
         primary = sys.exception()
         try:
-            collect_live_diagnostics(runtime, generation)
-            if report['result'] == 'running':
-                require_prepared_provenance(prepared, evidence)
-                require_preparation_digest(evidence, preparation_sha256)
-                require_prepared_source(prepared['source_sha'])
-                report.update(result='passed', fullLiveAccepted=True)
+            try:
+                collect_live_diagnostics(runtime, generation)
+                if report['result'] == 'running':
+                    require_prepared_provenance(prepared, evidence)
+                    require_preparation_digest(evidence, preparation_sha256)
+                    require_prepared_source(prepared['source_sha'])
+                    report.update(result='passed', fullLiveAccepted=True)
+            finally:
+                cleanup_private_directory(
+                    private_directory, evidence,
+                    expected_identity=private_identity,
+                    active_failure=sys.exception() or primary,
+                )
         except BaseException as error:
             if report_live_diagnostics_failure(report, error, primary):
                 raise
@@ -2283,7 +2402,8 @@ def main() -> int:
         if isinstance(error.code, int):
             prefixes = tuple(f'{label}: ' for label in (FINAL_REPORT_FAILURE_NOTE, STAGED_REPORT_CLEANUP_NOTE,
                                                          BOUNDARY_STAGE_CLEANUP_NOTE, BOUNDARY_ROLLBACK_NOTE,
-                                                         LIVE_STAGE_CLEANUP_NOTE, LIVE_DIAGNOSTICS_FAILURE_NOTE))
+                                                         LIVE_STAGE_CLEANUP_NOTE, LIVE_DIAGNOSTICS_FAILURE_NOTE,
+                                                         PRIVATE_SCRATCH_CLEANUP_NOTE))
             for note in getattr(error, '__notes__', ()):
                 if note.startswith(prefixes):
                     print_live_note(note)
