@@ -6868,6 +6868,19 @@ class IndependentCaseTests(unittest.TestCase):
                     ci.remove_private_directory(outside_dir, evidence, expected_parent=scratch_parent)
                 self.assertEqual('keep\n', (outside_dir / 'keep.txt').read_text())
 
+                # 7b. Symlinked expected_parent and symlinked ancestor of expected_parent are refused without deletion.
+                nested_scratch_parent = scratch_parent / 'nested'
+                nested_scratch_parent.mkdir()
+                nested_private = nested_scratch_parent / 'live-under-nested'
+                nested_private.mkdir()
+                (nested_private / 'keep.txt').write_text('keep nested\n')
+                with self.assertRaisesRegex(ValueError, 'Expected private scratch parent must not traverse symbolic links'):
+                    ci.remove_private_directory(real_child, evidence, expected_parent=linked_parent)
+                self.assertEqual('keep\n', (real_child / 'keep.txt').read_text())
+                with self.assertRaisesRegex(ValueError, 'Expected private scratch parent must not traverse symbolic links'):
+                    ci.remove_private_directory(nested_private, evidence, expected_parent=linked_parent / 'nested')
+                self.assertEqual('keep nested\n', (nested_private / 'keep.txt').read_text())
+
                 # 8. Aliasing evidence directly (evidence named live-*) is refused without deletion.
                 live_evidence = base / 'live-evidence-alias'
                 live_evidence.mkdir()
