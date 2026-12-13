@@ -1087,6 +1087,13 @@ def prepare(evidence: Path) -> None:
         # runtime builds use the selected package cohort for every EventStore row.
         ET.SubElement(ET.SubElement(overrides_xml, 'ItemGroup'), 'PackageVersion',
                       {'Update': 'Hexalith.EventStore.Testing.Integration', 'Version': '$(HexalithEventStoreVersion)'})
+        # The frozen Projects adapter disables transitive central pinning. Promote the
+        # patched Builds version to a private direct reference until the source pin advances.
+        projects_adapter = 'Hexalith.Projects.EventStoreExtensions'
+        adapter_packages = ET.SubElement(overrides_xml, 'ItemGroup', {
+            'Condition': f"'$(MSBuildProjectName)' == '{projects_adapter}'"})
+        ET.SubElement(adapter_packages, 'PackageReference',
+                      {'Include': 'Microsoft.Bcl.Cryptography', 'PrivateAssets': 'all'})
         # Telemetry 11's replacement logging generator orders two nested Log types
         # nondeterministically. Keep the actual current Tenant source/runtime packages,
         # but select the standard LoggerMessage generator consistently before sealing.
@@ -1236,6 +1243,11 @@ def prepare(evidence: Path) -> None:
                     if receipt.get('partiesC05Qualification'):
                         run_restore(native_sources.PARTIES_LEGACY_HOST, 'parties-legacy-mcp-restore', working, properties)
                 if module == 'Hexalith.Projects':
+                    # The Server restore also writes adapter assets. Its own project can
+                    # declare audit exemptions independently of the Server's settings.
+                    adapter_assets = working / 'src' / projects_adapter / 'obj/project.assets.json'
+                    restored_assets_paths.append(adapter_assets)
+                    restored_identities.update(native_audit.restored_package_identities(adapter_assets))
                     run_restore(native_sources.PROJECTS_WORKER, 'projects-workers-restore', working, properties)
 
             for assets_path in restored_assets_paths:

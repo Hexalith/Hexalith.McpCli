@@ -256,7 +256,8 @@ class MsbuildEvaluationTests(_CiHooksBase, unittest.TestCase):
         original_versions = {package: '11.0.0' for package in ('Microsoft.AspNetCore.Authentication.JwtBearer',
                              'Microsoft.AspNetCore.OpenApi', 'Microsoft.AspNetCore.SignalR.StackExchangeRedis')}
         original_versions.update({'Hexalith.Commons.UniqueIds': '3.0.0', 'Microsoft.OpenApi': '3.11.0',
-                                  'Unrelated.Package': '99.0.0', 'Hexalith.Commons.Other': '3.0.0'})
+                                  'Unrelated.Package': '99.0.0', 'Hexalith.Commons.Other': '3.0.0',
+                                  'Microsoft.Bcl.Cryptography': '11.0.1'})
         original_versions.update({package: '3.0.0' for package in ('Hexalith.Commons', 'Hexalith.Commons.Http')})
         original_versions.update({package: '0.0.1' for package, (mode, _) in SOURCE_PACKAGE_VERSIONS.items() if mode == 'Update'})
         catalog.write_text('<Project><ItemGroup>' + ''.join(
@@ -279,6 +280,7 @@ class MsbuildEvaluationTests(_CiHooksBase, unittest.TestCase):
             ('references/Hexalith.Parties/src/Hexalith.Parties.Security', 'net11.0', True),
             ('references/Hexalith.Parties/src/Hexalith.Parties.EventStoreExtensions', 'net11.0', True),
             ('references/Hexalith.Projects/src/Hexalith.Projects.Server', 'net11.0', True),
+            ('references/Hexalith.Projects/src/Hexalith.Projects.EventStoreExtensions', 'net11.0', True),
             ('src/Hexalith.McpCli', 'net11.0', False),
             ('tests/Hexalith.McpCli.ConformanceHost', 'net11.0', False),
             ('tests/Hexalith.McpCli.AppHost', 'net11.0', False),
@@ -308,7 +310,7 @@ class MsbuildEvaluationTests(_CiHooksBase, unittest.TestCase):
                 ET.ElementTree(document).write(project, encoding='utf-8', xml_declaration=True)
                 return subprocess.run([dotnet, 'msbuild', str(project), '-nologo',
                                        '-p:ImportDirectoryBuildProps=false', '-p:ImportDirectoryBuildTargets=false',
-                                       '-getItem:PackageVersion', '-getProperty:TargetFramework'],
+                                       '-getItem:PackageVersion,PackageReference', '-getProperty:TargetFramework'],
                                       cwd=self.root, env=environment, capture_output=True, text=True, timeout=30)
 
             for group in (net11_projects, net10_projects):
@@ -322,6 +324,11 @@ class MsbuildEvaluationTests(_CiHooksBase, unittest.TestCase):
                         self.assertEqual(expected_versions,
                                          {item['Identity']: item['Version'] for item in actual['Items']['PackageVersion']})
                         self.assertEqual(len(expected_versions), len(actual['Items']['PackageVersion']))
+                        references = [item for item in actual['Items']['PackageReference']
+                                      if item['Identity'] == 'Microsoft.Bcl.Cryptography']
+                        patched = phase != 'overlay-only' and Path(relative).name == 'Hexalith.Projects.EventStoreExtensions'
+                        self.assertEqual(['all'] if patched else [], [item.get('PrivateAssets') for item in references])
+                        self.assertTrue(all('Version' not in item and 'VersionOverride' not in item for item in references))
 
 
 if __name__ == '__main__':

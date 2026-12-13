@@ -389,6 +389,15 @@ configuration snapshot is verified against native source commit
 `c1faa0bf14cf189b24453d50611c8613e58be545`, matching the public 6.0.0 archive
 metadata; normal overrides, real JWT validation and sidecar tokens remain active.
 
+The Projects fixture at `d4c5d47a7d9850e4f83a2b53f91ac28c68a30556` disables
+transitive central pinning in `Hexalith.Projects.EventStoreExtensions`. The
+private `source-runtime-overrides.targets` adds a versionless
+`Microsoft.Bcl.Cryptography` reference with `PrivateAssets="all"` only for
+that project, so it resolves the patched 11.0.1 from the pinned Builds catalog.
+Preparation checks the adapter's own restore assets for strict audit policy.
+Remove the fixture override when the Projects source pin advances to a qualified
+release containing the upstream fix.
+
 Before creating any digest material or catalog authority, the AppHost verifies
 the genuine empty pre-application Redis backup. The selected Tenants host uses
 SDK preparation of its real Contracts/Server artifacts and dependency closure. Projects uses

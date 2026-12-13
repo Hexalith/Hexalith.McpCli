@@ -205,6 +205,12 @@ if name == 'dotnet':
         assets['packageFolders'] = {str(cache): {}}
         assets_path.parent.mkdir(exist_ok=True)
         assets_path.write_text(json.dumps(assets))
+        if project.stem == 'Hexalith.Projects.Server':
+            adapter = project.parent.parent / 'Hexalith.Projects.EventStoreExtensions' / 'obj/project.assets.json'
+            adapter.parent.mkdir(parents=True, exist_ok=True)
+            if mode == 'advisory-projects-adapter-nowarn':
+                assets['project']['restore']['warningProperties']['noWarn'] = ['NU1903']
+            adapter.write_text(json.dumps(assets))
         http_path = os.environ['NUGET_HTTP_CACHE_PATH']
         is_retry_1 = pathlib.Path(http_path).name == 'source-http-retry-1'
         is_module_audit = project.name == 'audit.csproj'
@@ -1487,6 +1493,9 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
             if call[3].startswith('src/'):
                 self.assertIn('-p:Configuration=Release', call)
                 self.assertNotIn('--configuration', call)
+                self.assertTrue({'-warnaserror', '-p:NuGetAudit=true', '-p:NuGetAuditMode=all',
+                                 '-p:NuGetAuditLevel=low', '-p:TreatWarningsAsErrors=true',
+                                 '-p:WarningsNotAsErrors='}.issubset(call))
         restore_projects = [(Path(call[1]) / call[3]).relative_to(prepared['privateDirectory']).as_posix()
                             for call in restores]
         self.assertCountEqual([
@@ -1520,7 +1529,12 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         overrides = Path(prepared['privateDirectory']) / 'source-runtime-overrides.targets'
         self.assertIn('Update="Hexalith.McpCli.Abstractions" Version="5.0.3"', overrides.read_text())
         overrides_xml = ET.parse(overrides).getroot()
-        self.assertEqual([], overrides_xml.findall('.//PackageReference'))
+        self.assertEqual([{'Include': 'Microsoft.Bcl.Cryptography', 'PrivateAssets': 'all'}],
+                         [reference.attrib for reference in overrides_xml.iter('PackageReference')])
+        adapter_group = next(group for group in overrides_xml.findall('ItemGroup')
+                             if group.find('PackageReference') is not None)
+        self.assertEqual("'$(MSBuildProjectName)' == 'Hexalith.Projects.EventStoreExtensions'",
+                         adapter_group.get('Condition'))
         self.assertEqual([], overrides_xml.findall('.//RestoreEnablePackagePruning'))
         expected_overrides = []
         for package, (_, version) in SOURCE_PACKAGE_VERSIONS.items():
@@ -2113,6 +2127,22 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertNotEqual(0, missing_archive.returncode)
         self.assertIn('unambiguous package archive', missing_archive.stderr)
         self.assertEqual([], [call for call in self.calls() if call[0] == 'dotnet' and call[2] == 'build'])
+
+    def test_projects_adapter_audit_suppression_fails_preparation(self):
+        result = self.invoke('prepare-ci.sh', 'advisory-projects-adapter-nowarn')
+        self.assertEqual(1, result.returncode)
+        progress = result.stdout.splitlines()
+        self.assertTrue(progress)
+        self.assertTrue(all(line.startswith('Running (') for line in progress), result.stdout)
+        error = ('AdvisoryVerificationError: The private native audit requires unsuppressed '
+                 'low-and-higher all-dependency audits with every warning fatal.')
+        self.assertEqual('Live CI failed: ' + error + '\n', result.stderr)
+        receipt = json.loads((self.evidence / 'preparation.json').read_text())
+        self.assertEqual(('failed', error), (receipt['result'], receipt['error']))
+        diag = json.loads((self.evidence / 'source-advisories-diagnostic.json').read_text())
+        self.assertEqual(('assets_policy', 'advisory_affecting_graph', True, 0),
+                         (diag['source'], diag['classification'], diag['policyViolation'], diag['recoveryAttempt']))
+        self.assertFalse(any(call[0] == 'dotnet' and call[2] == 'build' for call in self.calls()))
 
     def test_source_cache_index_must_still_match_the_proven_snapshot_after_build(self):
         for mode, classification, detail in (
