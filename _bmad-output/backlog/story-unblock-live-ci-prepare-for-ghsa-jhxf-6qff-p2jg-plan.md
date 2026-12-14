@@ -58,8 +58,11 @@ The final `prepare-ci.sh` and `run-ci.sh` both exited 0 on the clean candidate. 
 - Medium, deferred as existing SDK restore behavior. The SDK owner build inherits the preparation environment and can implicitly restore after the explicit audit. A caller-supplied policy may affect that restore, and a child restore failure bypasses the explicit restore's advisory classifier. Both paths were present at the baseline. The pinned Projects adapter evaluates to all-dependency audit at low severity with warnings fatal and zero audit exemptions under the standard fixture environment. The recorded live run confirms identical adapter assets before and after the SDK build. The follow-up is in the deferred-work ledger.
 - Medium, carried. The independent quick review confirmed the existing SDK restore behavior and its implications for REQ-03 and REQ-04. The existing follow-up remains at `_bmad-output/initiative-mcpcli/deferred-work.md:2231`.
 - Low, patched. The Backlog 7 follow-up now uses `source_spec` and points to the actual restore and catalog preparation calls.
+- Medium, carried. Implicit SDK restores during catalog preparation can inherit weaker audit settings and leave the explicit restore's `match` diagnostic in place after a child audit failure. This pre-existing REQ-03 and REQ-04 gap is already tracked (`deferred-work.md:2231`).
 
 ## Verification
+
+The resumed review passed four focused restore and audit tests, eight MSBuild tests and vector preflight. Only the plan and ledger differed from the last live candidate. The reviewer rechecked the retained preparation and live report hashes, all 11 passing test results and all 11 clean teardowns.
 
 - `run-with-temp python3 -m unittest discover -v -s tools/live-topology -p 'test_*.py'` should pass.
 - `run-with-temp python3 -m unittest -v tools/live-topology/msbuild_evaluation_tests.py` should pass.
