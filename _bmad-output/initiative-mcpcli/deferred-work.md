@@ -2228,6 +2228,6 @@ catalog, behavior, or retirement gates.
 
 ## Deferred from: Backlog 7 Projects fixture cryptography remediation (2026-12-14)
 
-- source_plan: `_bmad-output/backlog/story-unblock-live-ci-prepare-for-ghsa-jhxf-6qff-p2jg-plan.md`
+- source_spec: `_bmad-output/backlog/story-unblock-live-ci-prepare-for-ghsa-jhxf-6qff-p2jg-plan.md`
   summary: Enforce the verified source restore audit policy during implicit SDK owner rebuilds.
-  evidence: `tools/live-topology/ci.py:1171` inherits caller MSBuild properties. The explicit restore at `tools/live-topology/ci.py:1220` pins audit properties and classifies failures. The catalog build at `tools/live-topology/ci.py:1369` invokes the pinned EventStore SDK through `tests/Hexalith.McpCli.AppHost/NativeCatalogPreparation.cs:77`. The SDK can implicitly restore with inherited audit settings, and its restore failures bypass the explicit advisory classifier. The verified Backlog 7 run preserved identical adapter assets and effective audit policy across the SDK build.
+  evidence: `tools/live-topology/ci.py:1171` inherits caller MSBuild properties. The explicit restore at `tools/live-topology/ci.py:1215` pins audit properties and classifies failures. The catalog build at `tools/live-topology/ci.py:1371` invokes the pinned EventStore SDK through `tests/Hexalith.McpCli.AppHost/NativeCatalogPreparation.cs:77`. The SDK can implicitly restore with inherited audit settings, and its restore failures bypass the explicit advisory classifier. The verified Backlog 7 run preserved identical adapter assets and effective audit policy across the SDK build.
