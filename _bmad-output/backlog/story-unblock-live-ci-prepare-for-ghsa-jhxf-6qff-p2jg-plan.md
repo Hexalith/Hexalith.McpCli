@@ -3,7 +3,7 @@ title: Unblock Live CI Preparation on GHSA-jhxf-6qff-p2jg
 type: bugfix
 ticket: 7
 created: '2026-12-13'
-status: built
+status: done
 baseline_revision: eed23fde6cbe1a166cd1927dc9148434afcb34be
 route: oneshot
 route_source: auto

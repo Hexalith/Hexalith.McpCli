@@ -10,7 +10,7 @@ verify = "Confirm the versionless `PackageReference` marked `HexalithContracts=\
 covers = ["R1", "R2", "R3", "R4", "R5"]
 after = ["5.2", "5.8", "5.12"]
 hitl = false
-unknown = "Rechecked 2026-12-13: Folders main (98bd1bed) merged Story 12.6, Dependabot hexalith.builds.module.cli-6.16.0, and two Hexalith.CiCd updates with zero open PRs, but v2.6.2 (2026-12-06) remains the latest GitHub and NuGet release for Hexalith.Folders.Contracts and Hexalith.Folders.Aspire, Stories 5.13-5.14 remain unreleased, and mcpcli-folders-upstream-handoff.md (unchanged since 2026-12-04 at 636cb972) remains No-go (connected K12 discovery, C04/C05/C13/Q13/Q35 and 11 Queries, selected Gateway/container startup receipt, and testPackages closure review). Clear when a qualified Folders release and go-handoff land."
+unknown = "The Folders owner conditionally approved the exact Contracts and Aspire 2.6.2 package hashes on 2026-12-15. Story 6.1 stays blocked on full release qualification, including Folders 5.13 and enrollment-level 5.14, and approval of the release-bound inventory, vector and plan hashes. See Story 6.1 owner handoff in the epic."
 risk = "low"
 v6_key = "6-1-enroll-the-folders-contracts-release"
 
