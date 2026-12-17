@@ -10,7 +10,7 @@ verify = "Confirm the versionless `PackageReference` marked `HexalithContracts=\
 covers = ["R1", "R2", "R3", "R4", "R5"]
 after = ["5.2", "5.8", "5.12"]
 hitl = false
-unknown = "The Folders owner conditionally approved the exact Contracts and Aspire 2.6.2 package hashes on 2026-12-15. Story 6.1 stays blocked on full release qualification, including Folders 5.13 and enrollment-level 5.14, and approval of the release-bound inventory, vector and plan hashes. See Story 6.1 owner handoff in the epic."
+unknown = "EventStore #455 awaits confirmation of the exact hosted cohort from the EventStore Gateway maintainers and Folders owner Jérôme Piquot, and an approved file-provider fixture for that cohort from the Folders owner. Story 6.1 also requires hosted Folders 5.13 qualification, enrollment-level Folders 5.14, review of the exact production and AppHost dependency closures, and approval of the release-bound inventory, vector and companion-plan hashes. See Story 6.1 owner handoff in the epic."
 risk = "low"
 v6_key = "6-1-enroll-the-folders-contracts-release"
 
