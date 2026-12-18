@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- Match the EventStore cohort reviewed by the dependency policy and native topology. -->
-    <HexalithEventStoreVersion Condition="'$(HexalithEventStoreVersion)' == ''">7.0.1</HexalithEventStoreVersion>
+    <HexalithEventStoreVersion Condition="'$(HexalithEventStoreVersion)' == ''">6.0.0</HexalithEventStoreVersion>
     <HexalithProjectsVersion Condition="'$(HexalithProjectsVersion)' == ''">2.2.0</HexalithProjectsVersion>
     <HexalithMcpCliVersion Condition="'$(HexalithMcpCliVersion)' == ''">6.0.0</HexalithMcpCliVersion>
     <HexalithPartiesVersion Condition="'$(HexalithPartiesVersion)' == ''">4.0.3</HexalithPartiesVersion>
