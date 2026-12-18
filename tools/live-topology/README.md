@@ -267,15 +267,15 @@ Every live child still proves all four private namespaces; setup or probe failur
 fails preparation.
 
 `prepare-ci.sh` authenticates the complete native runtime selection in
-`native-runtime-current.json`: exact public EventStore **7.2.0** archives, public Tenants
+`native-runtime-current.json`: exact public EventStore **7.0.1** archives, public Tenants
 **8.1.3** archives and their embedded repository commits, plus the separately
 qualified Parties, Projects and Platform source revisions. Parties source commit
 `11f8a6cba608ef79a5c8fe96c789c3fe6ab66b05` matches public Contracts and Aspire
 helpers **4.0.3**. Tenants 8.1.3 binds
 `793d805d7220fc0e40f8d4bedcd371bd480e9927`. Projects source commit
-`d4c5d47a7d9850e4f83a2b53f91ac28c68a30556` aligns with public Contracts **2.2.0**
+`a01e5cf0919a366b2ee0a19e1ceefdb811633a69` aligns with public Contracts **2.2.0**
 and supplies the `ListProjects.v2` handler used by the live list vector. The current
-Testing.Integration **7.2.0** package consumes Platform descriptors. This isolated
+Testing.Integration **7.0.1** package consumes Platform descriptors. This isolated
 suite retains ownership of its AppHost through Aspire’s public testing API,
 with bounded startup, named endpoint discovery, liveness and independent cleanup.
 The product, current fixture hosts and selected owner exports target `net11.0`.
@@ -290,6 +290,11 @@ directory. A single runtime keeps the SDK's compiled owner schemas identical to
 the running owners; its loader, operation digests and inventory checks remain
 required. This configuration grants no acceptance before the full live lane.
 
+EventStore 7.0.1 is the last published SDK compatible with the bound stream-read
+proof emitted by the Tenants 8.1.3 source. EventStore 7.1.0 introduced a purpose
+field. Upgrade the cohort together once the Tenants release includes the SDK
+proof issuer introduced in `87146c86d9dd2703d0bbda51d4d65639f0498558`.
+
 The historical `native-runtime.json` and its vectors, plans and receipts retain
 their original bindings.
 Current vectors retain their bound Tenants 7.0.7 version; the ordinary conformance gate reports
@@ -299,7 +304,7 @@ Operation Shape; its omitted inventory row is reported, and no live repair-seman
 Generic CLI and MCP query requests preserve every descriptor-declared
 `projectionActorType`, when the current owner declares one. The current Parties annotations omit the
 deprecated compatibility hint and retain the same domain-service projection target. SDK
-7.2.0 supplies the exact owner-enrolled selector policy. The immutable Parties
+7.0.1 supplies the exact owner-enrolled selector policy. The immutable Parties
 source selection includes its three digest-bound compatibility bindings; foreign
 selectors remain refused. The committed catalog chooses the actual receiver.
 Fresh complete native CI remains required for this selected cohort; offline
@@ -319,7 +324,7 @@ The private overlay sets `HexalithFoldersVersion` to **2.7.1** for all Folders
 packages managed by that property. The Projects fixture restores the `Hexalith.Folders.Client` and `Hexalith.Folders.Contracts` pair for the isolated build. This selection does not change the production package catalog. Source hosts and
 the separate adapter use the root McpCli 6.0.0 pin so their Abstractions identity
 matches the AppHost, including later SDK/Aspire rebuilds. Published Parties **4.0.3**
-requires the compatibility constants for the explicitly selected EventStore **7.2.0** SDK. `Microsoft.Common.targets` imports `CustomAfterMicrosoftCommonTargets` before
+requires the compatibility constants for the explicitly selected EventStore **7.0.1** SDK. `Microsoft.Common.targets` imports `CustomAfterMicrosoftCommonTargets` before
 that frozen `Directory.Build.targets`, so preparation also sets
 `CustomAfterDirectoryBuildTargets` to a private late import that enables the
 catalog constants for the isolated owners and replaces the owner's catalog-SDK and canonical-boundary
@@ -384,17 +389,13 @@ before each independent case (`boundary`, `projects-qualification`, and `smoke`)
 before vectors, and after the post-vector independent cases pass. Server build commands retain their
 separate 300-second bounds. The owned gateway's mandatory
 configuration snapshot is verified against native source commit
-`946688d8e2aa177e9117d54c9eef52fb5dbe836a`, matching the public 7.2.0 archive
+`d05f325e690e2a597da658d3c2d6955ee2e1b131`, matching the public 7.0.1 archive
 metadata; normal overrides, real JWT validation and sidecar tokens remain active.
 
-The Projects fixture at `d4c5d47a7d9850e4f83a2b53f91ac28c68a30556` disables
-transitive central pinning in `Hexalith.Projects.EventStoreExtensions`. The
-private `source-runtime-overrides.targets` adds a versionless
-`Microsoft.Bcl.Cryptography` reference with `PrivateAssets="all"` only for
-that project, so it resolves the patched 11.0.1 from the pinned Builds catalog.
-Preparation checks the adapter's own restore assets for strict audit policy.
-Remove the fixture override when the Projects source pin advances to a qualified
-release containing the upstream fix.
+The selected Projects adapter directly references the patched
+`Microsoft.Bcl.Cryptography` 11.0.1 with `PrivateAssets="all"`. Its own restore
+assets remain subject to the strict audit policy. The fixture verifies the
+Projects revision against the root gitlink when CI has no Projects checkout.
 
 Before creating any digest material or catalog authority, the AppHost verifies
 the genuine empty pre-application Redis backup. The selected Tenants host uses

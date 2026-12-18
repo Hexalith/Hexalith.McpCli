@@ -1164,13 +1164,6 @@ def prepare(evidence: Path) -> None:
         # runtime builds use the selected package cohort for every EventStore row.
         ET.SubElement(ET.SubElement(overrides_xml, 'ItemGroup'), 'PackageVersion',
                       {'Update': 'Hexalith.EventStore.Testing.Integration', 'Version': '$(HexalithEventStoreVersion)'})
-        # The frozen Projects adapter disables transitive central pinning. Promote the
-        # patched Builds version to a private direct reference until the source pin advances.
-        projects_adapter = 'Hexalith.Projects.EventStoreExtensions'
-        adapter_packages = ET.SubElement(overrides_xml, 'ItemGroup', {
-            'Condition': f"'$(MSBuildProjectName)' == '{projects_adapter}'"})
-        ET.SubElement(adapter_packages, 'PackageReference',
-                      {'Include': 'Microsoft.Bcl.Cryptography', 'PrivateAssets': 'all'})
         # Telemetry 11's replacement logging generator orders two nested Log types
         # nondeterministically. Keep the actual current Tenant source/runtime packages,
         # but select the standard LoggerMessage generator consistently before sealing.
@@ -1213,7 +1206,7 @@ def prepare(evidence: Path) -> None:
         ET.SubElement(catalog_properties, 'DefineConstants').text = (
             '$(DefineConstants);HEXALITH_DEVELOPMENT_CATALOG_COHORT;HEXALITH_DEVELOPMENT_CATALOG_SOURCE;'
             'HEXALITH_TECHNICAL_HTTP_CATALOG_BINDING;HEXALITH_CHECKPOINTED_TENANT_PROJECTION')
-        # Parties 4.0.3 needs explicit catalog flags when built with EventStore 7.2.0.
+        # Parties 4.0.3 needs explicit catalog flags when built with EventStore 7.0.1.
         parties_projects = ("'$(MSBuildProjectName)' == 'Hexalith.Parties' or "
                             "$(MSBuildProjectName.StartsWith('Hexalith.Parties.'))")
         parties_properties = ET.SubElement(after_xml, 'PropertyGroup', {'Condition': parties_projects})
@@ -1322,7 +1315,7 @@ def prepare(evidence: Path) -> None:
                 if module == 'Hexalith.Projects':
                     # The Server restore also writes adapter assets. Its own project can
                     # declare audit exemptions independently of the Server's settings.
-                    adapter_assets = working / 'src' / projects_adapter / 'obj/project.assets.json'
+                    adapter_assets = working / 'src' / 'Hexalith.Projects.EventStoreExtensions' / 'obj/project.assets.json'
                     restored_assets_paths.append(adapter_assets)
                     restored_identities.update(native_audit.restored_package_identities(adapter_assets))
                     run_restore(native_sources.PROJECTS_WORKER, 'projects-workers-restore', working, properties)

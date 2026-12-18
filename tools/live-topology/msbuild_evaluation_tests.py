@@ -307,6 +307,9 @@ class MsbuildEvaluationTests(_CiHooksBase, unittest.TestCase):
                 document = ET.Element('Project', {'Sdk': 'Microsoft.NET.Sdk'})
                 ET.SubElement(document, 'Import', {'Project': import_project})
                 ET.SubElement(ET.SubElement(document, 'PropertyGroup'), 'TargetFramework').text = framework
+                if directory.name == 'Hexalith.Projects.EventStoreExtensions':
+                    ET.SubElement(ET.SubElement(document, 'ItemGroup'), 'PackageReference',
+                                  {'Include': 'Microsoft.Bcl.Cryptography', 'PrivateAssets': 'all'})
                 ET.ElementTree(document).write(project, encoding='utf-8', xml_declaration=True)
                 return subprocess.run([dotnet, 'msbuild', str(project), '-nologo',
                                        '-p:ImportDirectoryBuildProps=false', '-p:ImportDirectoryBuildTargets=false',
@@ -326,7 +329,7 @@ class MsbuildEvaluationTests(_CiHooksBase, unittest.TestCase):
                         self.assertEqual(len(expected_versions), len(actual['Items']['PackageVersion']))
                         references = [item for item in actual['Items']['PackageReference']
                                       if item['Identity'] == 'Microsoft.Bcl.Cryptography']
-                        patched = phase != 'overlay-only' and Path(relative).name == 'Hexalith.Projects.EventStoreExtensions'
+                        patched = Path(relative).name == 'Hexalith.Projects.EventStoreExtensions'
                         self.assertEqual(['all'] if patched else [], [item.get('PrivateAssets') for item in references])
                         self.assertTrue(all('Version' not in item and 'VersionOverride' not in item for item in references))
 

@@ -1,9 +1,9 @@
 {
-  "eventStoreVersion": "7.2.0",
+  "eventStoreVersion": "7.0.1",
   "sources": {
     "Hexalith.EventStore": {
       "repository": "https://github.com/Hexalith/Hexalith.EventStore.git",
-      "commit": "946688d8e2aa177e9117d54c9eef52fb5dbe836a"
+      "commit": "d05f325e690e2a597da658d3c2d6955ee2e1b131"
     },
     "Hexalith.Tenants": {
       "repository": "https://github.com/Hexalith/Hexalith.Tenants.git",
@@ -15,7 +15,7 @@
     },
     "Hexalith.Projects": {
       "repository": "https://github.com/Hexalith/Hexalith.Projects.git",
-      "commit": "d4c5d47a7d9850e4f83a2b53f91ac28c68a30556"
+      "commit": "a01e5cf0919a366b2ee0a19e1ceefdb811633a69"
     },
     "Hexalith.Platform": {
       "repository": "https://github.com/Hexalith/Hexalith.Platform.git",
@@ -25,87 +25,87 @@
   "packages": [
     {
       "id": "Hexalith.EventStore.Admin.Abstractions",
-      "version": "7.2.0",
-      "sha256": "93ae3f6b60136ba59769035c06444fd5fb5b739d297abf5e4741118361c7ec21",
-      "sourceCommit": "946688d8e2aa177e9117d54c9eef52fb5dbe836a"
+      "version": "7.0.1",
+      "sha256": "c57c4f89568abcc6df5dc77f3aea33d934ed3e81e361c5925b9a025ab2f09773",
+      "sourceCommit": "d05f325e690e2a597da658d3c2d6955ee2e1b131"
     },
     {
       "id": "Hexalith.EventStore.Admin.Cli",
-      "version": "7.2.0",
-      "sha256": "b67833514ab2cae2555c1090edc9e3bead45ff4db8f194c48171b1f593693a11",
-      "sourceCommit": "946688d8e2aa177e9117d54c9eef52fb5dbe836a"
+      "version": "7.0.1",
+      "sha256": "3b67c89f23f5a2c50d8c1eff3dee1c9a2c995324e16fc5ebb5e61afee18f8a02",
+      "sourceCommit": "d05f325e690e2a597da658d3c2d6955ee2e1b131"
     },
     {
       "id": "Hexalith.EventStore.Admin.Server",
-      "version": "7.2.0",
-      "sha256": "aa3f40615af37f413b297f17c71f2b2c4677f39fce723bf4b550a16d0898e38e",
-      "sourceCommit": "946688d8e2aa177e9117d54c9eef52fb5dbe836a"
+      "version": "7.0.1",
+      "sha256": "119e9f8eabc3c41839421577e3ea9d9cc0fa37233a45bd1e6d68364a010cd194",
+      "sourceCommit": "d05f325e690e2a597da658d3c2d6955ee2e1b131"
     },
     {
       "id": "Hexalith.EventStore.Aspire",
-      "version": "7.2.0",
-      "sha256": "ed1373c968657adbc71cb6e97bca77f4ae8543cd107df01073b34e956a854d93",
-      "sourceCommit": "946688d8e2aa177e9117d54c9eef52fb5dbe836a"
+      "version": "7.0.1",
+      "sha256": "6aa297014c8566756b6a25973624627d573b72a0df3155a1f874e472e9fd9f62",
+      "sourceCommit": "d05f325e690e2a597da658d3c2d6955ee2e1b131"
     },
     {
       "id": "Hexalith.EventStore.Client",
-      "version": "7.2.0",
-      "sha256": "2337d8dd4bc9dbaa1e83909aa26d95e6a240aa193d5574c42d07e6056c941c84",
-      "sourceCommit": "946688d8e2aa177e9117d54c9eef52fb5dbe836a"
+      "version": "7.0.1",
+      "sha256": "33423108e0f6631c37fd888311f2c1235297f3593e91d04d2d70863603051e2f",
+      "sourceCommit": "d05f325e690e2a597da658d3c2d6955ee2e1b131"
     },
     {
       "id": "Hexalith.EventStore.Contracts",
-      "version": "7.2.0",
-      "sha256": "ee776bd88b7cbad1d2e6f5c5bba328b5287f85c9a1ed05c70c0438a8b6867438",
-      "sourceCommit": "946688d8e2aa177e9117d54c9eef52fb5dbe836a"
+      "version": "7.0.1",
+      "sha256": "a6a89deae5a9497897e0d539f2b949b4e2223faaa5a7dd0b9031502867857055",
+      "sourceCommit": "d05f325e690e2a597da658d3c2d6955ee2e1b131"
     },
     {
       "id": "Hexalith.EventStore.DomainService",
-      "version": "7.2.0",
-      "sha256": "db1b6650a5cb307e8590580b3c49e20a777868308634be3f9d5b0052ba91fcfb",
-      "sourceCommit": "946688d8e2aa177e9117d54c9eef52fb5dbe836a"
+      "version": "7.0.1",
+      "sha256": "d56acdb811aa1fd2795d88e1c28c18fe81932b83a0f00b3cbd9cfecf096888cc",
+      "sourceCommit": "d05f325e690e2a597da658d3c2d6955ee2e1b131"
     },
     {
       "id": "Hexalith.EventStore.Gateway",
-      "version": "7.2.0",
-      "sha256": "6b0303aa385f68eca3b463e26e3f0b7beabb09d4c0ae46cdf68a0084db860bb9",
-      "sourceCommit": "946688d8e2aa177e9117d54c9eef52fb5dbe836a"
+      "version": "7.0.1",
+      "sha256": "0e29805b2c2a959295a040c33d632799968b491be500bd8d57f5e49ef8910dd4",
+      "sourceCommit": "d05f325e690e2a597da658d3c2d6955ee2e1b131"
     },
     {
       "id": "Hexalith.EventStore.RestApi.Generators",
-      "version": "7.2.0",
-      "sha256": "1d9fdbbfb1c2b7866cb1aa31facd9c89871eeadf7a809e7931662ad7de14b982",
-      "sourceCommit": "946688d8e2aa177e9117d54c9eef52fb5dbe836a"
+      "version": "7.0.1",
+      "sha256": "1ee62e7e798cd7fd75abff2e6b7075fb2d5f947f08c34bec7a38d5216918aa4b",
+      "sourceCommit": "d05f325e690e2a597da658d3c2d6955ee2e1b131"
     },
     {
       "id": "Hexalith.EventStore.Server",
-      "version": "7.2.0",
-      "sha256": "f4c84a993eb57485d14789b831939df90dce852e8a862ff593cdbd370747d4bc",
-      "sourceCommit": "946688d8e2aa177e9117d54c9eef52fb5dbe836a"
+      "version": "7.0.1",
+      "sha256": "a916e73b287e21da1c64f040814e3432d9fc9ae34fda76e02990a4011e5d10f5",
+      "sourceCommit": "d05f325e690e2a597da658d3c2d6955ee2e1b131"
     },
     {
       "id": "Hexalith.EventStore.ServiceDefaults",
-      "version": "7.2.0",
-      "sha256": "cc850b4c42b51ec167d81a059ec7a250ec1f13381ccf281b433c880cbce0c8df",
-      "sourceCommit": "946688d8e2aa177e9117d54c9eef52fb5dbe836a"
+      "version": "7.0.1",
+      "sha256": "3314d03129743b5ec27a4f9dc023eeb960a0722f2dbaaa2bf32a376a10c54d9f",
+      "sourceCommit": "d05f325e690e2a597da658d3c2d6955ee2e1b131"
     },
     {
       "id": "Hexalith.EventStore.SignalR",
-      "version": "7.2.0",
-      "sha256": "344db8d1233b4923cf916289bcfe0845334e0fe7d2ce0689a94a27e43d73188f",
-      "sourceCommit": "946688d8e2aa177e9117d54c9eef52fb5dbe836a"
+      "version": "7.0.1",
+      "sha256": "c53533655b58b9220bde827fe78a13fe6b432e5a8c109dea829715bfa8a70511",
+      "sourceCommit": "d05f325e690e2a597da658d3c2d6955ee2e1b131"
     },
     {
       "id": "Hexalith.EventStore.Testing",
-      "version": "7.2.0",
-      "sha256": "bd9ecc4d0751eeb023e2be11c7baa4521681c48fc135cb60f0070cea360372b6",
-      "sourceCommit": "946688d8e2aa177e9117d54c9eef52fb5dbe836a"
+      "version": "7.0.1",
+      "sha256": "7ae3a53110167d8f01981b29274f72b340789275e37aa96ded0c9840a5bd74ff",
+      "sourceCommit": "d05f325e690e2a597da658d3c2d6955ee2e1b131"
     },
     {
       "id": "Hexalith.EventStore.Testing.Integration",
-      "version": "7.2.0",
-      "sha256": "5d6287ef5cf12ebf6ba71dbce44e6799801399b60ea0ffdf3ed103c771542d01",
-      "sourceCommit": "946688d8e2aa177e9117d54c9eef52fb5dbe836a"
+      "version": "7.0.1",
+      "sha256": "3c93a6ca3ee211323e231778220bbd539aa1ec41cd5af0ecd1889aeea0f3c66a",
+      "sourceCommit": "d05f325e690e2a597da658d3c2d6955ee2e1b131"
     },
     {
       "id": "Hexalith.Tenants.Aspire",
