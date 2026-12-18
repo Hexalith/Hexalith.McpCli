@@ -10,7 +10,7 @@ verify = "Confirm the versionless `PackageReference` marked `HexalithContracts=\
 covers = ["R1", "R2", "R3", "R4", "R5"]
 after = ["5.2", "5.8", "5.12"]
 hitl = false
-unknown = "The hosted Folders 5.13 candidate uses EventStore 7.1.0, Tenants 8.1.3 and Folders 2.7.0. EventStore #455 awaits Gateway and Tenants confirmation, the immutable EventStore Gateway image, and the redacted signed callback/bootstrap profile. Folders Operations owns confirmation of the matching 2.7.0 artifacts, passing UI startup evidence and the approved locked-workspace file fixture. Route the run to Jérôme Piquot with CiCd and McpCli support once the inputs are confirmed. Keep enrollment blocked pending a passing hosted 5.13 receipt, enrollment-level 5.14 evidence, exact dependency closure review, and release-bound inventory, vector and companion-plan hash approvals. See Story 6.1 owner handoff in the epic."
+unknown = "EventStore #455 records the verified EventStore 7.1.0 Linux amd64 Gateway backfill from dd6675c3b4fb612bd29273fde91205a95ca1d435, run 50146236141. The hosted Folders 5.13 run still needs confirmation of Tenants 8.1.3 and Folders 2.7.0 artifacts, signed callback and delegated bootstrap profiles, UI startup evidence and the approved locked-workspace file fixture. Jérôme Piquot and Folders Operations own the hosted run with CiCd and McpCli support. Enrollment waits for its passing receipt, enrollment-level Folders 5.14 evidence, exact dependency closure review and release-bound inventory, vector and companion-plan hash approvals. See Story 6.1 owner handoff in the epic."
 risk = "low"
 v6_key = "6-1-enroll-the-folders-contracts-release"
 
