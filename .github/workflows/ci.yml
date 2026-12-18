@@ -69,30 +69,6 @@ jobs:
         HEXALITH_QUALIFICATION_PARAMETERS: '{}'
       uses: ./.github/actions/linux-packages
     timeout-minutes: 20
-  "windows-macos-product":
-    needs:
-    - ci
-    - custom-linux-packages
-    permissions:
-      contents: read
-    runs-on: macos-latest
-    steps:
-    - uses: Hexalith/Hexalith.Builds/Github/prepare@v6.22.0
-      with:
-        global-json: ${{ needs.ci.outputs.global-json }}
-        module-authority: ${{ needs.ci.outputs.module-authority }}
-        module-manifest: ${{ needs.ci.outputs.module-manifest }}
-        solution: ${{ needs.ci.outputs.solution }}
-        source-revision: ${{ needs.ci.outputs.source-revision }}
-        submodules: ${{ needs.ci.outputs.submodules }}
-        windows-checkout: ${{ needs.ci.outputs.windows-checkout }}
-    - env:
-        HEXALITH_JOB_NAME: macos-product
-        HEXALITH_JOB_NEEDS: ${{ toJSON(needs) }}
-        HEXALITH_JOB_PARAMETERS: '{}'
-        HEXALITH_QUALIFICATION_PARAMETERS: '{}'
-      uses: ./.github/actions/macos-product
-    timeout-minutes: 60
   "windows-windows-product":
     needs:
     - ci

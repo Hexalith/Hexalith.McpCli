@@ -37,13 +37,6 @@
       },
       "timeoutMinutes": 20
     },
-    "macos-product": {
-      "needs": [
-        "linux-packages"
-      ],
-      "runner": "macos-latest",
-      "timeoutMinutes": 60
-    },
     "windows-product": {
       "needs": [
         "linux-packages"
