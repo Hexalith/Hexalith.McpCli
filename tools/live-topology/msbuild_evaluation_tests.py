@@ -136,7 +136,7 @@ class MsbuildEvaluationTests(_CiHooksBase, unittest.TestCase):
         prepared = self.prepare()
         override = Path(prepared['privateDirectory']) / 'source-runtime-overrides.targets'
         telemetry = ('telemetry/Microsoft.Gen.Logging.dll', 'Microsoft.Extensions.Telemetry.Abstractions', '11.0.1')
-        standard = ('logging/Microsoft.Extensions.Logging.Generators.dll', 'Microsoft.NETCore.App.Ref', '11.0.0')
+        standard = ('logging/Microsoft.Extensions.Logging.Generators.dll', 'Microsoft.NETCore.App.Ref', '11.0.1')
         metrics = ('telemetry/Microsoft.Gen.Metrics.dll', 'Microsoft.Extensions.Telemetry.Abstractions', '11.0.1')
         other = ('unrelated/Other.Analyzer.dll', 'Other.Analyzer', '1.0.0')
 
@@ -154,7 +154,7 @@ class MsbuildEvaluationTests(_CiHooksBase, unittest.TestCase):
                 if package == 'Microsoft.NETCore.App.Ref':
                     ET.SubElement(item, 'FrameworkReferenceName').text = 'Untrusted.Framework' if name == 'wrong-standard-framework' else 'Microsoft.NETCore.App'
                     if name != 'missing-standard-framework-version':
-                        ET.SubElement(item, 'FrameworkReferenceVersion').text = '11.0.1' if name == 'wrong-standard-framework-version' else '11.0.0'
+                        ET.SubElement(item, 'FrameworkReferenceVersion').text = '11.0.0' if name == 'wrong-standard-framework-version' else '11.0.1'
             ET.SubElement(xml, 'Import', {'Project': str(override)})
             target = ET.SubElement(xml, 'Target', {'Name': 'CoreCompile'})
             ET.SubElement(target, 'WriteLinesToFile', {
@@ -175,7 +175,7 @@ class MsbuildEvaluationTests(_CiHooksBase, unittest.TestCase):
             'wrong-standard-package': [telemetry, (standard[0], 'Untrusted.Package', standard[2])],
             'previous-telemetry-version': [(telemetry[0], telemetry[1], '11.0.0'), standard],
             'wrong-telemetry-version': [(telemetry[0], telemetry[1], '11.0.2'), standard],
-            'wrong-standard-version': [telemetry, (standard[0], standard[1], '11.0.1')],
+            'wrong-standard-version': [telemetry, (standard[0], standard[1], '11.0.0')],
             'wrong-standard-framework': [telemetry, standard],
             'wrong-standard-framework-version': [telemetry, standard],
             'missing-standard-framework-version': [telemetry, standard],
@@ -190,7 +190,7 @@ class MsbuildEvaluationTests(_CiHooksBase, unittest.TestCase):
         selected, remaining = results[0]
         self.assertEqual(0, selected.returncode, selected.stdout + selected.stderr)
         self.assertEqual('false', selected.stdout.strip())
-        self.assertEqual({'Microsoft.Extensions.Logging.Generators|Microsoft.NETCore.App.Ref|11.0.0',
+        self.assertEqual({'Microsoft.Extensions.Logging.Generators|Microsoft.NETCore.App.Ref|11.0.1',
                           'Microsoft.Gen.Metrics|Microsoft.Extensions.Telemetry.Abstractions|11.0.1',
                           'Other.Analyzer|Other.Analyzer|1.0.0'}, set(remaining.read_text().splitlines()))
         unchanged, remaining = results[1]
@@ -215,7 +215,7 @@ class MsbuildEvaluationTests(_CiHooksBase, unittest.TestCase):
                                 cwd=self.root, env=environment, capture_output=True, text=True, timeout=30)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         packages = json.loads(result.stdout)['Items']['PackageVersion']
-        self.assertEqual(['5.0.3'], [item['Version'] for item in packages
+        self.assertEqual(['6.0.0'], [item['Version'] for item in packages
                                    if item['Identity'] == 'Hexalith.McpCli.Abstractions'])
         effective = json.loads(result.stdout)
         logging = next(item for item in effective['Items']['PackageReference'] if item['Identity'] == 'Microsoft.Extensions.Logging.Abstractions')

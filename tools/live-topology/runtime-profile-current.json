@@ -26,7 +26,7 @@
     "sha256": "20ff97a6537326016002caf8bb7ce315d260409663714ef2abf8a51704c9bb94"
   },
   "managedTestHosts": {
-    "runtime": "11.0.0",
+    "runtime": "11.0.1",
     "targetFramework": "net11.0",
     "projects": [
       "Hexalith.McpCli.AppHost",
@@ -34,7 +34,7 @@
     ],
     "resourceLaunch": {
       "rollForward": "Disable",
-      "highestInstalledRuntime": "11.0.0",
+      "highestInstalledRuntime": "11.0.1",
       "resources": [
         "eventstore",
         "tenants",

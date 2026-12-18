@@ -57,7 +57,7 @@ COMMAND_CHANNEL_LIMIT = OUTPUT_LIMIT
 ASPIRE_CLI_URL = 'https://github.com/microsoft/aspire/releases/download/v17.0.1/aspire-cli-linux-x64-17.0.1.tar.gz'
 ASPIRE_CLI_SHA256 = '4ac8848f88ed56312c42bffa72916483f14ffd58fab98228a50efe555c0dc3d7'
 # Exact root selections are a closed policy; owner projects use their native net11 graph.
-NATIVE_FOLDERS_VERSION = '2.6.1'
+NATIVE_FOLDERS_VERSION = '2.7.1'
 SOURCE_PACKAGE_VERSIONS = {
     'Google.Protobuf': ('Include', '3.36.2'),
     'Grpc.Core.Api': ('Include', '2.85.0'),
@@ -66,11 +66,11 @@ SOURCE_PACKAGE_VERSIONS = {
     'Grpc.Reflection': ('Include', '2.85.0'),
     'Microsoft.Extensions.AI.Abstractions': ('Include', '11.0.0'),
     'Microsoft.Extensions.Caching.Abstractions': ('Include', '11.0.0'),
-    'Hexalith.Commons.UniqueIds': ('Update', '3.0.7'),
+    'Hexalith.Commons.UniqueIds': ('Update', '3.0.9'),
     'Microsoft.CodeAnalysis.Analyzers': ('Update', '5.12.0'),
     'Microsoft.CodeAnalysis.Common': ('Update', '5.12.0'),
     'Microsoft.CodeAnalysis.CSharp': ('Update', '5.12.0'),
-    'StackExchange.Redis': ('Update', '3.4.35'),
+    'StackExchange.Redis': ('Update', '3.5.0'),
 }
 
 
@@ -82,9 +82,9 @@ def current_runtime_profile() -> dict:
     if value.get('schemaVersion') != 1 or value.get('profile') != 'current-sdk51-aspire1701-dapr1193' \
             or set(value.get('tools', {})) != set(expected):
         raise ValueError('The exact finite current runtime profile is required.')
-    if value.get('managedTestHosts') != {'runtime': '11.0.0', 'targetFramework': 'net11.0',
+    if value.get('managedTestHosts') != {'runtime': '11.0.1', 'targetFramework': 'net11.0',
             'projects': ['Hexalith.McpCli.AppHost', 'Hexalith.McpCli.Integration.Tests'],
-            'resourceLaunch': {'rollForward': 'Disable', 'highestInstalledRuntime': '11.0.0',
+            'resourceLaunch': {'rollForward': 'Disable', 'highestInstalledRuntime': '11.0.1',
                                'resources': ['eventstore', 'tenants', 'parties', 'projects', 'projects-workers']}}:
         raise ValueError('The exact current owned managed test-host runtime is required.')
     for name, version in expected.items():
@@ -111,9 +111,9 @@ def current_managed_runtime_selection(output: str) -> dict:
             if len(parts) < 3 or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', parts[1]):
                 raise ValueError('Current native resources require a stable, measured managed runtime inventory.')
             found[parts[0]].append(tuple(map(int, parts[1].split('.'))))
-    if any(not versions or max(versions) != (11, 0, 0) for versions in found.values()):
-        raise ValueError('Current native resources require highest installed Core and ASP.NET runtime 11.0.0.')
-    return {name: '11.0.0' for name in sorted(names)}
+    if any(not versions or max(versions) != (11, 0, 1) for versions in found.values()):
+        raise ValueError('Current native resources require highest installed Core and ASP.NET runtime 11.0.1.')
+    return {name: '11.0.1' for name in sorted(names)}
 
 
 def verify_current_tool_bytes(profile: dict, paths: dict) -> None:
@@ -698,7 +698,7 @@ def require_source_catalog(prepared: dict) -> Path:
     own_versions = ET.parse(ROOT / 'Directory.Build.props').getroot()
     redis = [item.get('Version') for item in own_versions.iter('PackageVersion')
              if item.get('Update') == 'StackExchange.Redis']
-    if redis != ['3.4.35']:
+    if redis != ['3.5.0']:
         raise ValueError('The prepared source package override differs from the exact root Redis pin.')
     source_package_versions(own_versions)
     return private / 'source-runtime-overrides.targets'
@@ -1117,11 +1117,11 @@ def prepare(evidence: Path) -> None:
         own_versions = ET.parse(ROOT / 'Directory.Build.props').getroot()
         redis = [item.get('Version') for item in own_versions.iter('PackageVersion')
                  if item.get('Update') == 'StackExchange.Redis']
-        if not catalog.is_file() or redis != ['3.4.35']:
-            raise ValueError('The qualified source catalog requires the exact root Redis 3.4.35 override.')
+        if not catalog.is_file() or redis != ['3.5.0']:
+            raise ValueError('The qualified source catalog requires the exact root Redis 3.5.0 override.')
         mcpcli = [item.text for item in own_versions.iter('HexalithMcpCliVersion')]
-        if mcpcli != ['5.0.3']:
-            raise ValueError('The qualified source catalog requires the exact root McpCli 5.0.3 pin.')
+        if mcpcli != ['6.0.0']:
+            raise ValueError('The qualified source catalog requires the exact root McpCli 6.0.0 pin.')
         tenants = [item.text for item in own_versions.iter('HexalithTenantsVersion')]
         if tenants != [TENANTS_COHORT]:
             raise ValueError(f'The qualified source catalog requires the exact root Tenants {TENANTS_COHORT} pin.')
@@ -1148,6 +1148,8 @@ def prepare(evidence: Path) -> None:
         # source compilation. Owner props can append exemptions even when the inherited
         # TreatWarningsAsErrors is true, changing deterministic assembly bytes.
         ET.SubElement(ET.SubElement(overrides_xml, 'PropertyGroup'), 'WarningsNotAsErrors')
+        # Launch uses DOTNET_ROLL_FORWARD=Disable, so target the measured SDK patch.
+        ET.SubElement(ET.SubElement(overrides_xml, 'PropertyGroup'), 'TargetLatestRuntimePatch').text = 'true'
         versions = ET.SubElement(overrides_xml, 'ItemGroup')
         for package, version in selections.items():
             # Owner metadata preparation can import the bare catalog, which lacks some root Include rows.
@@ -1180,7 +1182,7 @@ def prepare(evidence: Path) -> None:
             'Condition': tenant_condition})
         for item, filename, package, version in (
                 ('_McpCliTelemetryLoggingGenerator', 'Microsoft.Gen.Logging', 'Microsoft.Extensions.Telemetry.Abstractions', '11.0.1'),
-                ('_McpCliStandardLoggingGenerator', 'Microsoft.Extensions.Logging.Generators', 'Microsoft.NETCore.App.Ref', '11.0.0')):
+                ('_McpCliStandardLoggingGenerator', 'Microsoft.Extensions.Logging.Generators', 'Microsoft.NETCore.App.Ref', '11.0.1')):
             ET.SubElement(ET.SubElement(logging, 'ItemGroup'), item, {
                 'Include': '@(Analyzer)', 'Condition': "'%(Analyzer.Filename)' == '" + filename + "'"})
             ET.SubElement(logging, 'Error', {'Condition': "'@(" + item + "->Count())' != '1'",
@@ -1189,7 +1191,7 @@ def prepare(evidence: Path) -> None:
                 + "' And '%(" + item + ".NuGetPackageVersion)' == '" + version + "'"
             if package == 'Microsoft.NETCore.App.Ref':
                 identity += " And '%(" + item + ".FrameworkReferenceName)' == 'Microsoft.NETCore.App'" \
-                    + " And '%(" + item + ".FrameworkReferenceVersion)' == '11.0.0'"
+                    + " And '%(" + item + ".FrameworkReferenceVersion)' == '11.0.1'"
             ET.SubElement(ET.SubElement(logging, 'ItemGroup'), item + 'Expected', {
                 'Include': '@(' + item + ')', 'Condition': identity})
             ET.SubElement(logging, 'Error', {'Condition': "'@(" + item + "Expected->Count())' != '1'",
@@ -1211,7 +1213,7 @@ def prepare(evidence: Path) -> None:
         ET.SubElement(catalog_properties, 'DefineConstants').text = (
             '$(DefineConstants);HEXALITH_DEVELOPMENT_CATALOG_COHORT;HEXALITH_DEVELOPMENT_CATALOG_SOURCE;'
             'HEXALITH_TECHNICAL_HTTP_CATALOG_BINDING;HEXALITH_CHECKPOINTED_TENANT_PROJECTION')
-        # Parties 4.0.3 needs explicit catalog flags when built with EventStore 6.0.0.
+        # Parties 4.0.3 needs explicit catalog flags when built with EventStore 7.2.0.
         parties_projects = ("'$(MSBuildProjectName)' == 'Hexalith.Parties' or "
                             "$(MSBuildProjectName.StartsWith('Hexalith.Parties.'))")
         parties_properties = ET.SubElement(after_xml, 'PropertyGroup', {'Condition': parties_projects})

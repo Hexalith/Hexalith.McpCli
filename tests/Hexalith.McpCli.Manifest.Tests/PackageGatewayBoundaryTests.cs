@@ -6,6 +6,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
+using Hexalith.EventStore.Client.Gateway;
+using Hexalith.EventStore.Contracts.Streams;
 using Hexalith.McpCli.AppHost;
 
 namespace Hexalith.McpCli.Manifest.Tests;
@@ -126,9 +128,9 @@ public sealed class PackageGatewayBoundaryTests : IAsyncLifetime
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(Path.Combine(host, "Configuration", "provenance-current.json")));
         JsonElement profile = document.RootElement;
         Assert.Equal("published", profile.GetProperty("profile").GetString());
-        Assert.Equal("6.0.0", profile.GetProperty("eventStoreVersion").GetString());
+        Assert.Equal("7.2.0", profile.GetProperty("eventStoreVersion").GetString());
         Assert.Equal("https://github.com/Hexalith/Hexalith.EventStore.git", profile.GetProperty("sourceRepository").GetString());
-        Assert.Equal("c1faa0bf14cf189b24453d50611c8613e58be545", profile.GetProperty("sourceCommit").GetString());
+        Assert.Equal("946688d8e2aa177e9117d54c9eef52fb5dbe836a", profile.GetProperty("sourceCommit").GetString());
         foreach (JsonProperty file in profile.GetProperty("files").EnumerateObject())
         {
             string path = Path.Combine(host, file.Name);
@@ -214,9 +216,10 @@ public sealed class PackageGatewayBoundaryTests : IAsyncLifetime
         }));
         string unsigned = header + "." + payload;
         string assertion = unsigned + "." + Encode(HMACSHA256.HashData(Encoding.UTF8.GetBytes(_signingKey), Encoding.ASCII.GetBytes(unsigned)));
+        var stream = new StreamReadRequest(scope, domain, "tenant-a");
         var request = new HttpRequestMessage(HttpMethod.Post, "api/v1/streams/read/workload")
         {
-            Content = JsonContent.Create(new { tenant = scope, domain, aggregateId = "tenant-a" }),
+            Content = JsonContent.Create(stream),
         };
         if (defect != "missing-channel-token")
         {
@@ -230,16 +233,12 @@ public sealed class PackageGatewayBoundaryTests : IAsyncLifetime
         }
         if (defect != "absent-proof")
         {
-            string proofPayload = Encode(JsonSerializer.SerializeToUtf8Bytes(new
-            {
-                version = 1, caller = defect == "mismatched-caller" ? "other-owner" : "tenants",
-                tenant = scope, domain, aggregateId = "tenant-a", issuedAt = now, expiresAt = now + 30,
-                nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)),
-            }));
             using RSA wrongKey = RSA.Create(2048);
             RSA signer = defect == "wrong-key" ? wrongKey : _proofKey;
-            string proof = proofPayload + "." + Encode(signer.SignData(Encoding.ASCII.GetBytes(proofPayload), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
-            request.Headers.Add("X-Hexalith-Bound-Stream-Read-Proof", proof);
+            string caller = defect == "mismatched-caller" ? "other-owner" : "tenants";
+            string proof = BoundStreamReadProof.Issue(stream, caller,
+                Convert.ToBase64String(signer.ExportPkcs8PrivateKey()), DateTimeOffset.FromUnixTimeSeconds(now));
+            request.Headers.Add(BoundStreamReadProof.HeaderName, proof);
         }
         return request;
     }

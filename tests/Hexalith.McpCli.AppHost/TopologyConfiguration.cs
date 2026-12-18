@@ -49,8 +49,8 @@ internal static class TopologyConfiguration
     /// <summary>Rejects a NuGet or alternate runtime JSON image before the strict child loader runs.</summary>
     internal static void ValidateCurrentManagedRuntime(Version runtime, Version json, string corePath, string jsonPath)
     {
-        if (runtime != new Version(11, 0, 0) || json != new Version(11, 0, 0, 0))
-            throw new InvalidOperationException("The current native fixture requires the exact .NET 11.0.0 runtime and System.Text.Json 11 identity.");
+        if (runtime != new Version(11, 0, 1) || json != new Version(11, 0, 0, 0))
+            throw new InvalidOperationException("The current native fixture requires the exact .NET 11.0.1 runtime and System.Text.Json 11 identity.");
         if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(corePath)), Path.GetDirectoryName(Path.GetFullPath(jsonPath)), StringComparison.Ordinal))
             throw new InvalidOperationException("The current native fixture requires JsonElement from the actual trusted shared runtime directory.");
     }

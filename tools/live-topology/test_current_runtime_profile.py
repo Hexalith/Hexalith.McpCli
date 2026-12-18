@@ -61,11 +61,11 @@ class CurrentRuntimeProfileTests(unittest.TestCase):
             ci.verify_current_tool_bytes(self.profile, {'dapr': paths['dapr']})
 
     def test_current_resource_runtime_inventory_is_closed_to_measured_runtime(self):
-        output = 'Microsoft.NETCore.App 10.0.15 [/trusted/core]\nMicrosoft.NETCore.App 11.0.0 [/trusted/core]\nMicrosoft.AspNetCore.App 11.0.0 [/trusted/aspnet]\n'
-        self.assertEqual({'Microsoft.AspNetCore.App': '11.0.0', 'Microsoft.NETCore.App': '11.0.0'},
+        output = 'Microsoft.NETCore.App 10.0.15 [/trusted/core]\nMicrosoft.NETCore.App 11.0.1 [/trusted/core]\nMicrosoft.AspNetCore.App 11.0.1 [/trusted/aspnet]\n'
+        self.assertEqual({'Microsoft.AspNetCore.App': '11.0.1', 'Microsoft.NETCore.App': '11.0.1'},
                          ci.current_managed_runtime_selection(output))
-        for changed in [output.replace('11.0.0', '11.0.1'), output.replace('11.0.0', '12.0.0'),
-                        output.replace('11.0.0', '12.0.0-preview.1'), output.split('Microsoft.AspNetCore.App')[0]]:
+        for changed in [output.replace('11.0.1', '11.0.0'), output.replace('11.0.1', '11.0.2'), output.replace('11.0.1', '12.0.0'),
+                        output.replace('11.0.1', '12.0.0-preview.1'), output.split('Microsoft.AspNetCore.App')[0]]:
             with self.subTest(output=changed), self.assertRaises(ValueError): ci.current_managed_runtime_selection(changed)
 
     def test_original_runtime_binary_profile_remains_immutable(self):

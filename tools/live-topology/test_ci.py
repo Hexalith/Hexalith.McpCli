@@ -39,11 +39,11 @@ SOURCE_PACKAGE_VERSIONS = {
     'Grpc.Reflection': ('Include', '2.85.0'),
     'Microsoft.Extensions.AI.Abstractions': ('Include', '11.0.0'),
     'Microsoft.Extensions.Caching.Abstractions': ('Include', '11.0.0'),
-    'Hexalith.Commons.UniqueIds': ('Update', '3.0.7'),
+    'Hexalith.Commons.UniqueIds': ('Update', '3.0.9'),
     'Microsoft.CodeAnalysis.Analyzers': ('Update', '5.12.0'),
     'Microsoft.CodeAnalysis.Common': ('Update', '5.12.0'),
     'Microsoft.CodeAnalysis.CSharp': ('Update', '5.12.0'),
-    'StackExchange.Redis': ('Update', '3.4.35'),
+    'StackExchange.Redis': ('Update', '3.5.0'),
 }
 
 TOOL = r'''#!/usr/bin/env python3
@@ -164,23 +164,23 @@ if name == 'dotnet':
             print('A compatible .NET SDK was not found.', file=sys.stderr); sys.exit(145)
         print('11.0.101' if mode == 'sdk-patch-rollforward' else '11.0.100')
     elif args == ['--list-runtimes']:
-        version = '12.0.0' if mode == 'wrong-managed-runtime' else '11.0.0'
+        version = '12.0.0' if mode == 'wrong-managed-runtime' else '11.0.1'
         print('Microsoft.NETCore.App ' + version + ' [fixture/shared/Microsoft.NETCore.App]')
         if mode != 'missing-managed-aspnet': print('Microsoft.AspNetCore.App ' + version + ' [fixture/shared/Microsoft.AspNetCore.App]')
     elif args[0] == 'restore':
         import xml.etree.ElementTree as ET
         if mode == 'advisory-nu1902-failure' and 'Hexalith.Tenants' in args[1]:
-            print("src/Hexalith.Tenants/Hexalith.Tenants.csproj : error NU1902: Package 'Hexalith.EventStore.Gateway' 6.0.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-example", file=sys.stderr)
+            print("src/Hexalith.Tenants/Hexalith.Tenants.csproj : error NU1902: Package 'Hexalith.EventStore.Gateway' 7.2.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-example", file=sys.stderr)
             sys.exit(1)
         if mode == 'advisory-retry-nu1902' and pathlib.Path(os.environ['NUGET_HTTP_CACHE_PATH']).name == 'source-http-retry-1' and 'Hexalith.Tenants' in args[1]:
-            print("src/Hexalith.Tenants/Hexalith.Tenants.csproj : error NU1902: Package 'Hexalith.EventStore.Gateway' 6.0.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-retry", file=sys.stderr)
+            print("src/Hexalith.Tenants/Hexalith.Tenants.csproj : error NU1902: Package 'Hexalith.EventStore.Gateway' 7.2.0 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-retry", file=sys.stderr)
             sys.exit(1)
         project = pathlib.Path(args[1]); private = project.parent
         cache = pathlib.Path(os.environ['NUGET_PACKAGES'])
         if not cache.is_dir() or not any(cache.iterdir()):
             shutil.copytree(root / 'package-cache', cache, dirs_exist_ok=True)
         if mode == 'advisory-retry-missing-archive' and pathlib.Path(os.environ['NUGET_HTTP_CACHE_PATH']).name == 'source-http-retry-1':
-            target_archive = cache / 'hexalith.eventstore.gateway/6.0.0/hexalith.eventstore.gateway.6.0.0.nupkg'
+            target_archive = cache / 'hexalith.eventstore.gateway/7.2.0/hexalith.eventstore.gateway.7.2.0.nupkg'
             if target_archive.exists():
                 target_archive.unlink()
         assets_path = private / 'obj/project.assets.json'
@@ -199,7 +199,7 @@ if name == 'dotnet':
             assets = json.loads(assets_path.read_text())
             if mode == 'advisory-zero-exit-nu1902' and 'Hexalith.Tenants' in args[1]:
                 assets['logs'] = [{'code': 'NU1902', 'level': 'Warning', 'libraryId': 'Hexalith.EventStore.Gateway',
-                                   'message': "Package 'Hexalith.EventStore.Gateway' 6.0.0 has a known vulnerability"}]
+                                   'message': "Package 'Hexalith.EventStore.Gateway' 7.2.0 has a known vulnerability"}]
             if mode == 'advisory-zero-exit-weakened-policy' and 'Hexalith.Tenants' in args[1]:
                 assets['project']['restore']['restoreAuditProperties']['auditLevel'] = 'moderate'
         assets['packageFolders'] = {str(cache): {}}
@@ -249,7 +249,7 @@ if name == 'dotnet':
             elif mode == 'advisory-changed-post-build-index':
                 write_advisory_cache(http_path, 'new-revision', '2026-11-17T00:00:00Z', {})
     elif args[0] == 'msbuild':
-        print('4.0.3' if mode == 'wrong-package-cohort' else '6.0.0')
+        print('4.0.3' if mode == 'wrong-package-cohort' else '7.2.0')
     sys.exit(0)
 if name == 'dapr':
     print('CLI version: ' + ('1.18.0' if mode == 'wrong-dapr-cli' else '1.19.1') + '\nRuntime version: ' + ('1.19.1' if mode == 'wrong-dapr' else '1.19.3'))
@@ -543,7 +543,7 @@ class _CiHooksBase:
         (root / 'global.json').write_text('{"sdk":{"version":"11.0.100","rollForward":"latestPatch"}}')
         (root / '.gitmodules').touch()
         (root / 'Directory.Build.props').write_text(
-            '<Project><PropertyGroup><HexalithMcpCliVersion>5.0.3</HexalithMcpCliVersion>'
+            '<Project><PropertyGroup><HexalithMcpCliVersion>6.0.0</HexalithMcpCliVersion>'
             '<HexalithTenantsVersion>8.1.3</HexalithTenantsVersion></PropertyGroup>'
             '<ItemGroup>' + ''.join('<PackageVersion ' + mode + '="' + package + '" Version="' + version + '" />'
                                    for package, (mode, version) in SOURCE_PACKAGE_VERSIONS.items()) + '</ItemGroup></Project>')
@@ -573,16 +573,16 @@ class _CiHooksBase:
         assemblies = ('Gateway', 'Server', 'DomainService', 'Contracts', 'ServiceDefaults')
         for suffix in assemblies:
             name = 'Hexalith.EventStore.' + suffix
-            package = cache / name.lower() / '6.0.0'
+            package = cache / name.lower() / '7.2.0'
             package.mkdir(parents=True)
-            nuspec = ('<package><metadata><id>' + name + '</id><version>6.0.0</version><repository commit="'
+            nuspec = ('<package><metadata><id>' + name + '</id><version>7.2.0</version><repository commit="'
                       + 'a' * 40 + '" url="https://github.com/Hexalith/Hexalith.EventStore.git" /></metadata></package>').encode()
             payload = (name + '-qualified-fixture').encode()
             (package / (name.lower() + '.nuspec')).write_bytes(nuspec)
             extracted = package / ('lib/net11.0/' + name + '.dll')
             extracted.parent.mkdir(parents=True)
             extracted.write_bytes(payload)
-            with ZipFile(package / (name.lower() + '.6.0.0.nupkg'), 'w') as archive:
+            with ZipFile(package / (name.lower() + '.7.2.0.nupkg'), 'w') as archive:
                 archive.writestr(name + '.nuspec', nuspec)
                 archive.writestr('lib/net11.0/' + name + '.dll', payload)
         projects = [gateway, *(root / 'references' / ('Hexalith.' + module) / 'src' / ('Hexalith.' + module)
@@ -604,7 +604,7 @@ class _CiHooksBase:
                 worker_apphost = output / 'Hexalith.Projects.Workers'
                 worker_apphost.write_bytes(b'fixture worker apphost')
                 worker_apphost.chmod(0o755)
-            libraries = {'Hexalith.EventStore.' + suffix + '/6.0.0': {'type': 'package'} for suffix in assemblies}
+            libraries = {'Hexalith.EventStore.' + suffix + '/7.2.0': {'type': 'package'} for suffix in assemblies}
             target = {name: {'type': 'package', 'runtime': {'lib/net11.0/' + name.split('/')[0] + '.dll': {}}}
                       for name in libraries}
             (project / 'obj/project.assets.json').write_text(json.dumps({
@@ -623,7 +623,7 @@ class _CiHooksBase:
         tenants_package.mkdir(parents=True)
         with ZipFile(tenants_package / 'hexalith.tenants.contracts.8.1.3.nupkg', 'w') as archive:
             archive.writestr('Hexalith.Tenants.Contracts.nuspec', '<package><metadata><id>Hexalith.Tenants.Contracts</id><version>8.1.3</version><repository url="https://github.com/Hexalith/Hexalith.Tenants.git" commit="' + 'a' * 40 + '" /></metadata></package>')
-        selection = {'eventStoreVersion': '6.0.0', 'sources': {
+        selection = {'eventStoreVersion': '7.2.0', 'sources': {
             'Hexalith.' + module: {'repository': 'https://github.com/Hexalith/Hexalith.' + module + '.git', 'commit': 'a' * 40}
             for module in ('EventStore', 'Tenants', 'Parties', 'Projects', 'Platform')}, 'packages': []}
         for archive in cache.rglob('*.nupkg'):
@@ -633,12 +633,12 @@ class _CiHooksBase:
             selection['packages'].append({'id': package_id, 'version': parts[1], 'sourceCommit': 'a' * 40,
                                           'sha256': hashlib.sha256(archive.read_bytes()).hexdigest()})
         # Aspire is represented by the same synthetic archive machinery as the runtime SDK.
-        folder = cache / 'hexalith.eventstore.aspire/6.0.0'
+        folder = cache / 'hexalith.eventstore.aspire/7.2.0'
         folder.mkdir(parents=True)
-        with ZipFile(folder / 'hexalith.eventstore.aspire.6.0.0.nupkg', 'w') as archive:
-            archive.writestr('Hexalith.EventStore.Aspire.nuspec', '<package><metadata><id>Hexalith.EventStore.Aspire</id><version>6.0.0</version><repository url="https://github.com/Hexalith/Hexalith.EventStore.git" commit="' + 'a' * 40 + '" /></metadata></package>')
-        selection['packages'].append({'id': 'Hexalith.EventStore.Aspire', 'version': '6.0.0', 'sourceCommit': 'a' * 40,
-                                      'sha256': hashlib.sha256((folder / 'hexalith.eventstore.aspire.6.0.0.nupkg').read_bytes()).hexdigest()})
+        with ZipFile(folder / 'hexalith.eventstore.aspire.7.2.0.nupkg', 'w') as archive:
+            archive.writestr('Hexalith.EventStore.Aspire.nuspec', '<package><metadata><id>Hexalith.EventStore.Aspire</id><version>7.2.0</version><repository url="https://github.com/Hexalith/Hexalith.EventStore.git" commit="' + 'a' * 40 + '" /></metadata></package>')
+        selection['packages'].append({'id': 'Hexalith.EventStore.Aspire', 'version': '7.2.0', 'sourceCommit': 'a' * 40,
+                                      'sha256': hashlib.sha256((folder / 'hexalith.eventstore.aspire.7.2.0.nupkg').read_bytes()).hexdigest()})
         (tools / 'native-runtime-current.json').write_text(json.dumps(selection))
         for project_name, package_name in [('AppHost', 'Aspire'), ('ConformanceHost', 'Contracts')]:
             package_id = 'Hexalith.Tenants.' + package_name
@@ -695,7 +695,7 @@ class _CiHooksBase:
             'Properties/launchSettings.json': 'src/Hexalith.EventStore/Properties/launchSettings.json',
         }
         (gateway / 'Configuration/provenance-current.json').write_text(json.dumps({
-            'profile': 'published', 'eventStoreVersion': '6.0.0',
+            'profile': 'published', 'eventStoreVersion': '7.2.0',
             'sourceRepository': 'https://github.com/Hexalith/Hexalith.EventStore.git', 'sourceCommit': 'a' * 40,
             'files': {relative: {'sourcePath': original, 'sha256': hashlib.sha256((gateway / relative).read_bytes()).hexdigest()}
                       for relative, original in files.items()}}))
@@ -1478,8 +1478,8 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
             self.assertIn('-p:UseNuGetDeps=true', call)
             self.assertIn('Release', call)
             self.assertIn('-p:HexalithEventStoreFromSource=false', call)
-            self.assertIn('-p:HexalithEventStoreVersion=6.0.0', call)
-            self.assertIn('-p:HexalithMcpCliVersion=5.0.3', call)
+            self.assertIn('-p:HexalithEventStoreVersion=7.2.0', call)
+            self.assertIn('-p:HexalithMcpCliVersion=6.0.0', call)
             self.assertNotIn('-p:HexalithEventStoreFromSource=true', call)
             self.assertNotIn('-p:McpCliCurrentNativeProfile=true', call)
             self.assertFalse(any(argument.startswith(('-p:TargetFramework=', '-p:RuntimeFrameworkVersion=')) for argument in call))
@@ -1524,11 +1524,12 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                          [row.attrib for row in ET.parse(overlay).getroot().iter('PackageVersion')])
         overlay_xml = ET.parse(overlay).getroot()
         self.assertEqual(['PropertyGroup', 'Import', 'ItemGroup'], [child.tag for child in overlay_xml])
-        self.assertEqual([('HexalithTenantsVersion', {}, '8.1.3'), ('HexalithFoldersVersion', {}, '2.6.1')],
+        self.assertEqual([('HexalithTenantsVersion', {}, '8.1.3'), ('HexalithFoldersVersion', {}, '2.7.1')],
                          [(row.tag, row.attrib, row.text) for row in overlay_xml.find('./PropertyGroup')])
         overrides = Path(prepared['privateDirectory']) / 'source-runtime-overrides.targets'
-        self.assertIn('Update="Hexalith.McpCli.Abstractions" Version="5.0.3"', overrides.read_text())
+        self.assertIn('Update="Hexalith.McpCli.Abstractions" Version="6.0.0"', overrides.read_text())
         overrides_xml = ET.parse(overrides).getroot()
+        self.assertEqual(['true'], [item.text for item in overrides_xml.iter('TargetLatestRuntimePatch')])
         self.assertEqual([{'Include': 'Microsoft.Bcl.Cryptography', 'PrivateAssets': 'all'}],
                          [reference.attrib for reference in overrides_xml.iter('PackageReference')])
         adapter_group = next(group for group in overrides_xml.findall('ItemGroup')
@@ -1540,7 +1541,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         for package, (_, version) in SOURCE_PACKAGE_VERSIONS.items():
             expected_overrides.extend([{'Include': package, 'Exclude': '@(PackageVersion)', 'Version': version},
                                        {'Update': package, 'Version': version}])
-        self.assertEqual([*expected_overrides, {'Update': 'Hexalith.McpCli.Abstractions', 'Version': '5.0.3'},
+        self.assertEqual([*expected_overrides, {'Update': 'Hexalith.McpCli.Abstractions', 'Version': '6.0.0'},
                           {'Update': 'Hexalith.EventStore.Testing.Integration', 'Version': '$(HexalithEventStoreVersion)'}],
                          [row.attrib for row in overrides_xml.iter('PackageVersion')])
         after_directory = Path(prepared['privateDirectory']) / 'source-runtime-after-directory.targets'
@@ -1612,10 +1613,10 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         for relative in ('dcp/dcp', 'dashboard/Aspire.Dashboard'):
             self.assertEqual(str(self.fixture_home / '.aspire/bundle' / relative), tools[relative]['path'])
             self.assertEqual(bundle_hashes[relative], tools[relative]['sha256'])
-        self.assertEqual(['6.0.0'] * 3,
+        self.assertEqual(['7.2.0'] * 3,
                          [source['HexalithEventStoreVersion'] for source in prepared['sources']
                           if source['module'] in ('Hexalith.Tenants', 'Hexalith.Parties', 'Hexalith.Projects')])
-        self.assertEqual({'profile': 'published', 'version': '6.0.0', 'sourceCommit': 'a' * 40},
+        self.assertEqual({'profile': 'published', 'version': '7.2.0', 'sourceCommit': 'a' * 40},
                          {key: prepared['gateway'][key] for key in ('profile', 'version', 'sourceCommit')})
         self.assertEqual({'Hexalith.Tenants', 'Hexalith.Parties', 'Hexalith.Projects'}, set(prepared['gateway']['domainHosts']))
         property_calls = [call for call in calls if call[0] == 'dotnet' and call[2] == 'msbuild']
@@ -1626,7 +1627,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
             self.assertIn('-p:UseHexalithProjectReferences=false', call)
             self.assertIn('-p:UseNuGetDeps=true', call)
             self.assertIn('-p:HexalithEventStoreFromSource=false', call)
-            self.assertIn('-p:HexalithEventStoreVersion=6.0.0', call)
+            self.assertIn('-p:HexalithEventStoreVersion=7.2.0', call)
             self.assertIn('-p:HexalithBuildPackageVersions1=' + str(overlay), call)
             self.assertIn('-p:Hexalith1BuildPackageProps=' + str(overlay), call)
             self.assertIn('-p:Hexalith2BuildPackageProps=' + str(overlay), call)
@@ -1791,7 +1792,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertEqual('src/Hexalith.Parties.EventStoreExtensions/Hexalith.Parties.EventStoreExtensions.csproj', selected[0][3])
         self.assertEqual(str(Path(prepared['sourceFixtureRoot']) / 'Hexalith.Parties'), selected[0][1])
         self.assertIn('-p:HexalithEventStoreFromSource=false', selected[0])
-        self.assertIn('-p:HexalithEventStoreVersion=6.0.0', selected[0])
+        self.assertIn('-p:HexalithEventStoreVersion=7.2.0', selected[0])
 
     def test_competing_nested_catalog_is_rechecked_before_either_live_runner(self):
         prepared = self.prepare()
@@ -1863,8 +1864,8 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                 ('_McpCliTelemetryLoggingGenerator', 'Microsoft.Gen.Logging',
                  {'NuGetPackageId': 'Microsoft.Extensions.Telemetry.Abstractions', 'NuGetPackageVersion': '11.0.1'}),
                 ('_McpCliStandardLoggingGenerator', 'Microsoft.Extensions.Logging.Generators',
-                 {'NuGetPackageId': 'Microsoft.NETCore.App.Ref', 'NuGetPackageVersion': '11.0.0',
-                  'FrameworkReferenceName': 'Microsoft.NETCore.App', 'FrameworkReferenceVersion': '11.0.0'})):
+                 {'NuGetPackageId': 'Microsoft.NETCore.App.Ref', 'NuGetPackageVersion': '11.0.1',
+                  'FrameworkReferenceName': 'Microsoft.NETCore.App', 'FrameworkReferenceVersion': '11.0.1'})):
             with self.subTest(generator=filename):
                 selector = generator.find(f'./ItemGroup/{item}')
                 self.assertEqual({'Include': '@(Analyzer)', 'Condition': f"'%(Analyzer.Filename)' == '{filename}'"},
@@ -2338,10 +2339,10 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
 
     def test_mismatched_root_mcpcli_pin_refuses_before_source_builds(self):
         path = self.root / 'Directory.Build.props'
-        path.write_text(path.read_text().replace('>5.0.3<', '>9.9.9<'))
+        path.write_text(path.read_text().replace('>6.0.0<', '>9.9.9<'))
         result = self.invoke('prepare-ci.sh')
         self.assertNotEqual(0, result.returncode)
-        self.assertIn('exact root McpCli 5.0.3 pin', result.stderr)
+        self.assertIn('exact root McpCli 6.0.0 pin', result.stderr)
         self.assertFalse(any(call[0] == 'dotnet' and call[2] == 'build' for call in self.calls()))
 
     def test_reader_requires_complete_successful_online_graph_audits(self):
@@ -2491,7 +2492,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                     '<Project><ItemGroup><PackageVersion Update="StackExchange.Redis" Version="' + version + '" /></ItemGroup></Project>')
                 result = self.invoke('prepare-ci.sh')
                 self.assertNotEqual(0, result.returncode)
-                self.assertIn('exact root Redis 3.4.35 override', result.stderr)
+                self.assertIn('exact root Redis 3.5.0 override', result.stderr)
                 self.assertFalse(any(call[0] == 'dotnet' and call[2] == 'build' for call in self.calls()))
                 self.assertFalse((self.root / 'runner-gateway-environment.jsonl').exists())
                 self.assertEqual('failed', json.loads((self.evidence / 'preparation.json').read_text())['result'])
@@ -2505,7 +2506,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
 
     def test_changed_gateway_package_bytes_refuse_before_any_live_runner(self):
         self.prepare()
-        with ZipFile(self.root / 'package-cache/hexalith.eventstore.gateway/6.0.0/hexalith.eventstore.gateway.6.0.0.nupkg', 'a') as archive:
+        with ZipFile(self.root / 'package-cache/hexalith.eventstore.gateway/7.2.0/hexalith.eventstore.gateway.7.2.0.nupkg', 'a') as archive:
             archive.writestr('changed.txt', b'changed')
         result = self.invoke('run-ci.sh')
         self.assertNotEqual(0, result.returncode)
@@ -2548,7 +2549,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                             self.fresh_evidence()
                         (self.root / 'runner-gateway-environment.jsonl').unlink(missing_ok=True)
                         changed = json.loads(original)
-                        identity = 'Hexalith.EventStore.Contracts/6.0.0'
+                        identity = 'Hexalith.EventStore.Contracts/7.2.0'
                         if defect == 'transitive-version':
                             changed['libraries']['Hexalith.EventStore.Contracts/4.0.3'] = changed['libraries'].pop(identity)
                         else:
@@ -2563,7 +2564,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                             asset.write_bytes(original)
 
     def test_archive_extracted_deployed_and_configuration_mutations_refuse_before_runners(self):
-        package = self.root / 'package-cache/hexalith.eventstore.gateway/6.0.0'
+        package = self.root / 'package-cache/hexalith.eventstore.gateway/7.2.0'
         deployed = self.root / 'tests/Hexalith.McpCli.EventStoreGateway.TestHost/bin/Release/net11.0'
         source = self.root / 'references/Hexalith.EventStore/src/Hexalith.EventStore/appsettings.json'
         cases = [package / 'hexalith.eventstore.gateway.nuspec',
@@ -2630,12 +2631,12 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
 
 
     def test_embedded_archive_identity_and_source_are_validated_before_preparation(self):
-        folder = self.root / 'package-cache/hexalith.eventstore.gateway/6.0.0'
-        archive = folder / 'hexalith.eventstore.gateway.6.0.0.nupkg'
+        folder = self.root / 'package-cache/hexalith.eventstore.gateway/7.2.0'
+        archive = folder / 'hexalith.eventstore.gateway.7.2.0.nupkg'
         nuspec = folder / 'hexalith.eventstore.gateway.nuspec'
         original_archive, original_nuspec = archive.read_bytes(), nuspec.read_bytes()
         for before, after in ((b'<id>Hexalith.EventStore.Gateway</id>', b'<id>Wrong.Package</id>'),
-                              (b'<version>6.0.0</version>', b'<version>4.0.3</version>'),
+                              (b'<version>7.2.0</version>', b'<version>4.0.3</version>'),
                               (b'a' * 40, b'not-a-source-commit')):
             with self.subTest(replacement=after):
                 self.fresh_evidence()
@@ -2753,7 +2754,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                 (self.root / 'calls.jsonl').unlink(missing_ok=True)
                 result = self.invoke('prepare-ci.sh', mode=mode)
                 self.assertNotEqual(0, result.returncode)
-                self.assertIn('highest installed Core and ASP.NET runtime 11.0.0', result.stderr)
+                self.assertIn('highest installed Core and ASP.NET runtime 11.0.1', result.stderr)
                 self.assertFalse(any(call[0] == 'dotnet' and call[2] == 'build' for call in self.calls()))
 
     def test_repository_sdk_rollforward_accepts_selected_newer_patch(self):
@@ -3352,8 +3353,8 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         command = ('dotnet build src/Hexalith.Tenants/Hexalith.Tenants.csproj --no-restore --configuration Release '
                    '-warnaserror -m:1 -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=low '
                    '-p:TreatWarningsAsErrors=true -p:WarningsNotAsErrors= -p:UseHexalithProjectReferences=false -p:UseNuGetDeps=true '
-                   '-p:HexalithEventStoreFromSource=false -p:HexalithEventStoreVersion=6.0.0 '
-                   '-p:HexalithMcpCliVersion=5.0.3 '
+                   '-p:HexalithEventStoreFromSource=false -p:HexalithEventStoreVersion=7.2.0 '
+                   '-p:HexalithMcpCliVersion=6.0.0 '
                    f'-p:HexalithBuildPackageVersions1={overlay} '
                    f'-p:Hexalith1BuildPackageProps={overlay} '
                    f'-p:Hexalith2BuildPackageProps={overlay} '

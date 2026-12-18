@@ -267,7 +267,7 @@ Every live child still proves all four private namespaces; setup or probe failur
 fails preparation.
 
 `prepare-ci.sh` authenticates the complete native runtime selection in
-`native-runtime-current.json`: exact public EventStore **6.0.0** archives, public Tenants
+`native-runtime-current.json`: exact public EventStore **7.2.0** archives, public Tenants
 **8.1.3** archives and their embedded repository commits, plus the separately
 qualified Parties, Projects and Platform source revisions. Parties source commit
 `11f8a6cba608ef79a5c8fe96c789c3fe6ab66b05` matches public Contracts and Aspire
@@ -275,15 +275,16 @@ helpers **4.0.3**. Tenants 8.1.3 binds
 `793d805d7220fc0e40f8d4bedcd371bd480e9927`. Projects source commit
 `d4c5d47a7d9850e4f83a2b53f91ac28c68a30556` aligns with public Contracts **2.2.0**
 and supplies the `ListProjects.v2` handler used by the live list vector. The current
-Testing.Integration **6.0.0** package consumes Platform descriptors. This isolated
+Testing.Integration **7.2.0** package consumes Platform descriptors. This isolated
 suite retains ownership of its AppHost through Aspire’s public testing API,
 with bounded startup, named endpoint discovery, liveness and independent cleanup.
 The product, current fixture hosts and selected owner exports target `net11.0`.
-The current fixture requires the shared .NET **11.0.0** runtime through
+The current fixture requires the shared .NET **11.0.1** runtime through
 `McpCliCurrentNativeProfile=true`. All five isolated resource launch
-environments select `DOTNET_ROLL_FORWARD=Disable`. Preparation and every
+environments select `DOTNET_ROLL_FORWARD=Disable`. The Gateway and private owner builds set
+`TargetLatestRuntimePatch=true` to target the SDK patch in each runtime configuration. Preparation and every
 execution recheck require the highest installed Core and ASP.NET runtime to be
-exactly 11.0.0, and no resource may substitute another runtime version. The actual
+exactly 11.0.1, and no resource may substitute another runtime version. The actual
 fixture and AppHost require `JsonElement` to come from the trusted shared-runtime
 directory. A single runtime keeps the SDK's compiled owner schemas identical to
 the running owners; its loader, operation digests and inventory checks remain
@@ -298,7 +299,7 @@ Operation Shape; its omitted inventory row is reported, and no live repair-seman
 Generic CLI and MCP query requests preserve every descriptor-declared
 `projectionActorType`, when the current owner declares one. The current Parties annotations omit the
 deprecated compatibility hint and retain the same domain-service projection target. SDK
-6.0.0 supplies the exact owner-enrolled selector policy. The immutable Parties
+7.2.0 supplies the exact owner-enrolled selector policy. The immutable Parties
 source selection includes its three digest-bound compatibility bindings; foreign
 selectors remain refused. The committed catalog chooses the actual receiver.
 Fresh complete native CI remains required for this selected cohort; offline
@@ -314,14 +315,11 @@ All builds and nested preparation processes inherit a fresh task-owned
 Integration.Tests/AppHost are built with the public SDK cohort. Parties uses the current root catalog’s published dependency selections. Before importing
 that catalog, the overlay sets `HexalithTenantsVersion` to the native Tenants **8.1.3** cohort,
 which must equal the root pin. Tenants derives its assembly version from the same property.
-The private overlay sets `HexalithFoldersVersion` to **2.6.1** for all Folders
-packages managed by that property. The Projects fixture currently resolves the
-previously audited `Hexalith.Folders.Client` and `Hexalith.Folders.Contracts` pair,
-which is compatible with the native EventStore, UniqueIds and McpCli Abstractions
-versions. This selection does not change the production package catalog. Source hosts and
-the separate adapter use the root McpCli 5.0.3 pin so their Abstractions identity
+The private overlay sets `HexalithFoldersVersion` to **2.7.1** for all Folders
+packages managed by that property. The Projects fixture restores the `Hexalith.Folders.Client` and `Hexalith.Folders.Contracts` pair for the isolated build. This selection does not change the production package catalog. Source hosts and
+the separate adapter use the root McpCli 6.0.0 pin so their Abstractions identity
 matches the AppHost, including later SDK/Aspire rebuilds. Published Parties **4.0.3**
-requires the compatibility constants for the explicitly selected EventStore **6.0.0** SDK. `Microsoft.Common.targets` imports `CustomAfterMicrosoftCommonTargets` before
+requires the compatibility constants for the explicitly selected EventStore **7.2.0** SDK. `Microsoft.Common.targets` imports `CustomAfterMicrosoftCommonTargets` before
 that frozen `Directory.Build.targets`, so preparation also sets
 `CustomAfterDirectoryBuildTargets` to a private late import that enables the
 catalog constants for the isolated owners and replaces the owner's catalog-SDK and canonical-boundary
@@ -337,11 +335,11 @@ AppHost keeps launched Tenants `SuppressBuild` and prepares catalog metadata
 from an explicit-start clone of the same `.csproj`, then binds the catalog owner
 back to the launched receiver. The current Tenant
 source build uses the standard `LoggerMessage` generator from the exact
-`Microsoft.NETCore.App.Ref` 11.0.0 targeting pack. The telemetry replacement generator emits its two nested
+`Microsoft.NETCore.App.Ref` 11.0.1 targeting pack. The telemetry replacement generator emits its two nested
 `Log` types in an unstable order, changing DLL/PDB hashes on an unchanged rebuild.
 The private post-import target requires exactly one logging generator from
 `Microsoft.Extensions.Telemetry.Abstractions` 11.0.1 and exactly one from the
-11.0.0 targeting pack with its framework metadata. The target removes the
+11.0.1 targeting pack with its framework metadata. The target removes the
 telemetry logging replacement and retains the metrics generator and all
 runtime and reference packages. This configuration is
 sealed before execution and inherited by the ordinary SDK preparation and Aspire
@@ -386,7 +384,7 @@ before each independent case (`boundary`, `projects-qualification`, and `smoke`)
 before vectors, and after the post-vector independent cases pass. Server build commands retain their
 separate 300-second bounds. The owned gateway's mandatory
 configuration snapshot is verified against native source commit
-`c1faa0bf14cf189b24453d50611c8613e58be545`, matching the public 6.0.0 archive
+`946688d8e2aa177e9117d54c9eef52fb5dbe836a`, matching the public 7.2.0 archive
 metadata; normal overrides, real JWT validation and sidecar tokens remain active.
 
 The Projects fixture at `d4c5d47a7d9850e4f83a2b53f91ac28c68a30556` disables

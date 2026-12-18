@@ -74,7 +74,7 @@ public sealed class TopologyLaunchTests : IDisposable
 
         Assert.Equal(2, result.ExitCode);
         string stdout = Assert.Single(result.Stdout.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
-        Assert.StartsWith("Current native managed runtime: 11.0.0; Core: ", stdout, StringComparison.Ordinal);
+        Assert.StartsWith("Current native managed runtime: 11.0.1; Core: ", stdout, StringComparison.Ordinal);
         Assert.Equal(diagnostic + Environment.NewLine, result.Stderr);
         if (mode == "occupied") Assert.Equal("untouched", File.ReadAllText(bundle));
         else Assert.False(Path.Exists(bundle));
