@@ -235,7 +235,7 @@ public sealed class AspireTopologyFixture : IsolatedTopologyLifecycle<Projects.H
         if (boundary || boundaryAuthority)
         {
             var bounded = new Dictionary<string, object>(claims);
-            if (boundary) bounded.Remove("role");
+            if (boundary) bounded.Remove("global_admin");
             bounded["eventstore:tenant"] = boundaryAuthority ? new[] { "tenant-a", "tenant-b" }
                 : nonmember ? Array.Empty<string>() : new[] { "tenant-a" };
             claims = bounded;
