@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.IdentityModel.Tokens.Jwt;
-using Microsoft.IdentityModel.Tokens;
 using System.Reflection;
 using System.Runtime.Loader;
+using System.Security.Claims;
+using System.Text.Json;
 using Hexalith.McpCli.AppHost;
+using Microsoft.IdentityModel.Tokens;
 
 namespace Hexalith.McpCli.Manifest.Tests;
 
@@ -113,9 +115,18 @@ public sealed class TopologyFixtureLaunchTests
             {
                 var principal = handler.ValidateToken(token, validation, out _);
                 Assert.Equal(nonmember ? "mcpcli-live-nonmember" : "mcpcli-live-admin", principal.FindFirst("sub")!.Value);
-                Assert.Equal("GlobalAdministrator", principal.FindFirst("role")!.Value);
+                Claim globalAdmin = Assert.Single(principal.FindAll("global_admin"));
+                Assert.Equal(ClaimValueTypes.Boolean, globalAdmin.ValueType);
+                Assert.Equal("true", globalAdmin.Value, StringComparer.OrdinalIgnoreCase);
+                using JsonDocument payload = JsonDocument.Parse(Base64UrlEncoder.DecodeBytes(token.Split('.')[1]));
+                Assert.Equal(JsonValueKind.True, payload.RootElement.GetProperty("global_admin").ValueKind);
                 Assert.Equal("agent", principal.FindFirst("eventstore:surface")!.Value);
-                Assert.False(principal.HasClaim(claim => claim.Type is "global_admin" or "is_global_admin"));
+                Assert.False(principal.HasClaim(claim => claim.Type is "role" or "is_global_admin"));
+
+                string boundaryToken = (string)type.GetMethod("CreateBoundaryIdentity", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(fixture, [nonmember, false])!;
+                var boundaryPrincipal = handler.ValidateToken(boundaryToken, validation, out _);
+                Assert.False(boundaryPrincipal.HasClaim(claim => claim.Type is "global_admin" or "is_global_admin" or "role"));
             }
         }
         finally { context.Unload(); }

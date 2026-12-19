@@ -30,8 +30,8 @@ public sealed class NativeFixtureIdentityTests
         IReadOnlyDictionary<string, object> claims = NativeFixtureIdentity.CreateClaims(1000, live: true);
         Assert.Equal(expected.Order(StringComparer.Ordinal), ((string[])claims["eventstore:tenant"]).Order(StringComparer.Ordinal));
         Assert.Equal("agent", claims["eventstore:surface"]);
-        Assert.Equal("GlobalAdministrator", claims["role"]);
-        Assert.False(claims.ContainsKey("global_admin"));
+        Assert.Equal(true, claims["global_admin"]);
+        Assert.False(claims.ContainsKey("role"));
         Assert.False(claims.ContainsKey("tenants"));
         Assert.Equal(new[] { "command:submit", "query:read", "tenants:read", "global-administrators:read",
             "tenants:create", "tenants:update", "tenants:add-user", "tenants:change-user-role", "tenants:set-configuration" },
@@ -77,7 +77,19 @@ public sealed class NativeFixtureIdentityTests
         foreach (string key in member.Keys.Where(key => key != "sub"))
             Assert.Equal(JsonSerializer.Serialize(member[key]), JsonSerializer.Serialize(nonmember[key]));
         Assert.Contains(NativeAdministratorBoundary.TargetTenant, (string[])nonmember["eventstore:tenant"]);
-        Assert.False(nonmember.ContainsKey("global_admin"));
+        Assert.Equal(true, nonmember["global_admin"]);
+        Assert.False(nonmember.ContainsKey("role"));
+    }
+
+    /// <summary>Writer maintenance carries the signed JSON boolean global_admin claim with UI surface.</summary>
+    [Fact]
+    public void MaintenanceIdentityGrantsBooleanGlobalAdminWithUiSurface()
+    {
+        IReadOnlyDictionary<string, object> claims = NativeFixtureIdentity.CreateClaims(1000, live: true, maintenance: true);
+        Assert.Equal("ui", claims["eventstore:surface"]);
+        Assert.IsType<bool>(claims["global_admin"]);
+        Assert.Equal(true, claims["global_admin"]);
+        Assert.False(claims.ContainsKey("role"));
     }
 
     private static string FindRepositoryRoot()
@@ -97,5 +109,6 @@ public sealed class NativeFixtureIdentityTests
         Assert.Equal(new[] { "tenants" }, (string[])claims["eventstore:domain"]);
         Assert.Equal("agent", claims["eventstore:surface"]);
         Assert.False(claims.ContainsKey("global_admin"));
+        Assert.False(claims.ContainsKey("role"));
     }
 }
