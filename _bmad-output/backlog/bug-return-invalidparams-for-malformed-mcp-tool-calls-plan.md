@@ -3,7 +3,7 @@ title: Return InvalidParams for malformed MCP tool calls
 type: bugfix
 ticket: 8
 created: '2026-12-19'
-status: built
+status: done
 baseline_revision: 'af647e3ebd44acc3eb52f9b613198d670372dd0b'
 route: oneshot
 route_source: auto
