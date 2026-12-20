@@ -17,6 +17,7 @@ namespace Hexalith.McpCli.Mcp;
 public static class McpCliMcpServiceCollectionExtensions
 {
     private static readonly string[] ExactQueryArgumentNames = ["pageSize", "offset", "cursor", "aggregateId"];
+    private static readonly JsonElement EmptyArguments = JsonSerializer.SerializeToElement(new JsonObject());
 
     /// <summary>Adds the stdio server and the permitted tool collection.</summary>
     public static IServiceCollection AddMcpCliMcpServer(this IServiceCollection services, ResolvedSettings settings)
@@ -62,21 +63,34 @@ public static class McpCliMcpServiceCollectionExtensions
             {
                 if (context.JsonRpcMessage is JsonRpcRequest { Method: "tools/call" } request)
                 {
-                    if (request.Params is not JsonObject parameters)
+                    if (request.Params is not JsonObject)
                     {
                         throw new McpProtocolException("Tool call parameters must be an object.", McpErrorCode.InvalidParams);
                     }
 
-                    if (parameters["name"] is not JsonValue toolValue
-                        || !toolValue.TryGetValue<string>(out string? toolName))
+                    // Preserve duplicate properties until validation, before JsonObject indexing or SDK dictionary binding.
+                    JsonElement parameters = JsonSerializer.SerializeToElement(request.Params);
+                    ValidateUniquePropertyNames(parameters, "Tool call parameter names must be unique ignoring case.");
+
+                    if (!parameters.TryGetProperty("name", out JsonElement toolValue)
+                        || toolValue.ValueKind != JsonValueKind.String
+                        || toolValue.GetString() is not string toolName)
                     {
                         throw new McpProtocolException("Tool name must be a string.", McpErrorCode.InvalidParams);
                     }
 
-                    // Preserve duplicate properties until validation, before JsonObject or SDK dictionary binding.
-                    JsonElement arguments = JsonSerializer.SerializeToElement(parameters["arguments"] ?? new JsonObject());
-                    if (arguments.ValueKind == JsonValueKind.Object)
+                    JsonElement arguments;
+                    if (!parameters.TryGetProperty("arguments", out JsonElement rawArguments))
                     {
+                        arguments = EmptyArguments;
+                    }
+                    else if (rawArguments.ValueKind != JsonValueKind.Object)
+                    {
+                        throw new McpProtocolException("Tool arguments must be an object.", McpErrorCode.InvalidParams);
+                    }
+                    else
+                    {
+                        arguments = rawArguments;
                         ValidateToolArgumentNames(arguments, toolName);
                     }
 
@@ -86,8 +100,7 @@ public static class McpCliMcpServiceCollectionExtensions
                         "describe_operation" or "send_command" or "run_query" => "operation",
                         _ => null,
                     };
-                    if (required is not null && (arguments.ValueKind != JsonValueKind.Object
-                        || !arguments.TryGetProperty(required, out JsonElement value)
+                    if (required is not null && (!arguments.TryGetProperty(required, out JsonElement value)
                         || value.ValueKind != JsonValueKind.String
                         || string.IsNullOrWhiteSpace(value.GetString())))
                     {
@@ -153,6 +166,18 @@ public static class McpCliMcpServiceCollectionExtensions
                 new JsonObject { ["not"] = new JsonObject { ["pattern"] = $@"^(?:{caseVariants})(?![\s\S])" } }),
         };
         tool.ProtocolTool.InputSchema = JsonSerializer.SerializeToElement(schema);
+    }
+
+    private static void ValidateUniquePropertyNames(JsonElement element, string message)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (JsonProperty property in element.EnumerateObject())
+        {
+            if (!names.Add(property.Name))
+            {
+                throw new McpProtocolException(message, McpErrorCode.InvalidParams);
+            }
+        }
     }
 
     private static void ValidateToolArgumentNames(JsonElement arguments, string toolName)

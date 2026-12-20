@@ -132,6 +132,8 @@ public sealed class McpStdioProcessTests
     public async Task MalformedToolCallsReturnInvalidParamsAsync(bool discover)
     {
         const string collision = "Tool argument names must be unique ignoring case.";
+        const string parameterCollision = "Tool call parameter names must be unique ignoring case.";
+        const string argumentsNotObject = "Tool arguments must be an object.";
         const string metadata = """
             "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}
             """;
@@ -148,23 +150,38 @@ public sealed class McpStdioProcessTests
                 "--token-source", TokenSourceKinds.LoopbackToken, "--token", StdioToken);
             Task<string> standardError = process.StandardError.ReadToEndAsync(timeout.Token);
             int id = 0;
-            async Task<JsonElement> RequestAsync(string method, string parameters, string? expectedError = null)
+            async Task<JsonElement> SendRawAsync(string rawRequest, object expectedId, string? expectedError = null)
             {
-                string request = JsonSerializer.Serialize(new { jsonrpc = "2.0", id = ++id, method, @params = JsonElement.Parse(parameters) });
-                await process.StandardInput.WriteLineAsync(request.AsMemory(), timeout.Token);
+                await process.StandardInput.WriteLineAsync(rawRequest.AsMemory(), timeout.Token);
                 string line = (await process.StandardOutput.ReadLineAsync(timeout.Token)).ShouldNotBeNull();
+                line.ShouldNotContain(StdioToken);
                 JsonElement response = JsonElement.Parse(line);
-                response.GetProperty("id").GetInt32().ShouldBe(id);
+                if (expectedId is int intId)
+                {
+                    response.GetProperty("id").GetInt32().ShouldBe(intId);
+                }
+                else
+                {
+                    response.GetProperty("id").GetString().ShouldBe((string)expectedId);
+                }
+
                 if (expectedError is not null)
                 {
                     QueryCliHarness.AssertJson(line, JsonSerializer.Serialize(new
                     {
-                        jsonrpc = "2.0", id, error = new { code = -32602, message = expectedError },
+                        jsonrpc = "2.0", id = expectedId, error = new { code = -32602, message = expectedError },
                     }));
                     gateway.Requests.ShouldBeEmpty();
                 }
 
                 return response;
+            }
+
+            Task<JsonElement> RequestAsync(string method, string parameters, string? expectedError = null)
+            {
+                int currentId = ++id;
+                string request = JsonSerializer.Serialize(new { jsonrpc = "2.0", id = currentId, method, @params = JsonElement.Parse(parameters) });
+                return SendRawAsync(request, currentId, expectedError);
             }
 
             if (discover)
@@ -183,7 +200,23 @@ public sealed class McpStdioProcessTests
                 {
                     await RequestAsync("tools/call", value, "Tool call parameters must be an object.");
                 }
+
+                await SendRawAsync("""{"jsonrpc":"2.0","id":"omitted-params","method":"tools/call"}""",
+                    "omitted-params", "Tool call parameters must be an object.");
+                // In initialized sessions (where the SDK does not read _meta before IncomingFilters),
+                // exact duplicate keys on params itself also fail with InvalidParams instead of internal error.
+                await RequestAsync("tools/call", """{"name":"list_modules","name":"list_modules","arguments":{}}""", parameterCollision);
+                await RequestAsync("tools/call", """{"name":"list_modules","arguments":{},"arguments":{}}""", parameterCollision);
             }
+
+            // Case-colliding keys on params itself fail with InvalidParams in both protocol flows.
+            await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"list_modules","Name":"list_modules","arguments":{}}""", parameterCollision);
+            await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"list_modules","arguments":{},"Arguments":{}}""", parameterCollision);
+
+            // Explicit non-object arguments (including JSON null) fail with InvalidParams.
+            await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"list_modules","arguments":null}""", argumentsNotObject);
+            await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"list_modules","arguments":[]}""", argumentsNotObject);
+            await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"run_query","arguments":"text"}""", argumentsNotObject);
 
             string Query(string extra, string operation = "sample.get-item") => $$$"""
                 { {{{prefix}}}"name":"run_query","arguments":{"operation":"{{{operation}}}","payload":"{}",{{{extra}}}}}
@@ -199,16 +232,60 @@ public sealed class McpStdioProcessTests
             await RequestAsync("tools/call", Query("\"é\":1,\"É\":2"), collision);
             await RequestAsync("tools/call", Query("\"pageSize\":25,\"PageSize\":25"), "Use the exact paging argument name 'pageSize'.");
             await RequestAsync("tools/call", Query("\"offset\":0,\"Offset\":0"), "Use the exact paging argument name 'offset'.");
+            await RequestAsync("tools/call", Query("\"cursor\":\"c1\",\"Cursor\":\"c2\""), "Use the exact paging argument name 'cursor'.");
+            await RequestAsync("tools/call", Query("\"aggregateId\":\"01ARZ3NDEKTSV4RRFFQ69G5FAV\",\"AggregateId\":\"01ARZ3NDEKTSV4RRFFQ69G5FAV\""),
+                "Use the exact query argument name 'aggregateId'.");
+            await RequestAsync("tools/call", Query("\"pageSize\":25,\"pageSize\":25"), collision);
+            await RequestAsync("tools/call", Query("\"actor\":\"a\",\"Actor\":\"b\""),
+                "Argument 'actor' is forbidden; actor and surface identity are derived from the authenticated caller and transport.");
             await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"list_modules","arguments":{"x":1,"X":2}}""", collision);
+            await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"list_operations","arguments":{"module":"sample","Module":"sample"}}""", collision);
+            await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"describe_operation","arguments":{"operation":"sample.get-item","Operation":"sample.get-item"}}""", collision);
+            await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"send_command","arguments":{"operation":"sample.create-item","payload":"{}","x":1,"X":2}}""", collision);
 
             await RequestAsync("tools/call", Query("\"x\":1,\"X\":2", "sample.missing"), collision);
             JsonElement unknown = await RequestAsync("tools/call", Query("\"x\":1", "sample.missing"));
+            OperationError expectedUnknown = new("unknown_operation", Operation: "sample.missing",
+                Suggestions: ["sample.get-item", "sample.create-item", "sample.rename-item"]);
             AssertToolDocument(unknown.GetProperty("result").Deserialize<CallToolResult>(McpJsonUtilities.DefaultOptions)!, new
             {
-                error = new OperationError("unknown_operation", Operation: "sample.missing",
-                    Suggestions: ["sample.get-item", "sample.create-item", "sample.rename-item"]),
+                error = expectedUnknown,
+            }, isError: true);
+
+            // Explicit null paging fields and case-differing keys inside payload JSON text or extensions remain accepted by the filter.
+            JsonElement nullablePaging = await RequestAsync("tools/call", $$$"""
+                { {{{prefix}}}"name":"run_query","arguments":{"operation":"sample.missing","payload":"{\"x\":1,\"X\":2}","pageSize":null,"offset":null}}
+                """);
+            AssertToolDocument(nullablePaging.GetProperty("result").Deserialize<CallToolResult>(McpJsonUtilities.DefaultOptions)!, new
+            {
+                error = expectedUnknown,
+            }, isError: true);
+            JsonElement nestedExtensions = await RequestAsync("tools/call", $$$"""
+                { {{{prefix}}}"name":"send_command","arguments":{"operation":"sample.missing","payload":"{\"x\":1,\"X\":2}","extensions":{"x":"1","X":"2"} } }
+                """);
+            AssertToolDocument(nestedExtensions.GetProperty("result").Deserialize<CallToolResult>(McpJsonUtilities.DefaultOptions)!, new
+            {
+                error = expectedUnknown,
             }, isError: true);
             gateway.Requests.ShouldBeEmpty();
+
+            // Trigger one final InvalidParams rejection immediately before verifying session recovery via list_modules.
+            await RequestAsync("tools/call", Query("\"x\":1,\"X\":2"), collision);
+
+            JsonElement omittedArgumentsRecovery = await RequestAsync("tools/call", $$$"""
+                { {{{prefix}}}"name":"list_modules"}
+                """);
+            JsonElement omittedResult = omittedArgumentsRecovery.GetProperty("result");
+            omittedResult.GetProperty("isError").GetBoolean().ShouldBeFalse(omittedResult.GetRawText());
+            omittedResult.GetProperty("structuredContent").GetProperty("modules").GetArrayLength().ShouldBeGreaterThan(0);
+            if (discover)
+            {
+                omittedResult.GetProperty("resultType").GetString().ShouldBe("complete");
+            }
+
+            GatewayRequest firstRequest = gateway.Requests.ShouldHaveSingleItem();
+            firstRequest.Method.ShouldBe("GET");
+            firstRequest.Path.ShouldBe("/api/v1/routing/catalog");
 
             JsonElement recovery = await RequestAsync("tools/call", $$$"""
                 { {{{prefix}}}"name":"list_modules","arguments":{"nested":{"x":1,"X":2} } }
@@ -226,11 +303,12 @@ public sealed class McpStdioProcessTests
             await process.WaitForExitAsync(timeout.Token);
             string diagnostic = await standardError;
             process.ExitCode.ShouldBe(0, diagnostic);
+            diagnostic.ShouldNotContain(StdioToken);
             diagnostic.ShouldNotContain("Exception");
             diagnostic.ShouldNotContain("   at ");
-            GatewayRequest request = gateway.Requests.ShouldHaveSingleItem();
-            request.Method.ShouldBe("GET");
-            request.Path.ShouldBe("/api/v1/routing/catalog");
+            gateway.Requests.Count.ShouldBe(2);
+            gateway.Requests[1].Method.ShouldBe("GET");
+            gateway.Requests[1].Path.ShouldBe("/api/v1/routing/catalog");
         }
         finally
         {

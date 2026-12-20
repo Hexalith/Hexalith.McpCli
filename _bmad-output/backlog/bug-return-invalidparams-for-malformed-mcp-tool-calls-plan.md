@@ -56,3 +56,20 @@ Run in a disposable copy under `run-with-temp`.
 - Run `dotnet test tests/Hexalith.McpCli.<Project>.Tests --no-build --configuration Release` individually for Abstractions, Analyzers, Core, Manifest, Cli and Mcp.
 
 Release validation on Linux passed with zero build warnings or errors. The six ordinary suites passed 2,915 tests with zero failures and 28 platform, permission or benchmark skips. Both raw regression cases passed. The offline Release CLI returned the expected errors for all five tools in both protocol flows and recovered on each connection. The initialized flow also rejected arrays, numbers, strings, booleans and null. Neither run logged an exception or stack trace.
+
+## Code Review
+
+### 2026-12-20
+
+**Code review complete.** 0 `decision-needed` (1 resolved to `patch`), 5 `patch`, 0 `defer`, 3 rejected.
+
+- [x] [Review][Patch] Duplicate exact or case-colliding keys in `tools/call` `params` return `-32603` instead of `-32602` [src/Hexalith.McpCli.Mcp/McpCliMcpServiceCollectionExtensions.cs:70]
+- [x] [Review][Patch] Exact-case duplicate canonical key guard and query collision matrix coverage gap [tests/Hexalith.McpCli.Cli.Tests/McpStdioProcessTests.cs:190]
+- [x] [Review][Patch] Explicit JSON `"arguments": null` coerces to `{}` on `list_modules` (resolved from decision: Option 1 — reject explicit `null` with `-32602`, keep omitted `arguments` valid) [src/Hexalith.McpCli.Mcp/McpCliMcpServiceCollectionExtensions.cs:77]
+- [x] [Review][Patch] Regression test coverage gaps (`pageSize`/`offset: null`, omitted `params`, non-object `arguments`, all five tools, nested `payload`/`extensions`, immediate post-rejection recovery, string ID, `StdioToken` privacy) [tests/Hexalith.McpCli.Cli.Tests/McpStdioProcessTests.cs:132]
+- [x] [Review][Patch] Clarify `README.md` rejection contract (ordinal comparison, `params` uniqueness, explicit `arguments: null`, exact duplicates, and diagnostic precedence) [README.md:713]
+
+#### Rejected
+- R5 (`edge-case-hunter`, `false`): Non-ASCII `OrdinalIgnoreCase` equivalents (`offſet`, `pageſize`, `ſurface`) do not match ASCII under .NET 11.0.101 `StringComparison.OrdinalIgnoreCase` (0 matches across BMP).
+- R6 (`edge-case-hunter`, `low`): Reordering `ValidateQueryArgumentNames` before `required` affects only doubly-malformed calls; both emit `-32602` with zero Gateway requests.
+- R14 (`blind-hunter`, `low`): `1420ed10` is the pre-squash commit of PR #19 (`af647e3e` on `origin/main`); `"Both versions"` wording in plan notes is harmless prose.
