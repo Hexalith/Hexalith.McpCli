@@ -17,6 +17,7 @@ namespace Hexalith.McpCli.Mcp;
 public static class McpCliMcpServiceCollectionExtensions
 {
     private static readonly string[] ExactQueryArgumentNames = ["pageSize", "offset", "cursor", "aggregateId"];
+    private static readonly JsonElement EmptyArguments = JsonSerializer.SerializeToElement(new JsonObject());
 
     /// <summary>Adds the stdio server and the permitted tool collection.</summary>
     public static IServiceCollection AddMcpCliMcpServer(this IServiceCollection services, ResolvedSettings settings)
@@ -60,17 +61,37 @@ public static class McpCliMcpServiceCollectionExtensions
             options.ToolCollection = collection;
             options.Filters.Message.IncomingFilters.Add(next => async (context, cancellationToken) =>
             {
-                if (context.JsonRpcMessage is JsonRpcRequest { Method: "tools/call", Params: JsonObject parameters })
+                if (context.JsonRpcMessage is JsonRpcRequest { Method: "tools/call" } request)
                 {
-                    if (parameters["name"] is not JsonValue toolValue
-                        || !toolValue.TryGetValue<string>(out string? toolName))
+                    if (request.Params is not JsonObject)
+                    {
+                        throw new McpProtocolException("Tool call parameters must be an object.", McpErrorCode.InvalidParams);
+                    }
+
+                    // Preserve duplicate properties until validation, before JsonObject indexing or SDK dictionary binding.
+                    JsonElement parameters = JsonSerializer.SerializeToElement(request.Params);
+                    ValidateUniquePropertyNames(parameters, "Tool call parameter names must be unique ignoring case.");
+
+                    if (!parameters.TryGetProperty("name", out JsonElement toolValue)
+                        || toolValue.ValueKind != JsonValueKind.String
+                        || toolValue.GetString() is not string toolName)
                     {
                         throw new McpProtocolException("Tool name must be a string.", McpErrorCode.InvalidParams);
                     }
 
-                    if (parameters["arguments"] is JsonObject callArguments)
+                    JsonElement arguments;
+                    if (!parameters.TryGetProperty("arguments", out JsonElement rawArguments))
                     {
-                        ValidateDisallowedToolArgumentNames(callArguments);
+                        arguments = EmptyArguments;
+                    }
+                    else if (rawArguments.ValueKind != JsonValueKind.Object)
+                    {
+                        throw new McpProtocolException("Tool arguments must be an object.", McpErrorCode.InvalidParams);
+                    }
+                    else
+                    {
+                        arguments = rawArguments;
+                        ValidateToolArgumentNames(arguments, toolName);
                     }
 
                     string? required = toolName switch
@@ -79,37 +100,24 @@ public static class McpCliMcpServiceCollectionExtensions
                         "describe_operation" or "send_command" or "run_query" => "operation",
                         _ => null,
                     };
-                    if (required is not null && (parameters["arguments"] is not JsonObject arguments
-                        || arguments[required] is not JsonValue value
-                        || !value.TryGetValue<string>(out string? text)
-                        || string.IsNullOrWhiteSpace(text)))
+                    if (required is not null && (!arguments.TryGetProperty(required, out JsonElement value)
+                        || value.ValueKind != JsonValueKind.String
+                        || string.IsNullOrWhiteSpace(value.GetString())))
                     {
                         throw new McpProtocolException($"{required} is required and must be non-empty.", McpErrorCode.InvalidParams);
                     }
 
-                    JsonObject? queryArguments = toolName == "run_query" ? parameters["arguments"] as JsonObject : null;
-                    if (queryArguments is not null)
-                    {
-                        ValidateQueryArgumentNames(queryArguments);
-                    }
-
-                    if (inputSchemas.TryGetValue(toolName, out JsonSchema? schema)
-                        && !schema.Evaluate(JsonSerializer.SerializeToElement(parameters["arguments"] ?? new JsonObject())).IsValid)
+                    if (inputSchemas.TryGetValue(toolName, out JsonSchema? schema) && !schema.Evaluate(arguments).IsValid)
                     {
                         throw new McpProtocolException("Tool arguments do not match the input schema.", McpErrorCode.InvalidParams);
                     }
 
-                    if (queryArguments is not null)
+                    if (toolName == "run_query")
                     {
                         foreach (string name in new[] { "pageSize", "offset" })
                         {
-                            if (queryArguments[name] is not JsonNode number)
-                            {
-                                continue;
-                            }
-
-                            JsonElement integer = JsonSerializer.SerializeToElement(number);
-                            if (integer.ValueKind != JsonValueKind.Number || !integer.TryGetInt32(out _))
+                            if (arguments.TryGetProperty(name, out JsonElement number) && number.ValueKind != JsonValueKind.Null
+                                && (number.ValueKind != JsonValueKind.Number || !number.TryGetInt32(out _)))
                             {
                                 throw new McpProtocolException($"{name} must be representable as an Int32 integer.", McpErrorCode.InvalidParams);
                             }
@@ -160,29 +168,56 @@ public static class McpCliMcpServiceCollectionExtensions
         tool.ProtocolTool.InputSchema = JsonSerializer.SerializeToElement(schema);
     }
 
-    private static void ValidateDisallowedToolArgumentNames(JsonObject arguments)
+    private static void ValidateUniquePropertyNames(JsonElement element, string message)
     {
-        foreach (KeyValuePair<string, JsonNode?> argument in arguments)
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (JsonProperty property in element.EnumerateObject())
         {
-            if (argument.Key.All(char.IsAscii)
-                && (string.Equals(argument.Key, "actor", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(argument.Key, "surface", StringComparison.OrdinalIgnoreCase)))
+            if (!names.Add(property.Name))
             {
-                throw new McpProtocolException(
-                    $"Argument '{argument.Key}' is forbidden; actor and surface identity are derived from the authenticated caller and transport.",
-                    McpErrorCode.InvalidParams);
+                throw new McpProtocolException(message, McpErrorCode.InvalidParams);
             }
         }
     }
 
-    private static void ValidateQueryArgumentNames(JsonObject arguments)
+    private static void ValidateToolArgumentNames(JsonElement arguments, string toolName)
     {
-        // Preserve the argument-specific diagnostics before evaluating the advertised schema.
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool hasCollision = false;
+        foreach (JsonProperty argument in arguments.EnumerateObject())
+        {
+            string key = argument.Name;
+            if (key.All(char.IsAscii)
+                && (string.Equals(key, "actor", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(key, "surface", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new McpProtocolException(
+                    $"Argument '{key}' is forbidden; actor and surface identity are derived from the authenticated caller and transport.",
+                    McpErrorCode.InvalidParams);
+            }
+
+            hasCollision |= !names.Add(key);
+        }
+
+        if (toolName == "run_query")
+        {
+            ValidateQueryArgumentNames(arguments);
+        }
+
+        if (hasCollision)
+        {
+            throw new McpProtocolException("Tool argument names must be unique ignoring case.", McpErrorCode.InvalidParams);
+        }
+    }
+
+    private static void ValidateQueryArgumentNames(JsonElement arguments)
+    {
+        // Preserve the argument-specific diagnostics before reporting collisions or schema errors.
         foreach (string name in ExactQueryArgumentNames)
         {
-            if (arguments.Any(argument => !string.Equals(argument.Key, name, StringComparison.Ordinal)
-                && string.Equals(argument.Key, name, StringComparison.OrdinalIgnoreCase)
-                && argument.Key.All(char.IsAscii)))
+            if (arguments.EnumerateObject().Any(argument => !argument.NameEquals(name)
+                && string.Equals(argument.Name, name, StringComparison.OrdinalIgnoreCase)
+                && argument.Name.All(char.IsAscii)))
             {
                 string kind = name == "aggregateId" ? "query" : "paging";
                 throw new McpProtocolException($"Use the exact {kind} argument name '{name}'.", McpErrorCode.InvalidParams);

@@ -125,6 +125,198 @@ public sealed class McpStdioProcessTests
         }
     }
 
+    /// <summary>Raw calls fail before binding and leave both stdio protocol flows usable.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MalformedToolCallsReturnInvalidParamsAsync(bool discover)
+    {
+        const string collision = "Tool argument names must be unique ignoring case.";
+        const string parameterCollision = "Tool call parameter names must be unique ignoring case.";
+        const string argumentsNotObject = "Tool arguments must be an object.";
+        const string metadata = """
+            "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}
+            """;
+        string prefix = discover ? metadata + "," : "";
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        string catalog = ScriptedGateway.BuildCatalogJson([typeof(Sample.Contracts.GetItemQuery).Assembly]);
+        await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(ScriptedGateway.AcceptCommand, catalog));
+        string directory = TemporaryDirectory();
+        Process? child = null;
+        try
+        {
+            Process process = child = Start(directory, new Dictionary<string, string>(), "mcp", "--transport", "stdio",
+                "--gateway", gateway.Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith", "--audience", "hexalith-eventstore",
+                "--token-source", TokenSourceKinds.LoopbackToken, "--token", StdioToken);
+            Task<string> standardError = process.StandardError.ReadToEndAsync(timeout.Token);
+            int id = 0;
+            async Task<JsonElement> SendRawAsync(string rawRequest, object expectedId, string? expectedError = null)
+            {
+                await process.StandardInput.WriteLineAsync(rawRequest.AsMemory(), timeout.Token);
+                string line = (await process.StandardOutput.ReadLineAsync(timeout.Token)).ShouldNotBeNull();
+                line.ShouldNotContain(StdioToken);
+                JsonElement response = JsonElement.Parse(line);
+                if (expectedId is int intId)
+                {
+                    response.GetProperty("id").GetInt32().ShouldBe(intId);
+                }
+                else
+                {
+                    response.GetProperty("id").GetString().ShouldBe((string)expectedId);
+                }
+
+                if (expectedError is not null)
+                {
+                    QueryCliHarness.AssertJson(line, JsonSerializer.Serialize(new
+                    {
+                        jsonrpc = "2.0", id = expectedId, error = new { code = -32602, message = expectedError },
+                    }));
+                    gateway.Requests.ShouldBeEmpty();
+                }
+
+                return response;
+            }
+
+            Task<JsonElement> RequestAsync(string method, string parameters, string? expectedError = null)
+            {
+                int currentId = ++id;
+                string request = JsonSerializer.Serialize(new { jsonrpc = "2.0", id = currentId, method, @params = JsonElement.Parse(parameters) });
+                return SendRawAsync(request, currentId, expectedError);
+            }
+
+            if (discover)
+            {
+                JsonElement discovery = await RequestAsync("server/discover", "{" + metadata + "}");
+                discovery.GetProperty("result").GetProperty("supportedVersions")[0].GetString().ShouldBe("2026-07-28");
+            }
+            else
+            {
+                JsonElement initialization = await RequestAsync("initialize", """
+                    {"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"stdio-test","version":"1"}}
+                    """);
+                initialization.GetProperty("result").GetProperty("protocolVersion").GetString().ShouldBe("2025-06-18");
+                await process.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
+                foreach (string value in new[] { "[]", "42", "null", "false", "\"text\"" })
+                {
+                    await RequestAsync("tools/call", value, "Tool call parameters must be an object.");
+                }
+
+                await SendRawAsync("""{"jsonrpc":"2.0","id":"omitted-params","method":"tools/call"}""",
+                    "omitted-params", "Tool call parameters must be an object.");
+                // In initialized sessions (where the SDK does not read _meta before IncomingFilters),
+                // exact duplicate keys on params itself also fail with InvalidParams instead of internal error.
+                await RequestAsync("tools/call", """{"name":"list_modules","name":"list_modules","arguments":{}}""", parameterCollision);
+                await RequestAsync("tools/call", """{"name":"list_modules","arguments":{},"arguments":{}}""", parameterCollision);
+            }
+
+            // Case-colliding keys on params itself fail with InvalidParams in both protocol flows.
+            await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"list_modules","Name":"list_modules","arguments":{}}""", parameterCollision);
+            await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"list_modules","arguments":{},"Arguments":{}}""", parameterCollision);
+
+            // Explicit non-object arguments (including JSON null) fail with InvalidParams.
+            await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"list_modules","arguments":null}""", argumentsNotObject);
+            await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"list_modules","arguments":[]}""", argumentsNotObject);
+            await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"run_query","arguments":"text"}""", argumentsNotObject);
+
+            string Query(string extra, string operation = "sample.get-item") => $$$"""
+                { {{{prefix}}}"name":"run_query","arguments":{"operation":"{{{operation}}}","payload":"{}",{{{extra}}}}}
+                """;
+            await RequestAsync("tools/call", Query("\"Operation\":\"sample.get-item\""), collision);
+            await RequestAsync("tools/call", Query("\"Operation\":\"sample.missing\"", "sample.missing"), collision);
+            await RequestAsync("tools/call", $$$"""
+                { {{{prefix}}}"name":"run_query","arguments":{"operation":"sample.get-item","payload":"{\"ItemId\":\"01ARZ3NDEKTSV4RRFFQ69G5FAV\"}","x":1,"X":2}}
+                """, collision);
+            await RequestAsync("tools/call", Query("\"x\":1,\"X\":2"), collision);
+            await RequestAsync("tools/call", Query("\"X\":2,\"x\":1"), collision);
+            await RequestAsync("tools/call", Query("\"x\":1,\"x\":2"), collision);
+            await RequestAsync("tools/call", Query("\"é\":1,\"É\":2"), collision);
+            await RequestAsync("tools/call", Query("\"pageSize\":25,\"PageSize\":25"), "Use the exact paging argument name 'pageSize'.");
+            await RequestAsync("tools/call", Query("\"offset\":0,\"Offset\":0"), "Use the exact paging argument name 'offset'.");
+            await RequestAsync("tools/call", Query("\"cursor\":\"c1\",\"Cursor\":\"c2\""), "Use the exact paging argument name 'cursor'.");
+            await RequestAsync("tools/call", Query("\"aggregateId\":\"01ARZ3NDEKTSV4RRFFQ69G5FAV\",\"AggregateId\":\"01ARZ3NDEKTSV4RRFFQ69G5FAV\""),
+                "Use the exact query argument name 'aggregateId'.");
+            await RequestAsync("tools/call", Query("\"pageSize\":25,\"pageSize\":25"), collision);
+            await RequestAsync("tools/call", Query("\"actor\":\"a\",\"Actor\":\"b\""),
+                "Argument 'actor' is forbidden; actor and surface identity are derived from the authenticated caller and transport.");
+            await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"list_modules","arguments":{"x":1,"X":2}}""", collision);
+            await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"list_operations","arguments":{"module":"sample","Module":"sample"}}""", collision);
+            await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"describe_operation","arguments":{"operation":"sample.get-item","Operation":"sample.get-item"}}""", collision);
+            await RequestAsync("tools/call", $$$"""{ {{{prefix}}}"name":"send_command","arguments":{"operation":"sample.create-item","payload":"{}","x":1,"X":2}}""", collision);
+
+            await RequestAsync("tools/call", Query("\"x\":1,\"X\":2", "sample.missing"), collision);
+            JsonElement unknown = await RequestAsync("tools/call", Query("\"x\":1", "sample.missing"));
+            OperationError expectedUnknown = new("unknown_operation", Operation: "sample.missing",
+                Suggestions: ["sample.get-item", "sample.create-item", "sample.rename-item"]);
+            AssertToolDocument(unknown.GetProperty("result").Deserialize<CallToolResult>(McpJsonUtilities.DefaultOptions)!, new
+            {
+                error = expectedUnknown,
+            }, isError: true);
+
+            // Explicit null paging fields and case-differing keys inside payload JSON text or extensions remain accepted by the filter.
+            JsonElement nullablePaging = await RequestAsync("tools/call", $$$"""
+                { {{{prefix}}}"name":"run_query","arguments":{"operation":"sample.missing","payload":"{\"x\":1,\"X\":2}","pageSize":null,"offset":null}}
+                """);
+            AssertToolDocument(nullablePaging.GetProperty("result").Deserialize<CallToolResult>(McpJsonUtilities.DefaultOptions)!, new
+            {
+                error = expectedUnknown,
+            }, isError: true);
+            JsonElement nestedExtensions = await RequestAsync("tools/call", $$$"""
+                { {{{prefix}}}"name":"send_command","arguments":{"operation":"sample.missing","payload":"{\"x\":1,\"X\":2}","extensions":{"x":"1","X":"2"} } }
+                """);
+            AssertToolDocument(nestedExtensions.GetProperty("result").Deserialize<CallToolResult>(McpJsonUtilities.DefaultOptions)!, new
+            {
+                error = expectedUnknown,
+            }, isError: true);
+            gateway.Requests.ShouldBeEmpty();
+
+            // Trigger one final InvalidParams rejection immediately before verifying session recovery via list_modules.
+            await RequestAsync("tools/call", Query("\"x\":1,\"X\":2"), collision);
+
+            JsonElement omittedArgumentsRecovery = await RequestAsync("tools/call", $$$"""
+                { {{{prefix}}}"name":"list_modules"}
+                """);
+            JsonElement omittedResult = omittedArgumentsRecovery.GetProperty("result");
+            omittedResult.GetProperty("isError").GetBoolean().ShouldBeFalse(omittedResult.GetRawText());
+            omittedResult.GetProperty("structuredContent").GetProperty("modules").GetArrayLength().ShouldBeGreaterThan(0);
+            if (discover)
+            {
+                omittedResult.GetProperty("resultType").GetString().ShouldBe("complete");
+            }
+
+            GatewayRequest firstRequest = gateway.Requests.ShouldHaveSingleItem();
+            firstRequest.Method.ShouldBe("GET");
+            firstRequest.Path.ShouldBe("/api/v1/routing/catalog");
+
+            JsonElement recovery = await RequestAsync("tools/call", $$$"""
+                { {{{prefix}}}"name":"list_modules","arguments":{"nested":{"x":1,"X":2} } }
+                """);
+            JsonElement result = recovery.GetProperty("result");
+            result.GetProperty("isError").GetBoolean().ShouldBeFalse(result.GetRawText());
+            result.GetProperty("structuredContent").GetProperty("modules").GetArrayLength().ShouldBeGreaterThan(0);
+            if (discover)
+            {
+                result.GetProperty("resultType").GetString().ShouldBe("complete");
+            }
+
+            process.StandardInput.Close();
+            (await process.StandardOutput.ReadToEndAsync(timeout.Token)).ShouldBeEmpty();
+            await process.WaitForExitAsync(timeout.Token);
+            string diagnostic = await standardError;
+            process.ExitCode.ShouldBe(0, diagnostic);
+            diagnostic.ShouldNotContain(StdioToken);
+            diagnostic.ShouldNotContain("Exception");
+            diagnostic.ShouldNotContain("   at ");
+            gateway.Requests.Count.ShouldBe(2);
+            gateway.Requests[1].Method.ShouldBe("GET");
+            gateway.Requests[1].Path.ShouldBe("/api/v1/routing/catalog");
+        }
+        finally
+        {
+            await StopAsync(child);
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     /// <summary>Describe and query agree on the aggregate default, and invalid arguments never reach the Gateway.</summary>
     [Theory]
     [InlineData("2025-06-18", null, "01ARZ3NDEKTSV4RRFFQ69G5FAV")]
