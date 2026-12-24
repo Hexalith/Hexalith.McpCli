@@ -10,7 +10,7 @@ verify = "Confirm the versionless `PackageReference` marked `HexalithContracts=\
 covers = ["R1", "R2", "R3", "R4", "R5"]
 after = ["5.2", "5.8", "5.12"]
 hitl = false
-unknown = "2026-12-20 — Tenants CI recovered and 8.2.0 shipped. EventStore #455 approves Tenants 8.2.0 / Gateway 7.1.0 / Folders 2.7.1 for isolated bootstrap only. Next in Hexalith.Tenants, Backlog 5 needs an approved immutable tenants-api 8.2.0 reader and fixture checks. Reconcile Backlog 4 artifact clearance before deployment. Require the reviewed Backlog 6–7 deployment and bootstrap proof in #455, hosted Folders 5.13 and enrollment-level 5.14, exact Contracts/helper and audited closure approvals, separate live Query selection and release-bound inventory, vector and plan hashes. Keep pins unchanged. See Story 6.1 owner handoff in the epic."
+unknown = "2026-12-24 — Preserve Option B1 for isolated qualification only. Tenants Backlog 8 awaits identity and registry attestations, production protection, restricted publisher delivery and approved immutable API reader evidence. Then require 5 reader verification → 6 isolated deployment → 7 hosted proof and reviewed EventStore #455 receipt. The Backlog 4 waiver covers only the original artifacts. Require hosted Folders 5.13, enrollment-level 5.14, exact Contracts/helper and audited closure approvals, separate live Query selection and release-bound inventory, vector and plan hashes. See Story 6.1 owner handoff in the epic."
 risk = "low"
 v6_key = "6-1-enroll-the-folders-contracts-release"
 
