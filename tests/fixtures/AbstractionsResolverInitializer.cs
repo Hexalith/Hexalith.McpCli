@@ -3,13 +3,14 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using Hexalith.McpCli.Abstractions;
 
-namespace Hexalith.McpCli.Manifest.Tests;
+namespace Hexalith.McpCli.TestFixtures;
 
-/// <summary>Binds published Contracts attributes in Manifest tests to the host Abstractions assembly.</summary>
-internal static class ManifestAbstractionsResolverInitializer
+/// <summary>Binds published Contracts attributes in test catalogs to the host Abstractions assembly.</summary>
+internal static class AbstractionsResolverInitializer
 {
     private static int _registered;
 
+    /// <summary>Registers the binding before any test can inspect an enrolled assembly.</summary>
     [ModuleInitializer]
     internal static void Register()
     {
