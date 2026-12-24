@@ -23,7 +23,7 @@ internal static class NativeFixtureIdentity
                 : new[] { "query:read", "tenants:read" },
             ["iat"] = now, ["nbf"] = now - 30, ["exp"] = now + (live ? 600 : 300),
         };
-        // EventStore 7.5.1 derives its administrator hint solely from the signed JSON boolean global_admin;
+        // EventStore 7.6.0 derives its administrator hint solely from the signed JSON boolean global_admin;
         // role aliases cannot establish administrator authority. The owner still independently verifies
         // current native-source membership; the signed nonmember control must still be refused.
         if (live || maintenance) claims["global_admin"] = true;

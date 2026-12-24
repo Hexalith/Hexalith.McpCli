@@ -128,9 +128,9 @@ public sealed class PackageGatewayBoundaryTests : IAsyncLifetime
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(Path.Combine(host, "Configuration", "provenance-current.json")));
         JsonElement profile = document.RootElement;
         Assert.Equal("published", profile.GetProperty("profile").GetString());
-        Assert.Equal("7.5.1", profile.GetProperty("eventStoreVersion").GetString());
+        Assert.Equal("7.6.0", profile.GetProperty("eventStoreVersion").GetString());
         Assert.Equal("https://github.com/Hexalith/Hexalith.EventStore.git", profile.GetProperty("sourceRepository").GetString());
-        Assert.Equal("964bf9c0576b0918533f045e5fd0177106a284df", profile.GetProperty("sourceCommit").GetString());
+        Assert.Equal("7642e92e54ded6f5337a0ab8f86929b34c1ce515", profile.GetProperty("sourceCommit").GetString());
         foreach (JsonProperty file in profile.GetProperty("files").EnumerateObject())
         {
             string path = Path.Combine(host, file.Name);
