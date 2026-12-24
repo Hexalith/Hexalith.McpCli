@@ -1,8 +1,8 @@
 {
   "profile": "published",
-  "eventStoreVersion": "7.2.0",
+  "eventStoreVersion": "7.5.1",
   "sourceRepository": "https://github.com/Hexalith/Hexalith.EventStore.git",
-  "sourceCommit": "946688d8e2aa177e9117d54c9eef52fb5dbe836a",
+  "sourceCommit": "964bf9c0576b0918533f045e5fd0177106a284df",
   "files": {
     "Configuration/appsettings.gateway.json": {
       "sourcePath": "src/Hexalith.EventStore/appsettings.json",

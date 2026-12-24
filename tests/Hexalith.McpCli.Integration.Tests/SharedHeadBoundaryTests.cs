@@ -311,7 +311,7 @@ public sealed class SharedHeadBoundaryTests(AspireTopologyFixture fixture)
         {
             EventStoreGatewayException missing = await Assert.ThrowsAsync<EventStoreGatewayException>(() =>
                 authorized.SubmitQueryAsync(Query(id), cancellationToken: cancellation));
-            // EventStore 7.2.0 maps internal read-model absence to HTTP 500 with sanitized ProblemDetails.detail.
+            // EventStore 7.5.1 maps internal read-model absence to HTTP 500 with sanitized ProblemDetails.detail.
             Assert.Equal(500, missing.StatusCode);
             Assert.Equal(QueryProblemReasonCodes.InternalError, missing.ReasonCode);
             Assert.Equal("Projection query execution failed.", missing.Detail);
