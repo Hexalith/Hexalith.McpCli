@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Hexalith.EventStore.Contracts.Routing;
+using Hexalith.McpCli.Hosting;
 
 namespace Hexalith.McpCli.Cli.Tests;
 
@@ -148,9 +149,6 @@ internal sealed class ScriptedGateway : IAsyncDisposable
             "Catalog.Routing.Contracts",
             "Catalog.String.Contracts",
             "Catalog.Lint.Contracts",
-            "Hexalith.Parties.Contracts",
-            "Hexalith.Tenants.Contracts",
-            "Hexalith.Projects.Contracts",
         ];
         foreach (string name in names)
         {
@@ -163,6 +161,8 @@ internal sealed class ScriptedGateway : IAsyncDisposable
             }
         }
 
+        // Bind published Contracts to the host Abstractions before inspecting their attributes.
+        assemblies.AddRange(ManifestLoader.Load());
         return assemblies;
     }
 
