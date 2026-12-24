@@ -616,4 +616,11 @@ at `8d608207`. Six existing files are byte-identical. The package audit matches
 the new catalog, which is the only changed input for three EventStore fixtures.
 The same file exclusions and executable classifications remain in effect.
 
+Continuation 1.0.32 renews 111 existing observations and 19 exact file
+bindings across the synchronized references. It retires 37 obsolete observations.
+The [automated review](amendments/1.0.32-approval.json) also binds the Builds
+6.23.2 Tenants REST container backfill record to its exact revision and bytes.
+Its embedded inventory lists the original 8.2.0 release artifacts. The review
+covers static classification only and grants no release approval.
+
 Under the delivered [Hexalith/Hexalith.CiCd#12](https://github.com/Hexalith/Hexalith.CiCd/issues/12) switchover (closed as `completed`), `.github/hexalith-ci.json` sets `hooks: []` and gives the shared `ci` job 30 minutes, while the 90-minute `custom-linux-conformance` job runs the 900-second `scripts/product_ci.py linux-census` across all 18 committed direct roots followed by the 3300-second clean-`HEAD` `linux-conformance` check. It retains sanitized `census.json` in `mcpcli-linux-conformance-diagnostics`. The four shared Builds submodules do not limit the Linux census. It initializes its own missing roots non-recursively, independently of the Projects checkout in the 300-minute `custom-linux-live` job. The 20-minute `custom-linux-packages` job, not the census or live job, supplies the package artifact to both platform jobs. Following green six-job hosted runs (`d9fea1af` run `47671777075` and `4470b49f` run `47787129247`), the former monolithic `.github/actions/after-unit-tests/action.yml` action has been retired.
