@@ -1,0 +1,1727 @@
+{
+  "schema": "mcpcli-census-amendment-approval/v2",
+  "decision": "approved",
+  "owner": "Automated census review under delegated dependency and CI maintenance",
+  "approvedOn": "2026-12-25",
+  "reason": "Renew exact file and allowance source bindings across the synchronized direct references and classify two FrontComposer developer/documentation tools (dotnet-serve and FrontComposer.Docfx). Retires two removed FrontComposer .config/dotnet-tools.json entries (docfx and dotnet-stryker). Static review found no new proprietary MCP or CLI surfaces.",
+  "currentDelegation": {
+    "instruction": "sync (following /pushall report naming census amendment 1.0.34)",
+    "scope": "Static source classification at these pins only. Dynamic build and test expressions remain unmodeled. No human review, runtime qualification, migration exception or release acceptance is asserted."
+  },
+  "sourceParentRevision": "ebbfdfc787d0292a81a028248414ba70ccb96c8a",
+  "sourcePins": {
+    "references/Hexalith.AI.Tools": "c00fde1fe594f6b278dcf5dde8ac349ae835f6f9",
+    "references/Hexalith.Agents": "8ebfe96ba6c187c879f2495c4153de878a6fab3c",
+    "references/Hexalith.Builds": "d9c91e14376677edf7483a9b085b383963930d4f",
+    "references/Hexalith.ChatBot": "8096008423f58c8ce5226475de932b9d068c9cc8",
+    "references/Hexalith.CiCd": "ff65fb0c5581a1741ec899d9d591afc9b106b9ba",
+    "references/Hexalith.Commons": "cc879766c558c46cd2bbe6ac7d73dc20caaff67c",
+    "references/Hexalith.Conversations": "8978540cfc6d8c561e17ec516a88b0f296bedbfd",
+    "references/Hexalith.EventStore": "1b4c6f5a6d5cdb407686a8726feb6cc0838da47e",
+    "references/Hexalith.Folders": "dd1b228782720975f0b0b45fc4e1f881f24cfc09",
+    "references/Hexalith.FrontComposer": "8c32072d1ba8e0138b83b50cf89b361528e1e00f",
+    "references/Hexalith.Memories": "9a7ce6e7331649b7e482a2bdb2138e147e344936",
+    "references/Hexalith.Parties": "72a446cb032901593ae3c15be31405d82047d103",
+    "references/Hexalith.Platform": "068262f9be09673440c01917004329a2f98aab35",
+    "references/Hexalith.PolymorphicSerializations": "a9f0ae2046e84d68283deb84ef832cab3c8447c1",
+    "references/Hexalith.Projects": "e09f22b2e7c7d757d4cc66c3422e4a6b08c22017",
+    "references/Hexalith.Tenants": "8fc776613ef045bf0566fb557b47d87aa59ec4fb",
+    "references/Hexalith.Timesheets": "062b29c392b5531386a03c12e0f1935985e8ff29",
+    "references/Hexalith.Works": "059477054de9b79d010e53be196323cf1a8748d9"
+  },
+  "authority": [
+    {
+      "path": "tools/proprietary-surfaces/v1/amendments/1.0.33-approval.json",
+      "sha256": "0b77c03af7be9ca9a4b6738e7f7b064671f70577b5d654c655283e4c67b5f469"
+    }
+  ],
+  "authorization": {
+    "addAllowances": [
+      {
+        "surface": {
+          "identity": "mcr.microsoft.com/dotnet/sdk@sha256:7913685c883a29dd8ba79da96172f5c6b29ed9be706ebe95935e3ef45f19c9c1",
+          "kind": "publication",
+          "path": "rendered/Hexalith.FrontComposer/.github/workflows/qualification.yml",
+          "repository": "references/Hexalith.CiCd"
+        },
+        "row": "PE06",
+        "classification": "external-developer-tool",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "Renewed exact source bindings at synchronized revision ff65fb0c5581a1741ec899d9d591afc9b106b9ba; signals unchanged (container-image).",
+        "signals": [
+          "container-image"
+        ],
+        "sources": [
+          {
+            "path": "rendered/Hexalith.FrontComposer/.github/workflows/qualification.yml",
+            "sha256": "6efbc9a00e6930832d08695c90187cdd9d60d50e2074dc6e9c662b9888da3bee"
+          }
+        ]
+      },
+      {
+        "surface": {
+          "identity": "Hexalith.EventStore.DurableTaskLookupHost",
+          "kind": "project",
+          "path": "tests/Hexalith.EventStore.DurableTaskLookupHost/Hexalith.EventStore.DurableTaskLookupHost.csproj",
+          "repository": "references/Hexalith.EventStore"
+        },
+        "row": "PE05",
+        "classification": "test-fixture",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "Renewed exact source bindings at synchronized revision 1b4c6f5a6d5cdb407686a8726feb6cc0838da47e; signals unchanged (executable-project).",
+        "signals": [
+          "executable-project"
+        ],
+        "sourcePrefix": "tests/Hexalith.EventStore.DurableTaskLookupHost",
+        "compilationClosure": true,
+        "sources": [
+          {
+            "path": "../Hexalith.Builds/Props/AspireAppHost.Build.targets",
+            "sha256": "e766cfbec9dce23b48a29e897d95f57bb4be4a5ec6b34ad47d9c226073c23ff4"
+          },
+          {
+            "path": "../Hexalith.Builds/Props/Directory.Packages.props",
+            "sha256": "243bb0cc0f72cee5878ca64d22a35dc17d92356b66c027013a37cfbca8497802"
+          },
+          {
+            "path": "../Hexalith.Builds/Props/Logging.Build.targets",
+            "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+          },
+          {
+            "path": "Directory.Build.props",
+            "sha256": "af32ff6e349b9c25ce7ae4ed9b27178e10c805a854d13037d39c6b6d9b8bcc4e"
+          },
+          {
+            "path": "Directory.Build.targets",
+            "sha256": "ca52c4e859710fb63f3204829983ffaa5aab77a847ef113a4ce261e391c05826"
+          },
+          {
+            "path": "references/Hexalith.Builds/Props/AspireAppHost.Build.targets",
+            "sha256": "e766cfbec9dce23b48a29e897d95f57bb4be4a5ec6b34ad47d9c226073c23ff4"
+          },
+          {
+            "path": "references/Hexalith.Builds/Props/Directory.Packages.props",
+            "sha256": "243bb0cc0f72cee5878ca64d22a35dc17d92356b66c027013a37cfbca8497802"
+          },
+          {
+            "path": "references/Hexalith.Builds/Props/Logging.Build.targets",
+            "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+          },
+          {
+            "path": "tests/Directory.Build.props",
+            "sha256": "66778cfb669b1db4d60acfabe502e1e4be39c120d931add0f0cd04dbc01d16ed"
+          },
+          {
+            "path": "tests/Hexalith.EventStore.DurableTaskLookupHost/Hexalith.EventStore.DurableTaskLookupHost.csproj",
+            "sha256": "5c4c113f1db894e60341b20ef561f88ccc8e1f5703b95f673ceed220c9753e85"
+          },
+          {
+            "path": "tests/Hexalith.EventStore.DurableTaskLookupHost/LookupOnlyAdmissionAuthorizer.cs",
+            "sha256": "516cee9e3ffc5269657be1c02a1b3f8862c78b2dd32c03b5883047542a010429"
+          },
+          {
+            "path": "tests/Hexalith.EventStore.DurableTaskLookupHost/Program.cs",
+            "sha256": "ace28b7c88b83d9730cd29d3cb3123e02a9d943ab64fa5bc9c4b1261d2294170"
+          }
+        ]
+      },
+      {
+        "surface": {
+          "identity": "Hexalith.EventStore.RuntimeIdentityProbe",
+          "kind": "project",
+          "path": "tools/Hexalith.EventStore.RuntimeIdentityProbe/Hexalith.EventStore.RuntimeIdentityProbe.csproj",
+          "repository": "references/Hexalith.EventStore"
+        },
+        "row": "PE09",
+        "classification": "qualification-evidence-tooling",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "Renewed exact source bindings at synchronized revision 1b4c6f5a6d5cdb407686a8726feb6cc0838da47e; signals unchanged (executable-project).",
+        "signals": [
+          "executable-project"
+        ],
+        "sourcePrefix": "tools/Hexalith.EventStore.RuntimeIdentityProbe",
+        "compilationClosure": true,
+        "sources": [
+          {
+            "path": "../Hexalith.Builds/Props/AspireAppHost.Build.targets",
+            "sha256": "e766cfbec9dce23b48a29e897d95f57bb4be4a5ec6b34ad47d9c226073c23ff4"
+          },
+          {
+            "path": "../Hexalith.Builds/Props/Directory.Packages.props",
+            "sha256": "243bb0cc0f72cee5878ca64d22a35dc17d92356b66c027013a37cfbca8497802"
+          },
+          {
+            "path": "../Hexalith.Builds/Props/Logging.Build.targets",
+            "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+          },
+          {
+            "path": "Directory.Build.props",
+            "sha256": "af32ff6e349b9c25ce7ae4ed9b27178e10c805a854d13037d39c6b6d9b8bcc4e"
+          },
+          {
+            "path": "Directory.Build.targets",
+            "sha256": "ca52c4e859710fb63f3204829983ffaa5aab77a847ef113a4ce261e391c05826"
+          },
+          {
+            "path": "references/Hexalith.Builds/Props/AspireAppHost.Build.targets",
+            "sha256": "e766cfbec9dce23b48a29e897d95f57bb4be4a5ec6b34ad47d9c226073c23ff4"
+          },
+          {
+            "path": "references/Hexalith.Builds/Props/Directory.Packages.props",
+            "sha256": "243bb0cc0f72cee5878ca64d22a35dc17d92356b66c027013a37cfbca8497802"
+          },
+          {
+            "path": "references/Hexalith.Builds/Props/Logging.Build.targets",
+            "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+          },
+          {
+            "path": "tools/Hexalith.EventStore.RuntimeIdentityProbe/Hexalith.EventStore.RuntimeIdentityProbe.csproj",
+            "sha256": "32e4803284336ac6a970c8c57e52b90e33e6f77b036360076a50e3cbd71b8959"
+          },
+          {
+            "path": "tools/Hexalith.EventStore.RuntimeIdentityProbe/Program.cs",
+            "sha256": "933e9a171e2a5972702e70346704304e3859c43b82af8decce834f20589f7f74"
+          }
+        ]
+      },
+      {
+        "surface": {
+          "identity": "ProductionProfileBridge",
+          "kind": "project",
+          "path": "tools/ProductionProfileBridge/ProductionProfileBridge.csproj",
+          "repository": "references/Hexalith.EventStore"
+        },
+        "row": "PE09",
+        "classification": "qualification-evidence-tooling",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "Renewed exact source bindings at synchronized revision 1b4c6f5a6d5cdb407686a8726feb6cc0838da47e; signals unchanged (executable-project).",
+        "signals": [
+          "executable-project"
+        ],
+        "sourcePrefix": "tools/ProductionProfileBridge",
+        "compilationClosure": true,
+        "sources": [
+          {
+            "path": "../Hexalith.Builds/Props/AspireAppHost.Build.targets",
+            "sha256": "e766cfbec9dce23b48a29e897d95f57bb4be4a5ec6b34ad47d9c226073c23ff4"
+          },
+          {
+            "path": "../Hexalith.Builds/Props/Directory.Packages.props",
+            "sha256": "243bb0cc0f72cee5878ca64d22a35dc17d92356b66c027013a37cfbca8497802"
+          },
+          {
+            "path": "../Hexalith.Builds/Props/Logging.Build.targets",
+            "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+          },
+          {
+            "path": "Directory.Build.props",
+            "sha256": "af32ff6e349b9c25ce7ae4ed9b27178e10c805a854d13037d39c6b6d9b8bcc4e"
+          },
+          {
+            "path": "Directory.Build.targets",
+            "sha256": "ca52c4e859710fb63f3204829983ffaa5aab77a847ef113a4ce261e391c05826"
+          },
+          {
+            "path": "references/Hexalith.Builds/Props/AspireAppHost.Build.targets",
+            "sha256": "e766cfbec9dce23b48a29e897d95f57bb4be4a5ec6b34ad47d9c226073c23ff4"
+          },
+          {
+            "path": "references/Hexalith.Builds/Props/Directory.Packages.props",
+            "sha256": "243bb0cc0f72cee5878ca64d22a35dc17d92356b66c027013a37cfbca8497802"
+          },
+          {
+            "path": "references/Hexalith.Builds/Props/Logging.Build.targets",
+            "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfile.cs",
+            "sha256": "dbafbade580a8a472108285a2b2ba0ea6751d67bc44fbbcf00a8f3abdc3e2c99"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileApplication.cs",
+            "sha256": "dd7e2053691dff25fec1f80f7db28c1fa025e83a5e3f6056831eca52749364b1"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileArtifact.cs",
+            "sha256": "89ca3b5ba9b6daa5d5a1ff44bf14310816a24c79fc8867aadbab1c3d61b406c7"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileCanonicalJson.cs",
+            "sha256": "db14db9e2eace292a7f5c7268b38aeac8fd65f96b210278e933f0def387d53a8"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileCatalogs.cs",
+            "sha256": "b0aa0ee88b9e0fa70b97464eeac5d85abf80f0388b41df9281cd80d7f4ab628d"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileCodec.cs",
+            "sha256": "65e2fedad3ab0f0137aabc16319144d0852d546895fe1d68026b749b7eabc878"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileComponent.cs",
+            "sha256": "7dcef4856bc10cb3d7f3c39bfd367a7ab61ab39ab4f3e9da0105c216d12c328b"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileComponentVersion.cs",
+            "sha256": "c1f3c4f0a2adb2556d1a735fb65038fa3f8900f8f1d69fb6e09c3a06bd4ad031"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileCredentialReference.cs",
+            "sha256": "5d4561f8098b26c45722527884891fb4efbb3ec5ad98330c94167b6a3870fd55"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileEndpoint.cs",
+            "sha256": "5d9caa8e827d43f0f19a225af107a42af84f12f25e84751f332c4034b7398065"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileEnvironment.cs",
+            "sha256": "54260cd61dfdf8f2c1a1bcb86244039140adc63d8ef55cb99b564cfaa9bf7da6"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileEvidence.cs",
+            "sha256": "dd6710983e557dd27c51386837486b849301691157a93ffeb980e92524972dc4"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileFreshness.cs",
+            "sha256": "5973072ec75d7fa13194e21933e75aa040b32a13d428bbd89cc84265263fe653"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileInfrastructure.cs",
+            "sha256": "69617219f0e32c0a0bef6b1913773d3541c65944b52087e12f2331241d964f9f"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileIssue.cs",
+            "sha256": "c9ea25fe42c5767faca57d57f38ad87ec764376a07c31df15ceb94a4d4ef6903"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileIssuer.cs",
+            "sha256": "db5773afcef9f688482a0f231ea562414cf9eb7e86c78f4158627267e9033cb1"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfilePhysicalTarget.cs",
+            "sha256": "3b21bdf50d16d6f4edc7625490f9d9584e2323d6537a77eaa0e471b087597fbf"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileProtection.cs",
+            "sha256": "ee7a5eeae4e464bda4678ef157564b663b30b586c91ab165856324cb08adadf6"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileProvider.cs",
+            "sha256": "b1ff79efc941615fe5bb71875b0950563bb1a22d59661c68c0ac4b4d39aaba8f"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileRelease.cs",
+            "sha256": "3b93e149d24e54f78af4cb98ce59bf86815ae5ca99b4ea3bb21293abb7983c47"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileRestore.cs",
+            "sha256": "42035a32b29d7edecb3ebce601dd58fddd07a2758a032a9701c22ba74063ec8a"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileRestoreUnit.cs",
+            "sha256": "ccf84bc14ea3a59382184db62573e180925638a3f27b0168bfa5a20bfd8c6d33"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileTemplate.cs",
+            "sha256": "610881715a6d4ac1c1c1cde060bbaf8e2bb741ea9d96514128f9eda556469d93"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileTool.cs",
+            "sha256": "2b961f086a8f3bcaabb7b6ab55650e937f644d1f4b0e31c18a0e7d2e85febb8b"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileTopology.cs",
+            "sha256": "3bc6701b7d2f2e441df60210af44df43c6c583875a6743f2b0b3228e5e7831a3"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2.cs",
+            "sha256": "34a9009162e142b5fa31434d9357dec4993a57c41ea693d42bfe3ac37057eb98"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2Codec.cs",
+            "sha256": "423f95227e600c97caf0f7f1e5e7d9f94a00e65793e2e83518b80f78d79aa3a8"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2Component.cs",
+            "sha256": "03bd43d4abe34fa9129512d8ba33274aaa3bce8f33f72bbc2b280ce81fc21e9a"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2Dapr.cs",
+            "sha256": "b0844d561d241c2307f9ca4c1d6dece62cc88dfc5ac370e712c7ada1a8421d92"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2Scope.cs",
+            "sha256": "72a81cb62d02987049e1335a4dad4d26a6cf44609b0799532cf7fb2a967b914f"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2Validator.cs",
+            "sha256": "6e5e7317732cfee16a8fc69c82a3ffa9c68305caec6f4c5f5789adf04b86e714"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidationComponent.cs",
+            "sha256": "ac4a5776519a8784cd7e17751af7285ad7c4fdc1bc4db12e59265757097f6f86"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidationContext.cs",
+            "sha256": "fc109f5e01fb3c386790ebb082ecb3c2e54f0214fe7c9da51b6b4a44701ebcfb"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidationDocument.cs",
+            "sha256": "d3bcf2efc57cecc1701819fdeb20b196bca58040ab7cd60e74053294176e2bc2"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidationException.cs",
+            "sha256": "8f65090c0350a8ff78a354267632edd7e1e5c73dbd01f8b17e0a410eb50602ad"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidationResult.cs",
+            "sha256": "331c8e12ff668da2682177a4f05eb5632e66cca99aa76497ec0caa8c034cb5e3"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidator.cs",
+            "sha256": "98f514cc130f28760718fee405c5b55722843d55beb1d0dab30586f2e700015c"
+          },
+          {
+            "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileWriter.cs",
+            "sha256": "95d2a3a6b10c63bc890bf9c7c0f45d64e5ca6e94523cdabfe870c20e81e03cb0"
+          },
+          {
+            "path": "tools/ProductionProfileBridge/BuildProof.targets",
+            "sha256": "1b0951f4103d099bd8eb463c4cb0f9d99341e3c442734fdaeebccbfd7b17e523"
+          },
+          {
+            "path": "tools/ProductionProfileBridge/NuGet.Config",
+            "sha256": "35e55409c50b1d47d2218af34a901c377d785e77b9220d1cfef12070f38978ca"
+          },
+          {
+            "path": "tools/ProductionProfileBridge/ProductionProfileBridge.csproj",
+            "sha256": "de1fec2fb29ae044620442efe9a0cd570ef002cc88d74fd7f808751272c10e23"
+          },
+          {
+            "path": "tools/ProductionProfileBridge/Program.cs",
+            "sha256": "3c42ee79c430ef42e10d4a3045a6fe4d40199811f206f17236de683c0c5168d8"
+          }
+        ]
+      },
+      {
+        "surface": {
+          "identity": "dotnet-serve",
+          "kind": "publication",
+          "path": ".config/dotnet-tools.json",
+          "repository": "references/Hexalith.FrontComposer"
+        },
+        "row": "PE06",
+        "classification": "external-developer-tool",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "External dotnet-serve 1.10.194 local static HTTP server declared in .config/dotnet-tools.json for documentation preview; not a Hexalith proprietary MCP or CLI.",
+        "signals": [
+          "tool-manifest"
+        ],
+        "sources": [
+          {
+            "path": ".config/dotnet-tools.json",
+            "sha256": "20852b110c9bd50fc828dbe1477b44d96048fbfab79eac3f80b35222a7fc2c7d"
+          }
+        ]
+      },
+      {
+        "surface": {
+          "identity": "mcr.microsoft.com/dotnet/sdk@sha256:7913685c883a29dd8ba79da96172f5c6b29ed9be706ebe95935e3ef45f19c9c1",
+          "kind": "publication",
+          "path": ".github/workflows/qualification.yml",
+          "repository": "references/Hexalith.FrontComposer"
+        },
+        "row": "PE06",
+        "classification": "external-developer-tool",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "Renewed exact source bindings at synchronized revision 8c32072d1ba8e0138b83b50cf89b361528e1e00f; signals unchanged (container-image).",
+        "signals": [
+          "container-image"
+        ],
+        "sources": [
+          {
+            "path": ".github/workflows/qualification.yml",
+            "sha256": "6efbc9a00e6930832d08695c90187cdd9d60d50e2074dc6e9c662b9888da3bee"
+          }
+        ]
+      },
+      {
+        "surface": {
+          "identity": "AnalyzerIdentifierInventory",
+          "kind": "project",
+          "path": "eng/analyzer-identifier-inventory/AnalyzerIdentifierInventory.csproj",
+          "repository": "references/Hexalith.FrontComposer"
+        },
+        "row": "PE09",
+        "classification": "qualification-evidence-tooling",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "Renewed exact source bindings at synchronized revision 8c32072d1ba8e0138b83b50cf89b361528e1e00f; signals unchanged (executable-project).",
+        "signals": [
+          "executable-project"
+        ],
+        "sourcePrefix": "eng/analyzer-identifier-inventory",
+        "compilationClosure": true,
+        "sources": [
+          {
+            "path": "Directory.Build.props",
+            "sha256": "a0d3d75df5c22de3495429ce53b1df1701b95d92d120f79079b1ec16434b74eb"
+          },
+          {
+            "path": "Directory.Build.targets",
+            "sha256": "29a2cda2928f2082effda1ad158a79fefed4dc758f1cc1abc420cd3539788be1"
+          },
+          {
+            "path": "deps.local.props",
+            "sha256": "fde100f0f2f60d1bc25de474b1ece61cd6f052a3317b53a49e176a63bd4dc9c1"
+          },
+          {
+            "path": "deps.nuget.props",
+            "sha256": "9387ac9449a4f7212825c8bff3132427c522d65d0082e563b0a2acf7e8903828"
+          },
+          {
+            "path": "eng/analyzer-identifier-inventory/AnalyzerIdentifierInventory.csproj",
+            "sha256": "79f274785da03e9680a4727f34526c4b12cbfac7df9d4279283f42a169aba07f"
+          },
+          {
+            "path": "eng/analyzer-identifier-inventory/Program.cs",
+            "sha256": "4fed79186628a9b4f2fc544c16e583431bd3e210c55a6795349b0c52d6c8c943"
+          },
+          {
+            "path": "tests/Hexalith.FrontComposer.Shell.Tests/Governance/AnalyzerIdentifierInventory.cs",
+            "sha256": "411396f0bcdadb60b0ceb80011eec3decb4d3267fe94573dfb3cb4b65ac15cbf"
+          },
+          {
+            "path": "tests/Hexalith.FrontComposer.Shell.Tests/Governance/AnalyzerIdentifierInventoryDelta.cs",
+            "sha256": "986c06d0bad20be5f0e9ab3355df9baf213c09fcb748470ed4c51e97deab6fc6"
+          },
+          {
+            "path": "tests/Hexalith.FrontComposer.Shell.Tests/Governance/GovernanceProcessRunner.cs",
+            "sha256": "451316d5728354afed87c47997d7a244a6f63cc003d08119264578ecc15f6bc3"
+          }
+        ]
+      },
+      {
+        "surface": {
+          "identity": "FrontComposer.Docfx",
+          "kind": "project",
+          "path": "eng/docfx/FrontComposer.Docfx.csproj",
+          "repository": "references/Hexalith.FrontComposer"
+        },
+        "row": "PE06",
+        "classification": "external-developer-project-build",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "Local non-packable DocFX documentation builder wrapping Docfx.Dotnet and Docfx.Docset.Build (metadata/build/--version); no MCP or module CLI surface.",
+        "signals": [
+          "executable-project"
+        ],
+        "sources": [
+          {
+            "path": "eng/docfx/FrontComposer.Docfx.csproj",
+            "sha256": "71df01ba24e4fa1e4e79e4c2f0b377272d1377e95833d85329b86160410dcaf8"
+          }
+        ]
+      },
+      {
+        "surface": {
+          "identity": "Hexalith.Memories.Integration.NightlyTests",
+          "kind": "project",
+          "path": "tests/Hexalith.Memories.Integration.NightlyTests/Hexalith.Memories.Integration.NightlyTests.csproj",
+          "repository": "references/Hexalith.Memories"
+        },
+        "row": "PE05",
+        "classification": "test-fixture",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "Renewed exact source bindings at synchronized revision 9a7ce6e7331649b7e482a2bdb2138e147e344936; signals unchanged (command-line-source, mcp-or-cli-dependency).",
+        "signals": [
+          "command-line-source",
+          "mcp-or-cli-dependency"
+        ],
+        "sourcePrefix": "tests/Hexalith.Memories.Integration.NightlyTests",
+        "compilationClosure": true,
+        "sources": [
+          {
+            "path": "Directory.Build.props",
+            "sha256": "7b0d08d97bf1bc23bc64665f9a71ca4b11be400274ac352443aeabc0faaec50a"
+          },
+          {
+            "path": "Directory.Build.targets",
+            "sha256": "13e26c7ecccc12108dec8d7b8ba0f2c69c1f7a52d08db23c15f8bcab126dd027"
+          },
+          {
+            "path": "tests/Directory.Build.props",
+            "sha256": "57f63f7f8e6f4df6a05d007f560e0f202cc9f70aae5067f0ac59f5f71d681b82"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Cli/CliSearchIntegrationTests.Nightly.cs",
+            "sha256": "3618b0ed407261b175ff1fed3a733c56c681f6e3be2296decd9d21094b631e3d"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/EventStoreIntegration/EventIngestionPipelineIntegrationTests.Nightly.cs",
+            "sha256": "a947bd1a32f03d3093113ef4f7293dcf2682635b0fbf7a0b9f9abd5b5c436ac2"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Fixtures/AspireIngestionPipelineFailureIntegrationTests.cs",
+            "sha256": "3ee021db0e2d820a893c661ddda6f9d04b23242fb5891d998366124264cd3c07"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Fixtures/OpenBaoTopologyIntegrationTests.Nightly.cs",
+            "sha256": "248cb0a68b8c9ea95d4d45fb77f58914ed06def94912b919ab4812998eb0a85c"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Health/HealthEndpointIntegrationTests.Nightly.cs",
+            "sha256": "f72bfccc87ed30af0af7a26892dab828d066ebb249075386cc86b30e587fdcae"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Hexalith.Memories.Integration.NightlyTests.csproj",
+            "sha256": "27559421471895b7f9a697ac3c67ceaf20d4e67cc1ec3354e800d0905a5e9b26"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Ingestion/MemoryErasureProcessRestartTests.cs",
+            "sha256": "9bcc07321b43f6d37fe9b391081ed775fc6f6c4af1eb8d113b7927a6b5ed66dc"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Ingestion/PipelinePersistenceIntegrationTests.cs",
+            "sha256": "a18113aaafcbdfa3f9b03f43ccf3c04fbfa609735044b1d3b50087b2b8629ce0"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Ingestion/RetryWorkflowErasureIntegrationTests.cs",
+            "sha256": "b401539318786d731111b20b44b66b9fd8e43d03fa17d237db67f559ac96e66b"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Ingestion/RetryingRetainedAnnotationSchedulingWorkflow.cs",
+            "sha256": "67d691eeb861104b374e3e9ea0c71554844cf257c63e95a40a5226ddea11159b"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Performance/PipelinePersistencePerformanceTests.cs",
+            "sha256": "a0f06bac3f1321130bc900f2fdeae4f7973d7ae482141903fa815a122fedbbf1"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Restore/BackupRestoreFidelityIntegrationTests.Nightly.cs",
+            "sha256": "8e09a70e8b6e6e785dc3f9feb8a3ae9e077be843d06b0743d174c335e19fd8e3"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Restore/RestoreStagingBoundaryIntegrationTests.cs",
+            "sha256": "f9564f25121e3ee2f6b48606377922dba1f77eb289e994bfc4237bba6d45d09f"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Search/DegradationIntegrationTests.Nightly.cs",
+            "sha256": "f228c8bf070770ae0684acfff24c752f725ff8fda0938d6942b2abfd9cae3e99"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Search/GraphScopedSearchIntegrationTests.Nightly.cs",
+            "sha256": "b87ad451d092454deb827a756efd0be16b44ae1d0e5501c3380d4520e936e4e0"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Search/SearchControlPlaneOutageIntegrationTests.cs",
+            "sha256": "a7d73057b66f6583438f5a2a66f80d8f535ad6e6d23d1d2d0bc6485c02dfbeb1"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Search/SemanticSearchIntegrationTests.Nightly.cs",
+            "sha256": "1adef767ebae08881c674e9f5d4db378f4110ffd4f248f13e721e67d0b57fff4"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Search/SyntacticSearchControlPlaneOutageIntegrationTests.cs",
+            "sha256": "18c74411c83641d425e1053895571150e6fdd6c45e40422698472ea16198a6c2"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Search/SyntacticSearchIntegrationTests.Nightly.cs",
+            "sha256": "2d78d5b9c9c19b0140e538c7565e935efcaa2a5c59fd7727d7ca692515a74314"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Telemetry/AspireEndToEndTraceTests.Nightly.cs",
+            "sha256": "1cd90e708e33834961925b278794c87b69a8626d715eb260cfd0d40366575171"
+          },
+          {
+            "path": "tests/Hexalith.Memories.Integration.NightlyTests/Telemetry/AuditLogStreamIntegrationTests.Nightly.cs",
+            "sha256": "48ab5c7701e36f4d4d01932f2c468250c4b9bdf840e37ef336c2ec10e1140e10"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/AssemblyInfo.cs",
+            "sha256": "ff8050ab5c8d152bc5bfa65aa0fad6bba1144526b1ab1b89971b22be5bf9656a"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Cli/CliSearchIntegrationTests.cs",
+            "sha256": "b035bdc688134c9eafc2896f383ed1c6c15b04cce2309354635e9378915f101f"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/EventStoreIntegration/EventIngestionPipelineIntegrationTests.cs",
+            "sha256": "e847a16202f5e728bb6fd77efe892433e8b8516c84fca13da5466d6c84ec1611"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Factories/IndexInputFactory.cs",
+            "sha256": "5dc270af1ab2c5b773ea79bfb38473d02bb92ab9ab06dd7ae9a0ec7f3bb6662a"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/AspireContainerRemovalTrace.cs",
+            "sha256": "1726666f2e7f95d6b538b387a0d23aed288ca79d5eee6b379470dfe91058af6d"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/AspireIngestionPipelineFixture.TrustedInternalAdmission.cs",
+            "sha256": "ffea53c5ca81083c4b03cbe914b5445a94b64782cffa31cdc27adf12b47f996f"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/AspireIngestionPipelineFixture.cs",
+            "sha256": "e8f188ea3d4e85f1b9734af59090b99033f95d5ada221fddc0ffc9a3863ecc83"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/CompositeSearchFixture.cs",
+            "sha256": "3fa241026371b97f1744777f3f93b053223a2b399f5b32cd8fbc895b60608530"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/DaprStateSidecarFixture.cs",
+            "sha256": "9e2a8e49672ed3899ed150ff5553ac4aaaee311dea2b3cbf959e231747dcc089"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/EmbeddingProviderFaultPlan.cs",
+            "sha256": "d065bb1aef375dd31a4b9ea90977ec101d97de62eeb671b66e077d4023a74a68"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/EmbeddingProviderSecret.cs",
+            "sha256": "2b477321b5dc3c0a431b156894b7a7f26b911e7087820a70f0ee8746ec1214e3"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/EmbeddingProviderTestMode.cs",
+            "sha256": "1bf16bfc3aa4a2eabd7a954ec2aba2dc35f31250df75561a561ff036005c96e3"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/FakeHttpRequestEvidence.cs",
+            "sha256": "16bd67dd79418e402eb04fe95db082114cb939ed683512a012e9b9c80bfd64e2"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/FalkorDbFixture.cs",
+            "sha256": "0e40059f24cf57f630fd51afafbb599a4f9e0684b36714a7a2561d948720a631"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/IngestionIntegrationTestDriver.cs",
+            "sha256": "7091fdaf193b9596e08ad7c906efed871900d63b87931741a57f5c37898173fb"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/MemoryErasureProcessMessage.cs",
+            "sha256": "c3012ccefa588c645d3576983bf606c527ae8ab21f9bf6441ab683f35f2e1478"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/MemoryErasureProcessProtocol.cs",
+            "sha256": "efabd382d5b024398ddf6092e903a14ef22e80d08058555f51611bc77f25c978"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/MemoryErasureProcessWorker.cs",
+            "sha256": "1606a2dfab930a803fcc6ff74ad11048e030a2888438ff3b14317003b1e68af3"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/OllamaOidcFakeServer.cs",
+            "sha256": "3c3dbfb39a2d804b5fb0e6305abbc29db48ca10142df439318ce660c26024046"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/OpenBaoCapturedRequest.cs",
+            "sha256": "eb3a683841cf8db7f798801825eb8c26d19a42f05c723e3a3d572c80ea0423aa"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/OpenBaoRecordingHandler.cs",
+            "sha256": "1d22bb5ae3367f074eec854e29be23a453bfac99342cde9ad1b5b7afe8239dc7"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/OpenBaoTopologyIntegrationTests.cs",
+            "sha256": "e1694d6d6497c0aaa4625ccc507bd013b6436482acddd5ba7b92cbf79c9cb653"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/OwnedSemanticInventory.cs",
+            "sha256": "e71fc346e30635b1bc451a506eca1cdfc3f9e4234f92e6a20dd77236607c3ad8"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/RedisContainerStartup.cs",
+            "sha256": "a3b05c08c587c58718eba47f3477152c7fd6a686b7b2d31dba7a766e673fe921"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/RedisStackCollection.cs",
+            "sha256": "cc4487b642d08337d729572b2291585f1566bcbfe089ea764c2cd34d2923a720"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/RedisStackFixture.cs",
+            "sha256": "fceb161e6b9d9a16f0b992bb355c52c15c5a9a079111c35d078e745a15a5d5a0"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/ScriptedHttpServer.cs",
+            "sha256": "293c9700eca9d2f57a5ad1ec80bb7bddfa72032c3c68c1a8e666b964a7200afd"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Fixtures/TrustedInternalAdmissionIntegrationCollection.cs",
+            "sha256": "e722160e78c14748f73e037d79f91d2b010ef570348589194beb5dff1207fff9"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Health/HealthEndpointIntegrationTests.cs",
+            "sha256": "e77beae19ed070742ad99c7bbd7cf16fdd09caabb5490f2418d9f11c22a0121d"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Ingestion/CandidateOnlyQualificationWorkflow.cs",
+            "sha256": "294324190117a54f565fa6e84b732f5290519575155dc10a26f8ef1ea629a13f"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Ingestion/ContentBearingLegacyRetryWorkflow.cs",
+            "sha256": "53dad9fa75641ac0b2d9b72da7f8975c23a36810125d2b37c861e12bcb900668"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Ingestion/HistoricalCandidateArtifactWorkflow.cs",
+            "sha256": "726ccc9bd44e83a6edbd4552c54352176d7eb7edea558052b40e929ffbec08ab"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Ingestion/HistoricalNaturalLanguageEmbeddingRetryWorkflow.cs",
+            "sha256": "d29c4e86ec88ec6d96b868864997d28fe0e606502a59f34c30f38e50e4d9f8fd"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Ingestion/HistoricalProcessArtifactWorkflow.cs",
+            "sha256": "bc7233d272ad82300bfec9b53db1c58ed34ca5f612f54d7315163b509b7c760a"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Ingestion/LegacyRetryErasureQualificationWorkflow.cs",
+            "sha256": "3cc6147c3401241f858fe480441de8550703f658cd85045df3a713fabbf1a075"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Ingestion/RetainedAnnotationSchedulingWorkflow.cs",
+            "sha256": "4a08f10ef06e3f6aff474cf1f4a6b3dcaf2b9412a85955b745099b8ef0c75f4a"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Ingestion/RetryDatabaseInterception.cs",
+            "sha256": "69c335f2f66e00bf2de9ef3a13c5943484f275b40c492cdb9469fb6f3a2c0a68"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Restore/BackupRestoreFidelityIntegrationTests.Shared.cs",
+            "sha256": "0ccf5497b23641461e4d425a30ad82cf520b6e017d3d7c4a9bd07bbeb9a298c3"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Search/DegradationIntegrationTests.cs",
+            "sha256": "3a77827dfe58b9b6113e903f68827624d7ef59f5d8838d7230e0acde54d50d17"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Search/GraphScopedSearchIntegrationTests.cs",
+            "sha256": "b3f6fd8d7e597b090a168b2d5ae9b3fbcc560813dda640dbccd7bb356237a0c7"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Search/SemanticSearchIntegrationTests.cs",
+            "sha256": "834a1d55ce0d23b1a3cdeacf38cd3d817bb744e3718447dce51022fba22a8680"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Search/SyntacticSearchIntegrationTests.cs",
+            "sha256": "2e61d3fd77f415ae601d0a1ab3011c6b6bc1ae6cf51aeba389176386c0b8cf75"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/AccessTelemetryOperationRendezvous.cs",
+            "sha256": "0a8f3997fa33258698c8ede0216bc50e5f968895c07f03d49beb96dbdc819901"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/AccessTelemetryYamlLeastPrivilegeValidator.cs",
+            "sha256": "aba0502d9377a78415594400babb9aa5d22d2c385f39a22a4642c4ee92436a25"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/AspireEndToEndTraceTests.cs",
+            "sha256": "953269934bd64f725f21d0f40fbf4bec96e04ab31772b0d479a739b5727e6600"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/AuditLogStreamIntegrationTests.cs",
+            "sha256": "4fe424a62f93ad6d2697bc5b4d5f21bc3bb56234a97b36b5502c0ea25323dbd7"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/CollectingLogger.cs",
+            "sha256": "0003afbef73f710399a80f6d691f3d3cea20fca3989aba2ebaba38a697e167f0"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/CollectingLoggerProvider.cs",
+            "sha256": "eb4c9286b68df28baea95da017431d7892faa4588f7f0e2bf0c648fed5f6ccba"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/CoordinatedAccessTelemetryStateStore.cs",
+            "sha256": "c50dfe3a76071b2c32f49b4acf1eeafb1c1342a058bb7e6599194cef25cb3793"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/FailFirstStateStore.cs",
+            "sha256": "6e8ce45f7a9b57c383b58eb1b7256948116bd03d540cbcd14af0eeef93eaef02"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/Infrastructure/AuditEventStreamReader.cs",
+            "sha256": "f0be2aa266e08cfdc5955feade1326c14d3c5ed38ea850e69a6c6ec7d880d9e1"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/Infrastructure/CliTracingHarness.cs",
+            "sha256": "9e4ee859da8cd44891cccaac1b0ed323c65b0c43d20207a027f92fd8e345c362"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/Infrastructure/DaprTraceCapture.cs",
+            "sha256": "beb5bc87997f058a0169db7853572336337088906e51e88328e426e695210fdd"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/Infrastructure/InMemorySpanCollector.cs",
+            "sha256": "2241db2be0106000c675f177802db77217abf48a8cabd552106478d8d204467a"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/Infrastructure/ServerActivityStreamReader.cs",
+            "sha256": "658b3b5e2f21404ee510c883c648dc227ea47f849bf5001c812abb3a4785abcf"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/Infrastructure/TelemetryAsserts.cs",
+            "sha256": "5a817cd97bb2f010b00ab3c550265cc0b8d1d79f40af379567901c1a0b1c6e67"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/InnerOperationOverlapStateStore.cs",
+            "sha256": "df4e71e6dc81531e4722708098bbc729f9a5b85a8d84c73cac501be71fe8c3df"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/LifecycleProcessBoundaryDeliveryClient.cs",
+            "sha256": "e4d99360836c98b2d99d7739fe36bfd85ed595393ee224c830a43f51ace0fe53"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/ObservedFakeTimeProvider.cs",
+            "sha256": "0d418c9a394179eb98159e68285833bef90f49b0ee83d030ff942e9147d578e6"
+          },
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/TimedOutageAccessTelemetryDeliveryClient.cs",
+            "sha256": "b23467c15ac92e66f9ad34b8bc93f47518a20506f68321ab412fff960609db0c"
+          }
+        ]
+      },
+      {
+        "surface": {
+          "identity": "tests/Hexalith.Memories.IntegrationTests/Telemetry/AspireEndToEndTraceTests.cs",
+          "kind": "source",
+          "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/AspireEndToEndTraceTests.cs",
+          "repository": "references/Hexalith.Memories"
+        },
+        "row": "PE05",
+        "classification": "test-fixture",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "Renewed exact source bindings at synchronized revision 9a7ce6e7331649b7e482a2bdb2138e147e344936; signals unchanged (command-line-source).",
+        "signals": [
+          "command-line-source"
+        ],
+        "sources": [
+          {
+            "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/AspireEndToEndTraceTests.cs",
+            "sha256": "953269934bd64f725f21d0f40fbf4bec96e04ab31772b0d479a739b5727e6600"
+          }
+        ]
+      },
+      {
+        "surface": {
+          "identity": "Hexalith.Platform.Composition",
+          "kind": "project",
+          "path": "src/Hexalith.Platform.Composition/Hexalith.Platform.Composition.csproj",
+          "repository": "references/Hexalith.Platform"
+        },
+        "row": "PE03",
+        "classification": "existing-platform-composition-tooling",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "Renewed exact source bindings at synchronized revision 068262f9be09673440c01917004329a2f98aab35; signals unchanged (executable-project).",
+        "signals": [
+          "executable-project"
+        ],
+        "sourcePrefix": "src/Hexalith.Platform.Composition",
+        "compilationClosure": true,
+        "sources": [
+          {
+            "path": "DaprSelfHostedMtls.cs",
+            "sha256": "a378574e27ed24e1d503e4ba1fc74e91e57165980e5d86801efe39eb2d4099a7"
+          },
+          {
+            "path": "DaprSelfHostedMtlsSubscriber.cs",
+            "sha256": "e36dee920aacc19873d5deafbca7130b0eba7dd3e3ae627e8ef3116fa4ef26c8"
+          },
+          {
+            "path": "Directory.Build.props",
+            "sha256": "66cd6d69549948840bd6e896f6a52f4390d6d0691f705b946042f8fd45a81df2"
+          },
+          {
+            "path": "Directory.Build.targets",
+            "sha256": "4a2da9dcc5f66ca9e4ffc6f2627940c7fa4b754e248dce0f0d568a81394c6e9a"
+          },
+          {
+            "path": "eng/SourceRestore.props",
+            "sha256": "2e433f7e5d30eb94beb7030f22fe0ddee7798ece8177eaec045084040851d100"
+          },
+          {
+            "path": "src/Hexalith.Platform.CatalogBuilder/OwnerPackageLock.cs",
+            "sha256": "e836be637d92f9e76344819f0f6ca0b256526de9cfed89d5cd816c2de4a93e25"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/AcceptedDependencyRecords.cs",
+            "sha256": "5ff92bd47d6e18a04bcbd13f6407756a329b2efd6742f558d000e211d352e32d"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/AcceptedLaunchArtifactLease.cs",
+            "sha256": "bf81c81653536a4cf896543ca1ed09107106fee7d5d3693b13ab17fd5a04c412"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/AcceptedLaunchLeaseOwner.cs",
+            "sha256": "3666fff71ae86022ca791218880f6abb295640ac7ed9a8db45de27c017d01e39"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/AcceptedLaunchLifetime.cs",
+            "sha256": "08bbbfd556e4874ab6fa90a1fbf57238385e1fb62f8f4792cab35a5d2d76ee95"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/AcceptedListenerBindings.cs",
+            "sha256": "3774d514f2c27e5d26106c4c393d28c68873fd837e4d1c1af6ebe67f3e50ffbf"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/AcceptedResourceListener.cs",
+            "sha256": "625d33e42afe07f62b9b479b086b61a8ac8fa450a9c5895f6280361d2b6947bc"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/AgentsBundleImmutabilityVerifier.cs",
+            "sha256": "9750f8e6a3ffe90aec9d4e1c2dbcbecac193a5938a6fbb5a525de6092c0b9ccb"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/AgentsDeploymentProfile.cs",
+            "sha256": "1b7e83575454d661a6d1cee1f7d21dce2ad5061301a68b932819498b67941f25"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/AgentsDeploymentProfileModel.cs",
+            "sha256": "358c955a44a872aa3ab3aef0efe9db7bb4bb3ffe4245efc0066a3182094c6573"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/AgentsHostComposition.cs",
+            "sha256": "630cb3eb33e0f6470d3311e79eab64c9b34bdb4c3e4558b1f72399dea8c1c122"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/AgentsIngressDenialContext.cs",
+            "sha256": "ace389a666b5eb920c78387ac3aa6785f7124f7c32d21e37eba57f00ae96a546"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/BoundedDevelopmentFile.cs",
+            "sha256": "52af9c0c0b8a3a4cb70c24d4c225ae46a1ff9f79768a4f81fb2a9e2dfd2d4ebe"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/CoordinatedProtectionAcceptance.cs",
+            "sha256": "048184a0d3e2cd970f4314fb893e1a1e047feb9509434fcca2ba8ae279642e00"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/Declarations/conversations.json",
+            "sha256": "e9c7fe584232f623b08729492f8f0ca9ea6722283e097abdcb81b3bec39d3496"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/Declarations/eventstore.json",
+            "sha256": "3ab802e96e18a7fa1160f4d7a2c6a13953e02eecad6c913f8c058881f069780a"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/Declarations/folders.json",
+            "sha256": "bd3c5a501e95813c8fef795c6fd1e6d3bc12f9326b50012a0b2e22ce2008efbe"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/Declarations/local-profile.json",
+            "sha256": "f8755906bc9cfd4dad91932eeb9bd736815bc8094b59ba77f14b8d2bf5050f28"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/Declarations/mcpcli.json",
+            "sha256": "79556a3d886e450cf8e7c8fedbf09e51300e8f9aa56e1cb7baedbd82a0037219"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/Declarations/memories.json",
+            "sha256": "56f6dc8134d3f7cea06910e923a4736a450e00241e8e4a565ac9226897881840"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/Declarations/module/tasks/create-synthetic-tenant.py",
+            "sha256": "15f26982d2c9a0e63bf58a8a707fd0ac438c638004a4fe6100234d8589e0d374"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/Declarations/parties.json",
+            "sha256": "a02a5e6c2213841ef1f0a573f3b69c5077c39bc9fcdb754b262c74f4bfb9d625"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/Declarations/projects.json",
+            "sha256": "0c1b2769941786d230430f08b852a0afc053dc5eda0d0894946e004afa6ea092"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/Declarations/provenance.json",
+            "sha256": "c0575f2bc5c9aff8e4b03ff013a64053d563c5716aa4c3b7ffc611e4ab44e826"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/Declarations/realm-contract.v1.json",
+            "sha256": "68ab576e73b3e85d0e26f8ae7679010c676c14bc61718eeb3d57cdc3edcae324"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/Declarations/tenants.json",
+            "sha256": "16eb566f21800e1be434afaac6dd48fd70ce6052b43f8a0b276bb6ea69d66746"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/Declarations/works-preview-principals.json",
+            "sha256": "3864a7338da0b0a908a752b9d2231b398e8b6f9ad85d2d56fc7897b89ab75d4a"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/Hexalith.Platform.Composition.csproj",
+            "sha256": "db8d45a2e771f8a8693d6442ba430c2dc5038e6bdd1ba3e1dd86212ffb008165"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/IPlatformOperatorCredentials.cs",
+            "sha256": "5d96bd4f1bf7397847e490e944d92e929a62d0ac81a23af54051a24a96521ee4"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformAmbientDaprPreflight.cs",
+            "sha256": "cc4068418a53dbd10c13841868bc5fb7f01158a4b366145c45291eb8a55ea3c0"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformAppModel.cs",
+            "sha256": "1fb671671f8f6fc0653958dce9850c089b2db9f265e8775b3610f5d5a5db4877"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformApplicationGraph.cs",
+            "sha256": "482e8b5a31689f661cb3889ded4591d9a229ef82cb590ec774c08f7b1fa7f4ee"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformCatalogContractBinding.cs",
+            "sha256": "c5898c4272f0ce379be0e21df24872ec9b14720380bbde22ae21caeec015c2a9"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformCommittedCatalogProof.cs",
+            "sha256": "0323ad3f8ccfc8896b7d9c9e1767a61b4be69b83255e41a21c5430e032efd5cb"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformCompositionOptions.cs",
+            "sha256": "453f2476925073b2c8d4504857c2b01ac14d7ae6da2a9aa9911a8daa4d79e735"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformCompositionWorkspace.cs",
+            "sha256": "6507ab0e77fb67a96ee40450d7012c2d39a47920cdd5eab57b0eccd8d678e658"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformCurrentOwnerObservation.cs",
+            "sha256": "cfb4cb63053c5fd5c5f2675322d18814a9d98d0753dafe49d9b20281781ee3f6"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformCurrentOwnerProof.cs",
+            "sha256": "76ad3eb21549bdd8937267d07d72aeef49824314066cc7702cdb8e0f40779ae5"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformCurrentOwnerSourceInventory.cs",
+            "sha256": "1f6bd27d0e1cf5f3db7778b53c8645ef480de742ff3de97318b398b52e419466"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformCurrentOwnerSourceState.cs",
+            "sha256": "e2757d9a530ef286c29d6c3a1b7556f81b06950b44056df073db054372f4fa6f"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformDaprBindings.cs",
+            "sha256": "a47fbfef4a1cdafe244a3589c3b1a81369fdb2ed07d1dccd79a781316ea9f7cc"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformDaprDiagnosticFile.cs",
+            "sha256": "a7332df57b1ab08d9044f45a9413f5db07faee3e129e71e1dc5c921749d4e8e5"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformDaprDiagnosticRedactor.cs",
+            "sha256": "f40f4428ec6c509cfea595c34f64e0fad44f0e9d6a9df620f40311a461ea6bd5"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformDaprDiagnosticResource.cs",
+            "sha256": "ff6d2c9ca7cf30d8943b6b8fbf78ac4867e7740ab4a84225bc02f41c2c150620"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformDaprDiagnostics.cs",
+            "sha256": "c9428d815a6df2c2bc50121e6a608f725266626f7e43a0460e70f0ff7f028266"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformDaprEndpointSubscriber.cs",
+            "sha256": "1843f16e833b31df664a0130a739dfd76fa3293dc18a60d85756f6bdcf9cc15a"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformDeclarationSet.cs",
+            "sha256": "c90ca5b192c9c8f90db2703d87b55457f375068d793cf1968c15654db8d89771"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformEventStoreExtensionBinding.cs",
+            "sha256": "ef5f90b120b9a5af90c93bf23bc8f4cdbd7a81c034ddca0863654ce5d94e5666"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformEventStoreExtensionBindings.cs",
+            "sha256": "815a45569b7375314a3a6f648433a5c5d66098bb8344c7d9e579fc0bf92ce9c0"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformEventStoreHostBinding.cs",
+            "sha256": "51c06a65f4ad137210470447281659593d3cfade0e9cafda7badbe24d0ecc1cd"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformFixtureHostPreparation.cs",
+            "sha256": "9418382abe3eec3174d9685024d7c20eeb157770863032509aa354aceef33474"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformFixturePackageQualification.cs",
+            "sha256": "a2489463839b2e5662d329a6fdeba0eb953b50d149c8506c9679b93e6ab6c39e"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformFixtureProtection.cs",
+            "sha256": "519866476b130855c96ad44f4352692cb67b8d738e973a2fe86859e8870297be"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformFixtureToolRelease.cs",
+            "sha256": "d5d74ad1ab30a2fb993faf621be7d6954641e924c5bbcaaf1eb993e8dcc39e41"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformGatewayConfiguration.cs",
+            "sha256": "b6b59de12ebec3120ad762d357e25ca9d7f25bdb31dbc94a4fee3c84bfc947fc"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformGatewayStartup.cs",
+            "sha256": "bb56f8d0a08faa328e3480457e16437f23ff91bbb7753adae24bea1f5df7b2df"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformHostedPublishing.cs",
+            "sha256": "72b6577497390b8170ba263f83d53ddb96bfb25e5421d1fa80c180b8a1fbc254"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformHostedReferenceMapping.cs",
+            "sha256": "63dcaad2446cbbddc21ff4115e4075e609632d4cd366efd8fe57758c52956557"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformLocalProfile.cs",
+            "sha256": "cdea0298bafa7ae5ca20c9ddb7fa06a9b2b4a9536da63a81857b4b526b0c0f90"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformLocalRealm.cs",
+            "sha256": "29e1445b4e4e0f6552e56819d2a7bda16e2858cebb713ea4bcc152f94082542c"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformLoopbackRegistryProbe.cs",
+            "sha256": "6ce566a244e1e573870465a4a54c65cf6fd812adbfe90cb0f9cf8e85ba695c58"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformMappedArtifact.cs",
+            "sha256": "bec5347dcafa958c31c494f2a698a6c8048c7b7fc2ec05d7b1de37de20ac972a"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformMcpCliCatalogVersion.cs",
+            "sha256": "db601682e0b2e65cecf066102f5fbcde48cb9a0149468cc8249a39ffccf4aa38"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformNativeBuildProducer.cs",
+            "sha256": "aca3a84cdd63fc67a84615952fd54e13f1499dbc7480ed507d0cd3cf6a578ee0"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformNativeGatewayContract.cs",
+            "sha256": "5f82b9eb366f9067e68cfe89502edb1c252774f6b37217dd85ba80cfb5d3b3d1"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformNativeHostDiagnostics.cs",
+            "sha256": "6cdd907037e19a5a32a8a40b36e92e772700a1dc766329835b05b4e3e16ae617"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformNativeInvocationAccess.cs",
+            "sha256": "230ca876f8e7174f28a88a7cf8caa190ba799453a1cf47415c68cb2d098c4d46"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformNativeTestPreparation.cs",
+            "sha256": "1a1a52f636b766ecaa5bbbe9202f3300c5c856d68ad002bd2008fa021beebb2a"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformOperatorGrant.cs",
+            "sha256": "96fd0d656226ede7580bacb359a908d6d892d8f92564feb9db4005feb88707da"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformOperatorOperation.cs",
+            "sha256": "ab17b9c192319f31443aa5345cd87b6ccfa5dda699491f861c9b8f7fa4dbf1df"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformOperatorRelayResponse.cs",
+            "sha256": "60e07923092137c7c110fc8e61226ed91ed4a029736f056aae2796214e76deec"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformOperatorTaskBinding.cs",
+            "sha256": "b1df8413b3dadeb35dc69aa116cadbfe6d1acbd9744c873b5c7411b4f4cd5891"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformOperatorTaskRelay.cs",
+            "sha256": "d61244028506cec3143db8ba77286f5cc8a43fb28f857ac4913d811eaa5c1e80"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformOperatorUpstream.cs",
+            "sha256": "778ff434dea96e25dde9ae263a248ac79ea78e1adf578e45e93e1c34accc9924"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformOwnerClientBinding.cs",
+            "sha256": "84f01c62520146d945652c74f29128e2604eb2c11aba1cdf4a3d7533418c70c0"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformOwnerServices.cs",
+            "sha256": "381dc8be3ebf5c0b24e6e27f253ed75e99dea28b7fe16dbe6495415cf061a632"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformPackageCatalogQualification.cs",
+            "sha256": "b530572e6e5fac5d3c62dae7964878c7cd988a6e2f7c2963b317ddad8cb6356c"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformPackageCatalogReader.cs",
+            "sha256": "56ff4c3870c15257e6ab043454407820df12e8a08babebaa6c6843705fa1c107"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformPartiesPackageCatalogQualification.cs",
+            "sha256": "3faa08c4571284018b7926449663ea183748a00168eaed7283a2ecf6dd9f9287"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformPartiesRunProof.cs",
+            "sha256": "da257aba82faee1f7d854478a196543e23083801ee47b97b847345af827fcc7f"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformPartiesValidationContext.cs",
+            "sha256": "01aad1458eade685b819a80035b816d6b1cab0fd8714578c87fa0a7bb8ed3477"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformPhaseBState.cs",
+            "sha256": "4052dba9ba7fc8d42b8577849790a5496252d8efb17fce46768e1371682b93b8"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformPostgresqlHealthCheck.cs",
+            "sha256": "6a8bc6ae3b207ea8f003e609b2cdda3dc8e3e1e00c3a487d5cf3930621e460ea"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformPreparedNativeBuild.cs",
+            "sha256": "8e426ade0b7570791166d8ae0aa6c4c532b9b899efe69855fcbd0ef12969c3c5"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformQualificationOwnerProof.cs",
+            "sha256": "c42df24e965b24362b177d1322ad20c04fbb894b1535532258970ab616ea0486"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformRealmContract.cs",
+            "sha256": "93a45464ff659b8dc8e3a1ad50fc3ff76f46a98c7ae3cb9feec7731f5ade9bf6"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformRealmOperator.cs",
+            "sha256": "0fded8a91e4adef6761de6284582275385fc768af9398e8546638f6da4ca8809"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformRealmOperatorCredentials.cs",
+            "sha256": "c714e3ef8b05534c3847ca256fb616c0f02e4116d988736dcb77da5e41e2101f"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformRealmOperatorTokenSource.cs",
+            "sha256": "ec6778eaa5714082ad020cb8e9cd7c94132084fd3c1e076d7d9189eee45abaa3"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformRealmTransport.cs",
+            "sha256": "30d23d9f17d87fdff4241ffbddeae845473109c868adafdf251568f08c4382f3"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformRedisHealthCheck.cs",
+            "sha256": "2548f5dd02b64c639f0f08bd6ca43ef29ffe80688c26f10097820978ddc086a9"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformReleasedImages.cs",
+            "sha256": "36cf86a6da88aba2f90bf90d980c5a6141e05aa9d25711c453d485ceb29fcc71"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformResourceOwnerAnnotation.cs",
+            "sha256": "0e6371a16cc7e72cce3f400284fe12c85c27aa861bbdbeb462614f4b2c4891f9"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformRetentionProfile.cs",
+            "sha256": "e8e8c5bd0abbf498c85d183f7ca341885938d4dec0ee79f156503bb94ebeed32"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformRoutingCatalog.cs",
+            "sha256": "f41a423c5f809738bd8421cab7344bd8eed1e1ac0f22bee5cabfcd738919b14a"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformRoutingCatalogBootstrap.cs",
+            "sha256": "e69ce203950c54f1b0de55e39c13ebdd55e9cc534bcc5f2cff41665afa5777f4"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformRoutingCatalogComponentRenderer.cs",
+            "sha256": "d3f49c5a895429b2d1b9421cb5db076d36ecb2a6143efc8a40b1041e83b93f29"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformRoutingCatalogMetadata.cs",
+            "sha256": "ffe7e946523743be5f3d51e9aeaecff6e791262ecd55ffca2be331dc917c487e"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformRunOwnedWorkloadEnrollment.cs",
+            "sha256": "77a33f812c875127459a7504128e2397c36af24889ab0200bbe1b489b8c83463"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformRunnerOperatorCredentials.cs",
+            "sha256": "130f5d3c65aa583c27585e35c9024df5390317865cbe154b9a57498ca5e6a366"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformServerAnnotation.cs",
+            "sha256": "e6e694457827249572c3b44006235ccbcf761c047ebb3d558b2e54c9bcbc33c2"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformServerBinding.cs",
+            "sha256": "33920712e4bbdbd0e3ad486e0e9cb1e12d6bfdd3837ceda53998026a9f6d4a41"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformServerBindings.cs",
+            "sha256": "704236c135bf30a7abda6bf179af3350f6d7e615e7a9f79653b84824c254705c"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformSourceStateWorker.cs",
+            "sha256": "3ee693570fa83b50709d81ceb6fd3d4685d73f3674c0f8b2a11e3da4eb04001f"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformStagingRealm.cs",
+            "sha256": "42fa96678605d3ba712de39818a231736e3f6f68883ea92f4b3969f6d9a52e72"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformTenantBootstrapAccess.cs",
+            "sha256": "2981949e158bd3782a78b89db8ae4a630a53e48a31878e98f181243f1e9d426a"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformTimesheetsBinding.cs",
+            "sha256": "9aeb4ba3adade96b728c4ec74c5708ea86d2b5f525b8e0436b9351519ef889a2"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformWorkloadEnrollment.cs",
+            "sha256": "1b4875dea07e8f55c505814840a04aa0dd6e6ffdc5426c71258d9c9b91d4068e"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PlatformWorkloadEnrollmentInventory.cs",
+            "sha256": "5cdac879070c6321e5dc0e1d397358db271c2caeda8e794f118c9f9d8acbb44a"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/PythonCanonicalJson.cs",
+            "sha256": "ee2cde753d50bae2942ac64f2bfc42e089e51f08d9c8429eb60f95d2d38612e9"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/SdkReadinessHealthCheck.cs",
+            "sha256": "ec57f02a8453306aff5f31978f9374694daa39fba2c82f86141e1ba557fd140f"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/StagingRealmManagement.Readback.cs",
+            "sha256": "01e6e7027209a991398420c9c37c07d05b9f6275a18c840e1966ac1e5ad03f29"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/StagingRealmManagement.cs",
+            "sha256": "00729dd25a3622dcd0c35c2f94ffd3a262f901944e687c7883dbb0f37872ad7c"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/WorksDevelopmentCatalogProfile.cs",
+            "sha256": "1f427bbdb986ea3bb9b39adfeb3622ccbfe495db2012be678826b950640273b1"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/WorksPreviewManagedRuntime.cs",
+            "sha256": "3c15f3a8678493145a5154094ee1a80630a3c9d8c5fe8591d8c10b89a6c2c355"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/WorksPreviewModel.cs",
+            "sha256": "fcf261d6bae3e3017847b0b6a5d88942956e5fe7156589fb4254191651839be6"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/WorksProductionProfile.cs",
+            "sha256": "49cbd3d9c4c598244ae1d10b74e956452a65be0a2f7992ac87113375d2e656a7"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/WorksProofRuntimeContext.cs",
+            "sha256": "a5d58ce809dfa10ce614bb8d1de74a4a822e6843fcdd8ab86be36af9f1921481"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/WorksRegistryAccess.cs",
+            "sha256": "0e550c96ff683d997439021d4423230643c51fea67e92191d87f5c6ad103c1b0"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/WorksRegistryPreparation.cs",
+            "sha256": "573dcdd517d336c7d523896da146b942473179dc1a79768092cac8d971931f87"
+          },
+          {
+            "path": "src/Hexalith.Platform.Composition/WorksRoutingCatalogLifetime.cs",
+            "sha256": "418d3056665f5ac04caa9e8f56129df95ae73f749b3dcad445473e31d750aa5f"
+          },
+          {
+            "path": "src/Hexalith.Platform.Identity/WorksRegistryCredentialFile.cs",
+            "sha256": "5be6be8813333536c63e3385d60fd81a159184752e82928c3b8e3d0439e60700"
+          },
+          {
+            "path": "src/Hexalith.Platform.Identity/WorksRegistryRedirect.cs",
+            "sha256": "26e99ab2c067da3cd9ad303db209e25443e269b55935e08b4d7d8e6bb81fd75b"
+          }
+        ]
+      }
+    ],
+    "removeAllowances": [
+      {
+        "repository": "references/Hexalith.CiCd",
+        "path": "rendered/Hexalith.FrontComposer/.github/workflows/qualification.yml",
+        "kind": "publication",
+        "identity": "mcr.microsoft.com/dotnet/sdk@sha256:7913685c883a29dd8ba79da96172f5c6b29ed9be706ebe95935e3ef45f19c9c1"
+      },
+      {
+        "repository": "references/Hexalith.EventStore",
+        "path": "tests/Hexalith.EventStore.DurableTaskLookupHost/Hexalith.EventStore.DurableTaskLookupHost.csproj",
+        "kind": "project",
+        "identity": "Hexalith.EventStore.DurableTaskLookupHost"
+      },
+      {
+        "repository": "references/Hexalith.EventStore",
+        "path": "tools/Hexalith.EventStore.RuntimeIdentityProbe/Hexalith.EventStore.RuntimeIdentityProbe.csproj",
+        "kind": "project",
+        "identity": "Hexalith.EventStore.RuntimeIdentityProbe"
+      },
+      {
+        "repository": "references/Hexalith.EventStore",
+        "path": "tools/ProductionProfileBridge/ProductionProfileBridge.csproj",
+        "kind": "project",
+        "identity": "ProductionProfileBridge"
+      },
+      {
+        "repository": "references/Hexalith.FrontComposer",
+        "path": ".config/dotnet-tools.json",
+        "kind": "publication",
+        "identity": "docfx"
+      },
+      {
+        "repository": "references/Hexalith.FrontComposer",
+        "path": ".config/dotnet-tools.json",
+        "kind": "publication",
+        "identity": "dotnet-stryker"
+      },
+      {
+        "repository": "references/Hexalith.FrontComposer",
+        "path": ".github/workflows/qualification.yml",
+        "kind": "publication",
+        "identity": "mcr.microsoft.com/dotnet/sdk@sha256:7913685c883a29dd8ba79da96172f5c6b29ed9be706ebe95935e3ef45f19c9c1"
+      },
+      {
+        "repository": "references/Hexalith.FrontComposer",
+        "path": "eng/analyzer-identifier-inventory/AnalyzerIdentifierInventory.csproj",
+        "kind": "project",
+        "identity": "AnalyzerIdentifierInventory"
+      },
+      {
+        "repository": "references/Hexalith.Memories",
+        "path": "tests/Hexalith.Memories.Integration.NightlyTests/Hexalith.Memories.Integration.NightlyTests.csproj",
+        "kind": "project",
+        "identity": "Hexalith.Memories.Integration.NightlyTests"
+      },
+      {
+        "repository": "references/Hexalith.Memories",
+        "path": "tests/Hexalith.Memories.IntegrationTests/Telemetry/AspireEndToEndTraceTests.cs",
+        "kind": "source",
+        "identity": "tests/Hexalith.Memories.IntegrationTests/Telemetry/AspireEndToEndTraceTests.cs"
+      },
+      {
+        "repository": "references/Hexalith.Platform",
+        "path": "src/Hexalith.Platform.Composition/Hexalith.Platform.Composition.csproj",
+        "kind": "project",
+        "identity": "Hexalith.Platform.Composition"
+      }
+    ],
+    "addExceptions": [],
+    "removeExceptions": [],
+    "addExclusions": [
+      {
+        "repository": "references/Hexalith.Agents",
+        "prefix": "eng/verify-story-5.4.ps1",
+        "row": "PE01",
+        "classification": "existing-build-preparation-proof",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at 4a05cabb590095f9fa7f07edc6495b7846090616. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "0ac117446bf7f8b3af9019e0d1ba774d7ae5a05bfe92157f85e15ddce7bd5ac6",
+        "sourceRevision": "8ebfe96ba6c187c879f2495c4153de878a6fab3c"
+      },
+      {
+        "repository": "references/Hexalith.Agents",
+        "prefix": "eng/verify-story-5.9.ps1",
+        "row": "PE05",
+        "classification": "qualification-evidence-tooling",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at 4a05cabb590095f9fa7f07edc6495b7846090616. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "fedde7420be38310d17651f3a6a2e53100704eef970897aed65b7dfd7860e9a3",
+        "sourceRevision": "8ebfe96ba6c187c879f2495c4153de878a6fab3c"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": ".github/workflows/domain-release.yml",
+        "row": "PE01",
+        "classification": "existing-generic-publication-helper",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at 7077a301e6156e21f0f5fdf74d9cc3c6e8a2ac73. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "1b59f38bf03eefade6903fba0297f9395e845cea8d8cf86cd20073bd180156b0",
+        "sourceRevision": "d9c91e14376677edf7483a9b085b383963930d4f"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Github/lib/tenants-api-backfill.json",
+        "row": "PE07",
+        "classification": "captured-evidence",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at 7077a301e6156e21f0f5fdf74d9cc3c6e8a2ac73. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "ba41c9475ce016804268bb625146fe1d152fa072b5b2cd73212cf9935d7ca36b",
+        "sourceRevision": "d9c91e14376677edf7483a9b085b383963930d4f"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Github/publish-containers/publish-containers.sh",
+        "row": "PE01",
+        "classification": "existing-generic-publication-helper",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at 7077a301e6156e21f0f5fdf74d9cc3c6e8a2ac73. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "eb4ce27ac04294b10d8171b60eb7c7f04ed1b9169834c9adcb7174e3590065ae",
+        "sourceRevision": "d9c91e14376677edf7483a9b085b383963930d4f"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Github/split-publication/tests/fixtures/protected-publisher-v4.json",
+        "row": "PE07",
+        "classification": "captured-evidence",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at 7077a301e6156e21f0f5fdf74d9cc3c6e8a2ac73. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "9a935f1f4d06ffdad1832a3c5cd173a7f762a3bd5b3590364c4864d2ac059360",
+        "sourceRevision": "d9c91e14376677edf7483a9b085b383963930d4f"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Tools/package-version-audit.json",
+        "row": "PE07",
+        "classification": "captured-evidence",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "Refreshed captured package audit data for Builds v6.23.3; retains schemaVersion 2, identical top-level keys, and the same 338 package IDs.",
+        "scope": "file",
+        "sha256": "ccfa07874f6a6a02998f22e7b3f00c6b5d12f3f24f2384d9e1100e3c01b75e4a",
+        "sourceRevision": "d9c91e14376677edf7483a9b085b383963930d4f"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Tools/test-g4-packaged-platform-loader.ps1",
+        "row": "PE05",
+        "classification": "qualification-evidence-tooling",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at 7077a301e6156e21f0f5fdf74d9cc3c6e8a2ac73. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "8a66ce64f86f9ef7c40d4687f7b1ad1f1115b1af93bfec35299718c2ce8b7479",
+        "sourceRevision": "d9c91e14376677edf7483a9b085b383963930d4f"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Tools/test-g4-tool-package-contracts.ps1",
+        "row": "PE05",
+        "classification": "qualification-evidence-tooling",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at 7077a301e6156e21f0f5fdf74d9cc3c6e8a2ac73. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "2b7d841c600a8c7665df63145b0910540cdb163de36ee8ace5d8c7d40e4f04ff",
+        "sourceRevision": "d9c91e14376677edf7483a9b085b383963930d4f"
+      },
+      {
+        "repository": "references/Hexalith.Builds",
+        "prefix": "Tools/test-platform-version-catalog.ps1",
+        "row": "PE05",
+        "classification": "qualification-evidence-tooling",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at 7077a301e6156e21f0f5fdf74d9cc3c6e8a2ac73. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "74cf73a9173967a0ddb61d53b6ffe5521a5fcb79ffefcaaf445a30d040209889",
+        "sourceRevision": "d9c91e14376677edf7483a9b085b383963930d4f"
+      },
+      {
+        "repository": "references/Hexalith.CiCd",
+        "prefix": "docs/contracts-prerequisites/eventstore-tests.json",
+        "row": "PE07",
+        "classification": "captured-evidence",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at fc047cf3ecef89418838b367e7134e8e7d57abb5. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "1e7fb6935883085d5911a78be6f0a5246a9fe35fc24df158a60c72d4f0a592f0",
+        "sourceRevision": "ff65fb0c5581a1741ec899d9d591afc9b106b9ba"
+      },
+      {
+        "repository": "references/Hexalith.FrontComposer",
+        "prefix": "tests/ci-governance/fixtures/release-readiness-cases.json",
+        "row": "PE05",
+        "classification": "deliberately-malformed-metadata-test-fixture",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at 8d1a488f873cd0eb2268380bca89a83b20c66afb. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "4c225bf6235d32a00b990b6563c196f04a17d30fffaf54c7effa7109e9111d1e",
+        "sourceRevision": "8c32072d1ba8e0138b83b50cf89b361528e1e00f"
+      },
+      {
+        "repository": "references/Hexalith.Memories",
+        "prefix": "tests/Hexalith.Memories.IntegrationTests/Hexalith.Memories.IntegrationTests.csproj",
+        "row": "PE05",
+        "classification": "nonpublishable-generated-code-test-fixture",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at 7d131a37d03fe77f0b447962f21e9de7865a26a6. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "17433f9e3b89812534e7d161dc4061d4892ed85fa28d3800a127e6de6d6712c9",
+        "sourceRevision": "9a7ce6e7331649b7e482a2bdb2138e147e344936"
+      },
+      {
+        "repository": "references/Hexalith.Projects",
+        "prefix": ".g6-local-audit/current-audit.json",
+        "row": "PE07",
+        "classification": "captured-evidence",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at f82d0db8af840352543af7af71800fbfea634f8d. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "f6a53582016d90de0c224cc64b73acda5171faf33f1b0abd63405fa4319d5ac1",
+        "sourceRevision": "e09f22b2e7c7d757d4cc66c3422e4a6b08c22017"
+      },
+      {
+        "repository": "references/Hexalith.Projects",
+        "prefix": ".github/workflows/ci.yml",
+        "row": "PE01",
+        "classification": "existing-build-preparation-proof",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "Updated G-6 push/schedule selection expressions and policy filename (g6-current-policy-2026-12-24-dapr-runtime-1193.json); no new MCP or CLI surface.",
+        "scope": "file",
+        "sha256": "e46566343a7aa8dcc688699ead13bdb29714069d8c802a8ca5470cae8f947fae",
+        "sourceRevision": "e09f22b2e7c7d757d4cc66c3422e4a6b08c22017"
+      },
+      {
+        "repository": "references/Hexalith.Projects",
+        "prefix": "scripts/prepare-projects-source.sh",
+        "row": "PE01",
+        "classification": "existing-build-preparation-proof",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at f82d0db8af840352543af7af71800fbfea634f8d. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "7f0ce066d0e0802d716959eaa3e2c9c8511c02a639cdb80b9b36c52ca93d6bad",
+        "sourceRevision": "e09f22b2e7c7d757d4cc66c3422e4a6b08c22017"
+      },
+      {
+        "repository": "references/Hexalith.Projects",
+        "prefix": "src/PlatformMtlsHelpers.targets",
+        "row": "PE05",
+        "classification": "existing-build-preparation-proof",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at f82d0db8af840352543af7af71800fbfea634f8d. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "a85d0d5a2500059f8cd3b806dbff560aadca68f3354d378bb9aa0a11c5cc3d1c",
+        "sourceRevision": "e09f22b2e7c7d757d4cc66c3422e4a6b08c22017"
+      },
+      {
+        "repository": "references/Hexalith.Projects",
+        "prefix": "tests/e2e/run-live-apphost.sh",
+        "row": "PE05",
+        "classification": "qualification-evidence-tooling",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at f82d0db8af840352543af7af71800fbfea634f8d. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "87675c3bdbec9152b3570b1353c9ea4f2bc78d0c931b72a92eaf1930c59aae78",
+        "sourceRevision": "e09f22b2e7c7d757d4cc66c3422e4a6b08c22017"
+      },
+      {
+        "repository": "references/Hexalith.Projects",
+        "prefix": "tests/tools/run-frontcomposer-inspect-gate.ps1",
+        "row": "PE05",
+        "classification": "existing-compiler-qualification-helper",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at f82d0db8af840352543af7af71800fbfea634f8d. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "8383091feec835e7fb8936fba0322d7552a190a138076e6f38060971b66eeaa8",
+        "sourceRevision": "e09f22b2e7c7d757d4cc66c3422e4a6b08c22017"
+      },
+      {
+        "repository": "references/Hexalith.Works",
+        "prefix": "scripts/verify-story415-sdk-candidate.sh",
+        "row": "PE09",
+        "classification": "existing-local-sdk-candidate-proof",
+        "owner": "Automated census review under delegated dependency and CI maintenance",
+        "reason": "The file bytes match the previously reviewed content at cbb9cd59d3f22d84b46b56dff5e28ea06d58fb78. This renewal binds only the synchronized source revision.",
+        "scope": "file",
+        "sha256": "7cd327091d9eba95b8cf00fc14b1680680ccd54e989644e46f65f091e9428ffc",
+        "sourceRevision": "059477054de9b79d010e53be196323cf1a8748d9"
+      }
+    ],
+    "addRoots": []
+  }
+}
