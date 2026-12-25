@@ -637,4 +637,11 @@ and `FrontComposer.Docfx`) and retires two removed `.config/dotnet-tools.json`
 entries (`docfx` and `dotnet-stryker`). The [automated review](amendments/1.0.34-approval.json)
 covers static source classification only and asserts no release approval.
 
+Continuation 1.0.35 renews 20 exact file bindings (19 byte-identical and the
+refreshed Builds `82ffd849` package audit retaining schema 2 with 339 package
+IDs, adding `Hexalith.Works.Server`) and 107 existing observations with
+unchanged signals across the synchronized direct references (including the 101
+Platform lock and intake JSON entries). The [automated review](amendments/1.0.35-approval.json)
+covers static source classification only and asserts no release approval.
+
 Under the delivered [Hexalith/Hexalith.CiCd#12](https://github.com/Hexalith/Hexalith.CiCd/issues/12) switchover (closed as `completed`), `.github/hexalith-ci.json` sets `hooks: []` and gives the shared `ci` job 30 minutes, while the 90-minute `custom-linux-conformance` job runs the 900-second `scripts/product_ci.py linux-census` across all 18 committed direct roots followed by the 3300-second clean-`HEAD` `linux-conformance` check. It retains sanitized `census.json` in `mcpcli-linux-conformance-diagnostics`. The four shared Builds submodules do not limit the Linux census. It initializes its own missing roots non-recursively, independently of the Projects checkout in the 300-minute `custom-linux-live` job. The 20-minute `custom-linux-packages` job, not the census or live job, supplies the package artifact to both platform jobs. Following green six-job hosted runs (`d9fea1af` run `47671777075` and `4470b49f` run `47787129247`), the former monolithic `.github/actions/after-unit-tests/action.yml` action has been retired.
