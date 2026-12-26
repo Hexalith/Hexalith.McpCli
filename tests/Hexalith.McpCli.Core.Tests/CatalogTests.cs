@@ -216,7 +216,7 @@ public sealed class CatalogTests
         optional.IdempotencyKeyRequired.ShouldBeFalse();
     }
 
-    /// <summary>String identifiers and fixed tenant resolve in an isolated marked assembly.</summary>
+    /// <summary>String identifiers emit minLength: 1 without applying the ULID pattern, and fixed tenant resolves in an isolated marked assembly.</summary>
     [Fact]
     public void StringIdentifierKindDoesNotApplyUlidPattern()
     {
@@ -225,13 +225,28 @@ public sealed class CatalogTests
         module.IdentifierKind.ShouldBe(IdentifierKind.String);
         module.FixedTenant.ShouldBe("fixed-tenant");
         module.Operations.Select(item => item.Name).ShouldBe(
-            ["string-fixture.escaped-key", "string-fixture.list-items", "string-fixture.lookup", "string-fixture.required-subject"], ignoreOrder: true);
+            ["string-fixture.assign-member", "string-fixture.escaped-key", "string-fixture.list-items", "string-fixture.lookup", "string-fixture.required-subject"],
+            ignoreOrder: true);
         OperationDescriptor operation = module.Operations.Single(item => item.Name == "string-fixture.lookup");
         operation.Name.ShouldBe("string-fixture.lookup");
         operation.Routing.WireType.ShouldBe(typeof(global::Catalog.String.Contracts.LookupQuery).FullName);
         operation.Schema.Node["properties"]!["Key"]!["pattern"].ShouldBeNull();
+        operation.Schema.Node["properties"]!["Key"]!["minLength"]!.GetValue<int>().ShouldBe(1);
+        PayloadValidator.Validate(operation.Schema, "{\"Key\":\"\"}", isCommand: false)
+            .Violations.Select(violation => violation.Path).ShouldContain("/Key");
         using JsonDocument payload = JsonDocument.Parse("{\"Key\":\"ordinary-id\"}");
         operation.AggregateIdAccessor!(payload.RootElement).ShouldBe("ordinary-id");
+
+        OperationDescriptor command = module.Operations.Single(item => item.Name == "string-fixture.assign-member");
+        command.Schema.Node["properties"]!["GroupId"]!["minLength"]!.GetValue<int>().ShouldBe(1);
+        command.Schema.Node["properties"]!["GroupId"]!["pattern"].ShouldBeNull();
+        command.Schema.Node["properties"]!["MemberId"]!["minLength"]!.GetValue<int>().ShouldBe(1);
+        command.Schema.Node["properties"]!["MemberId"]!["pattern"].ShouldBeNull();
+        command.Schema.Node["properties"]!["ReferenceId"]!["minLength"]!.GetValue<int>().ShouldBe(1);
+        command.Schema.Node["properties"]!["ReferenceId"]!["pattern"].ShouldBeNull();
+        command.Schema.Node["properties"]!["Tenant"]!["readOnly"]!.GetValue<bool>().ShouldBeTrue();
+        command.Schema.Node["properties"]!["Tenant"]!["minLength"].ShouldBeNull();
+        command.Schema.Node["properties"]!["Tenant"]!["pattern"].ShouldBeNull();
     }
 
     /// <summary>An explicit convention requires a wire type but keeps valid neighboring declarations.</summary>

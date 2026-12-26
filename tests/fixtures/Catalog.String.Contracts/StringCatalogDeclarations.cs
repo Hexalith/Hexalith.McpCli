@@ -11,6 +11,7 @@ public static class StringCatalogDeclarations
     /// <summary>Gets the string fixture's verified public operation contracts.</summary>
     public static IReadOnlyList<RouteOperationContract> Operations { get; } =
     [
+        Create("string-fixture-assign-member", "command", "string-fixture", typeof(AssignMemberCommand).FullName!),
         Create("string-fixture-escaped-key", "query", "string-fixture", typeof(EscapedKeyQuery).FullName!),
         Create("string-fixture-list-items", "query", "string-fixture", "list-items-wire"),
         Create("string-fixture-lookup", "query", "string-fixture", typeof(LookupQuery).FullName!),

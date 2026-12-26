@@ -73,7 +73,7 @@ public sealed class SchemaTests
         Should.Throw<JsonException>(() => JsonSerializer.Deserialize<MixedCommand>("{\"unknown\":1}", first));
     }
 
-    /// <summary>Tests declaration-only identifier patterns for both Module kinds.</summary>
+    /// <summary>Tests declaration-only identifier patterns and String minLength for both Module kinds.</summary>
     [Theory]
     [InlineData(IdentifierKind.Ulid, true)]
     [InlineData(IdentifierKind.String, false)]
@@ -84,10 +84,29 @@ public sealed class SchemaTests
         JsonObject properties = (JsonObject)derived.Node["properties"]!;
         (properties["ItemKey"]!["pattern"] is not null).ShouldBe(expectPattern);
         properties["ItemKey"]!["type"]!.GetValue<string>().ShouldBe("string");
+        properties["ItemKey"]!["minLength"]!.GetValue<int>().ShouldBe(expectPattern ? 26 : 1);
+        if (expectPattern)
+        {
+            properties["ItemKey"]!["maxLength"]!.GetValue<int>().ShouldBe(26);
+        }
+        else
+        {
+            properties["ItemKey"]!["maxLength"].ShouldBeNull();
+            PayloadValidator.Validate(derived, "{\"ItemKey\":\"\"}", true)
+                .Violations.Select(violation => violation.Path).ShouldContain("/ItemKey");
+            PayloadValidator.Validate(derived, "{\"ItemKey\":\" \"}", true).IsValid.ShouldBeTrue();
+            PayloadValidator.Validate(derived, "{\"ItemKey\":\"item-1\"}", true).IsValid.ShouldBeTrue();
+        }
+
         PayloadValidator.Validate(derived, "{\"ItemKey\":null}", true).Violations.Select(violation => violation.Path).ShouldContain("/ItemKey");
         properties["Tracking"]!["pattern"]!.GetValue<string>().ShouldBe(SchemaDeriver.UlidPattern);
+        properties["Tracking"]!["minLength"]!.GetValue<int>().ShouldBe(26);
+        properties["Tracking"]!["maxLength"]!.GetValue<int>().ShouldBe(26);
+        PayloadValidator.Validate(derived, "{\"ItemKey\":\"01ARZ3NDEKTSV4RRFFQ69G5FAV\",\"Tracking\":\"\"}", true)
+            .Violations.Select(violation => violation.Path).ShouldContain("/Tracking");
         properties["ExternalId"]!["type"]!.ToJsonString().ShouldContain("integer");
         properties["ExternalId"]!["pattern"].ShouldBeNull();
+        properties["ExternalId"]!["minLength"].ShouldBeNull();
         Should.Throw<ContractDeclarationException>(() => SchemaDeriver.Derive(typeof(InvalidIdentifierCommand), TestOptions(), kind, true))
             .Category.ShouldBe("invalid_identifier_type");
     }
@@ -107,12 +126,23 @@ public sealed class SchemaTests
         schema.Node["properties"]!["subject"]!["description"]!.GetValue<string>()
             .ShouldBe("The subject identifier issued by the identity provider.");
         schema.Node["properties"]!["subject"]!["type"]!.GetValue<string>().ShouldBe("string");
+        schema.Node["properties"]!["subject"]!["minLength"]!.GetValue<int>().ShouldBe(1);
+        schema.Node["properties"]!["subject"]!["pattern"]!.GetValue<string>().ShouldNotBeNullOrWhiteSpace();
+        schema.Node["properties"]!["OptionalKey"]!["minLength"]!.GetValue<int>().ShouldBe(1);
         schema.Node["properties"]!["OptionalKey"]!["pattern"].ShouldBeNull();
 
         foreach (string payload in new[] { "null", "[]", "{}", """{"Subject":"subject-1"}""", """{"subject":null}""" })
         {
             PayloadValidator.Validate(schema, payload, isCommand: false).IsValid.ShouldBeFalse(payload);
         }
+
+        PayloadValidationResult emptySubject = PayloadValidator.Validate(schema, """{"subject":""}""", isCommand: false);
+        emptySubject.IsValid.ShouldBeFalse();
+        emptySubject.Violations.Where(violation => violation.Path == "/subject").Select(violation => violation.Message)
+            .ShouldBe([
+                "Value should be at least 1 characters",
+                "The string value is not a match for the indicated regular expression",
+            ]);
 
         IEnumerable<string> blanks = Enumerable.Range(0, char.MaxValue + 1)
             .Select(value => (char)value).Where(char.IsWhiteSpace).Select(value => value.ToString()).Prepend(string.Empty);
@@ -123,8 +153,14 @@ public sealed class SchemaTests
                 .ShouldContain(violation => violation.Path == "/subject");
         }
 
-        PayloadValidator.Validate(schema, """{"subject":" 研究/abc ","OptionalKey":""}""", isCommand: false).IsValid.ShouldBeTrue();
+        PayloadValidationResult emptyOptional = PayloadValidator.Validate(schema, """{"subject":" 研究/abc ","OptionalKey":""}""", isCommand: false);
+        emptyOptional.IsValid.ShouldBeFalse();
+        emptyOptional.Violations.ShouldContain(violation => violation.Path == "/OptionalKey"
+            && violation.Message == "Value should be at least 1 characters");
+        PayloadValidator.Validate(schema, """{"subject":" 研究/abc ","OptionalKey":" "}""", isCommand: false).IsValid.ShouldBeTrue();
+        PayloadValidator.Validate(schema, """{"subject":" 研究/abc ","OptionalKey":"k"}""", isCommand: false).IsValid.ShouldBeTrue();
         PayloadValidator.Validate(schema, """{"subject":"index","OptionalKey":null}""", isCommand: false).IsValid.ShouldBeTrue();
+        PayloadValidator.Validate(schema, """{"subject":"index"}""", isCommand: false).IsValid.ShouldBeTrue();
     }
 
     /// <summary>Optional query roots and envelope-filled identifiers do not opt in.</summary>
@@ -138,24 +174,37 @@ public sealed class SchemaTests
         DerivedSchema nullable = SchemaDeriver.Derive(typeof(NullableRequiredStringQuery),
             McpCliJson.Payload, IdentifierKind.String, isCommand: false);
         nullable.Node["properties"]!["Subject"]!["pattern"].ShouldBeNull();
+        nullable.Node["properties"]!["Subject"]!["minLength"]!.GetValue<int>().ShouldBe(1);
         PayloadValidator.Validate(nullable, "null", isCommand: false).IsValid.ShouldBeTrue();
         PayloadValidator.Validate(nullable, """{"Subject":null}""", isCommand: false).IsValid.ShouldBeTrue();
         PayloadValidator.Validate(nullable, "{}", isCommand: false).IsValid.ShouldBeFalse();
+        PayloadValidator.Validate(nullable, """{"Subject":""}""", isCommand: false)
+            .Violations.ShouldContain(violation => violation.Path == "/Subject");
+        PayloadValidator.Validate(nullable, """{"Subject":" "}""", isCommand: false).IsValid.ShouldBeTrue();
 
         DerivedSchema envelope = SchemaDeriver.Derive(typeof(StringContracts.RequiredSubjectQuery),
             McpCliJson.Payload, IdentifierKind.String, isCommand: false,
             new Dictionary<PropertyRole, string?> { [PropertyRole.Tenant] = nameof(StringContracts.RequiredSubjectQuery.Subject) });
         envelope.Node["properties"]!["subject"]!["readOnly"]!.GetValue<bool>().ShouldBeTrue();
         envelope.Node["properties"]!["subject"]!["pattern"].ShouldBeNull();
+        envelope.Node["properties"]!["subject"]!["minLength"].ShouldBeNull();
+        envelope.Node["properties"]!["OptionalKey"]!["minLength"]!.GetValue<int>().ShouldBe(1);
         PayloadValidator.Validate(envelope, "null", isCommand: false).IsValid.ShouldBeTrue();
 
         DerivedSchema command = SchemaDeriver.Derive(typeof(StringContracts.RequiredSubjectQuery),
             McpCliJson.Payload, IdentifierKind.String, isCommand: true);
         command.Node["properties"]!["subject"]!["pattern"].ShouldBeNull();
+        command.Node["properties"]!["subject"]!["minLength"]!.GetValue<int>().ShouldBe(1);
+        command.Node["properties"]!["OptionalKey"]!["minLength"]!.GetValue<int>().ShouldBe(1);
+        PayloadValidator.Validate(command, """{"subject":""}""", isCommand: true)
+            .Violations.ShouldContain(violation => violation.Path == "/subject");
+        PayloadValidator.Validate(command, """{"subject":" "}""", isCommand: true).IsValid.ShouldBeTrue();
 
         DerivedSchema ulid = SchemaDeriver.Derive(typeof(StringContracts.RequiredSubjectQuery),
             McpCliJson.Payload, IdentifierKind.Ulid, isCommand: false);
         ulid.Node["properties"]!["subject"]!["pattern"]!.GetValue<string>().ShouldBe(SchemaDeriver.UlidPattern);
+        ulid.Node["properties"]!["subject"]!["minLength"]!.GetValue<int>().ShouldBe(26);
+        ulid.Node["properties"]!["subject"]!["maxLength"]!.GetValue<int>().ShouldBe(26);
         PayloadValidator.Validate(ulid, "null", isCommand: false).IsValid.ShouldBeTrue();
     }
 
@@ -257,7 +306,16 @@ public sealed class SchemaTests
             new Dictionary<PropertyRole, string?> { [PropertyRole.AggregateId] = nameof(AggregateOnlyCommand.Source) });
         JsonObject properties = (JsonObject)schema.Node["properties"]!;
         (properties["Source"]!["pattern"] is not null).ShouldBe(expectPattern);
+        properties["Source"]!["minLength"]!.GetValue<int>().ShouldBe(expectPattern ? 26 : 1);
         properties["Source"]!["readOnly"].ShouldBeNull();
+        if (!expectPattern)
+        {
+            properties["Source"]!["maxLength"].ShouldBeNull();
+            PayloadValidator.Validate(schema, "{\"Source\":\"\"}", true)
+                .Violations.Select(violation => violation.Path).ShouldContain("/Source");
+            PayloadValidator.Validate(schema, "{\"Source\":\" \"}", true).IsValid.ShouldBeTrue();
+        }
+
         schema.Node["required"]!.AsArray().Select(name => name!.GetValue<string>()).ShouldContain("Source");
         properties["OtherId"]!["type"]!.ToJsonString().ShouldContain("integer");
         Should.Throw<ContractDeclarationException>(() => SchemaDeriver.Derive(typeof(AggregateOnlyCommand), TestOptions(), kind, true,
@@ -468,7 +526,7 @@ public sealed class SchemaTests
             .Message.ShouldContain("Opaque element");
     }
 
-    /// <summary>Allows null for optional declared identifiers, including converter-backed ones.</summary>
+    /// <summary>Allows null and omission for optional declared identifiers, including converter-backed ones, while rejecting empty strings.</summary>
     /// <param name="kind">The Module identifier kind.</param>
     /// <param name="expectPattern">Whether the declared identifiers carry the ULID pattern.</param>
     [Theory]
@@ -482,20 +540,151 @@ public sealed class SchemaTests
         {
             properties[name]!["type"]!.ToJsonString().ShouldBe("[\"string\",\"null\"]");
             (properties[name]!["pattern"] is not null).ShouldBe(expectPattern);
+            properties[name]!["minLength"]!.GetValue<int>().ShouldBe(expectPattern ? 26 : 1);
+            if (!expectPattern)
+            {
+                properties[name]!["maxLength"].ShouldBeNull();
+            }
         }
 
         properties["Id"]!["description"]!.GetValue<string>().ShouldBe("The optional identifier.");
+        PayloadValidator.Validate(schema, "{}", true).IsValid.ShouldBeTrue();
         PayloadValidator.Validate(schema, "{\"Id\":null,\"Sid\":null}", true).IsValid.ShouldBeTrue();
         PayloadValidator.Validate(schema, "{\"Id\":\"01ARZ3NDEKTSV4RRFFQ69G5FAV\",\"Sid\":\"01ARZ3NDEKTSV4RRFFQ69G5FAV\"}", true).IsValid.ShouldBeTrue();
+        PayloadValidator.Validate(schema, "{\"Id\":\"\"}", true).Violations.Select(violation => violation.Path).ShouldContain("/Id");
+        PayloadValidator.Validate(schema, "{\"Sid\":\"\"}", true).Violations.Select(violation => violation.Path).ShouldContain("/Sid");
+        if (!expectPattern)
+        {
+            PayloadValidator.Validate(schema, "{\"Id\":\" \",\"Sid\":\" \"}", true).IsValid.ShouldBeTrue();
+        }
+
         PayloadValidator.Validate(schema, "{\"Id\":1}", true).Violations.Select(violation => violation.Path).ShouldContain("/Id");
     }
 
-    /// <summary>Honors an identifier declaration inherited by an overriding property.</summary>
-    [Fact]
-    public void InheritedIdentifierDeclarationApplies()
+    /// <summary>Honors an identifier declaration inherited by an overriding property under both identifier kinds.</summary>
+    /// <param name="kind">The Module identifier kind.</param>
+    [Theory]
+    [InlineData(IdentifierKind.Ulid)]
+    [InlineData(IdentifierKind.String)]
+    public void InheritedIdentifierDeclarationApplies(IdentifierKind kind)
     {
-        DerivedSchema schema = SchemaDeriver.Derive(typeof(OverridingIdentifierCommand), TestOptions(), IdentifierKind.Ulid, true);
-        schema.Node["properties"]!["Key"]!["pattern"]!.GetValue<string>().ShouldBe(SchemaDeriver.UlidPattern);
+        DerivedSchema schema = SchemaDeriver.Derive(typeof(OverridingIdentifierCommand), TestOptions(), kind, true);
+        JsonNode key = schema.Node["properties"]!["Key"]!;
+        if (kind == IdentifierKind.Ulid)
+        {
+            key["pattern"]!.GetValue<string>().ShouldBe(SchemaDeriver.UlidPattern);
+            key["minLength"]!.GetValue<int>().ShouldBe(26);
+            key["maxLength"]!.GetValue<int>().ShouldBe(26);
+        }
+        else
+        {
+            key["pattern"].ShouldBeNull();
+            key["minLength"]!.GetValue<int>().ShouldBe(1);
+            PayloadValidator.Validate(schema, "{\"Key\":\"\"}", true)
+                .Violations.Select(violation => violation.Path).ShouldContain("/Key");
+        }
+    }
+
+    /// <summary>Emits minLength: 1 on nested, collection, dictionary, and converter-backed String identifiers without changing unmarked or CLR ULID properties.</summary>
+    /// <param name="isCommand">Whether the schema is derived for a Command or a Query.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MarkedStringIdentifiersEnforceMinLengthAcrossNestedObjectsAndConverters(bool isCommand)
+    {
+        DerivedSchema schema = SchemaDeriver.Derive(typeof(NestedStringIdentifierCommand), TestOptions(), IdentifierKind.String, isCommand);
+        JsonObject properties = (JsonObject)schema.Node["properties"]!;
+        properties["ItemId"]!["minLength"]!.GetValue<int>().ShouldBe(1);
+        properties["ItemId"]!["pattern"].ShouldBeNull();
+        properties["ConvertedId"]!["type"]!.ToJsonString().ShouldBe("[\"string\",\"null\"]");
+        properties["ConvertedId"]!["minLength"]!.GetValue<int>().ShouldBe(1);
+        properties["ConvertedId"]!["pattern"].ShouldBeNull();
+
+        JsonObject nestedProps = (JsonObject)properties["Nested"]!["properties"]!;
+        nestedProps["ReferenceId"]!["minLength"]!.GetValue<int>().ShouldBe(1);
+        nestedProps["ReferenceId"]!["pattern"].ShouldBeNull();
+        nestedProps["OptionalReferenceId"]!["type"]!.ToJsonString().ShouldBe("[\"string\",\"null\"]");
+        nestedProps["OptionalReferenceId"]!["minLength"]!.GetValue<int>().ShouldBe(1);
+        nestedProps["OptionalReferenceId"]!["pattern"].ShouldBeNull();
+        nestedProps["UnmarkedId"]!["minLength"].ShouldBeNull();
+        nestedProps["UnmarkedId"]!["pattern"].ShouldBeNull();
+        nestedProps["NativeUlid"]!["pattern"]!.GetValue<string>().ShouldBe(SchemaDeriver.UlidPattern);
+        nestedProps["NativeUlid"]!["minLength"]!.GetValue<int>().ShouldBe(26);
+        nestedProps["NativeUlid"]!["maxLength"]!.GetValue<int>().ShouldBe(26);
+
+        const string validUlid = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        string validPayload = $$"""
+            {
+              "ItemId": " ",
+              "ConvertedId": null,
+              "Nested": { "ReferenceId": "ref-1", "OptionalReferenceId": null, "UnmarkedId": "", "NativeUlid": "{{validUlid}}" },
+              "Items": [ { "ReferenceId": " ", "UnmarkedId": "", "NativeUlid": "{{validUlid}}" } ],
+              "ByKey": { "entry": { "ReferenceId": "ref-2", "OptionalReferenceId": " ", "UnmarkedId": "", "NativeUlid": "{{validUlid}}" } }
+            }
+            """;
+        PayloadValidator.Validate(schema, validPayload, isCommand).IsValid.ShouldBeTrue();
+
+        foreach ((string field, string badPayload, string expectedPointer) in new (string, string, string)[]
+        {
+            ("ItemId", """{"ItemId":"","Nested":{"ReferenceId":"r","NativeUlid":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}}""", "/ItemId"),
+            ("ConvertedId", """{"ItemId":"i","ConvertedId":"","Nested":{"ReferenceId":"r","NativeUlid":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}}""", "/ConvertedId"),
+            ("Nested.ReferenceId", """{"ItemId":"i","Nested":{"ReferenceId":"","NativeUlid":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}}""", "/Nested/ReferenceId"),
+            ("Nested.OptionalReferenceId", """{"ItemId":"i","Nested":{"ReferenceId":"r","OptionalReferenceId":"","NativeUlid":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}}""", "/Nested/OptionalReferenceId"),
+            ("Items[0].ReferenceId", """{"ItemId":"i","Nested":{"ReferenceId":"r","NativeUlid":"01ARZ3NDEKTSV4RRFFQ69G5FAV"},"Items":[{"ReferenceId":"","NativeUlid":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}]}""", "/Items/0/ReferenceId"),
+            ("Items[0].OptionalReferenceId", """{"ItemId":"i","Nested":{"ReferenceId":"r","NativeUlid":"01ARZ3NDEKTSV4RRFFQ69G5FAV"},"Items":[{"ReferenceId":"r","OptionalReferenceId":"","NativeUlid":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}]}""", "/Items/0/OptionalReferenceId"),
+            ("ByKey.entry.ReferenceId", """{"ItemId":"i","Nested":{"ReferenceId":"r","NativeUlid":"01ARZ3NDEKTSV4RRFFQ69G5FAV"},"ByKey":{"entry":{"ReferenceId":"","NativeUlid":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}}}""", "/ByKey/entry/ReferenceId"),
+            ("ByKey.entry.OptionalReferenceId", """{"ItemId":"i","Nested":{"ReferenceId":"r","NativeUlid":"01ARZ3NDEKTSV4RRFFQ69G5FAV"},"ByKey":{"entry":{"ReferenceId":"r","OptionalReferenceId":"","NativeUlid":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}}}""", "/ByKey/entry/OptionalReferenceId"),
+        })
+        {
+            PayloadValidationResult result = PayloadValidator.Validate(schema, badPayload, isCommand);
+            result.IsValid.ShouldBeFalse(field);
+            result.Violations.ShouldContain(violation => violation.Path == expectedPointer
+                && violation.Message == "Value should be at least 1 characters", field);
+        }
+
+        DerivedSchema shared = SchemaDeriver.Derive(typeof(SharedEnvelopeIdentifierCommand), TestOptions(), IdentifierKind.String, isCommand,
+            new Dictionary<PropertyRole, string?> { [PropertyRole.Tenant] = nameof(SharedEnvelopeIdentifierCommand.Tenant) });
+        shared.Node["properties"]!["Tenant"]!["readOnly"]!.GetValue<bool>().ShouldBeTrue();
+        shared.Node["properties"]!["Tenant"]!["minLength"].ShouldBeNull();
+        shared.Node["properties"]!["Tenant"]!["pattern"].ShouldBeNull();
+        shared.Node["properties"]!["ItemId"]!["readOnly"].ShouldBeNull();
+        shared.Node["properties"]!["ItemId"]!["minLength"]!.GetValue<int>().ShouldBe(1);
+        shared.Node["properties"]!["ItemId"]!["pattern"].ShouldBeNull();
+        PayloadValidator.Validate(shared, "{\"ItemId\":\"\"}", isCommand)
+            .Violations.ShouldContain(violation => violation.Path == "/ItemId");
+        PayloadValidator.Validate(shared, "{\"ItemId\":\" \"}", isCommand).IsValid.ShouldBeTrue();
+        PayloadValidator.Validate(shared, "{\"ItemId\":\"item-1\"}", isCommand).IsValid.ShouldBeTrue();
+    }
+
+    /// <summary>Marked String identifiers bound to any envelope role retain envelope-role schemas without payload minLength: 1.</summary>
+    [Fact]
+    public void MarkedStringIdentifiersBoundToEnvelopeRolesKeepEnvelopeSchema()
+    {
+        DerivedSchema schema = SchemaDeriver.Derive(typeof(MarkedEnvelopeRolesCommand), TestOptions(), IdentifierKind.String, true,
+            new Dictionary<PropertyRole, string?>
+            {
+                [PropertyRole.AggregateId] = nameof(MarkedEnvelopeRolesCommand.ItemId),
+                [PropertyRole.Tenant] = nameof(MarkedEnvelopeRolesCommand.Tenant),
+                [PropertyRole.Actor] = nameof(MarkedEnvelopeRolesCommand.Actor),
+                [PropertyRole.Correlation] = nameof(MarkedEnvelopeRolesCommand.Correlation),
+                [PropertyRole.IdempotencyKey] = nameof(MarkedEnvelopeRolesCommand.IdempotencyKey),
+            });
+        JsonObject properties = (JsonObject)schema.Node["properties"]!;
+        properties["ItemId"]!["minLength"]!.GetValue<int>().ShouldBe(1);
+        properties["ItemId"]!["pattern"].ShouldBeNull();
+        properties["ItemId"]!["readOnly"].ShouldBeNull();
+        foreach (string roleMember in new[] { "Tenant", "Actor", "Correlation", "IdempotencyKey" })
+        {
+            properties[roleMember]!["readOnly"]!.GetValue<bool>().ShouldBeTrue(roleMember);
+            properties[roleMember]!["minLength"].ShouldBeNull(roleMember);
+            properties[roleMember]!["pattern"].ShouldBeNull(roleMember);
+            schema.Node["required"]!.ToJsonString().ShouldNotContain(roleMember);
+        }
+
+        DerivedSchema unmarked = SchemaDeriver.Derive(typeof(MixedCommand), TestOptions(), IdentifierKind.String, true);
+        unmarked.Node["properties"]!["TenantId"]!["minLength"].ShouldBeNull();
+        PayloadValidator.Validate(unmarked, "{\"Name\":\"x\",\"Nested\":{\"Count\":1},\"Items\":[],\"Required\":\"r\",\"Mode\":1,\"tenant/~\":\"tenant\",\"TenantId\":\"\"}", true)
+            .IsValid.ShouldBeTrue();
     }
 
     /// <summary>Rejects a Command whose payload type does not serialize as a JSON object.</summary>

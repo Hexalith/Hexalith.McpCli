@@ -13,6 +13,7 @@ namespace Hexalith.McpCli.Cli.Tests;
 public sealed class CliMcpQueryParityTests
 {
     private const string ItemId = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    private const string MinLengthFailure = "Value should be at least 1 characters";
     private const string SubjectPatternFailure = "The string value is not a match for the indicated regular expression";
 
     /// <summary>
@@ -78,20 +79,28 @@ public sealed class CliMcpQueryParityTests
     [InlineData("null", "/", "Value is \"null\" but should be \"object\"")]
     [InlineData("{}", "/", """Required properties ["subject"] are not present""")]
     [InlineData("""{"subject":null}""", "/subject", "Value is \"null\" but should be \"string\"")]
-    [InlineData("""{"subject":""}""", "/subject", SubjectPatternFailure)]
+    [InlineData("""{"subject":""}""", "/subject", SubjectPatternFailure, true)]
     [InlineData("""{"subject":" \t\r\n"}""", "/subject", SubjectPatternFailure)]
     [InlineData("""{"subject":"\u0085\u00A0\u2028"}""", "/subject", SubjectPatternFailure)]
-    public async Task RequiredStringIdentifierRefusalsMatchWithoutGatewayCallsAsync(string payload, string path, string message)
+    public async Task RequiredStringIdentifierRefusalsMatchWithoutGatewayCallsAsync(
+        string payload, string path, string message, bool includeMinLength = false)
     {
         const string operation = "string-fixture.required-subject";
         Assembly contracts = typeof(StringContracts.RequiredSubjectQuery).Assembly;
         object[] violations = path == "/"
             ? [new { path, message }]
-            :
-            [
-                new { path = "/", message = """Some properties did not match the required schema: ["subject"]""" },
-                new { path, message },
-            ];
+            : includeMinLength
+                ?
+                [
+                    new { path = "/", message = """Some properties did not match the required schema: ["subject"]""" },
+                    new { path, message = MinLengthFailure },
+                    new { path, message },
+                ]
+                :
+                [
+                    new { path = "/", message = """Some properties did not match the required schema: ["subject"]""" },
+                    new { path, message },
+                ];
         string expected = JsonSerializer.Serialize(new { error = new { code = "validation_failed", operation, violations } });
 
         string directory = Directory.CreateTempSubdirectory("mcpcli-query-subject-").FullName;
@@ -101,6 +110,47 @@ public sealed class CliMcpQueryParityTests
                 """{"correlationId":"01J9MZHXT3RKM0VWXRXGSJDATK","payload":{},"success":true}"""));
             var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
             Func<IReadOnlyList<Assembly>> manifest = () => [contracts];
+            string[] globals = ["--gateway", gateway.Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "parity-token"];
+            IReadOnlyDictionary<string, string?> environment = new Dictionary<string, string?>();
+
+            HeadResult cli = await BothHeads.InvokeCliAsync(store, manifest, environment,
+                ["query", operation, "--payload", payload, .. globals]);
+            HeadResult mcp = await BothHeads.InvokeMcpAsync(store, manifest, environment, globals, "run_query",
+                new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = payload });
+
+            BothHeads.AssertDocument(cli, expected, isError: true);
+            BothHeads.AssertDocument(mcp, expected, isError: true);
+            HeadDiagnostics.AssertNoGateway(cli);
+            HeadDiagnostics.AssertNoGateway(mcp);
+            gateway.Requests.ShouldBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>An empty optional marked String query identifier fails identically in both heads before contacting the Gateway.</summary>
+    [Fact]
+    public async Task EmptyOptionalStringIdentifierRefusalsMatchWithoutGatewayCallsAsync()
+    {
+        const string operation = "string-fixture.required-subject";
+        const string payload = """{"subject":"subject-1","OptionalKey":""}""";
+        object[] violations =
+        [
+            new { path = "/", message = """Some properties did not match the required schema: ["OptionalKey"]""" },
+            new { path = "/OptionalKey", message = MinLengthFailure },
+        ];
+        string expected = JsonSerializer.Serialize(new { error = new { code = "validation_failed", operation, violations } });
+
+        string directory = Directory.CreateTempSubdirectory("mcpcli-query-optional-id-").FullName;
+        try
+        {
+            await using var gateway = new ScriptedGateway(_ => ScriptedGateway.Response(200, "OK", "application/json",
+                """{"correlationId":"01J9MZHXT3RKM0VWXRXGSJDATK","payload":{},"success":true}"""));
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            Func<IReadOnlyList<Assembly>> manifest = () => [typeof(StringContracts.RequiredSubjectQuery).Assembly];
             string[] globals = ["--gateway", gateway.Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
                 "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "parity-token"];
             IReadOnlyDictionary<string, string?> environment = new Dictionary<string, string?>();

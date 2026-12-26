@@ -537,4 +537,68 @@ public sealed class McpExecutionTests
             session.Gateway.ReceivedCalls().ShouldBeEmpty();
         }
     }
+
+    /// <summary>
+    /// Marked String identifiers enforce minLength: 1 across MCP describe, send_command, and run_query without
+    /// altering envelope-bound roles or contacting the Gateway on empty values.
+    /// </summary>
+    [Theory]
+    [InlineData("2025-06-18")]
+    [InlineData("2026-07-28")]
+    public async Task MarkedStringIdentifierConstraintsAndEnvelopeExclusionsHoldThroughMcpAsync(string version)
+    {
+        await using McpTestSession session = await CreateAsync(
+            version,
+            configure: (services, _) => services.AddSingleton(MetadataClient(
+                Hexalith.McpCli.Sample.Contracts.SampleCatalogDeclarations.Operations,
+                global::Catalog.Routing.Contracts.RoutingCatalogDeclarations.Operations,
+                global::Catalog.Lint.Contracts.LintCatalogDeclarations.Operations,
+                global::Catalog.String.Contracts.StringCatalogDeclarations.Operations)),
+            extraAssemblies: [typeof(global::Catalog.String.Contracts.Module).Assembly]);
+
+        CallToolResult describedCommand = await session.CallAsync("describe_operation", new { operation = "string-fixture.assign-member" });
+        describedCommand.IsError.ShouldBe(false);
+        JsonElement commandProperties = describedCommand.StructuredContent.ShouldNotBeNull().GetProperty("schema").GetProperty("properties");
+        commandProperties.GetProperty("MemberId").GetProperty("minLength").GetInt32().ShouldBe(1);
+        commandProperties.GetProperty("MemberId").TryGetProperty("pattern", out _).ShouldBeFalse();
+        commandProperties.GetProperty("ReferenceId").GetProperty("minLength").GetInt32().ShouldBe(1);
+        commandProperties.GetProperty("ReferenceId").TryGetProperty("pattern", out _).ShouldBeFalse();
+        commandProperties.GetProperty("Tenant").GetProperty("readOnly").GetBoolean().ShouldBeTrue();
+        commandProperties.GetProperty("Tenant").TryGetProperty("minLength", out _).ShouldBeFalse();
+        commandProperties.GetProperty("Tenant").TryGetProperty("pattern", out _).ShouldBeFalse();
+
+        CallToolResult describedQuery = await session.CallAsync("describe_operation", new { operation = "string-fixture.required-subject" });
+        describedQuery.IsError.ShouldBe(false);
+        JsonElement querySchema = describedQuery.StructuredContent.ShouldNotBeNull().GetProperty("schema");
+        querySchema.GetProperty("type").GetString().ShouldBe("object");
+        JsonElement queryProperties = querySchema.GetProperty("properties");
+        queryProperties.GetProperty("subject").GetProperty("minLength").GetInt32().ShouldBe(1);
+        queryProperties.GetProperty("subject").TryGetProperty("pattern", out _).ShouldBeTrue();
+        queryProperties.GetProperty("OptionalKey").GetProperty("minLength").GetInt32().ShouldBe(1);
+        queryProperties.GetProperty("OptionalKey").TryGetProperty("pattern", out _).ShouldBeFalse();
+
+        OperationCall[] emptyCalls =
+        [
+            new SendCommandArguments("string-fixture.assign-member", """{"GroupId":"group-1","MemberId":""}"""),
+            new SendCommandArguments("string-fixture.assign-member", """{"GroupId":"group-1","MemberId":"member-1","ReferenceId":""}"""),
+            new RunQueryArguments("string-fixture.required-subject", """{"subject":"subject-1","OptionalKey":""}"""),
+            new RunQueryArguments("string-fixture.required-subject", """{"subject":""}"""),
+        ];
+        foreach (OperationCall call in emptyCalls)
+        {
+            JsonElement refusal = await session.AssertParityAsync(call);
+            refusal.GetProperty("error").GetProperty("code").GetString().ShouldBe("validation_failed");
+            session.Gateway.ReceivedCalls().ShouldBeEmpty();
+        }
+
+        JsonElement acceptedCommand = await session.AssertParityAsync(
+            new SendCommandArguments("string-fixture.assign-member", """{"GroupId":"group-1","MemberId":" "}""", CorrelationId: CorrelationId));
+        acceptedCommand.GetProperty("status").GetString().ShouldBe("accepted");
+        session.Gateway.ReceivedCalls().ShouldHaveSingleItem();
+
+        JsonElement acceptedQuery = await session.AssertParityAsync(
+            new RunQueryArguments("string-fixture.required-subject", """{"subject":"subject-1","OptionalKey":null}"""));
+        acceptedQuery.GetProperty("operation").GetString().ShouldBe("string-fixture.required-subject");
+        session.Gateway.ReceivedCalls().ShouldHaveSingleItem();
+    }
 }

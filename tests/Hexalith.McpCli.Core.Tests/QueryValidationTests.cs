@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Hexalith.EventStore.Client.Gateway;
+using Hexalith.EventStore.Contracts.Commands;
 using Hexalith.EventStore.Contracts.Queries;
 using Hexalith.McpCli.Core.Catalog;
 using Hexalith.McpCli.Core.Execution;
@@ -175,8 +176,59 @@ public sealed class QueryValidationTests
         OperationOutcome outcome = await Executor(gateway).ExecuteAsync(
             new RunQueryArguments("string-fixture.lookup", JsonSerializer.Serialize(new { Key = value })), Context(),
             TestContext.Current.CancellationToken);
-        AssertRefusal(outcome, gateway, "/Key");
-        outcome.Error!.Violations!.ShouldHaveSingleItem();
+        if (value.Length == 0)
+        {
+            AssertRefusal(outcome, gateway, "/", "/Key");
+            outcome.Error!.Violations!.ShouldContain(violation => violation.Path == "/Key"
+                && violation.Message == "Value should be at least 1 characters");
+        }
+        else
+        {
+            AssertRefusal(outcome, gateway, "/Key");
+            outcome.Error!.Violations!.ShouldHaveSingleItem();
+        }
+    }
+
+    /// <summary>Empty marked non-routing String identifiers fail locally with zero Gateway calls while non-required whitespace still passes Schema validation.</summary>
+    [Fact]
+    public async Task EmptyMarkedNonRoutingStringIdentifiersFailBeforeGatewayAsync()
+    {
+        IEventStoreGatewayClient gateway = Gateway();
+        gateway.SubmitCommandAsync(Arg.Any<SubmitCommandRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new SubmitCommandResponse("01J9MZHXT3RKM0VWXRXGSJDATK", MessageId: ItemId)));
+
+        OperationOutcome emptyMember = await Executor(gateway).ExecuteAsync(
+            new SendCommandArguments("string-fixture.assign-member", """{"GroupId":"group-1","MemberId":""}"""), Context(),
+            TestContext.Current.CancellationToken);
+        AssertRefusal(emptyMember, gateway, "/", "/MemberId");
+        emptyMember.Error!.Violations!.ShouldContain(violation => violation.Path == "/MemberId"
+            && violation.Message == "Value should be at least 1 characters");
+
+        OperationOutcome emptyReference = await Executor(gateway).ExecuteAsync(
+            new SendCommandArguments("string-fixture.assign-member", """{"GroupId":"group-1","MemberId":"member-1","ReferenceId":""}"""), Context(),
+            TestContext.Current.CancellationToken);
+        AssertRefusal(emptyReference, gateway, "/", "/ReferenceId");
+        emptyReference.Error!.Violations!.ShouldContain(violation => violation.Path == "/ReferenceId"
+            && violation.Message == "Value should be at least 1 characters");
+
+        OperationOutcome emptyOptionalQuery = await Executor(gateway).ExecuteAsync(
+            new RunQueryArguments("string-fixture.required-subject", """{"subject":"subject-1","OptionalKey":""}"""), Context(),
+            TestContext.Current.CancellationToken);
+        AssertRefusal(emptyOptionalQuery, gateway, "/", "/OptionalKey");
+        emptyOptionalQuery.Error!.Violations!.ShouldContain(violation => violation.Path == "/OptionalKey"
+            && violation.Message == "Value should be at least 1 characters");
+
+        OperationOutcome whitespaceQuery = await Executor(gateway).ExecuteAsync(
+            new RunQueryArguments("string-fixture.required-subject", """{"subject":"subject-1","OptionalKey":" "}"""), Context(),
+            TestContext.Current.CancellationToken);
+        whitespaceQuery.Error.ShouldBeNull();
+        await gateway.Received(1).SubmitQueryAsync(Arg.Any<SubmitQueryRequest>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+
+        OperationOutcome whitespaceCommand = await Executor(gateway).ExecuteAsync(
+            new SendCommandArguments("string-fixture.assign-member", """{"GroupId":"group-1","MemberId":" "}"""), Context(),
+            TestContext.Current.CancellationToken);
+        whitespaceCommand.Error.ShouldBeNull();
+        await gateway.Received(1).SubmitCommandAsync(Arg.Any<SubmitCommandRequest>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>An invalid explicit String identifier uses the envelope path even when an accessor exists.</summary>

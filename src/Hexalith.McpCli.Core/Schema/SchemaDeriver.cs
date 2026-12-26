@@ -363,6 +363,10 @@ public static class SchemaDeriver
                 else
                 {
                     node.Remove("pattern");
+                    if (envelopeBinding is null)
+                    {
+                        node["minLength"] = 1;
+                    }
                 }
             }
 

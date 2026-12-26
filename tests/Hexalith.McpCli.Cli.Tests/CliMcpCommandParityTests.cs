@@ -566,4 +566,69 @@ public sealed class CliMcpCommandParityTests
         }
     }
 
+    /// <summary>
+    /// Empty marked non-routing String identifiers on a Command fail with identical validation_failed documents in both
+    /// heads with zero Gateway requests, while envelope-bound marked identifiers keep envelope schemas.
+    /// </summary>
+    /// <param name="module">The fixture or enrolled String module.</param>
+    /// <param name="operation">The canonical operation name.</param>
+    /// <param name="payload">The payload with an empty marked identifier.</param>
+    /// <param name="member">The failing JSON member name.</param>
+    [Theory]
+    [InlineData("string-fixture", "string-fixture.assign-member", """{"GroupId":"group-1","MemberId":""}""", "MemberId")]
+    [InlineData("string-fixture", "string-fixture.assign-member", """{"GroupId":"group-1","MemberId":"member-1","ReferenceId":""}""", "ReferenceId")]
+    [InlineData("tenants", "tenants.add-user-to-tenant", """{"TenantId":"acme","UserId":"","Role":"TenantReader"}""", "UserId")]
+    public async Task EmptyMarkedStringCommandIdentifiersFailIdenticallyInBothHeadsAsync(
+        string module, string operation, string payload, string member)
+    {
+        string directory = Directory.CreateTempSubdirectory("mcpcli-command-empty-id-").FullName;
+        try
+        {
+            await using var gateway = new ScriptedGateway(ScriptedGateway.WithCatalog(ScriptedGateway.AcceptCommand));
+            var store = new ProfileStore(Path.Combine(directory, "mcpcli.json"));
+            Func<IReadOnlyList<System.Reflection.Assembly>> manifest = module == "string-fixture"
+                ? () => [typeof(global::Catalog.String.Contracts.AssignMemberCommand).Assembly]
+                : () => [System.Reflection.Assembly.Load(new System.Reflection.AssemblyName("Hexalith.Tenants.Contracts"))];
+            object[] violations =
+            [
+                new { path = "/", message = $$"""Some properties did not match the required schema: ["{{member}}"]""" },
+                new { path = "/" + member, message = "Value should be at least 1 characters" },
+            ];
+            string expected = JsonSerializer.Serialize(new { error = new { code = "validation_failed", operation, violations } });
+            string[] globals = ["--gateway", gateway.Url, "--issuer", "http://127.0.0.1:18080/realms/hexalith",
+                "--audience", "hexalith-eventstore", "--token-source", TokenSourceKinds.LoopbackToken, "--token", "parity-token"];
+            IReadOnlyDictionary<string, string?> environment = new Dictionary<string, string?>();
+
+            HeadResult cli = await BothHeads.InvokeCliAsync(store, manifest, environment,
+                ["send", operation, "--payload", payload, .. globals]);
+            HeadResult mcp = await BothHeads.InvokeMcpAsync(store, manifest, environment, globals, "send_command",
+                new Dictionary<string, object?> { ["operation"] = operation, ["payload"] = payload });
+
+            BothHeads.AssertDocument(cli, expected, isError: true);
+            BothHeads.AssertDocument(mcp, expected, isError: true);
+            HeadDiagnostics.AssertNoGateway(cli);
+            HeadDiagnostics.AssertNoGateway(mcp);
+            gateway.Requests.ShouldBeEmpty();
+
+            if (module == "string-fixture" && member == "MemberId")
+            {
+                HeadResult cliDescribe = await BothHeads.InvokeCliAsync(store, manifest, environment, ["describe", operation]);
+                cliDescribe.Exit.ShouldBe(0, cliDescribe.Error);
+                cliDescribe.Error.ShouldBeEmpty();
+                JsonNode cliSchema = JsonNode.Parse(cliDescribe.Output)!["schema"]!["properties"]!;
+                cliSchema["MemberId"]!["minLength"]!.GetValue<int>().ShouldBe(1);
+                cliSchema["MemberId"]!["pattern"].ShouldBeNull();
+                cliSchema["ReferenceId"]!["minLength"]!.GetValue<int>().ShouldBe(1);
+                cliSchema["ReferenceId"]!["pattern"].ShouldBeNull();
+                cliSchema["Tenant"]!["readOnly"]!.GetValue<bool>().ShouldBeTrue();
+                cliSchema["Tenant"]!["minLength"].ShouldBeNull();
+                cliSchema["Tenant"]!["pattern"].ShouldBeNull();
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
 }
