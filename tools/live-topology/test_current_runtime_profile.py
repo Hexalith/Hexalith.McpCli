@@ -27,10 +27,28 @@ class CurrentRuntimeProfileTests(unittest.TestCase):
     def load(self):
         with patch.object(ci, 'ROOT', self.root): return ci.current_runtime_profile()
 
+    def test_committed_profile_pins_builds_6243_aspire_1702_tuple(self):
+        loaded = ci.current_runtime_profile()
+        self.assertEqual('current-sdk51-aspire1702-dapr1193', loaded['profile'])
+        self.assertEqual({
+            'version': '17.0.2',
+            'url': 'https://github.com/microsoft/aspire/releases/download/v17.0.2/aspire-cli-linux-x64-17.0.2.tar.gz',
+            'archiveSha256': 'ca97426d5fee28fa866e4a9f5d262edbc097fc0abcbcb67692764432d706ea81',
+            'binarySha256': 'e59a6c9629ee0a3a1a35375c1df873b437b05cf17bbf4b7b77b31c9ff2d1461e',
+        }, loaded['tools']['aspire'])
+        self.assertEqual('1.19.1', loaded['tools']['dapr']['version'])
+        self.assertEqual('1.19.3', loaded['tools']['daprd']['version'])
+        self.assertEqual('11.0.1', loaded['managedTestHosts']['runtime'])
+
     def test_exact_current_tuple_and_binary_manifest_are_required(self):
         self.assertEqual(self.profile, self.load())
-        for change in ['version', 'archive', 'manifest', 'unknown-tool', 'managed-runtime', 'managed-framework', 'resource-rollforward', 'product-retarget']:
+        for change in ['profile', 'aspire-version', 'aspire-url', 'aspire-binary', 'version', 'archive', 'manifest',
+                       'unknown-tool', 'managed-runtime', 'managed-framework', 'resource-rollforward', 'product-retarget']:
             value = copy.deepcopy(self.profile)
+            if change == 'profile': value['profile'] = 'current-sdk51-aspire1701-dapr1193'
+            if change == 'aspire-version': value['tools']['aspire']['version'] = '17.0.1'
+            if change == 'aspire-url': value['tools']['aspire']['url'] = 'https://github.com/microsoft/aspire/releases/download/v17.0.1/aspire-cli-linux-x64-17.0.1.tar.gz'
+            if change == 'aspire-binary': value['tools']['aspire']['binarySha256'] = 'f4ab282cb7401593b69a86657b596466240908234e4fdf682a62bbbcb37d5171'
             if change == 'version': value['tools']['dapr']['version'] = '1.20.0'
             if change == 'archive': value['tools']['aspire']['archiveSha256'] = 'a' * 64
             if change == 'manifest': value['binaries']['sha256'] = 'a' * 64
