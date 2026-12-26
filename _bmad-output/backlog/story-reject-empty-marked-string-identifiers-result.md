@@ -1,13 +1,15 @@
 ---
 title: "Reject Empty Marked String Identifiers"
 ticket: "9"
-status: built
+status: done
 interactive: true
 review: "medium"
 baseline_revision: "0dc468b0db1ea3955a76fb41e8bd81b076fe2f07"
 ---
 
 # Result — Reject Empty Marked String Identifiers
+
+Accepted on 2026-12-26 after [CI run 52012362274](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/52012362274) passed on `8d04b7e7`. The run includes the identifier implementation from `aa167ed1` and the separate Builds 6.24.3 fixture and census repair. The companion update reconciles FR-7 and AD-8.
 
 Implemented Option 2 from `docs/decisions/decision-record-string-identifier-emptiness.md`: `SchemaDeriver.Transform` now emits `"minLength": 1` on every non-envelope, non-CLR-`Ulid` marked `IdentifierKind.String` payload property while preserving nullable semantics, `[JsonRequired]` Query nonblank enforcement, envelope-role exclusions, CLR `Ulid` schemas, and `AD-19` routing validation. Updated `Hexalith.McpCli.Abstractions` XML docs, `README.md`, and Core/CLI/MCP test coverage.
 
@@ -33,13 +35,13 @@ Preceding baseline note: `HEAD` at session start (`fb9483826820d34bb2ccb13d1fc44
 | REQ-09 | `src/Hexalith.McpCli.Core/Schema/SchemaDeriver.cs:366-369` | `dotnet test tests/Hexalith.McpCli.Cli.Tests --no-build --configuration Release` (`CliMcpCommandParityTests.EmptyMarkedStringCommandIdentifiersFailIdenticallyInBothHeadsAsync`, `CliMcpQueryParityTests.EmptyOptionalStringIdentifierRefusalsMatchWithoutGatewayCallsAsync`); `dotnet test tests/Hexalith.McpCli.Mcp.Tests --no-build --configuration Release` | Passed (`Cli.Tests`: `1031` succeeded, `0` failed, `23` OS/CAP skipped; `Mcp.Tests`: `120` succeeded, `0` failed); identical `validation_failed` documents on both Heads with zero Gateway requests |
 | REQ-10 | `src/Hexalith.McpCli.Abstractions/IdentifierKind.cs:27` | `dotnet build Hexalith.McpCli.slnx --no-restore --configuration Release -warnaserror`; XML parse of `src/Hexalith.McpCli.Abstractions/bin/Release/net11.0/Hexalith.McpCli.Abstractions.xml` | Passed (`0` warnings, `0` errors); `IdentifierKind.String` summary is verbatim `"Identifiers are non-empty strings."` |
 | REQ-11 | `src/Hexalith.McpCli.Abstractions/IdentifierKind.cs:6-21,28-34`; `src/Hexalith.McpCli.Abstractions/HexalithIdentifierAttribute.cs:6-20` | `dotnet build Hexalith.McpCli.slnx --no-restore --configuration Release -warnaserror`; XML parse of `Hexalith.McpCli.Abstractions.xml`; `dotnet test tests/Hexalith.McpCli.Abstractions.Tests --no-build --configuration Release` | Passed (`0` warnings, `0` errors; `20/20` Abstractions tests passed); `<remarks>` document `"minLength": 1`, nullable/optional, routing aggregate syntax, `[JsonRequired]` String Query nonblank/object-root, and `IdentifierKind.String` envelope-role rules |
-| REQ-12 | `README.md:36-38` | Doc review + isolated `MCPCLI_HOME` built CLI `describe`, `send`, and `query` verification against enrolled `tenants`, `parties`, and `projects` operations | Passed; `README.md` documents `minLength: 1`, nullable `null`/omission, and `[JsonRequired]` String Query whitespace rejection, matching built CLI behavior |
+| REQ-12 | `README.md:36-38,621` | Doc review + isolated `MCPCLI_HOME` built CLI `describe`, `send`, and `query` verification against enrolled `tenants`, `parties`, and `projects` operations | Passed; `README.md` documents `minLength: 1`, nullable `null`/omission, and `[JsonRequired]` String Query whitespace rejection, matching built CLI behavior |
 | REQ-13 | `tests/Hexalith.McpCli.Core.Tests/SchemaTests.cs`; `CatalogTests.cs`; `QueryValidationTests.cs`; `tests/Hexalith.McpCli.Cli.Tests/CliMcpQueryParityTests.cs`; `CliMcpCommandParityTests.cs`; `tests/Hexalith.McpCli.Mcp.Tests/McpExecutionTests.cs` | Guard-removal mutation script (temporarily removing `node["minLength"] = 1` and separately removing `if (envelopeBinding is null)`) | Passed; removing `minLength = 1` failed `SchemaTests`, `CliMcpQueryParityTests`, `CliMcpCommandParityTests`, and `McpExecutionTests`; removing `if (envelopeBinding is null)` failed `SchemaTests`, `CatalogTests`, `CliMcpCommandParityTests`, and `McpExecutionTests` |
 | REQ-14 | `src/Hexalith.McpCli.Core/Schema/SchemaDeriver.cs:366-369` | `EnrolledModuleCoverageTests`; `bash tools/conformance-vectors/v1/run-sample-validation.sh Release`; `bash tools/conformance-vectors/v1/run-sample-loopback.sh`; `python3 tools/conformance-vectors/v1/check_enrolled.py --output /tmp/mcpcli-backlog-9-enrolled-evidence` | Passed (`EnrolledModuleCoverageTests`: `14/14`; sample validation: `271` Python tests + `3` vectors OK; sample loopback: all vectors + negative gates PASS; enrolled conformance: `3` packages, `8` Operation Shapes, `full-v1 acceptance: True`) |
 | INV-1 (Unchanged ContractDigest, AD-19 routing, ULID/CLR Ulid, unmarked `*Id`) | Unchanged in `CatalogBuilder.cs`, `RoutingResolver.cs`, `OperationExecutor.cs`, `SchemaDeriver.cs:357-362` | `Core.Tests` (`SchemaTests`, `CatalogTests`, `QueryValidationTests`, `EnrolledModuleCoverageTests`); `Analyzers.Tests` (`19/19`); `DependencyPolicyTests` (`124/124`) | Passed; zero regressions |
 | INV-2 (No changes to Hexalith.CiCd-owned files, conformance vectors, live plans, Epic 1 / Story 1.3 files) | `git diff --name-only 0dc468b0` | Inspected diff file list | Passed; only scoped `src/`, `README.md`, `tests/`, and ticket result file modified |
-| INV-3 (No edits to PRD or Architecture Spine) | `git diff --name-only 0dc468b0` | Inspected diff file list | Passed; PRD and Architecture Spine untouched (`FR-7` / `AD-8` routed separately) |
-| CI-reserved live Aspire lane (`Hexalith.McpCli.Integration.Tests`) | Out of local unit/conformance scope | Not run locally (requires private runtime / isolated Aspire live lane) | `NOT VERIFIED` |
+| INV-3 (No edits to PRD or Architecture Spine) | `git diff --name-only 0dc468b0 aa167ed1` | Checked the implementation commit | Passed. The PRD and Architecture Spine changes follow acceptance in a separate commit. |
+| CI-reserved live Aspire lane (`Hexalith.McpCli.Integration.Tests`) | [Hosted live job](https://github.com/Hexalith/Hexalith.McpCli/actions/runs/52012362274/job/160822824363) | `prepare-ci.sh`, `ci.py run-boundary`, `ci.py run-remaining` | `fullLiveAccepted: true`. All eight vectors passed with zero skips. Shared-head boundary, Projects read qualification and smoke passed. |
 
 ## Review
 
@@ -49,3 +51,7 @@ Preceding baseline note: `HEAD` at session start (`fb9483826820d34bb2ccb13d1fc44
   - Confirmed & fixed: `HexalithIdentifierAttribute` `<remarks>` did not explicitly scope the `[JsonRequired]` Query object-root/nonblank rule and plain-`string` envelope-role exclusion to `IdentifierKind.String` (under `IdentifierKind.Ulid`, `ConstrainRequiredQueryStringIdentifiers` does not run and `TenantSchemaProbeQuery` still applies `UlidPattern`). Scoped both `<remarks>` blocks in `HexalithIdentifierAttribute.cs` and `IdentifierKind.cs` explicitly to `IdentifierKind.String` and separated the cross-kind routing aggregate syntax sentence; re-ran the full Release build, unit suites, conformance gates, XML doc check, and real CLI boundary checks fresh with zero regressions.
 - **Coverage gaps:** None (all modified files, new test fixtures, shared callers, guides, and specs inspected; read-only reviewer could not execute builds/tests, which were executed fresh post-fix by the builder).
 - **Rejected findings:** None.
+
+### Acceptance review
+
+A medium two-pass review of the companion documents found an overbroad Gateway guarantee, a missing extension error path and stale identifier guidance in the README and PRD addendum. The corrections passed re-review. Isolated CLI `describe`, `send` and `query` checks confirmed the example Schema and the violation paths for empty and whitespace-only inputs.

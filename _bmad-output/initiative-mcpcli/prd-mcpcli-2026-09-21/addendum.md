@@ -2,7 +2,7 @@
 title: "PRD Addendum: Hexalith.McpCli"
 status: final
 created: 2026-09-21
-updated: 2026-12-03
+updated: 2026-12-26
 changeProposals:
   - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-06/sprint-change-proposal-2026-11-06.md
   - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-08/sprint-change-proposal-2026-11-08.md
@@ -86,8 +86,9 @@ alternatives were rejected:
 - Profile storage: default `~/.eventstore/mcpcli.json`, relocated through an
   absolute `MCPCLI_HOME` under PRD FR-18 (§E), this tool only; why the
   admin CLI file is not shared: §A.
-- Identifier type recognition (FR-7): the Catalog recognizes
-  `ByteAether.Ulid.Ulid` by full type name, so the Decoration Package needs no reference to that type.
+- Core recognizes the CLR type `ByteAether.Ulid.Ulid` and its nullable form
+  in either kind of Module (FR-7). The Decoration Package needs no reference
+  to that type.
 
 **Transport and host**
 
@@ -513,7 +514,7 @@ The following JSON documents illustrate the result shapes with synthetic data.
 {
   "name": "tenants.get-tenant-users", "kind": "read",
   "description": "Lists the users of one tenant.",
-  "schema": { "type": "object", "additionalProperties": false, "properties": { "TenantId": { "type": "string", "description": "…" } }, "required": ["TenantId"] },
+  "schema": { "type": ["object", "null"], "additionalProperties": false, "properties": { "TenantId": { "type": "string", "minLength": 1, "description": "…" } } },
   "example": { "TenantId": "acme" },
   "envelope": { "aggregateIdRequired": false, "idempotencyKeyRequired": false, "arguments": ["tenant", "aggregateId", "entityId", "pageSize", "offset", "cursor"], "identifierKind": "string" },
   "lintFindings": [],
