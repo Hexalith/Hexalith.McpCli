@@ -644,4 +644,10 @@ unchanged signals across the synchronized direct references (including the 101
 Platform lock and intake JSON entries). The [automated review](amendments/1.0.35-approval.json)
 covers static source classification only and asserts no release approval.
 
+Continuation 1.0.36 renews eight file bindings for Builds 6.24.3. Seven
+files are unchanged. The schema 2 package audit lists the same 339 packages
+and matches the updated catalog. Only that catalog changed in the three
+EventStore compilation closures. The [maintainer approval](amendments/1.0.36-approval.json)
+covers these exact sources and grants no new exemptions or publishing rights.
+
 Under the delivered [Hexalith/Hexalith.CiCd#12](https://github.com/Hexalith/Hexalith.CiCd/issues/12) switchover (closed as `completed`), `.github/hexalith-ci.json` sets `hooks: []` and gives the shared `ci` job 30 minutes, while the 90-minute `custom-linux-conformance` job runs the 900-second `scripts/product_ci.py linux-census` across all 18 committed direct roots followed by the 3300-second clean-`HEAD` `linux-conformance` check. It retains sanitized `census.json` in `mcpcli-linux-conformance-diagnostics`. The four shared Builds submodules do not limit the Linux census. It initializes its own missing roots non-recursively, independently of the Projects checkout in the 300-minute `custom-linux-live` job. The 20-minute `custom-linux-packages` job, not the census or live job, supplies the package artifact to both platform jobs. Following green six-job hosted runs (`d9fea1af` run `47671777075` and `4470b49f` run `47787129247`), the former monolithic `.github/actions/after-unit-tests/action.yml` action has been retired.

@@ -1,0 +1,476 @@
+{
+  "schema": "mcpcli-proprietary-surface-census/v1",
+  "fromVersion": "1.0.35",
+  "toVersion": "1.0.36",
+  "previousSha256": "3b4688a519cf8516f1f691a02289f18ca4697ce6db8590a1c361ab2bb41470a1",
+  "approval": {
+    "owner": "Requesting McpCli maintainer",
+    "reason": "Renew eight Builds file bindings and three EventStore compilation closures for Builds 6.24.3. All executable identities, signals and classifications stay unchanged.",
+    "decision": "approved",
+    "date": "2026-12-26",
+    "evidence": {
+      "path": "tools/proprietary-surfaces/v1/amendments/1.0.36-approval.json",
+      "sha256": "7dc350493fa0955f3630a74078c95786fe9770358b12a6c013d61c636d5f07e8"
+    }
+  },
+  "addAllowances": [
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.DurableTaskLookupHost",
+        "kind": "project",
+        "path": "tests/Hexalith.EventStore.DurableTaskLookupHost/Hexalith.EventStore.DurableTaskLookupHost.csproj",
+        "repository": "references/Hexalith.EventStore"
+      },
+      "row": "PE05",
+      "classification": "test-fixture",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "Only the shared Builds package catalog changed in the complete compilation closure. The EventStore executable and its sources are unchanged.",
+      "signals": [
+        "executable-project"
+      ],
+      "sourcePrefix": "tests/Hexalith.EventStore.DurableTaskLookupHost",
+      "compilationClosure": true,
+      "sources": [
+        {
+          "path": "../Hexalith.Builds/Props/AspireAppHost.Build.targets",
+          "sha256": "1124da19329d8ca10842e581fe96b4c81e16bab0363d6c5bd2862b093b31d902"
+        },
+        {
+          "path": "../Hexalith.Builds/Props/Directory.Packages.props",
+          "sha256": "6b3b001d1a62317c73b22179888d742ab58b3cea8aced23de1a9fd192f81601b"
+        },
+        {
+          "path": "../Hexalith.Builds/Props/Logging.Build.targets",
+          "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+        },
+        {
+          "path": "Directory.Build.props",
+          "sha256": "af32ff6e349b9c25ce7ae4ed9b27178e10c805a854d13037d39c6b6d9b8bcc4e"
+        },
+        {
+          "path": "Directory.Build.targets",
+          "sha256": "ca52c4e859710fb63f3204829983ffaa5aab77a847ef113a4ce261e391c05826"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/AspireAppHost.Build.targets",
+          "sha256": "1124da19329d8ca10842e581fe96b4c81e16bab0363d6c5bd2862b093b31d902"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/Directory.Packages.props",
+          "sha256": "d624c986b73bb9aa1d7ba0848d189c020eb158339b7ff124043acfc345de2311"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/Logging.Build.targets",
+          "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+        },
+        {
+          "path": "tests/Directory.Build.props",
+          "sha256": "66778cfb669b1db4d60acfabe502e1e4be39c120d931add0f0cd04dbc01d16ed"
+        },
+        {
+          "path": "tests/Hexalith.EventStore.DurableTaskLookupHost/Hexalith.EventStore.DurableTaskLookupHost.csproj",
+          "sha256": "5c4c113f1db894e60341b20ef561f88ccc8e1f5703b95f673ceed220c9753e85"
+        },
+        {
+          "path": "tests/Hexalith.EventStore.DurableTaskLookupHost/LookupOnlyAdmissionAuthorizer.cs",
+          "sha256": "516cee9e3ffc5269657be1c02a1b3f8862c78b2dd32c03b5883047542a010429"
+        },
+        {
+          "path": "tests/Hexalith.EventStore.DurableTaskLookupHost/Program.cs",
+          "sha256": "ace28b7c88b83d9730cd29d3cb3123e02a9d943ab64fa5bc9c4b1261d2294170"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "Hexalith.EventStore.RuntimeIdentityProbe",
+        "kind": "project",
+        "path": "tools/Hexalith.EventStore.RuntimeIdentityProbe/Hexalith.EventStore.RuntimeIdentityProbe.csproj",
+        "repository": "references/Hexalith.EventStore"
+      },
+      "row": "PE09",
+      "classification": "qualification-evidence-tooling",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "Only the shared Builds package catalog changed in the complete compilation closure. The EventStore executable and its sources are unchanged.",
+      "signals": [
+        "executable-project"
+      ],
+      "sourcePrefix": "tools/Hexalith.EventStore.RuntimeIdentityProbe",
+      "compilationClosure": true,
+      "sources": [
+        {
+          "path": "../Hexalith.Builds/Props/AspireAppHost.Build.targets",
+          "sha256": "1124da19329d8ca10842e581fe96b4c81e16bab0363d6c5bd2862b093b31d902"
+        },
+        {
+          "path": "../Hexalith.Builds/Props/Directory.Packages.props",
+          "sha256": "6b3b001d1a62317c73b22179888d742ab58b3cea8aced23de1a9fd192f81601b"
+        },
+        {
+          "path": "../Hexalith.Builds/Props/Logging.Build.targets",
+          "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+        },
+        {
+          "path": "Directory.Build.props",
+          "sha256": "af32ff6e349b9c25ce7ae4ed9b27178e10c805a854d13037d39c6b6d9b8bcc4e"
+        },
+        {
+          "path": "Directory.Build.targets",
+          "sha256": "ca52c4e859710fb63f3204829983ffaa5aab77a847ef113a4ce261e391c05826"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/AspireAppHost.Build.targets",
+          "sha256": "1124da19329d8ca10842e581fe96b4c81e16bab0363d6c5bd2862b093b31d902"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/Directory.Packages.props",
+          "sha256": "d624c986b73bb9aa1d7ba0848d189c020eb158339b7ff124043acfc345de2311"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/Logging.Build.targets",
+          "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+        },
+        {
+          "path": "tools/Hexalith.EventStore.RuntimeIdentityProbe/Hexalith.EventStore.RuntimeIdentityProbe.csproj",
+          "sha256": "32e4803284336ac6a970c8c57e52b90e33e6f77b036360076a50e3cbd71b8959"
+        },
+        {
+          "path": "tools/Hexalith.EventStore.RuntimeIdentityProbe/Program.cs",
+          "sha256": "933e9a171e2a5972702e70346704304e3859c43b82af8decce834f20589f7f74"
+        }
+      ]
+    },
+    {
+      "surface": {
+        "identity": "ProductionProfileBridge",
+        "kind": "project",
+        "path": "tools/ProductionProfileBridge/ProductionProfileBridge.csproj",
+        "repository": "references/Hexalith.EventStore"
+      },
+      "row": "PE09",
+      "classification": "qualification-evidence-tooling",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "Only the shared Builds package catalog changed in the complete compilation closure. The EventStore executable and its sources are unchanged.",
+      "signals": [
+        "executable-project"
+      ],
+      "sourcePrefix": "tools/ProductionProfileBridge",
+      "compilationClosure": true,
+      "sources": [
+        {
+          "path": "../Hexalith.Builds/Props/AspireAppHost.Build.targets",
+          "sha256": "1124da19329d8ca10842e581fe96b4c81e16bab0363d6c5bd2862b093b31d902"
+        },
+        {
+          "path": "../Hexalith.Builds/Props/Directory.Packages.props",
+          "sha256": "6b3b001d1a62317c73b22179888d742ab58b3cea8aced23de1a9fd192f81601b"
+        },
+        {
+          "path": "../Hexalith.Builds/Props/Logging.Build.targets",
+          "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+        },
+        {
+          "path": "Directory.Build.props",
+          "sha256": "af32ff6e349b9c25ce7ae4ed9b27178e10c805a854d13037d39c6b6d9b8bcc4e"
+        },
+        {
+          "path": "Directory.Build.targets",
+          "sha256": "ca52c4e859710fb63f3204829983ffaa5aab77a847ef113a4ce261e391c05826"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/AspireAppHost.Build.targets",
+          "sha256": "1124da19329d8ca10842e581fe96b4c81e16bab0363d6c5bd2862b093b31d902"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/Directory.Packages.props",
+          "sha256": "d624c986b73bb9aa1d7ba0848d189c020eb158339b7ff124043acfc345de2311"
+        },
+        {
+          "path": "references/Hexalith.Builds/Props/Logging.Build.targets",
+          "sha256": "7e01de7239cfaaa7840863b82540d2f5d6cd6623a9a0107d4e1b275f3748ca6e"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfile.cs",
+          "sha256": "dbafbade580a8a472108285a2b2ba0ea6751d67bc44fbbcf00a8f3abdc3e2c99"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileApplication.cs",
+          "sha256": "dd7e2053691dff25fec1f80f7db28c1fa025e83a5e3f6056831eca52749364b1"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileArtifact.cs",
+          "sha256": "89ca3b5ba9b6daa5d5a1ff44bf14310816a24c79fc8867aadbab1c3d61b406c7"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileCanonicalJson.cs",
+          "sha256": "db14db9e2eace292a7f5c7268b38aeac8fd65f96b210278e933f0def387d53a8"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileCatalogs.cs",
+          "sha256": "b0aa0ee88b9e0fa70b97464eeac5d85abf80f0388b41df9281cd80d7f4ab628d"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileCodec.cs",
+          "sha256": "65e2fedad3ab0f0137aabc16319144d0852d546895fe1d68026b749b7eabc878"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileComponent.cs",
+          "sha256": "7dcef4856bc10cb3d7f3c39bfd367a7ab61ab39ab4f3e9da0105c216d12c328b"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileComponentVersion.cs",
+          "sha256": "c1f3c4f0a2adb2556d1a735fb65038fa3f8900f8f1d69fb6e09c3a06bd4ad031"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileCredentialReference.cs",
+          "sha256": "5d4561f8098b26c45722527884891fb4efbb3ec5ad98330c94167b6a3870fd55"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileEndpoint.cs",
+          "sha256": "5d9caa8e827d43f0f19a225af107a42af84f12f25e84751f332c4034b7398065"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileEnvironment.cs",
+          "sha256": "54260cd61dfdf8f2c1a1bcb86244039140adc63d8ef55cb99b564cfaa9bf7da6"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileEvidence.cs",
+          "sha256": "dd6710983e557dd27c51386837486b849301691157a93ffeb980e92524972dc4"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileFreshness.cs",
+          "sha256": "5973072ec75d7fa13194e21933e75aa040b32a13d428bbd89cc84265263fe653"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileInfrastructure.cs",
+          "sha256": "69617219f0e32c0a0bef6b1913773d3541c65944b52087e12f2331241d964f9f"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileIssue.cs",
+          "sha256": "c9ea25fe42c5767faca57d57f38ad87ec764376a07c31df15ceb94a4d4ef6903"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileIssuer.cs",
+          "sha256": "db5773afcef9f688482a0f231ea562414cf9eb7e86c78f4158627267e9033cb1"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfilePhysicalTarget.cs",
+          "sha256": "3b21bdf50d16d6f4edc7625490f9d9584e2323d6537a77eaa0e471b087597fbf"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileProtection.cs",
+          "sha256": "ee7a5eeae4e464bda4678ef157564b663b30b586c91ab165856324cb08adadf6"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileProvider.cs",
+          "sha256": "b1ff79efc941615fe5bb71875b0950563bb1a22d59661c68c0ac4b4d39aaba8f"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileRelease.cs",
+          "sha256": "3b93e149d24e54f78af4cb98ce59bf86815ae5ca99b4ea3bb21293abb7983c47"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileRestore.cs",
+          "sha256": "42035a32b29d7edecb3ebce601dd58fddd07a2758a032a9701c22ba74063ec8a"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileRestoreUnit.cs",
+          "sha256": "ccf84bc14ea3a59382184db62573e180925638a3f27b0168bfa5a20bfd8c6d33"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileTemplate.cs",
+          "sha256": "610881715a6d4ac1c1c1cde060bbaf8e2bb741ea9d96514128f9eda556469d93"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileTool.cs",
+          "sha256": "2b961f086a8f3bcaabb7b6ab55650e937f644d1f4b0e31c18a0e7d2e85febb8b"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileTopology.cs",
+          "sha256": "3bc6701b7d2f2e441df60210af44df43c6c583875a6743f2b0b3228e5e7831a3"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2.cs",
+          "sha256": "34a9009162e142b5fa31434d9357dec4993a57c41ea693d42bfe3ac37057eb98"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2Codec.cs",
+          "sha256": "423f95227e600c97caf0f7f1e5e7d9f94a00e65793e2e83518b80f78d79aa3a8"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2Component.cs",
+          "sha256": "03bd43d4abe34fa9129512d8ba33274aaa3bce8f33f72bbc2b280ce81fc21e9a"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2Dapr.cs",
+          "sha256": "b0844d561d241c2307f9ca4c1d6dece62cc88dfc5ac370e712c7ada1a8421d92"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2Scope.cs",
+          "sha256": "72a81cb62d02987049e1335a4dad4d26a6cf44609b0799532cf7fb2a967b914f"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileV2Validator.cs",
+          "sha256": "6e5e7317732cfee16a8fc69c82a3ffa9c68305caec6f4c5f5789adf04b86e714"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidationComponent.cs",
+          "sha256": "ac4a5776519a8784cd7e17751af7285ad7c4fdc1bc4db12e59265757097f6f86"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidationContext.cs",
+          "sha256": "fc109f5e01fb3c386790ebb082ecb3c2e54f0214fe7c9da51b6b4a44701ebcfb"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidationDocument.cs",
+          "sha256": "d3bcf2efc57cecc1701819fdeb20b196bca58040ab7cd60e74053294176e2bc2"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidationException.cs",
+          "sha256": "8f65090c0350a8ff78a354267632edd7e1e5c73dbd01f8b17e0a410eb50602ad"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidationResult.cs",
+          "sha256": "331c8e12ff668da2682177a4f05eb5632e66cca99aa76497ec0caa8c034cb5e3"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileValidator.cs",
+          "sha256": "98f514cc130f28760718fee405c5b55722843d55beb1d0dab30586f2e700015c"
+        },
+        {
+          "path": "src/Hexalith.EventStore.Contracts/Deployment/ProductionProfileWriter.cs",
+          "sha256": "95d2a3a6b10c63bc890bf9c7c0f45d64e5ca6e94523cdabfe870c20e81e03cb0"
+        },
+        {
+          "path": "tools/ProductionProfileBridge/BuildProof.targets",
+          "sha256": "1b0951f4103d099bd8eb463c4cb0f9d99341e3c442734fdaeebccbfd7b17e523"
+        },
+        {
+          "path": "tools/ProductionProfileBridge/NuGet.Config",
+          "sha256": "35e55409c50b1d47d2218af34a901c377d785e77b9220d1cfef12070f38978ca"
+        },
+        {
+          "path": "tools/ProductionProfileBridge/ProductionProfileBridge.csproj",
+          "sha256": "de1fec2fb29ae044620442efe9a0cd570ef002cc88d74fd7f808751272c10e23"
+        },
+        {
+          "path": "tools/ProductionProfileBridge/Program.cs",
+          "sha256": "3c42ee79c430ef42e10d4a3045a6fe4d40199811f206f17236de683c0c5168d8"
+        }
+      ]
+    }
+  ],
+  "removeAllowances": [
+    {
+      "identity": "Hexalith.EventStore.DurableTaskLookupHost",
+      "kind": "project",
+      "path": "tests/Hexalith.EventStore.DurableTaskLookupHost/Hexalith.EventStore.DurableTaskLookupHost.csproj",
+      "repository": "references/Hexalith.EventStore"
+    },
+    {
+      "identity": "Hexalith.EventStore.RuntimeIdentityProbe",
+      "kind": "project",
+      "path": "tools/Hexalith.EventStore.RuntimeIdentityProbe/Hexalith.EventStore.RuntimeIdentityProbe.csproj",
+      "repository": "references/Hexalith.EventStore"
+    },
+    {
+      "identity": "ProductionProfileBridge",
+      "kind": "project",
+      "path": "tools/ProductionProfileBridge/ProductionProfileBridge.csproj",
+      "repository": "references/Hexalith.EventStore"
+    }
+  ],
+  "addExceptions": [],
+  "removeExceptions": [],
+  "addExclusions": [
+    {
+      "repository": "references/Hexalith.Builds",
+      "prefix": ".github/workflows/domain-release.yml",
+      "row": "PE01",
+      "classification": "existing-generic-publication-helper",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "The file is byte-identical to the approved source at 82ffd84987ea2acc46319bb44edcc413bae9404c. Only the Builds revision changed.",
+      "scope": "file",
+      "sha256": "1b59f38bf03eefade6903fba0297f9395e845cea8d8cf86cd20073bd180156b0",
+      "sourceRevision": "f2b7186a7c9e95a74236320d12aa7ef2db4b38e5"
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "prefix": "Github/lib/tenants-api-backfill.json",
+      "row": "PE07",
+      "classification": "captured-evidence",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "The file is byte-identical to the approved source at 82ffd84987ea2acc46319bb44edcc413bae9404c. Only the Builds revision changed.",
+      "scope": "file",
+      "sha256": "ba41c9475ce016804268bb625146fe1d152fa072b5b2cd73212cf9935d7ca36b",
+      "sourceRevision": "f2b7186a7c9e95a74236320d12aa7ef2db4b38e5"
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "prefix": "Github/publish-containers/publish-containers.sh",
+      "row": "PE01",
+      "classification": "existing-generic-publication-helper",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "The file is byte-identical to the approved source at 82ffd84987ea2acc46319bb44edcc413bae9404c. Only the Builds revision changed.",
+      "scope": "file",
+      "sha256": "eb4ce27ac04294b10d8171b60eb7c7f04ed1b9169834c9adcb7174e3590065ae",
+      "sourceRevision": "f2b7186a7c9e95a74236320d12aa7ef2db4b38e5"
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "prefix": "Github/split-publication/tests/fixtures/protected-publisher-v4.json",
+      "row": "PE07",
+      "classification": "captured-evidence",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "The file is byte-identical to the approved source at 82ffd84987ea2acc46319bb44edcc413bae9404c. Only the Builds revision changed.",
+      "scope": "file",
+      "sha256": "9a935f1f4d06ffdad1832a3c5cd173a7f762a3bd5b3590364c4864d2ac059360",
+      "sourceRevision": "f2b7186a7c9e95a74236320d12aa7ef2db4b38e5"
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "prefix": "Tools/package-version-audit.json",
+      "row": "PE07",
+      "classification": "captured-evidence",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "The schema 2 package audit retains the same 339 package IDs and binds the raw Builds 6.24.3 catalog digest.",
+      "scope": "file",
+      "sha256": "f4318f0a894af1c978e11d3e8cd8ec6c97e1c23b41c32cef24cbdae5a43c7987",
+      "sourceRevision": "f2b7186a7c9e95a74236320d12aa7ef2db4b38e5"
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "prefix": "Tools/test-g4-packaged-platform-loader.ps1",
+      "row": "PE05",
+      "classification": "qualification-evidence-tooling",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "The file is byte-identical to the approved source at 82ffd84987ea2acc46319bb44edcc413bae9404c. Only the Builds revision changed.",
+      "scope": "file",
+      "sha256": "8a66ce64f86f9ef7c40d4687f7b1ad1f1115b1af93bfec35299718c2ce8b7479",
+      "sourceRevision": "f2b7186a7c9e95a74236320d12aa7ef2db4b38e5"
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "prefix": "Tools/test-g4-tool-package-contracts.ps1",
+      "row": "PE05",
+      "classification": "qualification-evidence-tooling",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "The file is byte-identical to the approved source at 82ffd84987ea2acc46319bb44edcc413bae9404c. Only the Builds revision changed.",
+      "scope": "file",
+      "sha256": "2b7d841c600a8c7665df63145b0910540cdb163de36ee8ace5d8c7d40e4f04ff",
+      "sourceRevision": "f2b7186a7c9e95a74236320d12aa7ef2db4b38e5"
+    },
+    {
+      "repository": "references/Hexalith.Builds",
+      "prefix": "Tools/test-platform-version-catalog.ps1",
+      "row": "PE05",
+      "classification": "qualification-evidence-tooling",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "The file is byte-identical to the approved source at 82ffd84987ea2acc46319bb44edcc413bae9404c. Only the Builds revision changed.",
+      "scope": "file",
+      "sha256": "74cf73a9173967a0ddb61d53b6ffe5521a5fcb79ffefcaaf445a30d040209889",
+      "sourceRevision": "f2b7186a7c9e95a74236320d12aa7ef2db4b38e5"
+    }
+  ],
+  "addRoots": []
+}

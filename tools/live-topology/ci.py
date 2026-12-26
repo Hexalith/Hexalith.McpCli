@@ -54,8 +54,8 @@ NAMESPACES = {'user', 'pid', 'net', 'mnt'}
 OWNER_FILE = '.mcpcli-ci-owner'
 DEFAULT_EVIDENCE_PATH = 'TestResults/live-ci'
 COMMAND_CHANNEL_LIMIT = OUTPUT_LIMIT
-ASPIRE_CLI_URL = 'https://github.com/microsoft/aspire/releases/download/v17.0.1/aspire-cli-linux-x64-17.0.1.tar.gz'
-ASPIRE_CLI_SHA256 = '4ac8848f88ed56312c42bffa72916483f14ffd58fab98228a50efe555c0dc3d7'
+ASPIRE_CLI_URL = 'https://github.com/microsoft/aspire/releases/download/v17.0.2/aspire-cli-linux-x64-17.0.2.tar.gz'
+ASPIRE_CLI_SHA256 = 'ca97426d5fee28fa866e4a9f5d262edbc097fc0abcbcb67692764432d706ea81'
 # Exact root selections are a closed policy; owner projects use their native net11 graph.
 NATIVE_FOLDERS_VERSION = '2.7.4'
 SOURCE_PACKAGE_VERSIONS = {
@@ -64,7 +64,7 @@ SOURCE_PACKAGE_VERSIONS = {
     'Grpc.Net.Client': ('Include', '2.85.0'),
     'Grpc.Net.Common': ('Include', '2.85.0'),
     'Grpc.Reflection': ('Include', '2.85.0'),
-    'Microsoft.Extensions.AI.Abstractions': ('Include', '11.0.0'),
+    'Microsoft.Extensions.AI.Abstractions': ('Include', '11.1.0'),
     'Microsoft.Extensions.Caching.Abstractions': ('Include', '11.0.0'),
     'Hexalith.Commons.UniqueIds': ('Update', '3.0.9'),
     'Microsoft.CodeAnalysis.Analyzers': ('Update', '5.12.0'),
@@ -78,8 +78,8 @@ def current_runtime_profile() -> dict:
     """Load only the finite current toolchain and its exact pinned native binary map."""
     path = ROOT / 'tools/live-topology/runtime-profile-current.json'
     value = json.loads(path.read_text())
-    expected = {'aspire': '17.0.1', 'dapr': '1.19.1', 'daprd': '1.19.3'}
-    if value.get('schemaVersion') != 1 or value.get('profile') != 'current-sdk51-aspire1701-dapr1193' \
+    expected = {'aspire': '17.0.2', 'dapr': '1.19.1', 'daprd': '1.19.3'}
+    if value.get('schemaVersion') != 1 or value.get('profile') != 'current-sdk51-aspire1702-dapr1193' \
             or set(value.get('tools', {})) != set(expected):
         raise ValueError('The exact finite current runtime profile is required.')
     if value.get('managedTestHosts') != {'runtime': '11.0.1', 'targetFramework': 'net11.0',
@@ -1174,7 +1174,7 @@ def prepare(evidence: Path) -> None:
             'Name': 'McpCliRequireDeterministicLoggingGenerator', 'BeforeTargets': 'CoreCompile',
             'Condition': tenant_condition})
         for item, filename, package, version in (
-                ('_McpCliTelemetryLoggingGenerator', 'Microsoft.Gen.Logging', 'Microsoft.Extensions.Telemetry.Abstractions', '11.0.1'),
+                ('_McpCliTelemetryLoggingGenerator', 'Microsoft.Gen.Logging', 'Microsoft.Extensions.Telemetry.Abstractions', '11.1.0'),
                 ('_McpCliStandardLoggingGenerator', 'Microsoft.Extensions.Logging.Generators', 'Microsoft.NETCore.App.Ref', '11.0.1')):
             ET.SubElement(ET.SubElement(logging, 'ItemGroup'), item, {
                 'Include': '@(Analyzer)', 'Condition': "'%(Analyzer.Filename)' == '" + filename + "'"})

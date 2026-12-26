@@ -37,7 +37,7 @@ SOURCE_PACKAGE_VERSIONS = {
     'Grpc.Net.Client': ('Include', '2.85.0'),
     'Grpc.Net.Common': ('Include', '2.85.0'),
     'Grpc.Reflection': ('Include', '2.85.0'),
-    'Microsoft.Extensions.AI.Abstractions': ('Include', '11.0.0'),
+    'Microsoft.Extensions.AI.Abstractions': ('Include', '11.1.0'),
     'Microsoft.Extensions.Caching.Abstractions': ('Include', '11.0.0'),
     'Hexalith.Commons.UniqueIds': ('Update', '3.0.9'),
     'Microsoft.CodeAnalysis.Analyzers': ('Update', '5.12.0'),
@@ -267,7 +267,7 @@ elif name == 'aspire':
             wrong = mode == 'bundle-home-mismatch' and relative == 'managed/aspire-managed' and file.parents[2] == pathlib.Path.home() / '.aspire'
             file.write_text('corrupted managed bundle' if wrong else 'qualified bundle')
     else:
-        print('16.0.0+unqualified' if mode == 'wrong-aspire' else '17.0.1+qualified')
+        print('17.0.1+unqualified' if mode == 'wrong-aspire' else '17.0.2+qualified')
 elif name == 'curl':
     destination = pathlib.Path(args[args.index('-o') + 1])
     if mode == 'corrupted-aspire-archive': destination.write_bytes(b'unqualified archive')
@@ -724,7 +724,7 @@ class _CiHooksBase:
         aspire_cli_sha256 = hashlib.sha256(archive.read_bytes()).hexdigest()
         fixture_ci = tools / 'ci.py'
         fixture_ci.write_text(fixture_ci.read_text().replace(
-            "ASPIRE_CLI_SHA256 = '4ac8848f88ed56312c42bffa72916483f14ffd58fab98228a50efe555c0dc3d7'",
+            'ASPIRE_CLI_SHA256 = ' + repr(ci.ASPIRE_CLI_SHA256),
             'ASPIRE_CLI_SHA256 = ' + repr(aspire_cli_sha256)))
         fixture_home = root / 'home'
         (fixture_home / '.dapr/bin').mkdir(parents=True)
@@ -1857,7 +1857,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertEqual(tenant, generator.get('Condition'))
         for item, filename, identity in (
                 ('_McpCliTelemetryLoggingGenerator', 'Microsoft.Gen.Logging',
-                 {'NuGetPackageId': 'Microsoft.Extensions.Telemetry.Abstractions', 'NuGetPackageVersion': '11.0.1'}),
+                 {'NuGetPackageId': 'Microsoft.Extensions.Telemetry.Abstractions', 'NuGetPackageVersion': '11.1.0'}),
                 ('_McpCliStandardLoggingGenerator', 'Microsoft.Extensions.Logging.Generators',
                  {'NuGetPackageId': 'Microsoft.NETCore.App.Ref', 'NuGetPackageVersion': '11.0.1',
                   'FrameworkReferenceName': 'Microsoft.NETCore.App', 'FrameworkReferenceVersion': '11.0.1'})):
@@ -3943,7 +3943,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
     def test_wrong_aspire_version_refuses_source_builds(self):
         result = self.invoke('prepare-ci.sh', 'wrong-aspire')
         self.assertNotEqual(0, result.returncode)
-        self.assertIn('Aspire CLI 17.0.1 is required.', result.stderr)
+        self.assertIn('Aspire CLI 17.0.2 is required.', result.stderr)
         self.assertFalse(any(call[0] == 'dotnet' and call[2] == 'build' for call in self.calls()))
 
     def test_bootstrapped_binary_hash_mismatch_refuses_preparation(self):

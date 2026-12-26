@@ -10,9 +10,9 @@ non-launching AppHost preflight and composition inspection remain available.
 Requirements: Linux amd64, Python 3.11.4 or later,
 GNU or uutils coreutils `timeout`, `unshare`, `ip`, OpenSSL 3 (`libssl.so.3` and `libcrypto.so.3`),
 zlib (`libz.so.1`) and zstd (`libzstd.so.1`) shared libraries,
-Docker with a successful `docker info`, Aspire CLI 17.0.1 with its DCP and dashboard
-bundle in `~/.aspire/bundle` (`AspireUseCliBundle=true` and Aspire.AppHost.Sdk 17.0.1, with Hosting packages selected by the pinned Builds catalog),
-Dapr CLI 1.19.1 and runtime 1.19.2 at
+Docker with a successful `docker info`, Aspire CLI 17.0.2 with its DCP and dashboard
+bundle in `~/.aspire/bundle` (`AspireUseCliBundle=true` and Aspire.AppHost.Sdk 17.0.2, with Hosting packages selected by the pinned Builds catalog),
+Dapr CLI 1.19.1 and runtime 1.19.3 at
 `~/.dapr/bin/daprd`. User namespaces and network namespace creation must be
 permitted. For direct wrapper runs, install Dapr independently without
 initializing or changing a user environment. The canonical lane uses the exact public packages and qualified source selection
@@ -24,7 +24,7 @@ SHA-256 in `binaries-current.json`, refuses existing destination directories, an
 only its own never-started extraction containers by exact ID. Docker pulls have
 a 300-second bound; create, copy and removal commands have separate bounds.
 Both pulled images remain in the host Docker store; remove them when no longer
-needed with `docker image rm daprio/dapr@sha256:16ca01236a97825e30b19ef9c89c7c9006fabdd9036a6d7e8947662371418851 redis@sha256:c35b83ce044bb6d148c484d36e059ad28e02d5714ba6731fb55b6421e2ed0ccf`.
+needed with `docker image rm daprio/dapr@sha256:06e325497e887fb2f410ac5f398dc8f48d54673a7a60d536ceaddf0fc56618fa redis@sha256:c35b83ce044bb6d148c484d36e059ad28e02d5714ba6731fb55b6421e2ed0ccf`.
 
 If bootstrap fails, choose a fresh task-owned directory before retrying, for
 example by rerunning `private_runtime="$(mktemp -d)/runtime"`. A failed destination
@@ -247,7 +247,7 @@ In the active 6-job split workflow, `.github/hexalith-ci.json` excludes
 from the shared `ci` job (`tests.exclude` -> `linux-live`) and runs the six
 ordinary Release test projects in `ci` ahead of the dedicated `custom-linux-live`
 job (`.github/actions/linux-live/action.yml`). That job sets up Aspire and Dapr
-CLI 1.19.1/runtime 1.19.2, prepares the shared Release build and four case-safe
+CLI 1.19.1/runtime 1.19.3, prepares the shared Release build and four case-safe
 direct submodules, initializes `references/Hexalith.Projects` non-recursively,
 and then runs preparation and both split live phases. Linux amd64, Python 3.11.4+
 with `venv` and `ensurepip` support, OpenSSL 3, zlib/zstd, Docker,
@@ -342,7 +342,7 @@ source build uses the standard `LoggerMessage` generator from the exact
 `Microsoft.NETCore.App.Ref` 11.0.1 targeting pack. The telemetry replacement generator emits its two nested
 `Log` types in an unstable order, changing DLL/PDB hashes on an unchanged rebuild.
 The private post-import target requires exactly one logging generator from
-`Microsoft.Extensions.Telemetry.Abstractions` 11.0.1 and exactly one from the
+`Microsoft.Extensions.Telemetry.Abstractions` 11.1.0 and exactly one from the
 11.0.1 targeting pack with its framework metadata. The target removes the
 telemetry logging replacement and retains the metrics generator and all
 runtime and reference packages. This configuration is
@@ -444,15 +444,15 @@ keys, RDB bytes and raw operational state remain outside uploaded evidence.
 This is infrastructure for native acceptance; public artifact approval and a
 complete successful remote vector and independent-case lane remain separate requirements.
 
-Aspire CLI 17.0.1 is installed from its official Linux x64 release archive when
-absent, with a pinned SHA-256 verified before extraction; bounded
-`aspire setup` extracts its embedded DCP/dashboard bundle when missing. An
-existing incompatible CLI or Dapr version is refused. Python requirements are
-installed in a task-owned virtual environment. The existing bootstrap extracts
+The shared Builds setup verifies the official Linux x64 Aspire CLI 17.0.2
+archive and executable against their pinned SHA-256 values. It extracts the
+embedded DCP/dashboard bundle twice and supplies a Python virtual environment.
+McpCli preparation checks the installed tools and compares the complete installed
+bundle with the independent extraction. The runtime bootstrap extracts
 the four digest-pinned, SHA-256-verified binaries into a new runtime beneath
-`RUNNER_TEMP` (the system temporary directory locally). Nothing is exported
-through `GITHUB_ENV`: the run step reads the preparation receipt from the same
-task-owned evidence directory and refuses any other override. Source SHAs and Git
+`RUNNER_TEMP` (the system temporary directory locally). McpCli records the
+private runtime path in the preparation receipt. The run step reads it from
+the same task-owned evidence directory and refuses overrides. Source SHAs and Git
 status, each host's selected `HexalithEventStoreVersion`, gateway provenance,
 tool versions and executable hashes are retained. The Gateway receipt also
 binds the native .NET apphost alongside the managed assemblies and configuration. Source-checkout commits record
@@ -469,9 +469,14 @@ runtime selections. The local hook refuses to change source revisions; only
 disposable GitHub-hosted CI selects them automatically. Keep nested submodules
 uninitialized.
 
-From the repository root, after the focused Release checks and the workflow's
-full `dapr init --runtime-version 1.19.2`, run the same preparation and execution
-path:
+For local preparation, complete the focused Release checks and use an
+isolated environment with Dapr runtime 1.19.3 initialized. Put the verified
+Aspire CLI 17.0.2 on `PATH` and install its bundle in `~/.aspire/bundle`.
+Export `HEXALITH_CI_ASPIRE_QUALIFIED_BUNDLE` pointing to the `bundle`
+directory from a separate extraction of that CLI. Export `HEXALITH_CI_PYTHON`
+pointing to the absolute path of the virtual environment's Python interpreter
+with `jsonschema==4.26.0`. Keep both available through execution.
+Run both hooks from the repository root.
 
 ```sh
 ASPIRE_EVIDENCE_PATH=TestResults/live-ci bash tools/live-topology/prepare-ci.sh

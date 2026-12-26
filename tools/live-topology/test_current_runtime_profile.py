@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from unittest.mock import patch
 import ci
 
@@ -26,6 +27,19 @@ class CurrentRuntimeProfileTests(unittest.TestCase):
 
     def load(self):
         with patch.object(ci, 'ROOT', self.root): return ci.current_runtime_profile()
+
+    def test_qualified_aspire_and_apphost_match_the_pinned_catalog(self):
+        catalog = ET.parse(ci.ROOT / 'references/Hexalith.Builds/Props/Directory.Packages.props')
+        version = catalog.findtext('.//HexalithAspireAppHostSdkVersion')
+        apphost = ET.parse(ci.ROOT / 'tests/Hexalith.McpCli.AppHost/Hexalith.McpCli.AppHost.csproj')
+        self.assertEqual(version, ci.current_runtime_profile()['tools']['aspire']['version'])
+        self.assertEqual(f'Aspire.AppHost.Sdk/{version}', apphost.getroot().get('Sdk'))
+
+    def test_native_source_selections_accept_the_actual_root_overrides(self):
+        overrides = ET.parse(ci.ROOT / 'Directory.Build.props').getroot()
+        selected = ci.source_package_versions(overrides)
+        self.assertEqual({row.get('Include') or row.get('Update'): row.get('Version')
+                          for row in overrides.findall('./ItemGroup/PackageVersion')}, selected)
 
     def test_exact_current_tuple_and_binary_manifest_are_required(self):
         self.assertEqual(self.profile, self.load())
