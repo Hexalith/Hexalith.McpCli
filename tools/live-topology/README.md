@@ -321,7 +321,7 @@ that catalog, the overlay sets `HexalithTenantsVersion` to the native Tenants **
 which must equal the root pin. Tenants derives its assembly version from the same property.
 The private overlay sets `HexalithFoldersVersion` to **2.7.4** for all Folders
 packages managed by that property. The Projects fixture restores the `Hexalith.Folders.Client` and `Hexalith.Folders.Contracts` pair for the isolated build. This selection does not change the production package catalog. Source hosts and
-the separate adapter use the root McpCli 6.0.3 pin so their Abstractions identity
+the separate adapter use the root McpCli 6.0.5 pin so their Abstractions identity
 matches the AppHost, including later SDK/Aspire rebuilds. Published Parties **4.0.3**
 requires the compatibility constants for the explicitly selected EventStore **7.6.0** SDK. `Microsoft.Common.targets` imports `CustomAfterMicrosoftCommonTargets` before
 that frozen `Directory.Build.targets`, so preparation also sets
