@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "profile": "current-sdk51-aspire1701-dapr1193",
+  "profile": "current-sdk51-aspire1702-dapr1193",
   "tools": {
     "aspire": {
-      "version": "17.0.1",
-      "url": "https://github.com/microsoft/aspire/releases/download/v17.0.1/aspire-cli-linux-x64-17.0.1.tar.gz",
-      "archiveSha256": "4ac8848f88ed56312c42bffa72916483f14ffd58fab98228a50efe555c0dc3d7",
-      "binarySha256": "f4ab282cb7401593b69a86657b596466240908234e4fdf682a62bbbcb37d5171"
+      "version": "17.0.2",
+      "url": "https://github.com/microsoft/aspire/releases/download/v17.0.2/aspire-cli-linux-x64-17.0.2.tar.gz",
+      "archiveSha256": "ca97426d5fee28fa866e4a9f5d262edbc097fc0abcbcb67692764432d706ea81",
+      "binarySha256": "e59a6c9629ee0a3a1a35375c1df873b437b05cf17bbf4b7b77b31c9ff2d1461e"
     },
     "dapr": {
       "version": "1.19.1",

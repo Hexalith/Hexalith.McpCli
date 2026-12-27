@@ -37,7 +37,7 @@ SOURCE_PACKAGE_VERSIONS = {
     'Grpc.Net.Client': ('Include', '2.85.0'),
     'Grpc.Net.Common': ('Include', '2.85.0'),
     'Grpc.Reflection': ('Include', '2.85.0'),
-    'Microsoft.Extensions.AI.Abstractions': ('Include', '11.0.0'),
+    'Microsoft.Extensions.AI.Abstractions': ('Include', '11.1.0'),
     'Microsoft.Extensions.Caching.Abstractions': ('Include', '11.0.0'),
     'Hexalith.Commons.UniqueIds': ('Update', '3.0.9'),
     'Microsoft.CodeAnalysis.Analyzers': ('Update', '5.12.0'),
@@ -267,7 +267,7 @@ elif name == 'aspire':
             wrong = mode == 'bundle-home-mismatch' and relative == 'managed/aspire-managed' and file.parents[2] == pathlib.Path.home() / '.aspire'
             file.write_text('corrupted managed bundle' if wrong else 'qualified bundle')
     else:
-        print('16.0.0+unqualified' if mode == 'wrong-aspire' else '17.0.1+qualified')
+        print('17.0.1+unqualified' if mode == 'wrong-aspire' else '17.0.2+qualified')
 elif name == 'curl':
     destination = pathlib.Path(args[args.index('-o') + 1])
     if mode == 'corrupted-aspire-archive': destination.write_bytes(b'unqualified archive')
@@ -510,6 +510,7 @@ class _CiHooksBase:
     _template_cache_json_fragment = None
     _template_assets_relpaths = None
     _template_aspire_sha256 = None
+    _template_aspire_binary_sha256 = None
     _template_ci_bytes = None
 
     @classmethod
@@ -722,10 +723,13 @@ class _CiHooksBase:
         profile['binaries']['sha256'] = hashlib.sha256((tools / 'binaries-current.json').read_bytes()).hexdigest()
         (tools / 'runtime-profile-current.json').write_text(json.dumps(profile))
         aspire_cli_sha256 = hashlib.sha256(archive.read_bytes()).hexdigest()
+        aspire_binary_sha256 = hashlib.sha256(TOOL.encode()).hexdigest()
         fixture_ci = tools / 'ci.py'
         fixture_ci.write_text(fixture_ci.read_text().replace(
-            "ASPIRE_CLI_SHA256 = '4ac8848f88ed56312c42bffa72916483f14ffd58fab98228a50efe555c0dc3d7'",
-            'ASPIRE_CLI_SHA256 = ' + repr(aspire_cli_sha256)))
+            "ASPIRE_CLI_SHA256 = 'ca97426d5fee28fa866e4a9f5d262edbc097fc0abcbcb67692764432d706ea81'",
+            'ASPIRE_CLI_SHA256 = ' + repr(aspire_cli_sha256)).replace(
+            "ASPIRE_CLI_BINARY_SHA256 = 'e59a6c9629ee0a3a1a35375c1df873b437b05cf17bbf4b7b77b31c9ff2d1461e'",
+            'ASPIRE_CLI_BINARY_SHA256 = ' + repr(aspire_binary_sha256)))
         fixture_home = root / 'home'
         (fixture_home / '.dapr/bin').mkdir(parents=True)
         (fixture_home / '.dapr/bin/daprd').symlink_to(stub_bin / 'daprd')
@@ -749,6 +753,7 @@ class _CiHooksBase:
         cls._template_cache_json_fragment = json.dumps(str(cache))[1:-1]
         cls._template_assets_relpaths = tuple(assets_relpaths)
         cls._template_aspire_sha256 = aspire_cli_sha256
+        cls._template_aspire_binary_sha256 = aspire_binary_sha256
         cls._template_ci_bytes = fixture_ci.read_bytes()
 
     @classmethod
@@ -767,6 +772,7 @@ class _CiHooksBase:
             cls._template_cache_json_fragment = None
             cls._template_assets_relpaths = None
             cls._template_aspire_sha256 = None
+            cls._template_aspire_binary_sha256 = None
             cls._template_ci_bytes = None
         super().tearDownClass()
 
@@ -789,6 +795,7 @@ class _CiHooksBase:
         self._bin_resolved = self.bin.resolve()
         self._tools_resolved = self.tools.resolve()
         self.aspire_cli_sha256 = cls._template_aspire_sha256
+        self.aspire_cli_binary_sha256 = cls._template_aspire_binary_sha256
         self.fixture_ci_bytes = cls._template_ci_bytes
         self.ci_bound = False
         fixture_home = self.root / 'home'
@@ -1207,6 +1214,7 @@ class _CiHooksBase:
                             patch.object(ci, 'TESTS', self.root / ci.TESTS.relative_to(checkout)),
                             patch.object(ci, 'NATIVE_SELECTION', self.root / ci.NATIVE_SELECTION.relative_to(checkout)),
                             patch.object(ci, 'ASPIRE_CLI_SHA256', self.aspire_cli_sha256),
+                            patch.object(ci, 'ASPIRE_CLI_BINARY_SHA256', self.aspire_cli_binary_sha256),
                             patch.dict(ci.bounded.__kwdefaults__, cwd=self.root)):
                 setting.start()
                 self.addCleanup(setting.stop)
@@ -1857,7 +1865,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertEqual(tenant, generator.get('Condition'))
         for item, filename, identity in (
                 ('_McpCliTelemetryLoggingGenerator', 'Microsoft.Gen.Logging',
-                 {'NuGetPackageId': 'Microsoft.Extensions.Telemetry.Abstractions', 'NuGetPackageVersion': '11.0.1'}),
+                 {'NuGetPackageId': 'Microsoft.Extensions.Telemetry.Abstractions', 'NuGetPackageVersion': '11.1.0'}),
                 ('_McpCliStandardLoggingGenerator', 'Microsoft.Extensions.Logging.Generators',
                  {'NuGetPackageId': 'Microsoft.NETCore.App.Ref', 'NuGetPackageVersion': '11.0.1',
                   'FrameworkReferenceName': 'Microsoft.NETCore.App', 'FrameworkReferenceVersion': '11.0.1'})):
@@ -1876,6 +1884,22 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                          {error.get('Condition') for error in generator.findall('./Error')})
         self.assertEqual([{'Remove': '@(_McpCliTelemetryLoggingGenerator)'}],
                          [item.attrib for item in generator.findall('./ItemGroup/Analyzer')])
+
+    def test_tenants_telemetry_logging_generator_matches_restored_apphost_telemetry_version(self):
+        assets = json.loads((HERE.parents[1] / 'tests/Hexalith.McpCli.AppHost/obj/project.assets.json').read_text())
+        telemetry_versions = [key.split('/', 1)[1] for key in assets['libraries']
+                              if key.startswith('Microsoft.Extensions.Telemetry.Abstractions/')]
+        self.assertEqual(1, len(telemetry_versions), telemetry_versions)
+        restored_version = telemetry_versions[0]
+        prepared = self.prepare()
+        overrides = ET.parse(Path(prepared['privateDirectory']) / 'source-runtime-overrides.targets').getroot()
+        expected = overrides.find(
+            "./Target[@Name='McpCliRequireDeterministicLoggingGenerator']/ItemGroup/_McpCliTelemetryLoggingGeneratorExpected")
+        self.assertIsNotNone(expected)
+        self.assertEqual(
+            "'%(_McpCliTelemetryLoggingGenerator.NuGetPackageId)' == 'Microsoft.Extensions.Telemetry.Abstractions'"
+            f" And '%(_McpCliTelemetryLoggingGenerator.NuGetPackageVersion)' == '{restored_version}'",
+            expected.get('Condition'))
 
     def test_source_catalog_escapes_special_msbuild_literal_characters(self):
         path = Path("owner ' & % $ @ (graph);?*")
@@ -2299,6 +2323,12 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         ET.SubElement(nested, 'PackageVersion', {'Update': 'Microsoft.OpenApi', 'Version': '3.11.0'})
         with self.assertRaisesRegex(ValueError, 'exact finite unconditional root package overrides'):
             module.source_package_versions(document)
+
+    def test_live_repository_directory_build_props_matches_source_package_versions(self):
+        repository_props = ET.parse(HERE.parents[1] / 'Directory.Build.props').getroot()
+        selected = ci.source_package_versions(repository_props)
+        self.assertEqual('11.1.0', selected['Microsoft.Extensions.AI.Abstractions'])
+        self.assertEqual({name: version for name, (_, version) in SOURCE_PACKAGE_VERSIONS.items()}, selected)
 
     def test_root_package_drift_refuses_preparation_and_execution_before_live(self):
         props = self.root / 'Directory.Build.props'
@@ -3943,7 +3973,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
     def test_wrong_aspire_version_refuses_source_builds(self):
         result = self.invoke('prepare-ci.sh', 'wrong-aspire')
         self.assertNotEqual(0, result.returncode)
-        self.assertIn('Aspire CLI 17.0.1 is required.', result.stderr)
+        self.assertIn('Aspire CLI 17.0.2 is required.', result.stderr)
         self.assertFalse(any(call[0] == 'dotnet' and call[2] == 'build' for call in self.calls()))
 
     def test_bootstrapped_binary_hash_mismatch_refuses_preparation(self):

@@ -10,8 +10,8 @@ non-launching AppHost preflight and composition inspection remain available.
 Requirements: Linux amd64, Python 3.11.4 or later,
 GNU or uutils coreutils `timeout`, `unshare`, `ip`, OpenSSL 3 (`libssl.so.3` and `libcrypto.so.3`),
 zlib (`libz.so.1`) and zstd (`libzstd.so.1`) shared libraries,
-Docker with a successful `docker info`, Aspire CLI 17.0.1 with its DCP and dashboard
-bundle in `~/.aspire/bundle` (`AspireUseCliBundle=true` and Aspire.AppHost.Sdk 17.0.1, with Hosting packages selected by the pinned Builds catalog),
+Docker with a successful `docker info`, Aspire CLI 17.0.2 with its DCP and dashboard
+bundle in `~/.aspire/bundle` (`AspireUseCliBundle=true` and Aspire.AppHost.Sdk 17.0.2, with Hosting packages selected by the pinned Builds catalog),
 Dapr CLI 1.19.1 and runtime 1.19.2 at
 `~/.dapr/bin/daprd`. User namespaces and network namespace creation must be
 permitted. For direct wrapper runs, install Dapr independently without
@@ -342,7 +342,7 @@ source build uses the standard `LoggerMessage` generator from the exact
 `Microsoft.NETCore.App.Ref` 11.0.1 targeting pack. The telemetry replacement generator emits its two nested
 `Log` types in an unstable order, changing DLL/PDB hashes on an unchanged rebuild.
 The private post-import target requires exactly one logging generator from
-`Microsoft.Extensions.Telemetry.Abstractions` 11.0.1 and exactly one from the
+`Microsoft.Extensions.Telemetry.Abstractions` 11.1.0 and exactly one from the
 11.0.1 targeting pack with its framework metadata. The target removes the
 telemetry logging replacement and retains the metrics generator and all
 runtime and reference packages. This configuration is
@@ -444,7 +444,7 @@ keys, RDB bytes and raw operational state remain outside uploaded evidence.
 This is infrastructure for native acceptance; public artifact approval and a
 complete successful remote vector and independent-case lane remain separate requirements.
 
-Aspire CLI 17.0.1 is installed from its official Linux x64 release archive when
+Aspire CLI 17.0.2 is installed from its official Linux x64 release archive when
 absent, with a pinned SHA-256 verified before extraction; bounded
 `aspire setup` extracts its embedded DCP/dashboard bundle when missing. An
 existing incompatible CLI or Dapr version is refused. Python requirements are
