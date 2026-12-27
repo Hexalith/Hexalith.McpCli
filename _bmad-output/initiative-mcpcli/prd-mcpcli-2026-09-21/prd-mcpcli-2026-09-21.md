@@ -2,7 +2,7 @@
 title: Hexalith.McpCli PRD
 status: final
 created: 2026-09-21
-updated: 2026-11-27
+updated: 2026-12-26
 changeProposals:
   - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-06/sprint-change-proposal-2026-11-06.md
   - _bmad-output/initiative-mcpcli/sprint-change-proposal-2026-11-08/sprint-change-proposal-2026-11-08.md
@@ -76,8 +76,8 @@ Downstream readers and workflows use these terms exactly. Terms owned by a requi
 - **Decoration Attribute** — the command or query attribute applied to an Operation type; members in §5.1.
 - **Module marker** — the assembly attribute declaring a Module; members in §5.1.
 - **Decoration Package** — the dependency-free NuGet package `Hexalith.McpCli.Abstractions`, built here, holding the Decoration Attributes, the identifier attribute, the Module marker, and the bundled analyzer (FR-1).
-- **Identifier** — a Payload property marked with the identifier attribute or named by `aggregateIdProperty` (FR-7). Never inferred from a name suffix. Typed and validated by its Module's Identifier Kind.
-- **Identifier Kind** — `Ulid` or `String`, declared once per Module on the Module marker (FR-3). Governs the Schema and validation of every Identifier in that Module (FR-7, FR-15). The message identifier the tool generates and any caller-supplied idempotency key or correlation identifier are always ULIDs regardless of that kind.
+- **Identifier** — a Payload property carrying `[HexalithIdentifier]` or named by `aggregateIdProperty` (FR-7). A name suffix alone never marks an Identifier.
+- **Identifier Kind** — `Ulid` or `String`, declared once on the Module marker (FR-3). It governs Payload Identifiers and aggregate routing. CLR `Ulid` properties always use the ULID Schema (FR-7). Message IDs, idempotency keys and correlation IDs always use canonical uppercase ULIDs (FR-16).
 
 **Catalog and Heads**
 
@@ -112,7 +112,7 @@ Each rule below is authoritative; FRs reference them rather than restate them.
 - **Zero module-specific code.** Production source types, branches, hand-authored scan lists and runtime configuration must stay module-independent. Test fixtures may name Modules. Pinned Contracts `PackageReference` entries and scan metadata generated from the restored dependency graph are permitted because they are the declarative enrollment mechanism (FR-5, FR-20).
 - **Tenant.** Envelope-only, resolved by the executor (FR-16); never read from the Payload. A declared platform scope or fixed tenant cannot be overridden. Public variable-scope input is lowercased without trimming before the operator-gated session/per-call comparison; public `system` is reserved. A scope declaration grants no Gateway authority.
 - **Identity in v1.** The stdio server acts as whoever owns the configured token; the audit trail says "the tool", not the human. The Actor an Operation records is an operator setting (Profile, flag, environment), never chosen by the agent per call, and the extension keys a call may carry are limited to an operator allowlist (FR-16, FR-18). This limitation is accepted for development and test use, and it is why HTTP transport is the next release.
-- **Identifiers.** Message IDs, correlation IDs and idempotency keys must be canonical uppercase ULIDs (FR-16). Payload Identifiers and the aggregate identifier are typed by explicit marking and validated by the Module's Identifier Kind, never guessed from a name (FR-3, FR-7, FR-15). The Tenant is a non-empty string and is never ULID-validated. Every Envelope field is pre-validated against the Gateway's published patterns before submission (FR-15).
+- **Identifiers.** A marked Payload Identifier follows FR-7. The aggregate identifier also meets the Gateway routing rules (FR-15). The executor checks each Envelope field before submission. Message IDs, correlation IDs and idempotency keys must be canonical uppercase ULIDs. The Tenant follows its own scope rules (FR-16).
 - **Idempotency.** One generated message identifier per call. An idempotency key is optional and caller-supplied only: the tool never invents one, never retries, and never claims generic deduplication because Gateway support depends on a trusted adapter registered for that Command type. When supplied, the key is passed through and echoed in the result (FR-16, FR-17).
 - **Read-only.** Enforced in the executor, never by hints alone (FR-19).
 - **Cost.** No hosted infrastructure in v1.
@@ -195,7 +195,7 @@ A Module author can mark a Contracts Library assembly with the Module marker (me
 
 **Consequences (testable):**
 - The Catalog scans only assemblies carrying the marker; an undecorated assembly is invisible and produces no diagnostic (FR-20 distinguishes it from a marked assembly with no Operations).
-- The Identifier Kind applies to every Identifier of the Module (FR-7, FR-15). Both v1 Modules declare `String`: Tenants because its aggregate identifiers are managed tenant names such as `acme`; Parties because it has not adopted ULIDs. The `Ulid` kind has no v1 consumer.
+- The Module's Identifier Kind governs the Schema and routing checks in FR-7 and FR-15. Both required v1 Modules declare `String`. Tenants uses managed tenant names such as `acme` and Parties has not adopted ULIDs.
 - A `fixedTenant` is the exact Envelope Tenant of every Operation in the Module (FR-16). An Operation may instead declare `platformScope` only when its Module has no fixed tenant; malformed scopes or a scope/fixed-tenant combination are excluded with `invalid_routing_value`. Neither value is inferred from the Module name.
 - Current Tenants Commands and cross-tenant reads (`tenants.list-tenants`, `tenants.get-user-tenants`) declare `platform:tenants`. Single-tenant reads (`tenants.get-tenant`, `tenants.get-tenant-users`, `tenants.get-tenant-audit`) use the selected public tenant and matching managed-tenant aggregate identifier. Tenants declares no fixed `system` scope; these are enrolled Contracts facts, not generic executor branches.
 
@@ -260,11 +260,14 @@ The Catalog derives from the Operation type a Schema that includes every settabl
 
 **Consequences (testable):**
 - Required, nullable, enum, nested type, and collection members map to the corresponding JSON Schema constructs; `additionalProperties` is `false`. Get-only members with neither a setter nor a constructor parameter (such as `ICommandContract.AggregateId`) are not Schema properties; the executor reads them through the accessor (FR-16).
-- An Identifier is a property marked with the identifier attribute or named by `aggregateIdProperty`; it is typed `string`, with the ULID pattern when the Module's Identifier Kind is `Ulid`, and never with `format: uuid`. A property whose CLR type is `ByteAether.Ulid.Ulid`, recognized by full name so the Decoration Package needs no reference to it, gets the pattern regardless of the kind.
+- `[HexalithIdentifier]` and `aggregateIdProperty` each mark an Identifier. The Schema represents its non-null values as JSON strings and never uses `format: uuid`. Under `IdentifierKind.Ulid`, marked values must match the canonical uppercase ULID pattern and have exactly 26 characters. A CLR `ByteAether.Ulid.Ulid` property follows this rule in either kind of Module.
+- Under `IdentifierKind.String`, every marked Payload Identifier other than a CLR `Ulid` or an Envelope-filled member has `"minLength": 1`. This [non-empty rule](../../../docs/decisions/decision-record-string-identifier-emptiness.md) covers Commands, Queries, nested objects, collection elements, dictionary values and converter-backed identifiers. A nullable member accepts `null`. Only optional members may be omitted. An empty string never means “unset”.
+- The non-empty rule adds no `pattern` and allows whitespace-only strings. A top-level, non-nullable Query `string` carrying both `[HexalithIdentifier]` and `[JsonRequired]` in a `String` Module also requires a non-null object root and a nonblank `pattern` alongside `minLength`. The member must be present and contain at least one non-whitespace character. The executor preserves the supplied text. Aggregate routing separately enforces FR-15.
+- In a `String` Module, Envelope-filled members use their role constraints. They receive neither the Payload `minLength` rule nor the required Query refinement.
 - An Identifier's CLR type must serialize as a JSON string; a value-object identifier serializes as its own declared converter or the marker's `serializerOptionsProvider` dictates, and the tool adds no converter. An Identifier that does not serialize as a string excludes the Operation with an `invalid_identifier_type` diagnostic (FR-6).
 - An unmarked property whose name ends in `Id` retains the ordinary Schema derived from its declared type and serializer contract and produces a `describe --lint` warning (FR-4); the name suffix never types or rewrites a property. A string Schema therefore appears only when the declared serialization is already a JSON string.
 - Serialized members resolved from `tenantProperty`, `correlationProperty`, `idempotencyKeyProperty`, or `actorProperty` are marked `readOnly`, removed from `required`, and filled by the executor (FR-16); a caller may omit them. Pre-fill validation checks a copy with only those mapped members removed; ownership checks retain the raw values. The complete rebuilt Payload is then checked against the unmodified Schema, including those members' types and patterns. `readOnly` alone does not suppress validation.
-- A Command Payload Schema has a non-null object root, including when the .NET exporter initially emits an object-or-null root. Nested nullable members retain their declared nullability. A Query root follows its declared contract Schema and the Gateway's optional Query Payload rule.
+- A Command Payload Schema has a non-null object root, including when the .NET exporter initially emits an object-or-null root. Nested nullable members retain their declared nullability. Other than the required Query identifier case above, a Query root follows its declared contract Schema and the Gateway's optional Query Payload rule.
 
 #### FR-8: Name Operations canonically
 
@@ -362,12 +365,12 @@ Handled CLI outcomes use the codes below. If Ctrl+C or SIGTERM exceeds the comma
 The executor validates every Payload against the Schema and refuses to submit an invalid one; all violations are reported together. It also pre-validates every Envelope field against the Gateway's published rules, so a Gateway 400 is never the first signal of a tool-side mistake.
 
 **Consequences (testable):**
-- An invalid Payload never reaches the Gateway; the substituted Gateway client records zero calls.
+- The executor never submits an invalid Payload. An empty marked `String` Payload Identifier subject to FR-7’s length rule fails before any Gateway request. Both Heads return the same `validation_failed` document with the member's serialized JSON Pointer, such as `/attachments/0/referenceId`. An empty required Query identifier that also has the nonblank pattern violates both constraints at that pointer.
 - The Core executor accepts a Command call only for a write Operation and a Query call only for a read Operation. After Operation lookup and before availability or Payload checks, a mismatch is `validation_failed` at `/operation` in every session, with zero Gateway calls. A matching write call in Read-only Mode retains the `read_only` response before a missing-URL error.
 - A JSON null or non-object Command Payload is `validation_failed` at `/` before contract accessor use or Gateway submission; nullable nested properties remain valid when their Schema permits them.
 - The explicit aggregate identifier argument and the resolved aggregate identifier are checked by the Module's Identifier Kind: a canonical uppercase ULID for `Ulid`, a non-empty value for `String` (FR-3).
 - Per call, an ordinary resolved Tenant contains 1–64 lowercase ASCII letters, digits or hyphens and starts and ends with a letter or digit. Variable-scope session/per-call inputs are lowercased invariantly without trimming before selection; public `system` is refused. A declared platform scope uses the separate §5.1 scope grammar and exact matching, rather than the ordinary tenant pattern; supplying a platform-looking value to an ordinary Operation cannot grant platform authority (FR-16).
-- Aggregate and entity identifiers match the Gateway's alphanumeric, dot, hyphen, and underscore pattern of at most 256 characters with no colon; extension keys are in the Profile's allowlist (FR-16). Each failure is a `validation_failed` entry at `/tenant`, `/aggregateId`, `/entityId`, or `/extensions/<key>`. Routing Values, fixed tenants and declared platform scopes are checked once at Catalog build (FR-6).
+- Aggregate and entity identifiers contain 1–256 ASCII letters, digits, dots, hyphens or underscores and start and end with a letter or digit. This grammar applies to routing, independently of the Payload Schema. An invalid mapped aggregate value supplied only by the accessor reports its escaped Payload pointer. An invalid explicit argument, a conflict, a missing value or an unmapped accessor reports `/aggregateId`. Tenant and entity errors use `/tenant` and `/entityId` respectively. Extension keys must appear in the Profile allowlist (FR-16). Individual extension errors use `/extensions/<key>`. Count and total size violations use `/extensions`. The Catalog checks Routing Values, fixed tenants and declared platform scopes at build time (FR-6).
 
 #### FR-16: Fill the Envelope
 

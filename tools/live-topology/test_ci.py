@@ -726,9 +726,9 @@ class _CiHooksBase:
         aspire_binary_sha256 = hashlib.sha256(TOOL.encode()).hexdigest()
         fixture_ci = tools / 'ci.py'
         fixture_ci.write_text(fixture_ci.read_text().replace(
-            "ASPIRE_CLI_SHA256 = 'ca97426d5fee28fa866e4a9f5d262edbc097fc0abcbcb67692764432d706ea81'",
+            'ASPIRE_CLI_SHA256 = ' + repr(ci.ASPIRE_CLI_SHA256),
             'ASPIRE_CLI_SHA256 = ' + repr(aspire_cli_sha256)).replace(
-            "ASPIRE_CLI_BINARY_SHA256 = 'e59a6c9629ee0a3a1a35375c1df873b437b05cf17bbf4b7b77b31c9ff2d1461e'",
+            'ASPIRE_CLI_BINARY_SHA256 = ' + repr(ci.ASPIRE_CLI_BINARY_SHA256),
             'ASPIRE_CLI_BINARY_SHA256 = ' + repr(aspire_binary_sha256)))
         fixture_home = root / 'home'
         (fixture_home / '.dapr/bin').mkdir(parents=True)

@@ -4,13 +4,13 @@
   "toVersion": "1.0.36",
   "previousSha256": "3b4688a519cf8516f1f691a02289f18ca4697ce6db8590a1c361ab2bb41470a1",
   "approval": {
-    "owner": "Automated census review under delegated dependency and CI maintenance",
-    "reason": "Renew 8 exact file bindings at Hexalith.Builds v6.24.3 (f2b7186a: 7 byte-identical and refreshed schemaVersion 2 package-version-audit.json retaining 339 package IDs) and 3 EventStore compilation-closure allowances referencing the updated shared package catalog with unchanged paths and signals. Static review found no new proprietary MCP or CLI surfaces.",
+    "owner": "Requesting McpCli maintainer",
+    "reason": "Renew eight Builds file bindings and three EventStore compilation closures for Builds 6.24.3. All executable identities, signals and classifications stay unchanged.",
     "decision": "approved",
     "date": "2026-12-26",
     "evidence": {
       "path": "tools/proprietary-surfaces/v1/amendments/1.0.36-approval.json",
-      "sha256": "83de3198ea9f10ee1dd8276fdec0c4066f0b3d7ac552063e5a7a3e4e082bb469"
+      "sha256": "7dc350493fa0955f3630a74078c95786fe9770358b12a6c013d61c636d5f07e8"
     }
   },
   "addAllowances": [
@@ -23,8 +23,8 @@
       },
       "row": "PE05",
       "classification": "test-fixture",
-      "owner": "Automated census review under delegated dependency and CI maintenance",
-      "reason": "Renewed exact compilation-closure bindings at references/Hexalith.EventStore@c5ff8cf3716492902290dd5b26324189b022799f for updated ../Hexalith.Builds/Props/Directory.Packages.props at Builds v6.24.3 (f2b7186a); paths and signals unchanged (executable-project).",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "Only the shared Builds package catalog changed in the complete compilation closure. The EventStore executable and its sources are unchanged.",
       "signals": [
         "executable-project"
       ],
@@ -90,8 +90,8 @@
       },
       "row": "PE09",
       "classification": "qualification-evidence-tooling",
-      "owner": "Automated census review under delegated dependency and CI maintenance",
-      "reason": "Renewed exact compilation-closure bindings at references/Hexalith.EventStore@c5ff8cf3716492902290dd5b26324189b022799f for updated ../Hexalith.Builds/Props/Directory.Packages.props at Builds v6.24.3 (f2b7186a); paths and signals unchanged (executable-project).",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "Only the shared Builds package catalog changed in the complete compilation closure. The EventStore executable and its sources are unchanged.",
       "signals": [
         "executable-project"
       ],
@@ -149,8 +149,8 @@
       },
       "row": "PE09",
       "classification": "qualification-evidence-tooling",
-      "owner": "Automated census review under delegated dependency and CI maintenance",
-      "reason": "Renewed exact compilation-closure bindings at references/Hexalith.EventStore@c5ff8cf3716492902290dd5b26324189b022799f for updated ../Hexalith.Builds/Props/Directory.Packages.props at Builds v6.24.3 (f2b7186a); paths and signals unchanged (executable-project).",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "Only the shared Builds package catalog changed in the complete compilation closure. The EventStore executable and its sources are unchanged.",
       "signals": [
         "executable-project"
       ],
@@ -388,8 +388,8 @@
       "prefix": ".github/workflows/domain-release.yml",
       "row": "PE01",
       "classification": "existing-generic-publication-helper",
-      "owner": "Automated census review under delegated dependency and CI maintenance",
-      "reason": "The file bytes match the previously reviewed content at 82ffd84987ea2acc46319bb44edcc413bae9404c. This renewal binds only the Builds v6.24.3 source revision (f2b7186a).",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "The file is byte-identical to the approved source at 82ffd84987ea2acc46319bb44edcc413bae9404c. Only the Builds revision changed.",
       "scope": "file",
       "sha256": "1b59f38bf03eefade6903fba0297f9395e845cea8d8cf86cd20073bd180156b0",
       "sourceRevision": "f2b7186a7c9e95a74236320d12aa7ef2db4b38e5"
@@ -399,8 +399,8 @@
       "prefix": "Github/lib/tenants-api-backfill.json",
       "row": "PE07",
       "classification": "captured-evidence",
-      "owner": "Automated census review under delegated dependency and CI maintenance",
-      "reason": "The file bytes match the previously reviewed content at 82ffd84987ea2acc46319bb44edcc413bae9404c. This renewal binds only the Builds v6.24.3 source revision (f2b7186a).",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "The file is byte-identical to the approved source at 82ffd84987ea2acc46319bb44edcc413bae9404c. Only the Builds revision changed.",
       "scope": "file",
       "sha256": "ba41c9475ce016804268bb625146fe1d152fa072b5b2cd73212cf9935d7ca36b",
       "sourceRevision": "f2b7186a7c9e95a74236320d12aa7ef2db4b38e5"
@@ -410,8 +410,8 @@
       "prefix": "Github/publish-containers/publish-containers.sh",
       "row": "PE01",
       "classification": "existing-generic-publication-helper",
-      "owner": "Automated census review under delegated dependency and CI maintenance",
-      "reason": "The file bytes match the previously reviewed content at 82ffd84987ea2acc46319bb44edcc413bae9404c. This renewal binds only the Builds v6.24.3 source revision (f2b7186a).",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "The file is byte-identical to the approved source at 82ffd84987ea2acc46319bb44edcc413bae9404c. Only the Builds revision changed.",
       "scope": "file",
       "sha256": "eb4ce27ac04294b10d8171b60eb7c7f04ed1b9169834c9adcb7174e3590065ae",
       "sourceRevision": "f2b7186a7c9e95a74236320d12aa7ef2db4b38e5"
@@ -421,8 +421,8 @@
       "prefix": "Github/split-publication/tests/fixtures/protected-publisher-v4.json",
       "row": "PE07",
       "classification": "captured-evidence",
-      "owner": "Automated census review under delegated dependency and CI maintenance",
-      "reason": "The file bytes match the previously reviewed content at 82ffd84987ea2acc46319bb44edcc413bae9404c. This renewal binds only the Builds v6.24.3 source revision (f2b7186a).",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "The file is byte-identical to the approved source at 82ffd84987ea2acc46319bb44edcc413bae9404c. Only the Builds revision changed.",
       "scope": "file",
       "sha256": "9a935f1f4d06ffdad1832a3c5cd173a7f762a3bd5b3590364c4864d2ac059360",
       "sourceRevision": "f2b7186a7c9e95a74236320d12aa7ef2db4b38e5"
@@ -432,8 +432,8 @@
       "prefix": "Tools/package-version-audit.json",
       "row": "PE07",
       "classification": "captured-evidence",
-      "owner": "Automated census review under delegated dependency and CI maintenance",
-      "reason": "Refreshed captured package audit data at Builds v6.24.3 (f2b7186a); retains schemaVersion 2 and 339 package IDs (+0/-0).",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "The schema 2 package audit retains the same 339 package IDs and binds the raw Builds 6.24.3 catalog digest.",
       "scope": "file",
       "sha256": "f4318f0a894af1c978e11d3e8cd8ec6c97e1c23b41c32cef24cbdae5a43c7987",
       "sourceRevision": "f2b7186a7c9e95a74236320d12aa7ef2db4b38e5"
@@ -443,8 +443,8 @@
       "prefix": "Tools/test-g4-packaged-platform-loader.ps1",
       "row": "PE05",
       "classification": "qualification-evidence-tooling",
-      "owner": "Automated census review under delegated dependency and CI maintenance",
-      "reason": "The file bytes match the previously reviewed content at 82ffd84987ea2acc46319bb44edcc413bae9404c. This renewal binds only the Builds v6.24.3 source revision (f2b7186a).",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "The file is byte-identical to the approved source at 82ffd84987ea2acc46319bb44edcc413bae9404c. Only the Builds revision changed.",
       "scope": "file",
       "sha256": "8a66ce64f86f9ef7c40d4687f7b1ad1f1115b1af93bfec35299718c2ce8b7479",
       "sourceRevision": "f2b7186a7c9e95a74236320d12aa7ef2db4b38e5"
@@ -454,8 +454,8 @@
       "prefix": "Tools/test-g4-tool-package-contracts.ps1",
       "row": "PE05",
       "classification": "qualification-evidence-tooling",
-      "owner": "Automated census review under delegated dependency and CI maintenance",
-      "reason": "The file bytes match the previously reviewed content at 82ffd84987ea2acc46319bb44edcc413bae9404c. This renewal binds only the Builds v6.24.3 source revision (f2b7186a).",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "The file is byte-identical to the approved source at 82ffd84987ea2acc46319bb44edcc413bae9404c. Only the Builds revision changed.",
       "scope": "file",
       "sha256": "2b7d841c600a8c7665df63145b0910540cdb163de36ee8ace5d8c7d40e4f04ff",
       "sourceRevision": "f2b7186a7c9e95a74236320d12aa7ef2db4b38e5"
@@ -465,11 +465,12 @@
       "prefix": "Tools/test-platform-version-catalog.ps1",
       "row": "PE05",
       "classification": "qualification-evidence-tooling",
-      "owner": "Automated census review under delegated dependency and CI maintenance",
-      "reason": "The file bytes match the previously reviewed content at 82ffd84987ea2acc46319bb44edcc413bae9404c. This renewal binds only the Builds v6.24.3 source revision (f2b7186a).",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "The file is byte-identical to the approved source at 82ffd84987ea2acc46319bb44edcc413bae9404c. Only the Builds revision changed.",
       "scope": "file",
       "sha256": "74cf73a9173967a0ddb61d53b6ffe5521a5fcb79ffefcaaf445a30d040209889",
       "sourceRevision": "f2b7186a7c9e95a74236320d12aa7ef2db4b38e5"
     }
-  ]
+  ],
+  "addRoots": []
 }
