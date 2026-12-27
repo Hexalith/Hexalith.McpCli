@@ -16,12 +16,12 @@
     "Dapr.Common": "1.19.1",
     "Dapr.Protos": "1.19.1",
     "Google.Api.CommonProtos": "2.17.0",
-    "Google.Protobuf": "3.36.2",
+    "Google.Protobuf": "3.37.1",
     "Grpc.Core.Api": "2.85.0",
     "Grpc.Net.Client": "2.85.0",
     "Grpc.Net.Common": "2.85.0",
     "Grpc.Reflection": "2.85.0",
-    "Hexalith.Commons.UniqueIds": "3.0.9",
+    "Hexalith.Commons.UniqueIds": "3.0.10",
     "Hexalith.EventStore.Client": "7.6.0",
     "Hexalith.EventStore.Contracts": "7.6.0",
     "Humanizer.Core": "3.0.10",
@@ -65,7 +65,7 @@
     "Hexalith.Projects.Contracts": "2.2.0"
   },
   "aspireHelperSupportPackages": {
-    "Hexalith.Commons.UniqueIds": "3.0.9",
+    "Hexalith.Commons.UniqueIds": "3.0.10",
     "Hexalith.EventStore.Client": "7.6.0",
     "Hexalith.EventStore.Contracts": "7.6.0",
     "Hexalith.EventStore.ServiceDefaults": "7.6.0"

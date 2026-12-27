@@ -60,18 +60,18 @@ ASPIRE_CLI_BINARY_SHA256 = 'e59a6c9629ee0a3a1a35375c1df873b437b05cf17bbf4b7b77b3
 # Exact root selections are a closed policy; owner projects use their native net11 graph.
 NATIVE_FOLDERS_VERSION = '2.7.4'
 SOURCE_PACKAGE_VERSIONS = {
-    'Google.Protobuf': ('Include', '3.36.2'),
+    'Google.Protobuf': ('Include', '3.37.1'),
     'Grpc.Core.Api': ('Include', '2.85.0'),
     'Grpc.Net.Client': ('Include', '2.85.0'),
     'Grpc.Net.Common': ('Include', '2.85.0'),
     'Grpc.Reflection': ('Include', '2.85.0'),
     'Microsoft.Extensions.AI.Abstractions': ('Include', '11.1.0'),
-    'Microsoft.Extensions.Caching.Abstractions': ('Include', '11.0.0'),
-    'Hexalith.Commons.UniqueIds': ('Update', '3.0.9'),
+    'Microsoft.Extensions.Caching.Abstractions': ('Include', '11.0.1'),
+    'Hexalith.Commons.UniqueIds': ('Update', '3.0.10'),
     'Microsoft.CodeAnalysis.Analyzers': ('Update', '5.12.0'),
     'Microsoft.CodeAnalysis.Common': ('Update', '5.12.0'),
     'Microsoft.CodeAnalysis.CSharp': ('Update', '5.12.0'),
-    'StackExchange.Redis': ('Update', '3.5.0'),
+    'StackExchange.Redis': ('Update', '3.6.0'),
 }
 
 
@@ -701,7 +701,7 @@ def require_source_catalog(prepared: dict) -> Path:
     own_versions = ET.parse(ROOT / 'Directory.Build.props').getroot()
     redis = [item.get('Version') for item in own_versions.iter('PackageVersion')
              if item.get('Update') == 'StackExchange.Redis']
-    if redis != ['3.5.0']:
+    if redis != ['3.6.0']:
         raise ValueError('The prepared source package override differs from the exact root Redis pin.')
     source_package_versions(own_versions)
     return private / 'source-runtime-overrides.targets'
@@ -1120,11 +1120,11 @@ def prepare(evidence: Path) -> None:
         own_versions = ET.parse(ROOT / 'Directory.Build.props').getroot()
         redis = [item.get('Version') for item in own_versions.iter('PackageVersion')
                  if item.get('Update') == 'StackExchange.Redis']
-        if not catalog.is_file() or redis != ['3.5.0']:
-            raise ValueError('The qualified source catalog requires the exact root Redis 3.5.0 override.')
+        if not catalog.is_file() or redis != ['3.6.0']:
+            raise ValueError('The qualified source catalog requires the exact root Redis 3.6.0 override.')
         mcpcli = [item.text for item in own_versions.iter('HexalithMcpCliVersion')]
-        if mcpcli != ['6.0.3']:
-            raise ValueError('The qualified source catalog requires the exact root McpCli 6.0.3 pin.')
+        if mcpcli != ['6.0.5']:
+            raise ValueError('The qualified source catalog requires the exact root McpCli 6.0.5 pin.')
         tenants = [item.text for item in own_versions.iter('HexalithTenantsVersion')]
         if tenants != [TENANTS_COHORT]:
             raise ValueError(f'The qualified source catalog requires the exact root Tenants {TENANTS_COHORT} pin.')
