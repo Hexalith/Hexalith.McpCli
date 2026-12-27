@@ -32,18 +32,18 @@ import ci
 
 HERE = Path(__file__).resolve().parent
 SOURCE_PACKAGE_VERSIONS = {
-    'Google.Protobuf': ('Include', '3.36.2'),
+    'Google.Protobuf': ('Include', '3.37.1'),
     'Grpc.Core.Api': ('Include', '2.85.0'),
     'Grpc.Net.Client': ('Include', '2.85.0'),
     'Grpc.Net.Common': ('Include', '2.85.0'),
     'Grpc.Reflection': ('Include', '2.85.0'),
     'Microsoft.Extensions.AI.Abstractions': ('Include', '11.1.0'),
-    'Microsoft.Extensions.Caching.Abstractions': ('Include', '11.0.0'),
-    'Hexalith.Commons.UniqueIds': ('Update', '3.0.9'),
+    'Microsoft.Extensions.Caching.Abstractions': ('Include', '11.0.1'),
+    'Hexalith.Commons.UniqueIds': ('Update', '3.0.10'),
     'Microsoft.CodeAnalysis.Analyzers': ('Update', '5.12.0'),
     'Microsoft.CodeAnalysis.Common': ('Update', '5.12.0'),
     'Microsoft.CodeAnalysis.CSharp': ('Update', '5.12.0'),
-    'StackExchange.Redis': ('Update', '3.5.0'),
+    'StackExchange.Redis': ('Update', '3.6.0'),
 }
 
 TOOL = r'''#!/usr/bin/env python3
@@ -544,7 +544,7 @@ class _CiHooksBase:
         (root / 'global.json').write_text('{"sdk":{"version":"11.0.100","rollForward":"latestPatch"}}')
         (root / '.gitmodules').touch()
         (root / 'Directory.Build.props').write_text(
-            '<Project><PropertyGroup><HexalithMcpCliVersion>6.0.3</HexalithMcpCliVersion>'
+            '<Project><PropertyGroup><HexalithMcpCliVersion>6.0.5</HexalithMcpCliVersion>'
             '<HexalithTenantsVersion>8.2.5</HexalithTenantsVersion></PropertyGroup>'
             '<ItemGroup>' + ''.join('<PackageVersion ' + mode + '="' + package + '" Version="' + version + '" />'
                                    for package, (mode, version) in SOURCE_PACKAGE_VERSIONS.items()) + '</ItemGroup></Project>')
@@ -1487,7 +1487,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
             self.assertIn('Release', call)
             self.assertIn('-p:HexalithEventStoreFromSource=false', call)
             self.assertIn('-p:HexalithEventStoreVersion=7.6.0', call)
-            self.assertIn('-p:HexalithMcpCliVersion=6.0.3', call)
+            self.assertIn('-p:HexalithMcpCliVersion=6.0.5', call)
             self.assertNotIn('-p:HexalithEventStoreFromSource=true', call)
             self.assertNotIn('-p:McpCliCurrentNativeProfile=true', call)
             self.assertFalse(any(argument.startswith(('-p:TargetFramework=', '-p:RuntimeFrameworkVersion=')) for argument in call))
@@ -1535,7 +1535,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         self.assertEqual([('HexalithTenantsVersion', {}, '8.2.5'), ('HexalithFoldersVersion', {}, '2.7.4')],
                          [(row.tag, row.attrib, row.text) for row in overlay_xml.find('./PropertyGroup')])
         overrides = Path(prepared['privateDirectory']) / 'source-runtime-overrides.targets'
-        self.assertIn('Update="Hexalith.McpCli.Abstractions" Version="6.0.3"', overrides.read_text())
+        self.assertIn('Update="Hexalith.McpCli.Abstractions" Version="6.0.5"', overrides.read_text())
         overrides_xml = ET.parse(overrides).getroot()
         self.assertEqual(['true'], [item.text for item in overrides_xml.iter('TargetLatestRuntimePatch')])
         self.assertEqual([], overrides_xml.findall('.//PackageReference'))
@@ -1544,7 +1544,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         for package, (_, version) in SOURCE_PACKAGE_VERSIONS.items():
             expected_overrides.extend([{'Include': package, 'Exclude': '@(PackageVersion)', 'Version': version},
                                        {'Update': package, 'Version': version}])
-        self.assertEqual([*expected_overrides, {'Update': 'Hexalith.McpCli.Abstractions', 'Version': '6.0.3'},
+        self.assertEqual([*expected_overrides, {'Update': 'Hexalith.McpCli.Abstractions', 'Version': '6.0.5'},
                           {'Update': 'Hexalith.EventStore.Testing.Integration', 'Version': '$(HexalithEventStoreVersion)'}],
                          [row.attrib for row in overrides_xml.iter('PackageVersion')])
         after_directory = Path(prepared['privateDirectory']) / 'source-runtime-after-directory.targets'
@@ -2343,7 +2343,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
         props.write_text(original)
         self.fresh_evidence()
         self.prepare()
-        props.write_text(original.replace('Version="3.36.2"', 'Version="3.36.1"'))
+        props.write_text(original.replace('Version="3.37.1"', 'Version="3.36.1"'))
         result = self.invoke('run-ci.sh')
         self.assertEqual(1, result.returncode)
         self.assertEqual('Live CI failed: ValueError: ' + error + '\n', result.stderr)
@@ -2364,10 +2364,10 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
 
     def test_mismatched_root_mcpcli_pin_refuses_before_source_builds(self):
         path = self.root / 'Directory.Build.props'
-        path.write_text(path.read_text().replace('>6.0.3<', '>9.9.9<'))
+        path.write_text(path.read_text().replace('>6.0.5<', '>9.9.9<'))
         result = self.invoke('prepare-ci.sh')
         self.assertNotEqual(0, result.returncode)
-        self.assertIn('exact root McpCli 6.0.3 pin', result.stderr)
+        self.assertIn('exact root McpCli 6.0.5 pin', result.stderr)
         self.assertFalse(any(call[0] == 'dotnet' and call[2] == 'build' for call in self.calls()))
 
     def test_reader_requires_complete_successful_online_graph_audits(self):
@@ -2517,7 +2517,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                     '<Project><ItemGroup><PackageVersion Update="StackExchange.Redis" Version="' + version + '" /></ItemGroup></Project>')
                 result = self.invoke('prepare-ci.sh')
                 self.assertNotEqual(0, result.returncode)
-                self.assertIn('exact root Redis 3.5.0 override', result.stderr)
+                self.assertIn('exact root Redis 3.6.0 override', result.stderr)
                 self.assertFalse(any(call[0] == 'dotnet' and call[2] == 'build' for call in self.calls()))
                 self.assertFalse((self.root / 'runner-gateway-environment.jsonl').exists())
                 self.assertEqual('failed', json.loads((self.evidence / 'preparation.json').read_text())['result'])
@@ -3379,7 +3379,7 @@ class CiHooksTests(_CiHooksBase, unittest.TestCase):
                    '-warnaserror -m:1 -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=low '
                    '-p:TreatWarningsAsErrors=true -p:WarningsNotAsErrors= -p:UseHexalithProjectReferences=false -p:UseNuGetDeps=true '
                    '-p:HexalithEventStoreFromSource=false -p:HexalithEventStoreVersion=7.6.0 '
-                   '-p:HexalithMcpCliVersion=6.0.3 '
+                   '-p:HexalithMcpCliVersion=6.0.5 '
                    f'-p:HexalithBuildPackageVersions1={overlay} '
                    f'-p:Hexalith1BuildPackageProps={overlay} '
                    f'-p:Hexalith2BuildPackageProps={overlay} '
