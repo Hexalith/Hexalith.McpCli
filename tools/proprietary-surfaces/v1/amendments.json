@@ -146,5 +146,9 @@
   {
     "path": "amendments/1.0.37.json",
     "sha256": "74a864861d71cfbb5cbd761809b20c827460c74ab053d721fa7fd78c1fd36081"
+  },
+  {
+    "path": "amendments/1.0.38.json",
+    "sha256": "0789f347bb876072bd687386aec147cd91bc4c0d1e471ba811a4e199c7fdadfa"
   }
 ]

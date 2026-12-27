@@ -1,0 +1,163 @@
+{
+  "schema": "mcpcli-proprietary-surface-census/v1",
+  "fromVersion": "1.0.37",
+  "toVersion": "1.0.38",
+  "previousSha256": "74a864861d71cfbb5cbd761809b20c827460c74ab053d721fa7fd78c1fd36081",
+  "approval": {
+    "owner": "Requesting McpCli maintainer",
+    "reason": "Renew six byte-identical file bindings and the existing FrontComposer analyzer compilation inputs. Classify the exact Platform candidate-consumer inventory as offline design data. No new runtime or publication rights.",
+    "decision": "approved",
+    "date": "2026-12-27",
+    "evidence": {
+      "path": "tools/proprietary-surfaces/v1/amendments/1.0.38-approval.json",
+      "sha256": "85ca09b4caf582fdfe35e651a44b10679a50b283e3ddc235b0b6bc3398d420d9"
+    }
+  },
+  "addAllowances": [
+    {
+      "surface": {
+        "identity": "AnalyzerIdentifierInventory",
+        "kind": "project",
+        "path": "eng/analyzer-identifier-inventory/AnalyzerIdentifierInventory.csproj",
+        "repository": "references/Hexalith.FrontComposer"
+      },
+      "row": "PE09",
+      "classification": "qualification-evidence-tooling",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "FrontComposer changed its standalone EventStore catalog check to 8.0.0 and bounded the git output drain in AnalyzerIdentifierInventory to five seconds. Preserve the existing executable identity and qualification tooling classification with the refreshed compilation inputs.",
+      "signals": [
+        "executable-project"
+      ],
+      "sourcePrefix": "eng/analyzer-identifier-inventory",
+      "compilationClosure": true,
+      "sources": [
+        {
+          "path": "Directory.Build.props",
+          "sha256": "a0d3d75df5c22de3495429ce53b1df1701b95d92d120f79079b1ec16434b74eb"
+        },
+        {
+          "path": "Directory.Build.targets",
+          "sha256": "dcaa00b71b984c78c2584e170f272d5b5200f6ce3acd9c2dddcd4c26347fb551"
+        },
+        {
+          "path": "deps.local.props",
+          "sha256": "fde100f0f2f60d1bc25de474b1ece61cd6f052a3317b53a49e176a63bd4dc9c1"
+        },
+        {
+          "path": "deps.nuget.props",
+          "sha256": "9387ac9449a4f7212825c8bff3132427c522d65d0082e563b0a2acf7e8903828"
+        },
+        {
+          "path": "eng/analyzer-identifier-inventory/AnalyzerIdentifierInventory.csproj",
+          "sha256": "79f274785da03e9680a4727f34526c4b12cbfac7df9d4279283f42a169aba07f"
+        },
+        {
+          "path": "eng/analyzer-identifier-inventory/Program.cs",
+          "sha256": "4fed79186628a9b4f2fc544c16e583431bd3e210c55a6795349b0c52d6c8c943"
+        },
+        {
+          "path": "tests/Hexalith.FrontComposer.Shell.Tests/Governance/AnalyzerIdentifierInventory.cs",
+          "sha256": "ae33438b29107b26e1b9b39996d47c9fbc83958dc9759905aba75ceb1eba5f70"
+        },
+        {
+          "path": "tests/Hexalith.FrontComposer.Shell.Tests/Governance/AnalyzerIdentifierInventoryDelta.cs",
+          "sha256": "986c06d0bad20be5f0e9ab3355df9baf213c09fcb748470ed4c51e97deab6fc6"
+        },
+        {
+          "path": "tests/Hexalith.FrontComposer.Shell.Tests/Governance/GovernanceProcessRunner.cs",
+          "sha256": "451316d5728354afed87c47997d7a244a6f63cc003d08119264578ecc15f6bc3"
+        }
+      ]
+    }
+  ],
+  "removeAllowances": [
+    {
+      "identity": "AnalyzerIdentifierInventory",
+      "kind": "project",
+      "path": "eng/analyzer-identifier-inventory/AnalyzerIdentifierInventory.csproj",
+      "repository": "references/Hexalith.FrontComposer"
+    }
+  ],
+  "addExceptions": [],
+  "removeExceptions": [],
+  "addExclusions": [
+    {
+      "repository": "references/Hexalith.Agents",
+      "prefix": "eng/verify-story-5.4.ps1",
+      "row": "PE01",
+      "classification": "existing-build-preparation-proof",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "File bytes match the existing 1.0.37 source binding at 5cce065d41b8eaecb64bb6d5731955f5fa652697. Only the source revision changes.",
+      "scope": "file",
+      "sha256": "0ac117446bf7f8b3af9019e0d1ba774d7ae5a05bfe92157f85e15ddce7bd5ac6",
+      "sourceRevision": "2dead34c90383f7622ac8c861763debea1004334"
+    },
+    {
+      "repository": "references/Hexalith.Agents",
+      "prefix": "eng/verify-story-5.9.ps1",
+      "row": "PE05",
+      "classification": "qualification-evidence-tooling",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "File bytes match the existing 1.0.37 source binding at 5cce065d41b8eaecb64bb6d5731955f5fa652697. Only the source revision changes.",
+      "scope": "file",
+      "sha256": "fedde7420be38310d17651f3a6a2e53100704eef970897aed65b7dfd7860e9a3",
+      "sourceRevision": "2dead34c90383f7622ac8c861763debea1004334"
+    },
+    {
+      "repository": "references/Hexalith.CiCd",
+      "prefix": "docs/contracts-prerequisites/eventstore-tests.json",
+      "row": "PE07",
+      "classification": "captured-evidence",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "File bytes match the existing 1.0.37 source binding at 8239e85d15e46583b5553cf35640c634f283b72c. Only the source revision changes.",
+      "scope": "file",
+      "sha256": "1e7fb6935883085d5911a78be6f0a5246a9fe35fc24df158a60c72d4f0a592f0",
+      "sourceRevision": "9d974a1dea48a1562272035678204c3775a1e857"
+    },
+    {
+      "repository": "references/Hexalith.Folders",
+      "prefix": "tests/tools/run-capacity-calibration-gates.ps1",
+      "row": "PE05",
+      "classification": "existing-capacity-qualification-helper",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "File bytes match the existing 1.0.37 source binding at a9e950684e9c82f6dec83e1b9542e145bf9aa8d4. Only the source revision changes.",
+      "scope": "file",
+      "sha256": "1e156ac687c9a505aed3cf76b34dc394edf1d488e06f2e71de40972c85794039",
+      "sourceRevision": "8c8eca6f24145be7016a67c21532f54d9a23f9c5"
+    },
+    {
+      "repository": "references/Hexalith.FrontComposer",
+      "prefix": "tests/ci-governance/fixtures/release-readiness-cases.json",
+      "row": "PE05",
+      "classification": "deliberately-malformed-metadata-test-fixture",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "File bytes match the existing 1.0.37 source binding at 8f890d2531b7ec65e228459d8c0277b71fc9d8c9. Only the source revision changes.",
+      "scope": "file",
+      "sha256": "4c225bf6235d32a00b990b6563c196f04a17d30fffaf54c7effa7109e9111d1e",
+      "sourceRevision": "c5452b1d325d2df32677649a430eb75595533c2b"
+    },
+    {
+      "repository": "references/Hexalith.Memories",
+      "prefix": "tests/Hexalith.Memories.IntegrationTests/Hexalith.Memories.IntegrationTests.csproj",
+      "row": "PE05",
+      "classification": "nonpublishable-generated-code-test-fixture",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "File bytes match the existing 1.0.37 source binding at a3e72d37149838834c89703927538691d4221887. Only the source revision changes.",
+      "scope": "file",
+      "sha256": "17433f9e3b89812534e7d161dc4061d4892ed85fa28d3800a127e6de6d6712c9",
+      "sourceRevision": "2a1431bc7e9392a18a0376e6df5949e76cc98c22"
+    },
+    {
+      "repository": "references/Hexalith.Platform",
+      "prefix": "eng/candidate-consumer/inventory.v1.json",
+      "row": "PE07",
+      "classification": "captured-evidence",
+      "owner": "Requesting McpCli maintainer",
+      "reason": "The platform-candidate-design.v1 inventory is offline design input to eng/candidate-consumer/replay.py. Its tools list and image and package entries describe the proposed Memories consumer tests. It does not declare publication actions. Limit this classification to the inspected JSON file at this revision and digest. No packages, images, helper scripts or runtime behaviors are authorized.",
+      "scope": "file",
+      "sha256": "140daa68d08ca4727e7f7809649e8cf1a13a6edb2426938a8a71732cf8a49993",
+      "sourceRevision": "6a870ca208faadc75623bfa2de8e7d0ddb3ca3d1"
+    }
+  ],
+  "addRoots": []
+}
