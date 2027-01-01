@@ -27,6 +27,7 @@
     <PackageReference Include="Hexalith.Tenants.Contracts" HexalithContracts="true" />
     <PackageReference Include="System.CommandLine" />
   </ItemGroup>
+  <Import Project="Build/CandidateContracts.props" Condition="'$(HexalithCandidatePackages)' == 'true'" />
   <!-- Enroll each production *.Contracts package with a direct, versionless
        PackageReference marked HexalithContracts="true". This project's build
        rejects unmarked *.Contracts references. -->

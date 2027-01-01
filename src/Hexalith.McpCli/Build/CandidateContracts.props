@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+  <!-- The private tool uses the catalog Abstractions ABI and the runner's additional discovery inputs. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Hexalith.McpCli.Core'">
+    <PackageReference Include="Hexalith.McpCli.Abstractions" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Hexalith.McpCli'">
+    <PackageReference Include="$(HexalithCandidateContracts)" HexalithContracts="true" />
+  </ItemGroup>
+  <Target Name="ValidateCandidateContracts" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(Configuration)' != 'Release' or '$(HexalithCandidateContracts)' == ''"
+           Text="Private Contracts discovery requires the runner's Release projection." />
+    <Error Condition="'$(IsPacking)' == 'true' or '$(IsPublishing)' == 'true'"
+           Text="A private discovery tool cannot be published." />
+  </Target>
+</Project>
