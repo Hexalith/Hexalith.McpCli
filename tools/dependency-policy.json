@@ -73,6 +73,7 @@
   "testPackages": [
     "Hexalith.EventStore.Gateway",
     "Microsoft.NET.Test.Sdk",
+    "Microsoft.Testing.Extensions.CodeCoverage",
     "xunit.v3",
     "Shouldly",
     "NSubstitute",
