@@ -14,6 +14,9 @@ HOST_PROJECTS = {
 PROJECTS_WORKER = 'src/Hexalith.Projects.Workers/Hexalith.Projects.Workers.csproj'
 PARTIES_LEGACY_HOST = 'src/Hexalith.Parties.Mcp/Hexalith.Parties.Mcp.csproj'
 PARTIES_LEGACY_OUTPUT = 'src/Hexalith.Parties.Mcp/bin/Release/net11.0/Hexalith.Parties.Mcp'
+# Tracked trees that can affect build or runtime; git rev-parse HEAD + git status --porcelain still
+# bind the entire checkout, while skipping multi-gigabyte non-build folders such as _bmad-output/.
+SEALED_TRACKED_PREFIXES = ('src/', 'module/', 'deploy/', 'eng/', '.config/', 'references/')
 
 
 def host_project(module: str) -> str:
@@ -23,18 +26,27 @@ def host_project(module: str) -> str:
         raise ValueError('The native fixture has no launched host project: ' + module) from error
 
 
+def _is_sealed_tracked_path(path: str) -> bool:
+    return '/' not in path or path.startswith(SEALED_TRACKED_PREFIXES)
+
+
 def files(checkout: Path) -> dict:
     paths = subprocess.check_output(['git', 'ls-files', '-z'], cwd=checkout, timeout=10).decode().split('\0')
-    regular = [checkout / path for path in paths if path and (checkout / path).is_file()]
+    regular = [
+        checkout / path for path in paths
+        if path and _is_sealed_tracked_path(path) and ((checkout / path).is_symlink() or (checkout / path).is_file())
+    ]
     for project in ('Hexalith.Tenants', 'Hexalith.Parties', 'Hexalith.Parties.EventStoreExtensions',
                     'Hexalith.Parties.Mcp', 'Hexalith.Projects.Server', 'Hexalith.Projects.Workers'):
         directory = checkout / 'src' / project
-        regular.extend(path for path in (directory / 'bin/Release').rglob('*') if path.is_file())
+        regular.extend(path for path in (directory / 'bin/Release').rglob('*') if path.is_symlink() or path.is_file())
         assets = directory / 'obj/project.assets.json'
-        if assets.is_file(): regular.append(assets)
+        if assets.is_symlink() or assets.is_file():
+            regular.append(assets)
     if any(path.is_symlink() for path in regular):
         raise ValueError('Private source fixture files must not be symbolic links.')
-    return {str(path.relative_to(checkout)): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(set(regular))}
+    return {path.relative_to(checkout).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(set(regular))}
 
 
 def require_parties_legacy_host(proof: dict) -> None:

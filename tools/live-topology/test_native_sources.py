@@ -153,6 +153,58 @@ class NativeSourceTests(unittest.TestCase):
         self.assertTrue(any(command[1] == 'init' for command in calls))
         self.assertFalse(any(command[1] == 'clone' and str(command[-2]).endswith(module) for command in calls))
 
+    def test_seal_scopes_hashed_files_to_build_and_runtime_trees_while_git_guards_whole_checkout(self):
+        checkout = self.root / 'references' / 'Hexalith.Projects'
+        sealed_extras = {
+            'Directory.Build.props': '<Project/>',
+            'module/hexalith.module-manifest.v2.json': '{"schemaVersion":2}',
+            'deploy/dapr/statestore.yaml': 'apiVersion: dapr.io/v1alpha1',
+            'eng/build.ps1': 'Write-Output ok',
+            '.config/dotnet-tools.json': '{"version":1}',
+            'references/Directory.Build.targets': '<Project/>',
+        }
+        excluded_extras = {
+            '_bmad-output/large-evidence.bin': 'not-a-build-input',
+            'docs/guide.md': '# Guide',
+            '.agents/skill.md': '# Skill',
+            'tests/UnitTest.cs': 'class UnitTest {}',
+        }
+        for rel, content in {**sealed_extras, **excluded_extras}.items():
+            target = checkout / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content)
+        subprocess.run(['git', 'add', '.'], cwd=checkout, check=True)
+        subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                        '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'test: add build and non-build trees'],
+                       cwd=checkout, check=True)
+        self.selection['sources']['Hexalith.Projects']['commit'] = subprocess.check_output(
+            ['git', 'rev-parse', 'HEAD'], cwd=checkout).decode().strip()
+
+        proof = self.create()
+        native_sources.seal(proof)
+        native_sources.require(proof)
+        entry = proof['modules']['Hexalith.Projects']
+        private_checkout = Path(entry['path'])
+
+        for rel in ('.gitignore', 'src/Hexalith.Projects/Hexalith.Projects.csproj', *sealed_extras):
+            self.assertIn(rel, entry['files'])
+            self.assertEqual(hashlib.sha256((private_checkout / rel).read_bytes()).hexdigest(), entry['files'][rel])
+        for rel in excluded_extras:
+            self.assertNotIn(rel, entry['files'])
+
+        unsealed = private_checkout / '_bmad-output/large-evidence.bin'
+        unsealed.write_text('tampered-outside-sealed-hash-list')
+        with self.assertRaisesRegex(ValueError, 'source identity'):
+            native_sources.require(proof)
+        unsealed.write_text(excluded_extras['_bmad-output/large-evidence.bin'])
+        native_sources.require(proof)
+
+        broken_link = private_checkout / 'src/Hexalith.Projects.Server/bin/Release/net11.0/dangling.dll'
+        broken_link.parent.mkdir(parents=True, exist_ok=True)
+        broken_link.symlink_to(private_checkout / 'does-not-exist.dll')
+        with self.assertRaisesRegex(ValueError, 'symbolic links'):
+            native_sources.seal(proof)
+
 
 if __name__ == '__main__':
     unittest.main()

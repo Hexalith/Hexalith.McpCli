@@ -40,8 +40,10 @@ internal static class NativeSourceFixtures
             throw new InvalidDataException("The private source fixture preparation is incomplete.");
         JsonElement entry = proof.GetProperty("modules").GetProperty(module);
         string path = entry.GetProperty("path").GetString()!;
-        string original = Path.GetFullPath(repositoryRoot) + Path.DirectorySeparatorChar;
-        if (!Path.IsPathFullyQualified(path) || Path.GetFullPath(path).StartsWith(original, StringComparison.Ordinal)
+        string original = Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryRoot)) + Path.DirectorySeparatorChar;
+        string fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        string fullPathPrefix = fullPath + Path.DirectorySeparatorChar;
+        if (!Path.IsPathFullyQualified(path) || fullPath.StartsWith(original, StringComparison.Ordinal)
             || !Directory.Exists(Path.Combine(path, ".git")) || new DirectoryInfo(path).LinkTarget is not null
             || Directory.Exists(Path.Combine(path, "references", "Hexalith.Builds", ".git"))
             || File.Exists(Path.Combine(path, "references", "Hexalith.Builds", ".git")))
@@ -59,13 +61,19 @@ internal static class NativeSourceFixtures
         if (!files.EnumerateObject().Any()) throw new InvalidDataException("The private source fixture has no sealed files.");
         foreach (JsonProperty file in files.EnumerateObject())
         {
-            string selected = Path.GetFullPath(Path.Combine(path, file.Name));
-            if (!selected.StartsWith(Path.GetFullPath(path) + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            string selected = Path.GetFullPath(Path.Combine(fullPath, file.Name));
+            if (!selected.StartsWith(fullPathPrefix, StringComparison.Ordinal)
                 || new FileInfo(selected).LinkTarget is not null
-                || file.Value.GetString() != Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(selected))))
+                || file.Value.GetString() != HashFile(selected))
                 throw new InvalidDataException("Private source fixture bytes changed: " + file.Name + ".");
         }
         return path;
+    }
+
+    private static string HashFile(string path)
+    {
+        using FileStream stream = File.OpenRead(path);
+        return Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 
     private static string Git(string path, params string[] arguments)
@@ -86,36 +94,111 @@ internal static class NativeSourceFixtures
         return child.ExitCode == 0 ? actual : throw new InvalidDataException("Cannot verify the private source fixture Git identity.");
     }
 
-    internal static string Project(string module) => module == "Hexalith.Projects"
-        ? Path.Combine(ModuleRoot(RepositoryProjectPaths.GetRepositoryRoot(), module), "src", "Hexalith.Projects.Server",
+    internal static string Project(string module) => Project(RepositoryProjectPaths.GetRepositoryRoot(), module);
+
+    internal static string Project(string repositoryRoot, string module) => module == "Hexalith.Projects"
+        ? Path.Combine(ModuleRoot(repositoryRoot, module), "src", "Hexalith.Projects.Server",
             "Hexalith.Projects.Server.csproj")
-        : Path.Combine(ModuleRoot(RepositoryProjectPaths.GetRepositoryRoot(), module), "src", module, module + ".csproj");
+        : Path.Combine(ModuleRoot(repositoryRoot, module), "src", module, module + ".csproj");
+}
+
+/// <summary>Caches one verified project path per Aspire metadata instance so repeated host reads do not re-hash sealed fixtures.</summary>
+internal abstract class PreparedProjectMetadata : IProjectMetadata
+{
+    private readonly Lock _gate = new();
+    private string? _projectPath;
+
+    /// <inheritdoc />
+    public string ProjectPath
+    {
+        get
+        {
+            if (Volatile.Read(ref _projectPath) is { } cached) return cached;
+            lock (_gate)
+            {
+                if (_projectPath is { } verified) return verified;
+                string resolved = ResolveProjectPath();
+                Volatile.Write(ref _projectPath, resolved);
+                return resolved;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public bool SuppressBuild => true;
+
+    /// <summary>Resolves and verifies the prepared project path on first access for this metadata instance.</summary>
+    protected abstract string ResolveProjectPath();
 }
 
 /// <summary>Uses the already built package Gateway from the main module build.</summary>
-internal sealed class PreparedGatewayProject : IProjectMetadata
+internal sealed class PreparedGatewayProject : PreparedProjectMetadata
 {
-    public string ProjectPath => TopologyConfiguration.ResolveGatewayProject(RepositoryProjectPaths.GetRepositoryRoot(), true, false);
-    public bool SuppressBuild => true;
+    private readonly string? _repositoryRoot;
+
+    /// <summary>Initializes metadata using the ambient repository root.</summary>
+    public PreparedGatewayProject()
+        : this(null)
+    {
+    }
+
+    internal PreparedGatewayProject(string? repositoryRoot) => _repositoryRoot = repositoryRoot;
+
+    /// <inheritdoc />
+    protected override string ResolveProjectPath() =>
+        TopologyConfiguration.ResolveGatewayProject(_repositoryRoot ?? RepositoryProjectPaths.GetRepositoryRoot(), true, false);
 }
 
 /// <summary>Uses only the separately built, sealed Tenants fixture.</summary>
-internal sealed class PreparedTenantsProject : IProjectMetadata
+internal sealed class PreparedTenantsProject : PreparedProjectMetadata
 {
-    public string ProjectPath => NativeSourceFixtures.Project("Hexalith.Tenants");
-    public bool SuppressBuild => true;
+    private readonly string? _repositoryRoot;
+
+    /// <summary>Initializes metadata using the ambient repository root.</summary>
+    public PreparedTenantsProject()
+        : this(null)
+    {
+    }
+
+    internal PreparedTenantsProject(string? repositoryRoot) => _repositoryRoot = repositoryRoot;
+
+    /// <inheritdoc />
+    protected override string ResolveProjectPath() =>
+        NativeSourceFixtures.Project(_repositoryRoot ?? RepositoryProjectPaths.GetRepositoryRoot(), "Hexalith.Tenants");
 }
 
 /// <summary>Uses only the separately built, sealed Parties fixture.</summary>
-internal sealed class PreparedPartiesProject : IProjectMetadata
+internal sealed class PreparedPartiesProject : PreparedProjectMetadata
 {
-    public string ProjectPath => NativeSourceFixtures.Project("Hexalith.Parties");
-    public bool SuppressBuild => true;
+    private readonly string? _repositoryRoot;
+
+    /// <summary>Initializes metadata using the ambient repository root.</summary>
+    public PreparedPartiesProject()
+        : this(null)
+    {
+    }
+
+    internal PreparedPartiesProject(string? repositoryRoot) => _repositoryRoot = repositoryRoot;
+
+    /// <inheritdoc />
+    protected override string ResolveProjectPath() =>
+        NativeSourceFixtures.Project(_repositoryRoot ?? RepositoryProjectPaths.GetRepositoryRoot(), "Hexalith.Parties");
 }
 
 /// <summary>Uses only the separately built, sealed Projects fixture.</summary>
-internal sealed class PreparedProjectsProject : IProjectMetadata
+internal sealed class PreparedProjectsProject : PreparedProjectMetadata
 {
-    public string ProjectPath => NativeSourceFixtures.Project("Hexalith.Projects");
-    public bool SuppressBuild => true;
+    private readonly string? _repositoryRoot;
+
+    /// <summary>Initializes metadata using the ambient repository root.</summary>
+    public PreparedProjectsProject()
+        : this(null)
+    {
+    }
+
+    internal PreparedProjectsProject(string? repositoryRoot) => _repositoryRoot = repositoryRoot;
+
+    /// <inheritdoc />
+    protected override string ResolveProjectPath() =>
+        NativeSourceFixtures.Project(_repositoryRoot ?? RepositoryProjectPaths.GetRepositoryRoot(), "Hexalith.Projects");
 }
