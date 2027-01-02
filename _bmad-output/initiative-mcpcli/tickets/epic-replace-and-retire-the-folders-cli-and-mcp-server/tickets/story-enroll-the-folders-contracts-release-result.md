@@ -4,8 +4,8 @@ type: feature
 ticket: '1'
 created: '2026-12-27'
 status: blocked
-blocked_at: "2026-12-27"
-blocked_reason: "Tenants Backlog 9 → 5 → 6 → 7 supersedes the earlier Backlog 8 note below. Backlog 9 hosted artifact verification is blocked pending pull-only access confirmation, a Hexalith.CiCd run for Tenants 8.3.0 and EventStore 8.1.0, and Release Operations review. Require reviewed bootstrap proof in EventStore #455 and a separately verified Folders release built on EventStore 8.1.0 before hosted 5.13 and enrollment-level 5.14. Defer exact release and independent live Query selection until qualification passes. Require both audited dependency reviews and release-bound inventory, vector and plan hash approvals."
+blocked_at: "2027-01-01"
+blocked_reason: "Tenants release handoff held under REQ-09 pending both validator repairs (12 and 13), exact-source CI, central scan, nightly acceptance and independent successor review. Keep 11 → 10 → 5 → 6 → 7. Require reviewed EventStore #455 proof, a separately qualified Folders release, hosted 5.13 and enrollment-level 5.14 before release and independent Query selection. Both dependency audits and release-bound hash approvals remain mandatory."
 baseline_revision: '6e5df5d91575868834a99a6ca21f1c1138d46e9f'
 route: full
 route_source: auto

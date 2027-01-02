@@ -10,7 +10,7 @@ verify = "Confirm the versionless `PackageReference` marked `HexalithContracts=\
 covers = ["R1", "R2", "R3", "R4", "R5"]
 after = ["5.2", "5.8", "5.12"]
 hitl = false
-unknown = "2026-12-27 — Blocked. Tenants 8.3.0 and EventStore 8.1.0 supersede Option B1. Tenants dropped Backlog 8. Tenants Backlog 9 → 5 → 6 → 7 requires hosted artifact verification, REST reader checks, isolated deployment (after 3, 5 and 9) and hosted authority proof. Backlog 9 clearance withheld. Confirm pull-only access, obtain the matching Hexalith.CiCd run and require Release Operations review. Require reviewed proof in EventStore #455 and separate verification of a published Folders release built on EventStore 8.1.0. Folders remains No-go. Require hosted 5.13 and enrollment-level 5.14 before selecting the exact Contracts/helper/Gateway and independent live Query. Require owner approvals, audited production and AppHost closures and release-bound inventory, vector and companion-plan hashes. See Story 6.1 owner handoff in the epic."
+unknown = "2027-01-01 — Blocked. Which release and independent live Query will the owners approve after qualification? Tenants 12 and 13 gate 11 under REQ-09. Keep 11 → 10 → 5 → 6 → 7, reviewed EventStore #455 proof, separate Folders release verification, hosted 5.13 and enrollment-level 5.14. Require both audited dependency graphs and approval of release-bound inventory, vector and plan hashes. See Story 6.1 owner handoff."
 risk = "low"
 v6_key = "6-1-enroll-the-folders-contracts-release"
 
